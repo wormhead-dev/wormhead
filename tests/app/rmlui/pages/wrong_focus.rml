@@ -1,0 +1,16 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+actions.rml's two buttons, with the body naming an element the page doesn't
+have as the one that takes the focus as it opens.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#first, #second { position: absolute; top: 0; width: 100px; height: 40px; tab-index: auto; }
+#first { left: 0; }
+#second { left: 120px; }
+</style>
+</head>
+<body open-focus="nowhere"><div id="first" action="first" autofocus=""/><div id="second" action="second"/></body>
+</rml>

@@ -1,0 +1,61 @@
+<rml>
+<head>
+<title>Map library</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The game's own maps, WA's map library, from the data model "library" (made
+by the app, pages/map_library_page.cc): a row a map, in the order WA's map
+list shows them, which Enter or a click makes the match's map, and Match
+setup shows again; opened from the lobby, the host's Map row, it makes it
+the game's, sent to every player, and the lobby shows again. The map chosen
+already, when it is one of them, is marked (`chosen_line`). The
+lit row's `focus-shows` names its key in `lit`, and the app builds the map
+it names, with the seed it picks for it, into the picture "match-map" on the
+card beside the list (`map_shown`, `map_places`; `map_failed` when the game's
+files can't build it). The map chosen is that one, its objects as the card
+shows them. The app lights the chosen map's row as the page opens, or the
+first. Back goes to the page that opened it (`back_hint`).
+-->
+<body template="menu" class="on-game map-library">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Map library</div>
+</div>
+<div class="page-note" data-model="library">{{ count_note }}</div>
+</div>
+<div class="window-drop beside-card" data-model="library">
+<div class="window-face">
+<div class="window-head"><div class="window-title">The game's maps</div></div>
+<div class="well saved-list">
+<div class="face saved-row" data-for="row : rows" data-attr-id="'library-' + it_index" data-class-first="it_index == 0" data-attr-action="row.action" data-attr-focus-shows="'library.lit=' + row.key">
+<div class="map-text"><div class="map-name">{{ row.name }}</div><div class="map-line" data-if="row.chosen">{{ chosen_line }}</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="about-card library-card" data-model="library">
+<div data-if="lit == ''">
+<div class="eyebrow">MAP</div>
+<div class="about-title">Choose a map</div>
+<div class="about-text">It shows here, as the match will play it.</div>
+</div>
+<div data-for="row : rows">
+<div data-if="row.key == lit">
+<div class="card-map" data-class-blank="!map_shown"><img src="picture:match-map" width="480" height="160"/></div>
+<div class="eyebrow" data-if="!row.cavern">ISLAND</div>
+<div class="eyebrow" data-if="row.cavern">CAVERN</div>
+<div class="about-title">{{ row.name }}</div>
+<div class="about-text" data-if="map_shown">{{ map_places }}</div>
+<div class="about-text" data-if="map_failed">The map can't be built from the game's files.</div>
+<div class="about-text card-foot">Its objects change each time a map is chosen, as in Worms Armageddon.</div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="library">
+<div class="help">Up and down pick a map. The card on the right follows.</div>
+<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use this map</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ back_hint }}</div></div>
+</div>
+</body>
+</rml>

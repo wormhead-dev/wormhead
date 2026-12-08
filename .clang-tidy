@@ -1,0 +1,135 @@
+# clang-tidy for the project (LLVM 23), run by scripts/library_gate.py's tidy part;
+# a finding fails the gate. docs/testing.md ("clang-tidy") says why each
+# group is on or off.
+#
+# Only the checks that find bugs or enforce a project rule run (the bug-prone
+# patterns, the static analyzer, memory and type safety, determinism's banned
+# headers and functions, names). The style groups (misc-const-correctness,
+# modernize-*, readability-* but naming and braces) are off: they cost a round
+# of edits per change and catch no bug that coverage, the sanitizers, the
+# fuzzers and the checks against WA.exe do not catch.
+#
+# Off on purpose:
+#   signed-bitwise          WA's 16.16 fixed point shifts signed values arithmetically
+#   signed-char-misuse      int8_t fields are numbers WA reads as signed bytes
+#   performance-enum-size   enums keep WA's own underlying type
+#   EnumCastOutOfRange      WA values not decoded yet are cast in on purpose
+#   optin.performance.Padding  layouts are WA's, pinned by static_assert
+#   qualified-auto          iterators are raw pointers in libc++ and classes in
+#                           MSVC's STL; it would ask for a `const auto*` that
+#                           MSVC cannot compile
+#   redundant-member-init   an explicit {} keeps designated initializers that
+#                           leave the member out free of
+#                           -Wmissing-designated-field-initializers
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  -bugprone-signed-char-misuse,
+  -bugprone-exception-escape,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-branch-clone,
+  -bugprone-random-generator-seed,
+  clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-optin.taint.*,
+  -clang-analyzer-optin.osx.*,
+  -clang-analyzer-optin.mpi.*,
+  -clang-analyzer-osx.*,
+  -clang-analyzer-fuchsia.*,
+  -clang-analyzer-webkit.*,
+  -clang-analyzer-nullability.*,
+  cppcoreguidelines-avoid-goto,
+  cppcoreguidelines-avoid-non-const-global-variables,
+  cppcoreguidelines-interfaces-global-init,
+  cppcoreguidelines-misleading-capture-default-by-value,
+  cppcoreguidelines-missing-std-forward,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-const-cast,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-pro-type-reinterpret-cast,
+  cppcoreguidelines-pro-type-static-cast-downcast,
+  cppcoreguidelines-pro-type-union-access,
+  cppcoreguidelines-pro-type-vararg,
+  cppcoreguidelines-rvalue-reference-param-not-moved,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-use-enum-class,
+  cppcoreguidelines-virtual-class-destructor,
+  google-default-arguments,
+  google-global-names-in-headers,
+  misc-*,
+  -misc-const-correctness,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  -misc-multiple-inheritance,
+  performance-*,
+  -performance-enum-size,
+  portability-no-assembler,
+  portability-restrict-system-includes,
+  portability-std-allocator-const,
+  portability-template-virtual-member-function,
+  readability-braces-around-statements,
+  readability-identifier-naming
+
+WarningsAsErrors: '*'
+# The project's own folders, wherever the checkout is; the dependencies' are left out.
+HeaderFilterRegex: '.*[/\\](code|tests|fuzz)[/\\].*'
+ExcludeHeaderFilterRegex: '.*[/\\](build|_deps|CPM|cpm-cache)[/\\].*'
+SystemHeaders: false
+FormatStyle: file
+
+CheckOptions:
+  # Style guide: names.
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.ConceptCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.ValueTemplateParameterCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: '_'
+  readability-identifier-naming.ProtectedMemberCase: lower_case
+  readability-identifier-naming.ProtectedMemberSuffix: '_'
+  readability-identifier-naming.ConstexprVariableCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.ClassConstantCase: UPPER_CASE
+  readability-identifier-naming.StaticConstantCase: UPPER_CASE
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  # Catch2's generated test functions and the libFuzzer entry point.
+  readability-identifier-naming.FunctionIgnoredRegexp: '^(C_A_T_C_H_T_E_S_T_[0-9]+|LLVMFuzzerTestOneInput|LLVMFuzzerInitialize)$'
+
+  # Style guide: no printf family, C stdio, C strings or C heap.
+  bugprone-unsafe-functions.CustomFunctions: >
+    ^::(std::)?(printf|fprintf|sprintf|snprintf|vprintf|vfprintf|vsnprintf|puts|fputs|putchar|fopen|fclose|fread|fwrite|fgets|fseek|ftell|fflush)$,std::print / std::fstream,> is C stdio (docs/style-guide.md);
+    ^::(std::)?(strlen|strcpy|strncpy|strcat|strncat|strcmp|strncmp|strchr|strstr|atoi|atol|atof|strtol|strtoul|sscanf)$,std::string_view / std::from_chars,> is a C string function (docs/style-guide.md);
+    ^::(std::)?(malloc|calloc|realloc|free)$,a container or an owning object,> is the C heap (docs/style-guide.md);
+    ^::(std::)?(rand|srand|time|clock)$,wh::math's RNG passed in explicitly,> is hidden state or the wall clock
+
+  # The libraries are deterministic and hold no host code.
+  # Tests and tools override this list in their own .clang-tidy.
+  portability-restrict-system-includes.Includes: '*,-cstdio,-stdio.h,-string.h,-stdlib.h,-math.h,-unordered_map,-unordered_set,-random,-chrono,-ctime,-time.h,-thread,-windows.h,-Windows.h,-winsock2.h'
+
+  # The style guide's `auto` rule and the sim's value types.
+  misc-const-correctness.AnalyzeParameters: false
+  misc-const-correctness.WarnPointersAsPointers: false
+  modernize-use-std-print.ReplacementPrintFunction: 'std::print'
+  modernize-use-std-print.ReplacementPrintlnFunction: 'std::println'
+  readability-implicit-bool-conversion.AllowPointerConditions: true
+  readability-simplify-boolean-expr.SimplifyDeMorgan: false
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
+  bugprone-unchecked-optional-access.IgnoreValueCalls: true

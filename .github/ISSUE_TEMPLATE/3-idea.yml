@@ -1,0 +1,46 @@
+name: Idea or request
+description: Something you'd like WORMHEAD to have or do differently.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Some things are already planned: the [roadmap](https://github.com/wormhead-dev/wormhead/blob/main/docs/roadmap.md) lists them, and the [README](https://github.com/wormhead-dev/wormhead#limitations) lists what WORMHEAD can't do yet. Have a look there first.
+
+        WORMHEAD plays matches exactly as Worms Armageddon 3.8.1 does, so players on both can play together. Ideas that change how a match plays may have to wait or stay optional.
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe it as you would to a friend.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: When would you use it? What do you do now instead?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: in-wa
+    attributes:
+      label: Does Worms Armageddon have it?
+      options:
+        - Yes, Worms Armageddon has it and WORMHEAD doesn't yet
+        - No, it's something new
+        - I'm not sure
+    validations:
+      required: false
+
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures
+      description: A screenshot or a rough sketch, if it helps to show it. Drag it into this box.
+    validations:
+      required: false

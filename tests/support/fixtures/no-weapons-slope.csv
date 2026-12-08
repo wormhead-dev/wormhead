@@ -1,0 +1,4 @@
+# Walk right from the first spawn onto the slope and stop on it.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+550,Right,1
+800,Right,0

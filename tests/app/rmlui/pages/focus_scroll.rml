@@ -1,0 +1,40 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A list as tall as a 320 by 200 window that scrolls, in pixels: twenty rows
+of 30 pixels, row-0 to row-19, each a button whose action is its id, with
+a scroll bar 10 pixels wide at the right. The first row names its middle
+click's action too.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#list { display: block; width: 320px; height: 200px; overflow-y: auto; }
+.row { display: block; height: 30px; tab-index: auto; }
+scrollbarvertical { width: 10px; }
+scrollbarvertical sliderbar { min-height: 10px; }
+</style>
+</head>
+<body><div id="list">
+<div class="row" id="row-0" action="row-0" middle-action="list:other"/>
+<div class="row" id="row-1" action="row-1"/>
+<div class="row" id="row-2" action="row-2"/>
+<div class="row" id="row-3" action="row-3"/>
+<div class="row" id="row-4" action="row-4"/>
+<div class="row" id="row-5" action="row-5"/>
+<div class="row" id="row-6" action="row-6"/>
+<div class="row" id="row-7" action="row-7"/>
+<div class="row" id="row-8" action="row-8"/>
+<div class="row" id="row-9" action="row-9"/>
+<div class="row" id="row-10" action="row-10"/>
+<div class="row" id="row-11" action="row-11"/>
+<div class="row" id="row-12" action="row-12"/>
+<div class="row" id="row-13" action="row-13"/>
+<div class="row" id="row-14" action="row-14"/>
+<div class="row" id="row-15" action="row-15"/>
+<div class="row" id="row-16" action="row-16"/>
+<div class="row" id="row-17" action="row-17"/>
+<div class="row" id="row-18" action="row-18"/>
+<div class="row" id="row-19" action="row-19"/>
+</div></body>
+</rml>

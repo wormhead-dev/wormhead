@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# wh-renderer-match-view: what a match looks like, drawn from its state: each
+# kind of object's drawing pushes wh-renderer records into a frame's draw
+# list, in WA.exe's order, with the HUD, the chat panel and the menus drawn
+# over it. It reads the match (wh-sim) and never writes it, and it draws
+# through no backend; no SDL, no platform headers, no global state.
+add_library(wh-renderer-match-view STATIC
+    include/wh/renderer/match_view/camera/camera_view.hh
+    include/wh/renderer/match_view/effects/debris_pool.hh
+    include/wh/renderer/match_view/effects/drifters.hh
+    include/wh/renderer/match_view/effects/effects.hh
+    include/wh/renderer/match_view/effects/score_popup.hh
+    include/wh/renderer/match_view/effects/screen_fade.hh
+    include/wh/renderer/match_view/effects/screen_shake.hh
+    include/wh/renderer/match_view/effects/sprite_pool.hh
+    include/wh/renderer/match_view/effects/thrown_effects.hh
+    include/wh/renderer/match_view/hud/board.hh
+    include/wh/renderer/match_view/hud/board_lines.hh
+    include/wh/renderer/match_view/hud/board_text.hh
+    include/wh/renderer/match_view/hud/chat_band.hh
+    include/wh/renderer/match_view/hud/chat_history.hh
+    include/wh/renderer/match_view/hud/chat_layout.hh
+    include/wh/renderer/match_view/hud/chat_panel.hh
+    include/wh/renderer/match_view/hud/hud_binding.hh
+    include/wh/renderer/match_view/hud/hud_slides.hh
+    include/wh/renderer/match_view/hud/menu_view.hh
+    include/wh/renderer/match_view/hud/pause_menu.hh
+    include/wh/renderer/match_view/hud/phone.hh
+    include/wh/renderer/match_view/hud/players_sidebar.hh
+    include/wh/renderer/match_view/hud/team_panel.hh
+    include/wh/renderer/match_view/hud/turn_timer.hh
+    include/wh/renderer/match_view/hud/weapon_panel.hh
+    include/wh/renderer/match_view/hud/weapon_panel_picture.hh
+    include/wh/renderer/match_view/match_view.hh
+    include/wh/renderer/match_view/objects/object_picture_store.hh
+    include/wh/renderer/match_view/objects/object_view.hh
+    include/wh/renderer/match_view/objects/objects.hh
+    include/wh/renderer/match_view/objects/objects_binding.hh
+    include/wh/renderer/match_view/teams/team_binding.hh
+    include/wh/renderer/match_view/teams/team_draw.hh
+    include/wh/renderer/match_view/teams/teams_seen.hh
+    include/wh/renderer/match_view/text/font_driver.hh
+    include/wh/renderer/match_view/text/match_text_pictures.hh
+    include/wh/renderer/match_view/text/text_image.hh
+    include/wh/renderer/match_view/weapons/projectile_binding.hh
+    include/wh/renderer/match_view/weapons/projectile_draw.hh
+    include/wh/renderer/match_view/weapons/weapon_entities.hh
+    include/wh/renderer/match_view/world/debris_draw.hh
+    include/wh/renderer/match_view/world/drawn_kinds_binding.hh
+    include/wh/renderer/match_view/world/land_art.hh
+    include/wh/renderer/match_view/world/land_follower.hh
+    include/wh/renderer/match_view/world/land_shapes.hh
+    include/wh/renderer/match_view/world/land_view.hh
+    include/wh/renderer/match_view/world/landscape_binding.hh
+    include/wh/renderer/match_view/world/landscape_draw.hh
+    include/wh/renderer/match_view/world/landscape_view.hh
+    include/wh/renderer/match_view/world/wind_bar_draw.hh
+    include/wh/renderer/match_view/worms/crosshair.hh
+    include/wh/renderer/match_view/worms/rope_draw.hh
+    include/wh/renderer/match_view/worms/weapon_icon.hh
+    include/wh/renderer/match_view/worms/worm_binding.hh
+    include/wh/renderer/match_view/worms/worm_draw.hh
+    include/wh/renderer/match_view/worms/worm_tags.hh
+    src/camera/camera_view.cc
+    src/easing/approach.hh
+    src/effects/debris_pool.cc
+    src/effects/drifters.cc
+    src/effects/effects.cc
+    src/effects/score_popup.cc
+    src/effects/screen_fade.cc
+    src/effects/screen_shake.cc
+    src/effects/sprite_pool.cc
+    src/effects/thrown_effects.cc
+    src/hud/board.cc
+    src/hud/board_lines.cc
+    src/hud/board_text.cc
+    src/hud/chat_band.cc
+    src/hud/chat_history.cc
+    src/hud/chat_panel.cc
+    src/hud/hud_binding.cc
+    src/hud/hud_slides.cc
+    src/hud/menu_view.cc
+    src/hud/pause_menu.cc
+    src/hud/phone.cc
+    src/hud/players_sidebar.cc
+    src/hud/team_panel.cc
+    src/hud/turn_timer.cc
+    src/hud/weapon_panel.cc
+    src/hud/weapon_panel_picture.cc
+    src/match_view.cc
+    src/objects/crate.cc
+    src/objects/fire.cc
+    src/objects/gravestone.cc
+    src/objects/mine.cc
+    src/objects/object_view.cc
+    src/objects/objects_binding.cc
+    src/objects/oil_drum.cc
+    src/teams/team_binding.cc
+    src/teams/team_draw.cc
+    src/teams/teams_seen.cc
+    src/text/font_driver.cc
+    src/text/match_text_pictures.cc
+    src/text/text_image.cc
+    src/weapons/projectile_binding.cc
+    src/weapons/projectile_draw.cc
+    src/weapons/weapon_entities.cc
+    src/world/debris_draw.cc
+    src/world/drawn_kinds_binding.cc
+    src/world/land_art.cc
+    src/world/land_follower.cc
+    src/world/land_shapes.cc
+    src/world/land_view.cc
+    src/world/landscape_binding.cc
+    src/world/landscape_draw.cc
+    src/world/landscape_view.cc
+    src/world/wind_bar_draw.cc
+    src/worms/crosshair.cc
+    src/worms/rope_draw.cc
+    src/worms/weapon_icon.cc
+    src/worms/worm_binding.cc
+    src/worms/worm_draw.cc
+    src/worms/worm_tags.cc
+)
+target_include_directories(wh-renderer-match-view PUBLIC include PRIVATE src)
+target_compile_features(wh-renderer-match-view PUBLIC cxx_std_23)
+target_link_libraries(wh-renderer-match-view PUBLIC wh-math wh-ids wh-renderer wh-sim wh-assets)
+wh_warnings(wh-renderer-match-view)
+wh_source_groups(wh-renderer-match-view)

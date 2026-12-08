@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+SetUserId: : 2
+Set-Cookie: snooper=true
+
+<CONNECT 54.220.28.168>
+<MOTD>news</MOTD>

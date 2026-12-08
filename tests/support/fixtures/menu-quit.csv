@@ -1,0 +1,6 @@
+# The first turn starts at frame 500. At 600 the engine's menu quits the
+# game: end state 1, the manager hears the round's end (message ROUND_END_BEGINS), the screen
+# fades and the engine stops.
+550,Left,1
+580,Left,0
+600,menu,quit

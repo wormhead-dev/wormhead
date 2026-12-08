@@ -1,0 +1,12 @@
+# Armageddon: team 1's worm takes the Armageddon and calls it down; 100
+# meteors fall, one every 166 ms, and the turn ends after them.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Run with --ammo 56=-1 (weapon 56, the Armageddon, without limit and without
+# delay for every alliance); the slice otherwise gives no ammunition.
+# F11 cycles the function key's group; with only the Armageddon stocked it is
+# the group's one weapon.
+520,F11,1
+522,F11,0
+# Space fires it; it takes no aim.
+560,Space,1
+562,Space,0

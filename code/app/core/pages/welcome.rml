@@ -1,0 +1,55 @@
+<rml>
+<head>
+<title>Welcome</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The first run's page, before the tabs, from the data model "welcome" (made
+by the app, pages/welcome_page.cc): the folder WA was found in, or the one
+chosen, with what it holds, and the buttons that use it or choose another.
+The app gives the focus to USE THIS FOLDER while the folder is usable, else
+to the button that chooses one. X or F6 chooses another folder too (the
+foot's hint marked `alternate`). Over the buttons the player's name, from
+the data model "settings" as in the General section's field, and beside it
+the WormNET name where WormNET can't take the name as it is. Up from the
+buttons reaches it. While the field has the focus, `typing`, the foot says
+to type, not which keys use or choose a folder.
+-->
+<body template="menu" class="on-welcome">
+<div id="welcome" data-model="welcome">
+<div class="welcome-title">Where is Worms Armageddon?</div>
+<div class="welcome-text">WORMHEAD plays with the files of your own copy of Worms Armageddon 3.8.1. Choose the folder you installed it in, the one that holds WA.exe.</div>
+<div class="window-drop welcome-drop">
+<div class="window-face">
+<div class="window-head"><div class="window-title">{{ card_title }}</div><div class="note caps" data-if="has_folder">{{ source }}</div></div>
+<div class="well folder-well" data-if="has_folder">{{ folder }}</div>
+<div class="checks" data-if="has_folder">
+<div class="check" data-class-missing="!has_program"><div class="tick"/><div class="dash"/><div>WA.exe</div></div>
+<div class="check" data-class-missing="!has_graphics"><div class="tick"/><div class="dash"/><div>The game's graphics</div></div>
+<div class="check" data-class-missing="!has_schemes"><div class="tick"/><div class="dash"/><div>The built-in schemes</div></div>
+<div class="check count"><div>{{ recordings }}</div></div>
+</div>
+<div id="unread-schemes" class="missed-text" data-if="unread_schemes != ''">{{ unread_schemes }}</div>
+<div class="missed-text" data-if="missed != ''">{{ missed }}</div>
+<div class="about-text" data-if="!has_folder">Steam has no copy of the game on this PC. Choose the folder you installed it in.</div>
+</div>
+</div>
+<div class="welcome-name" data-model="settings">
+<div class="welcome-name-text">Your name</div>
+<input id="welcome-name" class="name-field" type="text" data-attr-maxlength="name_length" data-attr-value="player_name" action="settings:name"/>
+<div class="welcome-name-note" data-if="!wormnet_differs">Others see it when you play online.</div>
+<div id="welcome-wormnet-name" class="welcome-name-note" data-if="wormnet_differs">On WormNET: {{ wormnet_name }}</div>
+</div>
+<div class="welcome-buttons">
+<div class="drop big-drop welcome-use" data-if="usable"><div id="use-folder" class="face play-face" action="welcome:use-folder"><div>USE THIS FOLDER</div></div></div>
+<div class="drop big-drop welcome-choose"><div id="choose-folder" class="face choose-face" action="settings:game-folder"><div>{{ choose_label }}</div></div></div>
+</div>
+</div>
+<div class="page-foot" data-model="welcome">
+<div class="help" data-if="!typing">You can change the folder and your name later in Settings.</div>
+<div class="help" data-if="typing">Type your name; it is kept as you type.</div>
+<div id="use-hint" class="hint" data-if="usable &amp;&amp; !typing"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use this folder</div></div>
+<div id="choose-hint" class="hint pressable" alternate="" action="settings:game-folder" sound="click" data-if="!typing"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>{{ choose_hint }}</div></div>
+</div>
+</body>
+</rml>

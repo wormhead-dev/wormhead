@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The tests' way into an App: what it shows, its notice, its match mark, what
+// the Reset all settings button shows and what the game hears, and a match
+// loaded at the tests' pace and what its loading screen showed and drew, none
+// of which main.cc needs.
+#pragma once
+
+#include <overlays/match_mark.hh>
+#include <overlays/toast.hh>
+#include <pages/reset_step.hh>
+#include <running_app.hh>
+#include <screens/loading_screen.hh>
+#include <screens/match_exit.hh>
+#include <screens/menu_screen.hh>
+#include <screens/porthole.hh>
+#include <screens/screen.hh>
+
+#include <wh/app/app.hh>
+#include <wh/game/maps/match_map.hh>
+#include <wh/game/match/game_input.hh>
+#include <wh/game/match/match_loading.hh>
+#include <wh/game/schemes/match_scheme.hh>
+#include <wh/rmlui/ui.hh>
+#include <wh/sdl/files/folder_dialog.hh>
+#include <wh/sdl/gpu/frame.hh>
+#include <wh/sdl/gpu/gpu.hh>
+#include <wh/sdl/gpu/gpu_objects.hh>
+#include <wh/sound/match_sound.hh>
+
+#include <support/gpu_support.hh>
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+struct wh::app::test::AppAccess {
+    // The size draw_world draws the world at, and the bytes of a pixel.
+    static constexpr std::int32_t WORLD_WIDTH = 640;
+    static constexpr std::int32_t WORLD_HEIGHT = 480;
+    static constexpr std::int32_t WORLD_CHANNELS = 4;
+
+    [[nodiscard]] static const Screen& screen(const App& app) { return app.running_->screen(); }
+
+    [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
+
+    [[nodiscard]] static const MatchMark& match_mark(const App& app) { return app.running_->match_mark_; }
+
+    [[nodiscard]] static ResetStep reset_step(const App& app) { return app.running_->reset_step(); }
+
+    [[nodiscard]] static const rmlui::UI& ui(const App& app) { return app.running_->ui_; }
+
+    [[nodiscard]] static const game::GameInput& game_input(const App& app) { return app.running_->game_input(); }
+
+    // Whether the app holds the game folder's teams as it read them, which
+    // it reads again when it doesn't.
+    [[nodiscard]] static bool holds_team_store(const App& app) { return app.running_->team_store_.has_value(); }
+
+    // Match setup's map and scheme, as its Map library and scheme stepper
+    // would choose them, without opening their pages: the quicker way to a
+    // match the offline cases play. Match setup isn't drawn again, so its
+    // rows show the map and scheme from before until something redraws it.
+    static void choose_map_and_scheme(App& app, game::MatchMapSource&& map, game::MatchScheme&& scheme) {
+        auto& menu = std::get<MenuScreen>(app.running_->screen_);
+        menu.choices_.map = std::move(map);
+        menu.choices_.scheme = std::move(scheme);
+    }
+
+    // Whether the app's sound plays a sample of the Team editor's, which
+    // stops as the editor closes.
+    [[nodiscard]] static bool sample_playing(const App& app) { return app.running_->sound_.sample_playing(); }
+
+    // `set_up` loads on the loading screen from the menu shown, for
+    // `loading_for`, as START and PLAY REPLAY load theirs.
+    static void load_match(App& app, game::MatchLoading::SetUp&& set_up, const LoadingFor& loading_for) {
+        app.running_->load_match(std::move(set_up), loading_for);
+    }
+
+    // The match loading on the loading screen loaded, and on its screen, or
+    // the menu back when it doesn't load: at once, as a frame would once
+    // its loading is done and the screen has shown it at its pace.
+    static void finish_loading(App& app) {
+        app.running_->follow_loading(true);
+        app.running_->follow_screen();
+    }
+
+    // The match sound the app mixes, if any.
+    [[nodiscard]] static const sound::MatchSound* heard_match(const App& app) {
+        return app.running_->sound_.match_.get();
+    }
+
+    // The icon's phase the loading screen shows last, and whether its last
+    // frame was the loading screen's rather than the menu's.
+    [[nodiscard]] static std::optional<std::int32_t> loading_phase(const LoadingScreen& loading) {
+        return loading.phase_;
+    }
+
+    [[nodiscard]] static bool loading_screen_drawn(const LoadingScreen& loading) { return loading.screen_drawn_; }
+
+    // Whether the menu's music plays, as it does while the menu shows.
+    [[nodiscard]] static bool menu_music_on(const App& app) { return app.running_->sound_.menu_shown_; }
+
+    // Whether the lens of the modern ways into a match and out of it is
+    // made.
+    [[nodiscard]] static bool lens_made(const App& app) {
+        return app.running_->lens_.has_value() && app.running_->lens_->has_value();
+    }
+
+    // The ways into a match and out of it in the modern way, while they
+    // show.
+    [[nodiscard]] static const std::optional<Porthole>& entrance(const App& app) { return app.running_->entrance_; }
+
+    [[nodiscard]] static const std::optional<MatchExit>& exit(const App& app) { return app.running_->exit_; }
+
+    // Whether the loading behind the loading screen has ended, shown to its
+    // end or not.
+    [[nodiscard]] static bool loading_ended(const LoadingScreen& loading) { return loading.loading_.done(); }
+
+    // The screen's world drawn on a texture of its own, as on a window that
+    // shows: the tests' hidden windows may give none to draw on.
+    [[nodiscard]] static std::expected<void, std::string> draw_world(App& app) {
+        const sdl::GPUTexture texture = world_texture(app);
+        return draw_world_on(app, texture);
+    }
+
+    // The same, read back: four bytes a pixel in the swapchain's format, a
+    // row after another.
+    [[nodiscard]] static std::expected<std::vector<std::uint8_t>, std::string> drawn_world(App& app) {
+        const sdl::GPUTexture texture = world_texture(app);
+        if (auto drawn = draw_world_on(app, texture); !drawn) {
+            return std::unexpected(std::move(drawn.error()));
+        }
+
+        return gpu::testing::read_back(app.running_->device_, texture.get(), WORLD_WIDTH, WORLD_HEIGHT, WORLD_CHANNELS);
+    }
+
+    // The picture of the match left that the menu closes in over, and of
+    // the menu that opens over a match come in, read back: four bytes a
+    // pixel in the swapchain's format.
+    [[nodiscard]] static std::vector<std::uint8_t> exit_picture(const App& app) {
+        return read_back(app, app.running_->exit_.value().match_picture());
+    }
+
+    [[nodiscard]] static std::vector<std::uint8_t> entrance_picture(const App& app) {
+        return read_back(app, app.running_->entrance_.value().picture());
+    }
+
+    [[nodiscard]] static bool wakes_minimized(const App& app) { return app.running_->wakes_minimized(); }
+
+    // `folder` chosen in the folder dialog, which the tests can't open.
+    static void choose_folder(App& app, const std::filesystem::path& folder) {
+        app.running_->handle(sdl::FolderChosen{.folder = folder});
+    }
+
+private:
+    // A texture for draw_world, in the swapchain's format.
+    [[nodiscard]] static sdl::GPUTexture world_texture(const App& app) {
+        const RunningApp& running = *app.running_;
+        return gpu::testing::target_texture(running.device_, sdl::swapchain_format(running.swapchain_), WORLD_WIDTH,
+                                            WORLD_HEIGHT);
+    }
+
+    // A picture on the app's device, read back: four bytes a pixel.
+    [[nodiscard]] static std::vector<std::uint8_t> read_back(const App& app, const sdl::SwapchainTexture& picture) {
+        return gpu::testing::read_back(app.running_->device_, picture.texture, static_cast<std::int32_t>(picture.width),
+                                       static_cast<std::int32_t>(picture.height), WORLD_CHANNELS);
+    }
+
+    // The screen's world drawn on `texture`.
+    [[nodiscard]] static std::expected<void, std::string> draw_world_on(App& app, const sdl::GPUTexture& texture) {
+        RunningApp& running = *app.running_;
+        auto commands = sdl::CommandBuffer::acquire(running.device_);
+        if (!commands) {
+            return std::unexpected(commands.error());
+        }
+
+        const sdl::SwapchainTexture screen{.texture = texture.get(),
+                                           .width = static_cast<std::uint32_t>(WORLD_WIDTH),
+                                           .height = static_cast<std::uint32_t>(WORLD_HEIGHT)};
+        const auto draw = [&running, &commands, &screen](auto& shown) {
+            return shown.draw(running.device_, *commands, screen);
+        };
+        if (auto drawn = std::visit(draw, running.screen_); !drawn) {
+            return drawn;
+        }
+
+        return commands->submit();
+    }
+};

@@ -1,0 +1,19 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Two buttons side by side at the top left, the first with a mark inside it and
+the focus as the page opens, and a button with no action under them, in
+pixels, in a 320 by 200 window.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#first, #second, #plain { position: absolute; top: 0; width: 100px; height: 40px; tab-index: auto; }
+#first { left: 0; }
+#second { left: 120px; }
+#plain { left: 0; top: 100px; }
+#mark { width: 20px; height: 20px; }
+</style>
+</head>
+<body><div id="first" action="first" autofocus=""><div id="mark"/></div><div id="second" action="second"/><div id="plain"/></body>
+</rml>

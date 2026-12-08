@@ -1,0 +1,79 @@
+<rml>
+<head>
+<title>Settings: general</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+WA's folder, the player's name and Reset all settings, from the data model
+"settings" (made by the app, pages/settings_page.cc): the folder's button
+opens the folder dialog, and the name's field says each change as it is
+typed. Reset all settings asks to be pressed again (`reset_step`), and the
+app takes that back once another control is lit. The card on the right, and
+the help under the page, tell about the lit control, which sets `about` as
+it takes the focus. The page opens with the focus on the
+folder's button.
+-->
+<body template="menu" class="on-settings section-general" open-focus="change-folder">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Settings</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="settings">
+<div class="window-face">
+<div class="window-head"><div class="window-title">General</div><div class="note">3 settings</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Game folder</div>
+<div id="game-folder-path" class="note folder" data-if="has_game_folder">{{ game_folder }}</div>
+<div class="note" data-if="!has_game_folder">None yet</div>
+<div class="warning" data-if="game_missing">Worms Armageddon's files aren't in it</div>
+<div id="unread-schemes" class="warning" data-if="!game_missing &amp;&amp; unread_schemes != ''">{{ unread_schemes }}</div>
+</div>
+<div class="small-drop"><div id="change-folder" class="face small-face" action="settings:game-folder" focus-shows="settings.about=game-folder">CHANGE</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Name</div>
+<div id="wormnet-name" class="note" data-if="wormnet_differs">On WormNET: {{ wormnet_name }}</div>
+</div>
+<input id="player-name" class="name-field setting-field" type="text" data-attr-maxlength="name_length" data-attr-value="player_name" action="settings:name" focus-shows="settings.about=player-name"/>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Reset all settings</div>
+<div id="reset-asked" class="warning" data-if="reset_step == 'asked'">Press again to reset them all</div>
+<div id="reset-done" class="note" data-if="reset_step == 'done'">Back as they were on the first run</div>
+</div>
+<div class="small-drop"><div id="reset-settings" class="face small-face" action="settings:reset" focus-shows="settings.about=reset">{{ reset_step == 'asked' ? 'SURE?' : 'RESET' }}</div></div>
+</div>
+</div>
+<div class="note window-foot">Settings are kept for the next run.</div>
+</div>
+</div>
+<div class="about-card" data-model="settings">
+<div class="eyebrow">GENERAL</div>
+<div data-if="about == 'game-folder'">
+<div class="about-title">Game folder</div>
+<div class="about-text">WORMHEAD plays with Worms Armageddon's own files: its pictures, its sounds and its maps. Change picks the folder WA is in.</div>
+</div>
+<div data-if="about == 'player-name'">
+<div class="about-title">Name</div>
+<div class="about-text">The name other players see. WormNET takes only the letters A to Z, digits and a few signs, so there it can be shorter, as the line under it says. Left empty, you are Worm.</div>
+</div>
+<div data-if="about == 'reset'">
+<div class="about-title">Reset all settings</div>
+<div class="about-text">Puts the display, the sound, how a match looks and the controls back as they were on the first run. The game folder, your name and the window's size and screen stay.</div>
+</div>
+</div>
+<div class="page-foot" data-model="settings">
+<div class="help" data-if="about == 'game-folder'">Change opens the folder dialog.</div>
+<div class="help" data-if="about == 'player-name'">Type your name; it is kept as you type.</div>
+<div class="help" data-if="about == 'reset'">Press twice: once to ask, once to reset.</div>
+<div class="hint" data-if="about == 'game-folder'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
+<div class="hint" data-if="about == 'reset'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Reset</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

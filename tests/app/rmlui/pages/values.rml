@@ -1,0 +1,25 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Buttons the data model "values" shows, in pixels, in a 320 by 200 window.
+Along the top: one while `shown` is true, one whose action is `named`, and one
+that `gone` hides by a class. Under them, one as wide as the text `label`.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#shown, #named, #classed { position: absolute; top: 0; width: 90px; height: 40px; }
+#shown { left: 0; }
+#named { left: 110px; }
+#classed { left: 220px; }
+#label { position: absolute; top: 100px; left: 0; height: 40px; }
+.gone { display: none; }
+</style>
+</head>
+<body><div data-model="values">
+<div id="shown" action="shown" data-if="shown"/>
+<div id="named" data-attr-action="named"/>
+<div id="classed" action="classed" data-class-gone="gone"/>
+<div id="label" action="label">{{ label }}</div>
+</div></body>
+</rml>

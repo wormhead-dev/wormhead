@@ -1,0 +1,91 @@
+<rml>
+<head>
+<title>Your teams</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The teams saved in the game folder's User\Teams\WG.WGT, to edit, from the
+data model "saved" Add a team reads too (made by the app,
+pages/add_team_page.cc): a row each, in the file's order, but none for a
+computer team, which WORMHEAD doesn't play, with its special weapon
+(`weapon`), which Enter or a click opens in the Team editor, as do Y or F5
+and a click on the foot hint (marked `extra`), as on Add a team, unless the
+file holds more than the game keeps (`can_edit`), where a note says so and
+a press is refused. Each row shows the team's points, as WA's team lists do
+(`points_text`). The lit row's `focus-shows` names its key in `lit`, and the
+card beside the list tells about that team, with the figures WA's team
+info shows, in its order (`won`, `drawn`, `lost`, `kills`, `team_kills`),
+and its points as the team info shows them (`info_points`).
+Above the teams, unless the file holds more than the game keeps, Create a
+new team opens the Team editor on a new team (`new_row`), or asks for
+nothing once the file holds the 32 teams the game keeps (`store_full`).
+The app lights the first team's row as the list comes.
+-->
+<body template="menu" class="on-game">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Your teams</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="saved">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Saved in the game folder</div></div>
+<div class="saved-heads" data-if="!none"><div class="saved-head-team">TEAM</div><div>POINTS</div></div>
+<div class="well saved-list">
+<div class="note replay-note" data-if="problem != ''">{{ problem }}</div>
+<div class="note replay-note" data-if="none &amp;&amp; problem == ''">No saved teams to play in the game folder yet.</div>
+<div class="note replay-note" data-if="!none &amp;&amp; !can_edit">This team file holds more than Worms Armageddon keeps, so its teams can't be edited here. Save a team in the game once, and they can be.</div>
+<div id="new-team" class="face saved-row new-row" data-if="new_row" data-class-refused="store_full" data-attr-action="store_full ? '' : 'editor:open'" data-attr-sound="store_full ? 'refused' : 'click'" focus-shows="saved.lit=new">
+<div class="new-mark">+</div><div class="team-text"><div class="team-name">Create a new team</div><div class="team-line" data-if="store_full">The file holds the 32 teams the game keeps</div></div>
+</div>
+<div class="face saved-row" data-for="row : rows" data-attr-id="row.id" data-class-first="it_index == 0 &amp;&amp; !new_row" data-attr-action="can_edit ? 'editor:open' : ''" data-attr-sound="can_edit ? 'click' : 'refused'" data-attr-focus-shows="'saved.lit=' + row.key">
+<div class="team-text"><div class="team-name">{{ row.name }}</div><div class="team-line">{{ row.weapon }}</div></div>
+<div class="saved-points">{{ row.points_text }}</div>
+</div>
+</div>
+</div>
+</div>
+<div id="teams-card" class="about-card teams-card" data-model="saved">
+<div data-if="lit == ''">
+<div class="eyebrow">TEAM</div>
+<div class="about-title">Choose a team</div>
+<div class="about-text">Its worms and its special weapon show here.</div>
+</div>
+<div data-if="lit == 'new'">
+<div class="eyebrow">NEW TEAM</div>
+<div class="about-title">Create a new team</div>
+<div class="about-text" data-if="!store_full">Name it and its eight worms and pick its special weapon and grave in the Team editor. Once saved, it is in the game folder's team file, for Worms Armageddon too.</div>
+<div class="about-text" data-if="store_full">The game keeps 32 teams at most. Delete one in the Team editor to make room.</div>
+</div>
+<div data-for="row : rows">
+<div data-if="row.key == lit">
+<div class="about-title">{{ row.name }}</div>
+<div class="worm-names">
+<div class="worm-name">{{ row.worm_1 }}</div><div class="worm-name">{{ row.worm_5 }}</div>
+<div class="worm-name">{{ row.worm_2 }}</div><div class="worm-name">{{ row.worm_6 }}</div>
+<div class="worm-name">{{ row.worm_3 }}</div><div class="worm-name">{{ row.worm_7 }}</div>
+<div class="worm-name">{{ row.worm_4 }}</div><div class="worm-name">{{ row.worm_8 }}</div>
+</div>
+<div class="about-line"><div>Special weapon</div><div class="about-value">{{ row.weapon }}</div></div>
+<div class="eyebrow figures-head">MATCHES PLAYED</div>
+<div class="team-figures">
+<div class="team-figure"><div class="figure-value">{{ row.won }}</div><div class="figure-name">Won</div></div>
+<div class="team-figure"><div class="figure-value">{{ row.drawn }}</div><div class="figure-name">Drawn</div></div>
+<div class="team-figure"><div class="figure-value">{{ row.lost }}</div><div class="figure-name">Lost</div></div>
+<div class="team-figure"><div class="figure-value">{{ row.kills }}</div><div class="figure-name">Kills</div></div>
+<div class="team-figure"><div class="figure-value">{{ row.team_kills }}</div><div class="figure-name">Team kills</div></div>
+</div>
+<div class="points-line"><div class="points-name">Points</div><div class="points-value">{{ row.info_points }}</div></div>
+<div class="about-text card-foot">Added up at the end of every match, offline or online. Kills are enemy worms; team kills are worms of the team's own side.</div>
+<div class="about-text card-foot">Its names, its special weapon and its grave change in the Team editor.</div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="saved">
+<div class="help">Up and down pick a team. The card on the right follows.</div>
+<div class="hint" data-if="lit == 'new' &amp;&amp; !store_full"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Create team</div></div>
+<div class="hint pressable" extra="" action="editor:open" sound="click" data-if="!none &amp;&amp; can_edit &amp;&amp; lit != 'new'"><div class="glyph round pad-only">A</div><div class="glyph round pad-only">Y</div><div class="glyph key-only">Enter</div><div class="glyph key-only">F5</div><div>Edit team</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

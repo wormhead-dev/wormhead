@@ -1,0 +1,26 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A stepper at the top left, in pixels, with the focus as the page opens: Left
+asks for "less", and Right for nothing, as at the end of its values. Its
+arrows at its two ends do the same by the mouse, the right one refused. A
+button right of it, which Right would reach from any other control.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#stepper { position: absolute; left: 0; top: 0; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+.arrow { position: absolute; top: 0; width: 20px; height: 40px; }
+#less { left: 0; }
+#more { right: 0; }
+#beside { position: absolute; left: 120px; top: 0; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+</style>
+</head>
+<body>
+<div id="stepper" step-left="less" step-right="" action="stepper" autofocus="">
+<div id="less" class="arrow" action="less"/>
+<div id="more" class="arrow" action="" sound="refused"/>
+</div>
+<div id="beside" action="beside"/>
+</body>
+</rml>

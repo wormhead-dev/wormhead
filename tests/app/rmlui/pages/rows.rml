@@ -1,0 +1,18 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+The rows of the list `rows` in the data model "listed", one under another
+from the top, 30 pixels each, in pixels, in a 320 by 200 window. Each is a
+button that takes the focus, with its action and its text from the row, and
+only there while the row's `shown` is true.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+.row { display: block; width: 320px; height: 30px; tab-index: auto; }
+</style>
+</head>
+<body><div data-model="listed">
+<div class="row" data-for="row : rows" data-if="row.shown" data-attr-action="row.action">{{ row.title }}</div>
+</div></body>
+</rml>

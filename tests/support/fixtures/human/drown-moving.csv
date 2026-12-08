@@ -1,0 +1,12 @@
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Found by scripts/fuzz_parity.py (seed 4, health 10), shrunk to six
+# transitions. Left is held from frame 1106 and never released, so both first
+# worms walk off into the water; the second falls in at tick 1704 while moving
+# left, which exercises the buoyancy damping of a negative speed (a signed
+# multiply).
+841,Backspace,0
+1106,Left,1
+1615,Up,1
+1617,Return,1
+1617,Up,1
+1619,Up,1

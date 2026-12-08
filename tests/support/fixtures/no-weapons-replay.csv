@@ -1,0 +1,21 @@
+# Instant replay (R) after a damaging turn: no-weapons-death.csv plus R.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Walk and jump from the first spawn into the fixture's water gap; the worm
+# drowns (100 damage, state DROWNING) by frame 1500.
+550,Right,1
+650,Return,1
+660,Return,0
+# R while team 1 still owns input (action 47, the team's poll): the request is
+# kept. The turn's end arms the replay once physics settles, because the turn
+# dealt damage.
+1455,R,1
+1461,R,0
+1600,Right,0
+# Movement during death resolution must have no owner.
+1650,Left,1
+1660,Left,0
+# The second team receives normal queued movement after the death handoff.
+# Input is applied only at event-4 frames, so during the replay (no event 4)
+# these wait; engine frames rewind to the turn start while it plays.
+1850,Left,1
+1900,Left,0

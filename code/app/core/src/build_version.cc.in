@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Written on every build by cmake/WriteVersion.cmake from
+// code/app/core/src/build_version.cc.in: edit that one.
+#include <wh/app/version.hh>
+
+namespace wh::app {
+
+Version build_version() { return {.number = "@VERSION@", .commit = "@commit@"}; }
+
+}  // namespace wh::app

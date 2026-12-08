@@ -1,0 +1,273 @@
+<rml>
+<head>
+<title>Scheme</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+Every rule of Match setup's scheme, a group at a time, from the data model
+"rules" (made by the app, pages/scheme_rules_page.cc). The title line's
+sections are the scheme's tabs: the groups (Game, Time, Crates, Objects,
+Sudden death and General), then Weapons, the scheme's weapons
+(pages/scheme-weapons.rml), which Q and E and the triggers go through, going
+round, as does a click on one; `group` names the group shown. Each rule is a
+stepper that Left and Right step, going round at the ends, as does a press
+of either arrow; a press of the stepper steps it up. A rule shows while
+`<rule>_shown` says its control shows for the scheme: the chance with its
+switch set, the count with a kind of objects, dud mines and the fuse with
+mines, and the water rise with sudden death. The card on the right tells
+about the lit rule, which sets `about` as it takes the focus, from `cards`,
+and where the window is too narrow for the card, the footer does. From
+Match setup the page opens on the Game group's first rule; from the
+weapons, on the group chosen.
+-->
+<body template="menu" class="on-game scheme-rules" open-focus="rule-worm-energy">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Scheme</div>
+</div>
+</div>
+<div class="window-drop beside-card rules-drop" data-model="rules">
+<div class="window-face">
+<div class="window-head"><div class="window-title">{{ scheme_name }}</div></div>
+<div class="well">
+<div class="setting" data-if="group == 'game' &amp;&amp; worm_energy_shown" focus-lights="">
+<div class="setting-text">Worm energy</div>
+<div id="rule-worm-energy" class="face stepper" focus-shows="rules.about=worm-energy" action="rule:worm-energy:up" step-left="rule:worm-energy:down" step-right="rule:worm-energy:up">
+<div class="step-arrow" action="rule:worm-energy:down">‹</div>
+<div class="step-value">{{ worm_energy }}</div>
+<div class="step-arrow" action="rule:worm-energy:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; wins_shown" focus-lights="">
+<div class="setting-text">Wins needed</div>
+<div id="rule-wins" class="face stepper" focus-shows="rules.about=wins" action="rule:wins:up" step-left="rule:wins:down" step-right="rule:wins:up">
+<div class="step-arrow" action="rule:wins:down">‹</div>
+<div class="step-value">{{ wins }}</div>
+<div class="step-arrow" action="rule:wins:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; worm_select_shown" focus-lights="">
+<div class="setting-text">Worm select</div>
+<div id="rule-worm-select" class="face stepper" focus-shows="rules.about=worm-select" action="rule:worm-select:up" step-left="rule:worm-select:down" step-right="rule:worm-select:up">
+<div class="step-arrow" action="rule:worm-select:down">‹</div>
+<div class="step-value">{{ worm_select }}</div>
+<div class="step-arrow" action="rule:worm-select:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; placing_worms_shown" focus-lights="">
+<div class="setting-text">Placing worms</div>
+<div id="rule-placing-worms" class="face stepper" focus-shows="rules.about=placing-worms" action="rule:placing-worms:up" step-left="rule:placing-worms:down" step-right="rule:placing-worms:up">
+<div class="step-arrow" action="rule:placing-worms:down">‹</div>
+<div class="step-value">{{ placing_worms }}</div>
+<div class="step-arrow" action="rule:placing-worms:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; artillery_mode_shown" focus-lights="">
+<div class="setting-text">Artillery mode</div>
+<div id="rule-artillery-mode" class="face stepper" focus-shows="rules.about=artillery-mode" action="rule:artillery-mode:up" step-left="rule:artillery-mode:down" step-right="rule:artillery-mode:up">
+<div class="step-arrow" action="rule:artillery-mode:down">‹</div>
+<div class="step-value">{{ artillery_mode }}</div>
+<div class="step-arrow" action="rule:artillery-mode:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; stockpiling_shown" focus-lights="">
+<div class="setting-text">Stockpiling</div>
+<div id="rule-stockpiling" class="face stepper" focus-shows="rules.about=stockpiling" action="rule:stockpiling:up" step-left="rule:stockpiling:down" step-right="rule:stockpiling:up">
+<div class="step-arrow" action="rule:stockpiling:down">‹</div>
+<div class="step-value">{{ stockpiling }}</div>
+<div class="step-arrow" action="rule:stockpiling:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; donor_cards_shown" focus-lights="">
+<div class="setting-text">Donor cards</div>
+<div id="rule-donor-cards" class="face stepper" focus-shows="rules.about=donor-cards" action="rule:donor-cards:up" step-left="rule:donor-cards:down" step-right="rule:donor-cards:up">
+<div class="step-arrow" action="rule:donor-cards:down">‹</div>
+<div class="step-value">{{ donor_cards }}</div>
+<div class="step-arrow" action="rule:donor-cards:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'game' &amp;&amp; fall_damage_shown" focus-lights="">
+<div class="setting-text">Fall damage</div>
+<div id="rule-fall-damage" class="face stepper" focus-shows="rules.about=fall-damage" action="rule:fall-damage:up" step-left="rule:fall-damage:down" step-right="rule:fall-damage:up">
+<div class="step-arrow" action="rule:fall-damage:down">‹</div>
+<div class="step-value">{{ fall_damage }}</div>
+<div class="step-arrow" action="rule:fall-damage:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; round_time_shown" focus-lights="">
+<div class="setting-text">Round time</div>
+<div id="rule-round-time" class="face stepper" focus-shows="rules.about=round-time" action="rule:round-time:up" step-left="rule:round-time:down" step-right="rule:round-time:up">
+<div class="step-arrow" action="rule:round-time:down">‹</div>
+<div class="step-value">{{ round_time }}</div>
+<div class="step-arrow" action="rule:round-time:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; turn_time_shown" focus-lights="">
+<div class="setting-text">Turn time</div>
+<div id="rule-turn-time" class="face stepper" focus-shows="rules.about=turn-time" action="rule:turn-time:up" step-left="rule:turn-time:down" step-right="rule:turn-time:up">
+<div class="step-arrow" action="rule:turn-time:down">‹</div>
+<div class="step-value">{{ turn_time }}</div>
+<div class="step-arrow" action="rule:turn-time:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; retreat_time_shown" focus-lights="">
+<div class="setting-text">Retreat time</div>
+<div id="rule-retreat-time" class="face stepper" focus-shows="rules.about=retreat-time" action="rule:retreat-time:up" step-left="rule:retreat-time:down" step-right="rule:retreat-time:up">
+<div class="step-arrow" action="rule:retreat-time:down">‹</div>
+<div class="step-value">{{ retreat_time }}</div>
+<div class="step-arrow" action="rule:retreat-time:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; rope_retreat_time_shown" focus-lights="">
+<div class="setting-text">Rope retreat time</div>
+<div id="rule-rope-retreat-time" class="face stepper" focus-shows="rules.about=rope-retreat-time" action="rule:rope-retreat-time:up" step-left="rule:rope-retreat-time:down" step-right="rule:rope-retreat-time:up">
+<div class="step-arrow" action="rule:rope-retreat-time:down">‹</div>
+<div class="step-value">{{ rope_retreat_time }}</div>
+<div class="step-arrow" action="rule:rope-retreat-time:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; hot_seat_delay_shown" focus-lights="">
+<div class="setting-text">Hot seat delay</div>
+<div id="rule-hot-seat-delay" class="face stepper" focus-shows="rules.about=hot-seat-delay" action="rule:hot-seat-delay:up" step-left="rule:hot-seat-delay:down" step-right="rule:hot-seat-delay:up">
+<div class="step-arrow" action="rule:hot-seat-delay:down">‹</div>
+<div class="step-value">{{ hot_seat_delay }}</div>
+<div class="step-arrow" action="rule:hot-seat-delay:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'time' &amp;&amp; show_round_time_shown" focus-lights="">
+<div class="setting-text">Show round time</div>
+<div id="rule-show-round-time" class="face stepper" focus-shows="rules.about=show-round-time" action="rule:show-round-time:up" step-left="rule:show-round-time:down" step-right="rule:show-round-time:up">
+<div class="step-arrow" action="rule:show-round-time:down">‹</div>
+<div class="step-value">{{ show_round_time }}</div>
+<div class="step-arrow" action="rule:show-round-time:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; weapon_crates_shown" focus-lights="">
+<div class="setting-text">Weapon crates</div>
+<div id="rule-weapon-crates" class="face stepper" focus-shows="rules.about=weapon-crates" action="rule:weapon-crates:up" step-left="rule:weapon-crates:down" step-right="rule:weapon-crates:up">
+<div class="step-arrow" action="rule:weapon-crates:down">‹</div>
+<div class="step-value">{{ weapon_crates }}</div>
+<div class="step-arrow" action="rule:weapon-crates:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; health_crates_shown" focus-lights="">
+<div class="setting-text">Health crates</div>
+<div id="rule-health-crates" class="face stepper" focus-shows="rules.about=health-crates" action="rule:health-crates:up" step-left="rule:health-crates:down" step-right="rule:health-crates:up">
+<div class="step-arrow" action="rule:health-crates:down">‹</div>
+<div class="step-value">{{ health_crates }}</div>
+<div class="step-arrow" action="rule:health-crates:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; utility_crates_shown" focus-lights="">
+<div class="setting-text">Utility crates</div>
+<div id="rule-utility-crates" class="face stepper" focus-shows="rules.about=utility-crates" action="rule:utility-crates:up" step-left="rule:utility-crates:down" step-right="rule:utility-crates:up">
+<div class="step-arrow" action="rule:utility-crates:down">‹</div>
+<div class="step-value">{{ utility_crates }}</div>
+<div class="step-arrow" action="rule:utility-crates:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; health_crate_energy_shown" focus-lights="">
+<div class="setting-text">Health crate energy</div>
+<div id="rule-health-crate-energy" class="face stepper" focus-shows="rules.about=health-crate-energy" action="rule:health-crate-energy:up" step-left="rule:health-crate-energy:down" step-right="rule:health-crate-energy:up">
+<div class="step-arrow" action="rule:health-crate-energy:down">‹</div>
+<div class="step-value">{{ health_crate_energy }}</div>
+<div class="step-arrow" action="rule:health-crate-energy:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; set_no_crate_chance_shown" focus-lights="">
+<div class="setting-text">No-crate chance</div>
+<div id="rule-set-no-crate-chance" class="face stepper" focus-shows="rules.about=set-no-crate-chance" action="rule:set-no-crate-chance:up" step-left="rule:set-no-crate-chance:down" step-right="rule:set-no-crate-chance:up">
+<div class="step-arrow" action="rule:set-no-crate-chance:down">‹</div>
+<div class="step-value">{{ set_no_crate_chance }}</div>
+<div class="step-arrow" action="rule:set-no-crate-chance:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'crates' &amp;&amp; no_crate_chance_shown" focus-lights="">
+<div class="setting-text">Chance</div>
+<div id="rule-no-crate-chance" class="face stepper" focus-shows="rules.about=no-crate-chance" action="rule:no-crate-chance:up" step-left="rule:no-crate-chance:down" step-right="rule:no-crate-chance:up">
+<div class="step-arrow" action="rule:no-crate-chance:down">‹</div>
+<div class="step-value">{{ no_crate_chance }}</div>
+<div class="step-arrow" action="rule:no-crate-chance:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'objects' &amp;&amp; objects_shown" focus-lights="">
+<div class="setting-text">Objects</div>
+<div id="rule-objects" class="face stepper" focus-shows="rules.about=objects" action="rule:objects:up" step-left="rule:objects:down" step-right="rule:objects:up">
+<div class="step-arrow" action="rule:objects:down">‹</div>
+<div class="step-value">{{ objects }}</div>
+<div class="step-arrow" action="rule:objects:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'objects' &amp;&amp; object_count_shown" focus-lights="">
+<div class="setting-text">How many</div>
+<div id="rule-object-count" class="face stepper" focus-shows="rules.about=object-count" action="rule:object-count:up" step-left="rule:object-count:down" step-right="rule:object-count:up">
+<div class="step-arrow" action="rule:object-count:down">‹</div>
+<div class="step-value">{{ object_count }}</div>
+<div class="step-arrow" action="rule:object-count:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'objects' &amp;&amp; dud_mines_shown" focus-lights="">
+<div class="setting-text">Dud mines</div>
+<div id="rule-dud-mines" class="face stepper" focus-shows="rules.about=dud-mines" action="rule:dud-mines:up" step-left="rule:dud-mines:down" step-right="rule:dud-mines:up">
+<div class="step-arrow" action="rule:dud-mines:down">‹</div>
+<div class="step-value">{{ dud_mines }}</div>
+<div class="step-arrow" action="rule:dud-mines:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'objects' &amp;&amp; mine_fuse_shown" focus-lights="">
+<div class="setting-text">Mine fuse</div>
+<div id="rule-mine-fuse" class="face stepper" focus-shows="rules.about=mine-fuse" action="rule:mine-fuse:up" step-left="rule:mine-fuse:down" step-right="rule:mine-fuse:up">
+<div class="step-arrow" action="rule:mine-fuse:down">‹</div>
+<div class="step-value">{{ mine_fuse }}</div>
+<div class="step-arrow" action="rule:mine-fuse:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'sudden-death' &amp;&amp; sudden_death_shown" focus-lights="">
+<div class="setting-text">Sudden death</div>
+<div id="rule-sudden-death" class="face stepper" focus-shows="rules.about=sudden-death" action="rule:sudden-death:up" step-left="rule:sudden-death:down" step-right="rule:sudden-death:up">
+<div class="step-arrow" action="rule:sudden-death:down">‹</div>
+<div class="step-value">{{ sudden_death }}</div>
+<div class="step-arrow" action="rule:sudden-death:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'sudden-death' &amp;&amp; water_rise_shown" focus-lights="">
+<div class="setting-text">Water rise</div>
+<div id="rule-water-rise" class="face stepper" focus-shows="rules.about=water-rise" action="rule:water-rise:up" step-left="rule:water-rise:down" step-right="rule:water-rise:up">
+<div class="step-arrow" action="rule:water-rise:down">‹</div>
+<div class="step-value">{{ water_rise }}</div>
+<div class="step-arrow" action="rule:water-rise:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'general' &amp;&amp; automatic_replays_shown" focus-lights="">
+<div class="setting-text">Automatic replays</div>
+<div id="rule-automatic-replays" class="face stepper" focus-shows="rules.about=automatic-replays" action="rule:automatic-replays:up" step-left="rule:automatic-replays:down" step-right="rule:automatic-replays:up">
+<div class="step-arrow" action="rule:automatic-replays:down">‹</div>
+<div class="step-value">{{ automatic_replays }}</div>
+<div class="step-arrow" action="rule:automatic-replays:up">›</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="about-card" data-model="rules">
+<div data-if="about == ''">
+<div class="about-title">Choose a rule</div>
+<div class="about-text">What it does shows here.</div>
+</div>
+<div data-for="card : cards" data-if="card.key == about">
+<div class="eyebrow">{{ card.group }}</div>
+<div class="about-title">{{ card.title }}</div>
+<div class="about-text">{{ card.help }}</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ card.value }}</div></div>
+</div>
+</div>
+<div class="page-foot" data-model="rules">
+<div class="help card-help">Left and right change the value. Changes apply to this match at once.</div>
+<div class="help rule-help" data-for="card : cards" data-if="card.key == about">{{ card.help }}</div>
+<div class="help rule-help" data-if="about == ''">Left and right change the lit rule.</div>
+<div class="hint step-hint"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Match setup</div></div>
+</div>
+</body>
+</rml>

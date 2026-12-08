@@ -1,0 +1,16 @@
+# Bazooka turned: team 1's worm takes the bazooka, turns to face left with
+# a short press, aims below level and fires a short charged shot.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Run with --ammo 1=-1 (weapon 1, the bazooka, without limit for every
+# alliance), from the bazooka case's start (the same seed and setup).
+520,F1,1
+522,F1,0
+# Turn left.
+540,Left,1
+546,Left,0
+# Aim below level.
+560,Down,1
+575,Down,0
+# A short charge.
+640,Space,1
+660,Space,0

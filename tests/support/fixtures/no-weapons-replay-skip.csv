@@ -1,0 +1,20 @@
+# Instant replay (R) skipped with Space: no-weapons-replay.csv plus Space held
+# from after the death until well after the replay.
+550,Right,1
+650,Return,1
+660,Return,0
+1455,R,1
+1461,R,0
+# Space goes down after team 1 lost input and before the replay is armed:
+# nothing reads action 53 in that window (the manager polls only 47, and the
+# engine's keys read the replay's keys only during a replay), so the first
+# replay frame reports it (the engine's keys or the manager's) and the replay is
+# skipped: the engine drains the recorded frames 50 at a time, its timing reset
+# between them.
+1520,Space,1
+1600,Right,0
+1650,Left,1
+1660,Left,0
+1850,Left,1
+1900,Left,0
+2400,Space,0

@@ -1,0 +1,21 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A box at the top left, a list that scrolls right of it, two text fields under
+them, the first sending its text with Enter and the second holding text, and the
+empty page around them, in pixels, in a 320 by 200 window. As
+over a match, the body lets the mouse through where nothing is.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; pointer-events: none; }
+#box, #list, #field, #named { position: absolute; pointer-events: auto; }
+#box { left: 0; top: 0; width: 100px; height: 40px; background-color: #404040; }
+#list { left: 200px; top: 0; width: 100px; height: 40px; overflow: auto; }
+#items { height: 200px; }
+#field { left: 0; top: 100px; width: 200px; height: 30px; }
+#named { left: 0; top: 150px; width: 200px; height: 30px; }
+</style>
+</head>
+<body><div id="box"/><div id="list"><div id="items"/></div><input id="field" type="text" action="name" send-action="sent"/><input id="named" type="text" action="named" value="ab"/><input id="kept" type="text" action="kept" send-action="kept-sent" send-keeps=""/></body>
+</rml>

@@ -1,0 +1,37 @@
+#pragma code_page(65001)
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The executable's icon (branding/wormhead.ico) and its version, which
+// Explorer shows in the file's Properties. Explorer shows the first icon in
+// an executable, and SDL gives that same icon to the app's window. The path
+// is UTF-8, which the code page says.
+1 ICON "@WH_APP_ICON@"
+
+// The numbers are winver.h's: VOS_NT_WINDOWS32, VFT_APP, and US English in
+// UTF-16 (0409 04B0).
+1 VERSIONINFO
+FILEVERSION @WH_APP_FILE_VERSION@
+PRODUCTVERSION @WH_APP_FILE_VERSION@
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "WORMHEAD"
+            VALUE "FileVersion", "@WH_VERSION@"
+            VALUE "InternalName", "wormhead"
+            VALUE "LegalCopyright", "Copyright (C) 2026 the WORMHEAD authors. GPL-3.0-or-later."
+            VALUE "OriginalFilename", "wormhead.exe"
+            VALUE "ProductName", "WORMHEAD"
+            VALUE "ProductVersion", "@WH_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

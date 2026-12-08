@@ -1,0 +1,5 @@
+# The presets build here (CMakePresets.json).
+/build/
+
+# Python writes these next to the scripts it runs.
+__pycache__/

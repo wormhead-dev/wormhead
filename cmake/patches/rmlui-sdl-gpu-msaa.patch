@@ -1,0 +1,345 @@
+Multisampling for RmlUi 6.3's SDL_GPU renderer (Backends/RmlUi_Renderer_SDL_GPU.*),
+applied by cmake/RmlUi.cmake.
+
+The renderer takes a sample count, and uses the most the device has for the
+window's format up to it. With more than one sample a pixel, it draws the
+interface into a multisampled texture cleared to transparent, resolves it
+into a layer the size of the frame, and EndFrame draws the layer over the
+frame with the interface's premultiplied blending. At one sample a pixel,
+the default, it draws straight into the frame as before.
+
+diff --git a/Backends/RmlUi_Renderer_SDL_GPU.cpp b/Backends/RmlUi_Renderer_SDL_GPU.cpp
+index 8d48679..ea5a712 100644
+--- a/Backends/RmlUi_Renderer_SDL_GPU.cpp
++++ b/Backends/RmlUi_Renderer_SDL_GPU.cpp
+@@ -96,7 +96,7 @@ void RenderInterface_SDL_GPU::CreatePipelines()
+ 	SDL_GPUShader* vert_shader = CreateShaderFromMemory(device, ShaderTypeVert);
+ 
+ 	SDL_GPUColorTargetDescription target{};
+-	target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
++	target.format = target_format;
+ 	target.blend_state.enable_blend = true;
+ 	target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+ 	target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+@@ -130,6 +130,8 @@ void RenderInterface_SDL_GPU::CreatePipelines()
+ 	info.vertex_input_state.vertex_attributes = attrib;
+ 	info.vertex_input_state.vertex_buffer_descriptions = &buffer;
+ 
++	info.multisample_state.sample_count = sample_count;
++
+ 	info.fragment_shader = color_shader;
+ 	color_pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
+ 	if (!color_pipeline)
+@@ -146,16 +148,61 @@ void RenderInterface_SDL_GPU::CreatePipelines()
+ 		RMLUI_ERROR;
+ 	}
+ 
++	if (sample_count != SDL_GPU_SAMPLECOUNT_1)
++	{
++		// Draws the layer over the frame, at one sample a pixel.
++		info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
++		layer_pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
++		if (!layer_pipeline)
++		{
++			Log::Message(Log::LT_ERROR, "Failed to create layer pipeline: %s", SDL_GetError());
++			RMLUI_ERROR;
++		}
++	}
++
+ 	SDL_ReleaseGPUShader(device, color_shader);
+ 	SDL_ReleaseGPUShader(device, texture_shader);
+ 	SDL_ReleaseGPUShader(device, vert_shader);
+ }
+ 
+-RenderInterface_SDL_GPU::RenderInterface_SDL_GPU(SDL_GPUDevice* device, SDL_Window* window) :
+-	device(device), window(window), render_pass(nullptr), copy_pass(nullptr)
++RenderInterface_SDL_GPU::RenderInterface_SDL_GPU(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUSampleCount requested_sample_count) :
++	device(device), window(window), render_pass(nullptr), copy_pass(nullptr), sample_count(SDL_GPU_SAMPLECOUNT_1),
++	target_format(SDL_GetGPUSwapchainTextureFormat(device, window)), layer_pipeline(nullptr), layer_sampler(nullptr),
++	msaa_texture(nullptr), layer_texture(nullptr), layer_width(0), layer_height(0), layer_drawn(false), layer_quad(0)
+ {
++	// The layer is drawn into and sampled, in the window's format.
++	if (SDL_GPUTextureSupportsFormat(device, target_format, SDL_GPU_TEXTURETYPE_2D,
++			SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER))
++	{
++		for (int count = requested_sample_count; count > SDL_GPU_SAMPLECOUNT_1; --count)
++		{
++			if (SDL_GPUTextureSupportsSampleCount(device, target_format, static_cast<SDL_GPUSampleCount>(count)))
++			{
++				sample_count = static_cast<SDL_GPUSampleCount>(count);
++				break;
++			}
++		}
++	}
++
+ 	CreatePipelines();
+ 
++	if (sample_count != SDL_GPU_SAMPLECOUNT_1)
++	{
++		// The layer is drawn pixel for pixel over the frame.
++		SDL_GPUSamplerCreateInfo layer_info{};
++		layer_info.min_filter = SDL_GPU_FILTER_NEAREST;
++		layer_info.mag_filter = SDL_GPU_FILTER_NEAREST;
++		layer_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
++		layer_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
++		layer_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
++		layer_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
++		layer_sampler = SDL_CreateGPUSampler(device, &layer_info);
++		if (!layer_sampler)
++		{
++			Log::Message(Log::LT_ERROR, "Failed to create layer sampler: %s", SDL_GetError());
++		}
++	}
++
+ 	SDL_GPUSamplerCreateInfo info{};
+ 	info.min_filter = SDL_GPU_FILTER_LINEAR;
+ 	info.mag_filter = SDL_GPU_FILTER_LINEAR;
+@@ -173,6 +220,11 @@ RenderInterface_SDL_GPU::RenderInterface_SDL_GPU(SDL_GPUDevice* device, SDL_Wind
+ 
+ void RenderInterface_SDL_GPU::Shutdown()
+ {
++	if (layer_quad)
++	{
++		ReleaseGeometry(layer_quad);
++		layer_quad = 0;
++	}
+ 	for (Rml::UniquePtr<Command>& command : commands)
+ 	{
+ 		command->Update(*this);
+@@ -185,6 +237,10 @@ void RenderInterface_SDL_GPU::Shutdown()
+ 	SDL_ReleaseGPUSampler(device, linear_sampler);
+ 	SDL_ReleaseGPUGraphicsPipeline(device, color_pipeline);
+ 	SDL_ReleaseGPUGraphicsPipeline(device, texture_pipeline);
++	SDL_ReleaseGPUGraphicsPipeline(device, layer_pipeline);
++	SDL_ReleaseGPUSampler(device, layer_sampler);
++	SDL_ReleaseGPUTexture(device, msaa_texture);
++	SDL_ReleaseGPUTexture(device, layer_texture);
+ }
+ 
+ void RenderInterface_SDL_GPU::BeginFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* swapchain_texture, uint32_t width, uint32_t height)
+@@ -196,6 +252,12 @@ void RenderInterface_SDL_GPU::BeginFrame(SDL_GPUCommandBuffer* command_buffer, S
+ 	proj = Matrix4f::ProjectOrtho(0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, -10'000.f, 10'000.f);
+ 	SetTransform(nullptr);
+ 	EnableScissorRegion(false);
++
++	layer_drawn = false;
++	if (sample_count != SDL_GPU_SAMPLECOUNT_1)
++	{
++		PrepareLayer();
++	}
+ }
+ 
+ void RenderInterface_SDL_GPU::EndFrame()
+@@ -216,6 +278,117 @@ void RenderInterface_SDL_GPU::EndFrame()
+ 		SDL_EndGPURenderPass(render_pass);
+ 		render_pass = nullptr;
+ 	}
++
++	if (layer_drawn)
++	{
++		DrawLayer();
++		layer_drawn = false;
++	}
++}
++
++// Makes the unit square the layer is drawn on, once, and the multisampled texture and the layer at the frame's size.
++bool RenderInterface_SDL_GPU::PrepareLayer()
++{
++	if (!layer_quad)
++	{
++		const ColourbPremultiplied white(255, 255, 255, 255);
++		const Vertex vertices[] = {
++			{Vector2f(0.f, 0.f), white, Vector2f(0.f, 0.f)},
++			{Vector2f(1.f, 0.f), white, Vector2f(1.f, 0.f)},
++			{Vector2f(1.f, 1.f), white, Vector2f(1.f, 1.f)},
++			{Vector2f(0.f, 1.f), white, Vector2f(0.f, 1.f)},
++		};
++		const int indices[] = {0, 1, 2, 0, 2, 3};
++		layer_quad = CompileGeometry(Span<const Vertex>(vertices, 4), Span<const int>(indices, 6));
++	}
++
++	if (msaa_texture && layer_width == swapchain_width && layer_height == swapchain_height)
++	{
++		return true;
++	}
++
++	SDL_ReleaseGPUTexture(device, msaa_texture);
++	SDL_ReleaseGPUTexture(device, layer_texture);
++	msaa_texture = nullptr;
++	layer_texture = nullptr;
++	layer_width = 0;
++	layer_height = 0;
++
++	SDL_GPUTextureCreateInfo info{};
++	info.type = SDL_GPU_TEXTURETYPE_2D;
++	info.format = target_format;
++	info.width = swapchain_width;
++	info.height = swapchain_height;
++	info.layer_count_or_depth = 1;
++	info.num_levels = 1;
++	info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
++	info.sample_count = sample_count;
++	SDL_GPUTexture* new_msaa_texture = SDL_CreateGPUTexture(device, &info);
++
++	info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
++	info.sample_count = SDL_GPU_SAMPLECOUNT_1;
++	SDL_GPUTexture* new_layer_texture = SDL_CreateGPUTexture(device, &info);
++
++	if (!new_msaa_texture || !new_layer_texture)
++	{
++		Log::Message(Log::LT_ERROR, "Failed to create layer textures: %s", SDL_GetError());
++		SDL_ReleaseGPUTexture(device, new_msaa_texture);
++		SDL_ReleaseGPUTexture(device, new_layer_texture);
++		return false;
++	}
++
++	msaa_texture = new_msaa_texture;
++	layer_texture = new_layer_texture;
++	layer_width = swapchain_width;
++	layer_height = swapchain_height;
++	return true;
++}
++
++// Draws the layer over the frame, pixel for pixel, blended as the interface is.
++void RenderInterface_SDL_GPU::DrawLayer()
++{
++	if (!layer_pipeline || !layer_sampler || !layer_quad)
++	{
++		return;
++	}
++
++	SDL_GPUColorTargetInfo color_info{};
++	color_info.texture = swapchain_texture;
++	color_info.load_op = SDL_GPU_LOADOP_LOAD;
++	color_info.store_op = SDL_GPU_STOREOP_STORE;
++	SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(command_buffer, &color_info, 1, nullptr);
++	if (!pass)
++	{
++		Log::Message(Log::LT_ERROR, "Failed to begin render pass: %s", SDL_GetError());
++		return;
++	}
++
++	SDL_BindGPUGraphicsPipeline(pass, layer_pipeline);
++
++	SDL_GPUTextureSamplerBinding texture_binding{};
++	texture_binding.texture = layer_texture;
++	texture_binding.sampler = layer_sampler;
++	SDL_BindGPUFragmentSamplers(pass, 0, &texture_binding, 1);
++
++	GeometryView* quad = reinterpret_cast<GeometryView*>(layer_quad);
++	SDL_GPUBufferBinding vertex_buffer_binding{};
++	SDL_GPUBufferBinding index_buffer_binding{};
++	vertex_buffer_binding.buffer = quad->vertex_buffer->buffer;
++	index_buffer_binding.buffer = quad->index_buffer->buffer;
++	SDL_BindGPUVertexBuffers(pass, 0, &vertex_buffer_binding, 1);
++	SDL_BindGPUIndexBuffer(pass, &index_buffer_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
++
++	const SDL_Rect frame{0, 0, static_cast<int>(swapchain_width), static_cast<int>(swapchain_height)};
++	SDL_SetGPUScissor(pass, &frame);
++
++	// The unit square stretched over the frame.
++	const Matrix4f unit_to_frame = Matrix4f::ProjectOrtho(0.f, 1.f, 1.f, 0.f, -1.f, 1.f);
++	const Vector2f no_translation(0.f, 0.f);
++	SDL_PushGPUVertexUniformData(command_buffer, 0, &unit_to_frame, sizeof(unit_to_frame));
++	SDL_PushGPUVertexUniformData(command_buffer, 1, &no_translation, sizeof(no_translation));
++
++	SDL_DrawGPUIndexedPrimitives(pass, quad->num_indices, 1, 0, 0, 0);
++	SDL_EndGPURenderPass(pass);
+ }
+ 
+ bool RenderInterface_SDL_GPU::BeginCopyPass()
+@@ -250,15 +423,35 @@ bool RenderInterface_SDL_GPU::BeginRenderPass()
+ 		copy_pass = nullptr;
+ 	}
+ 	SDL_GPUColorTargetInfo color_info{};
+-	color_info.texture = swapchain_texture;
+-	color_info.load_op = SDL_GPU_LOADOP_LOAD;
+-	color_info.store_op = SDL_GPU_STOREOP_STORE;
++	if (sample_count == SDL_GPU_SAMPLECOUNT_1)
++	{
++		color_info.texture = swapchain_texture;
++		color_info.load_op = SDL_GPU_LOADOP_LOAD;
++		color_info.store_op = SDL_GPU_STOREOP_STORE;
++	}
++	else
++	{
++		if (!msaa_texture)
++		{
++			return false;
++		}
++		// Cleared to transparent by the frame's first pass and kept for the passes after it; each resolves it into the
++		// layer.
++		color_info.texture = msaa_texture;
++		color_info.load_op = layer_drawn ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
++		color_info.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
++		color_info.resolve_texture = layer_texture;
++	}
+ 	render_pass = SDL_BeginGPURenderPass(command_buffer, &color_info, 1, nullptr);
+ 	if (!render_pass)
+ 	{
+ 		Log::Message(Log::LT_ERROR, "Failed to begin render pass: %s", SDL_GetError());
+ 		return false;
+ 	}
++	if (sample_count != SDL_GPU_SAMPLECOUNT_1)
++	{
++		layer_drawn = true;
++	}
+ 	return true;
+ }
+ 
+diff --git a/Backends/RmlUi_Renderer_SDL_GPU.h b/Backends/RmlUi_Renderer_SDL_GPU.h
+index b1e9e03..e1deaba 100644
+--- a/Backends/RmlUi_Renderer_SDL_GPU.h
++++ b/Backends/RmlUi_Renderer_SDL_GPU.h
+@@ -6,7 +6,10 @@
+ 
+ class RenderInterface_SDL_GPU : public Rml::RenderInterface {
+ public:
+-	RenderInterface_SDL_GPU(SDL_GPUDevice* device, SDL_Window* window);
++	// Draws with sample_count samples a pixel, or the most below it that the device has for the window's format. With more
++	// than one, the interface is drawn into a multisampled texture, resolved into a layer the size of the frame, and
++	// EndFrame draws the layer over the frame.
++	RenderInterface_SDL_GPU(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1);
+ 	void Shutdown();
+ 	void BeginFrame(SDL_GPUCommandBuffer* command_buffer, SDL_GPUTexture* swapchain_texture, uint32_t width, uint32_t height);
+ 	void EndFrame();
+@@ -20,6 +23,9 @@ public:
+ 	void SetScissorRegion(Rml::Rectanglei region) override;
+ 	void SetTransform(const Rml::Matrix4f* new_transform) override;
+ 
++	// The samples a pixel the interface is drawn with.
++	SDL_GPUSampleCount GetSampleCount() const { return sample_count; }
++
+ private:
+ 	SDL_GPUDevice* device;
+ 	SDL_Window* window;
+@@ -36,6 +42,21 @@ private:
+ 	Rml::Matrix4f transform;
+ 	Rml::Matrix4f proj;
+ 
++	// With more than one sample a pixel, the interface is drawn into msaa_texture, which each render pass resolves into
++	// layer_texture, and EndFrame draws the layer over the frame with layer_pipeline, at one sample a pixel.
++	SDL_GPUSampleCount sample_count;
++	SDL_GPUTextureFormat target_format;
++	SDL_GPUGraphicsPipeline* layer_pipeline;
++	SDL_GPUSampler* layer_sampler;
++	SDL_GPUTexture* msaa_texture;
++	SDL_GPUTexture* layer_texture;
++	uint32_t layer_width;
++	uint32_t layer_height;
++	// Whether a render pass drew into the layer this frame.
++	bool layer_drawn;
++	// The unit square the layer is drawn on.
++	Rml::CompiledGeometryHandle layer_quad;
++
+ 	struct Command {
+ 		virtual ~Command() = default;
+ 		virtual void Update(RenderInterface_SDL_GPU& interface) = 0;
+@@ -118,5 +139,7 @@ private:
+ 	void CreatePipelines();
+ 	bool BeginCopyPass();
+ 	bool BeginRenderPass();
++	bool PrepareLayer();
++	void DrawLayer();
+ 	Buffer* RequestBuffer(int capacity, SDL_GPUBufferUsageFlags usage);
+ };

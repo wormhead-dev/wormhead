@@ -1,0 +1,46 @@
+# Normalize all text files to LF in the repository
+* text=auto eol=lf
+
+# Explicitly LF for source and config files
+*.cc         text eol=lf
+*.hh         text eol=lf
+*.hpp        text eol=lf
+*.c          text eol=lf
+*.cmake      text eol=lf
+CMakeLists.txt text eol=lf
+*.md         text eol=lf
+*.json       text eol=lf
+*.jsonc      text eol=lf
+*.py         text eol=lf
+*.sh         text eol=lf
+*.def        text eol=lf
+*.txt        text eol=lf
+*.ini        text eol=lf
+*.toml       text eol=lf
+*.yaml       text eol=lf
+*.yml        text eol=lf
+
+# Binary files — no line ending conversion
+*.exe        binary
+*.dll        binary
+*.lib        binary
+*.obj        binary
+*.pdb        binary
+*.png        binary
+*.jpg        binary
+*.jpeg       binary
+*.gif        binary
+*.ico        binary
+*.bmp        binary
+*.ttf        binary
+
+# Fuzz seeds are bytes, line endings included (a theme's index.txt or a
+# mission's .wam is CR LF in the game).
+fuzz/**/dataset/** -text
+
+# Test datasets are bytes too.
+tests/**/dataset/** -text
+
+# `git archive` writes the release tag into this file, so a source archive
+# without .git still knows its version (cmake/ReadVersion.cmake).
+cmake/archive-version.txt export-subst

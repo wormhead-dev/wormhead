@@ -1,0 +1,13 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!-- A page with a button that names its right and middle clicks' actions, one whose right click asks for nothing, with its own sound, and whose middle click asks for its action, one that takes neither click, and an alternate hint with its own sound. -->
+<style>
+body { width: 100%; height: 100%; }
+#marked { position: absolute; left: 0; top: 0; width: 90px; height: 40px; tab-index: auto; }
+#plain { position: absolute; left: 100px; top: 0; width: 90px; height: 40px; tab-index: auto; }
+#off { position: absolute; left: 200px; top: 0; width: 90px; height: 40px; tab-index: auto; }
+</style>
+</head>
+<body><div id="marked" action="page:press" alternate-action="page:fewer" middle-action="page:other" autofocus=""/><div id="plain" action="page:plain"/><div id="off" alternate-action="" middle-action="page:other" sound="refused"/><div alternate="" action="page:less" sound="refused"/></body>
+</rml>

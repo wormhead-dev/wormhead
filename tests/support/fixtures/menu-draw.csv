@@ -1,0 +1,6 @@
+# The first turn starts at frame 500. At 600 the engine's menu draws the
+# round: the manager hears its end (117), the screen fades and the engine
+# stops with end state 2.
+550,Right,1
+580,Right,0
+600,menu,draw

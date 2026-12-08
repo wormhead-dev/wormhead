@@ -1,0 +1,14 @@
+/* What every page starts from. RmlUi has no default styles, so an element is
+   inline until a style sheet says otherwise. */
+
+div, p, h1, h2, h3, h4, h5, h6, section, header, footer, form {
+    display: block;
+}
+
+em {
+    font-style: italic;
+}
+
+strong {
+    font-weight: bold;
+}

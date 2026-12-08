@@ -1,0 +1,141 @@
+<rml>
+<head>
+<title>Team editor</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+A saved team as the Team editor changes it, from the data model "editor"
+(made by the app, pages/team_editor_page.cc). The Names window has a field
+for the team's name and one for each of its eight worms, which take what is
+typed in, 16 characters at most. X on a worm's field, or a right click on
+it, gives the worm a random name, and Y gives all eight worms one, as the
+"?" beside each name and the button beside them do in the game's editor.
+The Team window has steppers for its
+special weapon and its grave, with their pictures from the game folder
+beside them (`weapon_icon`, `grave_icon`), its voice (`voice`, its speech
+bank) and its fanfare (`fanfare`), which Left and Right step going round,
+as does a press of either arrow, and SAVE TEAM, which saves it
+in the game folder's team file and goes back to the page that opened the
+editor, Add a team or Your teams (`back`). A team from the file has DELETE
+TEAM beside it, which asks first in a window (`asking`), unless the team is
+in the match (`in_match`), as the game's lobby keeps its teams from the
+editor, naming the team as
+the file holds it (`saved_name`); a new team (`is_new`), which isn't in the
+file yet, has none. Nothing makes the team a
+computer team, which WORMHEAD doesn't play. While a name
+can't be saved the window says why (`problem`) and SAVE TEAM asks for
+nothing. The footer tells about the lit control, which sets `about` as it
+takes the focus. The page opens with the focus on the team's name.
+-->
+<body template="menu" class="on-game team-editor" open-focus="name-0">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Team editor</div>
+</div>
+</div>
+<div class="window-drop names-drop" data-model="editor">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Names</div></div>
+<div class="well">
+<div class="field-label">Team name</div>
+<input id="name-0" class="name-field team-field" type="text" maxlength="16" data-attr-value="name_0" action="editor:name-0" focus-shows="editor.about=team-name"/>
+<div class="field-label">Worms</div>
+<div class="worm-fields">
+<div class="worm-column">
+<div class="worm-field"><div class="worm-number">1</div><input id="name-1" class="name-field" type="text" maxlength="16" data-attr-value="name_1" action="editor:name-1" alternate-action="editor:random-name-1" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">2</div><input id="name-2" class="name-field" type="text" maxlength="16" data-attr-value="name_2" action="editor:name-2" alternate-action="editor:random-name-2" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">3</div><input id="name-3" class="name-field" type="text" maxlength="16" data-attr-value="name_3" action="editor:name-3" alternate-action="editor:random-name-3" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">4</div><input id="name-4" class="name-field" type="text" maxlength="16" data-attr-value="name_4" action="editor:name-4" alternate-action="editor:random-name-4" focus-shows="editor.about=worm-name"/></div>
+</div>
+<div class="worm-column">
+<div class="worm-field"><div class="worm-number">5</div><input id="name-5" class="name-field" type="text" maxlength="16" data-attr-value="name_5" action="editor:name-5" alternate-action="editor:random-name-5" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">6</div><input id="name-6" class="name-field" type="text" maxlength="16" data-attr-value="name_6" action="editor:name-6" alternate-action="editor:random-name-6" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">7</div><input id="name-7" class="name-field" type="text" maxlength="16" data-attr-value="name_7" action="editor:name-7" alternate-action="editor:random-name-7" focus-shows="editor.about=worm-name"/></div>
+<div class="worm-field"><div class="worm-number">8</div><input id="name-8" class="name-field" type="text" maxlength="16" data-attr-value="name_8" action="editor:name-8" alternate-action="editor:random-name-8" focus-shows="editor.about=worm-name"/></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="window-drop team-drop" data-model="editor">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Team</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">Special weapon</div>
+<div class="setting-icon"><img data-if="weapon_icon" class="weapon-icon" src="picture:team-weapon" width="64" height="64"/></div>
+<div id="weapon" class="face stepper" focus-shows="editor.about=weapon" action="editor:weapon:up" step-left="editor:weapon:down" step-right="editor:weapon:up">
+<div class="step-arrow" action="editor:weapon:down">‹</div>
+<div class="step-value">{{ weapon }}</div>
+<div class="step-arrow" action="editor:weapon:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Grave</div>
+<div class="setting-icon"><img data-if="grave_icon" class="grave-icon" src="picture:team-grave" width="30" height="33"/></div>
+<div id="grave" class="face stepper" focus-shows="editor.about=grave" action="editor:grave:up" step-left="editor:grave:down" step-right="editor:grave:up">
+<div class="step-arrow" action="editor:grave:down">‹</div>
+<div class="step-value">{{ grave }}</div>
+<div class="step-arrow" action="editor:grave:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Voice</div>
+<div id="voice" class="face stepper" focus-shows="editor.about=voice" action="editor:voice:up" step-left="editor:voice:down" step-right="editor:voice:up">
+<div class="step-arrow" action="editor:voice:down">‹</div>
+<div class="step-value">{{ voice }}</div>
+<div class="step-arrow" action="editor:voice:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Fanfare</div>
+<div id="fanfare" class="face stepper" focus-shows="editor.about=fanfare" action="editor:fanfare:up" step-left="editor:fanfare:down" step-right="editor:fanfare:up">
+<div class="step-arrow" action="editor:fanfare:down">‹</div>
+<div class="step-value">{{ fanfare }}</div>
+<div class="step-arrow" action="editor:fanfare:up">›</div>
+</div>
+</div>
+</div>
+<div class="note editor-problem" data-if="problem != ''">{{ problem }}</div>
+<div class="save-line">
+<div class="save-button"><div id="save-team" class="face play-face save-face" data-class-refused="problem != ''" data-attr-action="problem == '' ? 'editor:save' : ''" data-attr-sound="problem == '' ? 'click' : 'refused'" focus-shows="editor.about=save"><div>SAVE TEAM</div></div></div>
+<div class="drop delete-button" data-if="!is_new"><div id="delete-team" class="face cancel-face delete-face" data-class-off="in_match" action="editor:delete" data-attr-sound="in_match ? 'refused' : 'click'" focus-shows="editor.about=delete"><div>DELETE TEAM</div></div></div>
+</div>
+</div>
+</div>
+<div class="menu-window-veil" data-model="editor" data-if="asking">
+<div class="drop menu-window-drop">
+<div class="menu-window-face">
+<div class="menu-window-title">Delete the team?</div>
+<div id="team-delete-line" class="menu-window-line">{{ saved_name }} goes from the game's team file, for Worms Armageddon too, with its statistics.</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="team-delete-cancel" class="face cancel-face" action="editor:delete-cancel" sound="click" focus-shows="editor.about=window-cancel"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="team-delete-confirm" class="face cancel-face" action="editor:delete-team" sound="click" focus-shows="editor.about=delete-team"><div>DELETE</div></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="editor">
+<div class="help" data-if="about == 'team-name'">The team's name, as the match shows it. Up to 16 characters.</div>
+<div class="help" data-if="about == 'worm-name'">A worm's name, as the match shows it. Up to 16 characters.</div>
+<div class="help" data-if="about == 'weapon'">The weapon the team brings when the scheme gives each team its own.</div>
+<div class="help" data-if="about == 'grave'">What a worm of the team leaves where it dies.</div>
+<div class="help" data-if="about == 'voice'">The speech bank the team's worms talk with in a match.</div>
+<div class="help" data-if="about == 'fanfare'">The tune played when the team wins a round.</div>
+<div class="help" data-if="about == 'save'">Saves the team in the game folder's team file, which the game reads too.</div>
+<div class="help" data-if="about == 'delete' &amp;&amp; !in_match">Deletes the team from the game folder's team file, after asking.</div>
+<div class="help" data-if="about == 'delete' &amp;&amp; in_match">The team is in the match. Take it out on Match setup to delete it.</div>
+<div class="help" data-if="about == 'window-cancel'">Back to the team, keeping it.</div>
+<div class="help" data-if="about == 'delete-team'">The team and its statistics go for good.</div>
+<div class="help" data-if="about == '' &amp;&amp; !is_new">Change the team's names, special weapon, grave, voice and fanfare, then save it.</div>
+<div class="help" data-if="about == '' &amp;&amp; is_new">Name the new team and its worms, pick its special weapon, grave, voice and fanfare, then save it.</div>
+<div class="hint" data-if="about == 'weapon' || about == 'grave' || about == 'voice' || about == 'fanfare'"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div class="hint" data-if="about == 'save' &amp;&amp; problem == ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Save team</div></div>
+<div class="hint" data-if="(about == 'delete' &amp;&amp; !in_match) || about == 'delete-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete team</div></div>
+<div id="random-name-hint" class="hint pressable" alternate="" in-field="" action="editor:random-name" sound="click" data-if="about == 'worm-name'"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Random name</div></div>
+<div id="random-names-hint" class="hint pressable" extra="" in-field="" action="editor:random-names" sound="click" data-if="!asking"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Random names</div></div>
+<div class="hint" data-if="!asking"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to {{ back }}</div></div>
+<div class="hint" data-if="asking"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Keep the team</div></div>
+</div>
+</body>
+</rml>

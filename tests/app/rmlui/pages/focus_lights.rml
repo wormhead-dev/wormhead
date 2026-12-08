@@ -1,0 +1,27 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A button at the top left with the focus as the page opens, and a row marked
+focus-lights with a button right of it, with a part of its own at its top
+left. Under the first button, in the row, a second button that shows only
+while the row is lit.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#outside, #inside, #lit-only { position: absolute; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+#outside { left: 0; top: 0; }
+#inside { left: 120px; top: 0; }
+#lit-only { left: 0; top: 60px; display: none; }
+#inside-part { position: absolute; left: 0; top: 0; width: 30px; height: 20px; }
+.lit #lit-only { display: block; }
+</style>
+</head>
+<body>
+<div id="outside" action="outside" autofocus=""/>
+<div id="row" focus-lights="">
+<div id="inside" action="inside"><div id="inside-part"/></div>
+<div id="lit-only" action="lit-only"/>
+</div>
+</body>
+</rml>

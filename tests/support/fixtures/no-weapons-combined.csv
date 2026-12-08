@@ -1,0 +1,34 @@
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Combined and overlapping keys on the first team's turn (ready countdown ends at frame 500).
+# Jump while walking: Return pressed with Right still held.
+550,Right,1
+600,Return,1
+610,Return,0
+700,Right,0
+# Opposite directions overlapping: Left held, then Right pressed on top of it.
+800,Left,1
+805,Right,1
+850,Left,0
+900,Right,0
+# Backflip while walking: Backspace pressed with Right held.
+950,Right,1
+1000,Backspace,1
+1010,Backspace,0
+1050,Right,0
+# Jump and backflip one capture apart.
+1200,Return,1
+1201,Backspace,1
+1210,Return,0
+1211,Backspace,0
+# Both directions pressed one capture apart and released together.
+1300,Right,1
+1301,Left,1
+1350,Right,0
+1350,Left,0
+# Fire and selection keys while walking must change nothing.
+1400,Left,1
+1420,Space,1
+1430,Space,0
+1440,F1,1
+1450,F1,0
+1500,Left,0

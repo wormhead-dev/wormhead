@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the release archives when a version tag (v1.2.3) is pushed, and
+# puts them on a draft GitHub release of that tag for the maintainer to
+# check and publish:
+#   wormhead-<version>-windows-x64.zip and -windows-x86.zip, MSVC.
+# There is no Linux archive yet: Linux players build from source
+# (docs/building.md, "Linux"), which also says how to make a Linux build to
+# hand out.
+# Each archive holds the app, its fonts and pages, the notices and the
+# third-party licences (scripts/package_release.py).
+#
+# It runs only for a tag on wormhead-dev/wormhead. It builds the wormhead target
+# alone, with no tests (the tag goes on a commit CI passed) and saves no
+# caches. The tag is the version: it must be three numbers on a commit of
+# main, and the builds are configured with its number (WH_VERSION,
+# cmake/Version.cmake).
+# docs/building.md, "Releases".
+#
+# Only the last job can write to the repository. The builds run code fetched
+# from outside (the dependencies' CMake scripts, the compilers), so they get
+# a read-only token, keep it out of .git/config, and hand their archives on
+# as artifacts. The last job makes the draft, or fills the one a run before
+# it left, with both archives at once.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check the tag
+    if: github.repository == 'wormhead-dev/wormhead'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # The whole history, so main is there to check the tagged commit against.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the version from the tag, and check the commit is on main
+        id: version
+        run: |
+          # Three numbers without leading zeros, as the build reads a release
+          # tag (cmake/ReadVersion.cmake).
+          number='(0|[1-9][0-9]*)'
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v$number\.$number\.$number$ ]]; then
+            echo "::error::the tag $GITHUB_REF_NAME isn't v<MAJOR.MINOR.PATCH>"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::the tag $GITHUB_REF_NAME isn't on a commit of main"
+            exit 1
+          fi
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: check
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            vcvars: x64
+          - arch: x86
+            vcvars: x64_x86
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Put MSVC's ${{ matrix.vcvars }} environment on the path
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "no Visual Studio with the C++ tools" }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" ${{ matrix.vcvars }} >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat ${{ matrix.vcvars }} failed" }
+      # The argument is quoted: PowerShell splits an unquoted -DNAME=1.2.3 at
+      # its first dot, and CMake then takes ".2.3" as the source folder.
+      - name: Configure
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: cmake --preset msvc "-DWH_VERSION=$env:VERSION"
+      - name: Build
+        run: cmake --build --preset msvc-release --target wormhead
+      - name: Pack
+        id: pack
+        run: |
+          $archive = python scripts/package_release.py --app-dir build/msvc-${{ matrix.arch }}/code/app/core/Release `
+            --deps-dir build/msvc-${{ matrix.arch }}/_deps --platform windows-${{ matrix.arch }} --out dist `
+            --tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { throw "packing failed" }
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: ${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Draft the release
+    needs: [check, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      # A run that failed after making the draft left it there: a re-run
+      # fills it again, replacing any archive already on it. A published
+      # release is left alone.
+      - name: Draft the release with the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          WORMHEAD $VERSION. You need your own copy of Worms Armageddon 3.8.1.
+
+          - Windows: unpack the zip for your Windows (x64, or x86 for 32-bit) and run wormhead.exe. The builds aren't signed, so SmartScreen warns on the first run: choose More info, then Run anyway.
+          - Linux: there is no build yet. Build it from source: https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/building.md#linux
+
+          On the first run the app asks for the game's folder, and finds a Steam copy by itself. The folder must be writable: your teams, schemes and replays are saved in it.
+          EOF
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null); then
+            # Never replace what a published release already offers.
+            if [ "$draft" != "true" ]; then
+              echo "::error::the release $GITHUB_REF_NAME is already published"
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag \
+              --title "WORMHEAD $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

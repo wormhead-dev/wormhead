@@ -1,0 +1,4618 @@
+/* The menu's look. The palette: dusk #1B1440, night #120C2C, plum #2E1F55,
+   plum-2 #3D2A6B, line #4A3A75, sunset #F08A4B, fuse #FFC531, blast #FF5A1F,
+   ink #1E1420, cream #FFF4DF, muted #BDB0D6. The text is Nunito Bold, the
+   headings and the buttons are Lilita One, and the numbers, the small
+   labels and the buttons' names in the hints are JetBrains Mono Bold.
+
+   A button is a drop, the ink under it, around its face. The button the keys
+   or the mouse point at is lit: PLAY brighter in fuse, a card's border in
+   fuse, Quit in blast, a tab in plum-2 and the shown tab in fuse. The arrows
+   move between buttons by where they are on the page. */
+
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    font-family: Nunito;
+    font-weight: bold;
+    font-size: 14dp;
+    color: #FFF4DF;
+    /* With nothing lit, as after a click on the page, an arrow lights a
+       button in page order. */
+    nav: auto;
+}
+
+.face, .tab, .quit {
+    tab-index: auto;
+    nav: auto;
+    cursor: pointer;
+}
+
+/* Text. */
+
+.note {
+    font-size: 12dp;
+    color: #BDB0D6;
+}
+
+/* A small label over a title. */
+.eyebrow {
+    font-family: "JetBrains Mono";
+    font-size: 10dp;
+    letter-spacing: 1.4dp;
+    color: #F08A4B;
+}
+
+/* Behind the tab bar and the title line under it, a fade from night to
+   clear, so they read over the sky's clouds passing behind them: most of
+   the way dark down the tab bar, then out under the title line. */
+
+#top-fade {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    height: 46dp;
+    decorator: vertical-gradient(#120C2CF0 #120C2CA0);
+}
+
+#top-fade-out {
+    position: absolute;
+    left: 0;
+    top: 46dp;
+    right: 0;
+    height: 64dp;
+    decorator: vertical-gradient(#120C2CA0 #120C2C00);
+}
+
+/* A button's name in a hint, a gamepad's button or a key, on a cream cap. */
+
+.glyph {
+    display: inline-block;
+    padding: 0 5dp;
+    border-radius: 6dp;
+    border: 2dp #1E1420;
+    background-color: #FFF4DF;
+    color: #1E1420;
+    font-family: "JetBrains Mono";
+    font-size: 10dp;
+    line-height: 16dp;
+    text-align: center;
+}
+
+/* A hint shows the gamepad's button while the page has the class pad, the
+   key else. */
+.pad-only, .pad .key-only {
+    display: none;
+}
+
+.pad .pad-only {
+    display: inline-block;
+}
+
+/* A whole hint can be the pad's too: hidden without the pad as any other,
+   a row of glyph and name with it. */
+.hint.pad-only {
+    display: none;
+}
+
+.pad .hint.pad-only {
+    display: flex;
+}
+
+/* A face button's is round. */
+.glyph.round {
+    min-width: 6dp;
+    border-radius: 10dp;
+}
+
+.tab-glyph {
+    margin: 0 4dp;
+}
+
+/* A page's title line under the tab bar: a small label over its title on
+   the left and, on a tab with more than one page, the frame's tray of the
+   tab's sections on the right, which Q and E and the triggers go through.
+   The title has an ink outline: the sky's clouds pass behind it. */
+
+.page-head {
+    position: absolute;
+    left: 28dp;
+    right: 28dp;
+    top: 48dp;
+    height: 40dp;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14dp;
+}
+
+.page-name {
+    flex: 1;
+}
+
+.page-title {
+    font-size: 26dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-effect: outline(2dp #1E1420);
+}
+
+#section-line {
+    position: absolute;
+    right: 28dp;
+    top: 48dp;
+    height: 40dp;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.sections {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4dp;
+    padding: 4dp 6dp;
+    border-radius: 16dp;
+    background-color: #120C2CD1;
+}
+
+.section {
+    cursor: pointer;
+    padding: 2dp 9dp;
+    border-radius: 12dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+.section.shown {
+    padding: 0 7dp;
+    border: 2dp #1E1420;
+    background-color: #FFF4DF;
+    color: #1E1420;
+}
+
+/* On a narrow window the sections close up, so the scheme's seven keep
+   clear of the page's title. */
+@media (max-width: 760dp) {
+    .sections {
+        gap: 2dp;
+        padding: 4dp;
+    }
+
+    .section {
+        padding: 2dp 5dp;
+        font-size: 11dp;
+    }
+
+    .section.shown {
+        padding: 0 3dp;
+    }
+}
+
+/* A page's footer along the bottom: a line on what the lit control does on
+   the left, and the hints of the buttons the page reacts to on the right. */
+
+.page-foot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 40dp;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 18dp;
+    padding: 0 28dp;
+    border-top: 1dp #FFF4DF24;
+    background-color: #120C2CD1;
+    font-size: 12dp;
+}
+
+.help {
+    flex: 1;
+    color: #BDB0D6;
+}
+
+.hint {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6dp;
+}
+
+/* A hint the mouse can press too, which lights under it as a button does:
+   one marked `extra` or `alternate`, with its `action` and a `sound`
+   (rmlui's page_events.hh). */
+.hint.pressable:hover {
+    color: #FFC531;
+}
+
+/* The tab bar along the top: the wordmark, the tabs and Quit. */
+
+#tab-bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    height: 46dp;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 12dp;
+}
+
+/* The wordmark, with the build's version small under it. A dev build's
+   version ("0.1.0 (1a2b3c4d5e6f-modified)") is wider than the wordmark: the
+   corner grows to hold it and the tabs give way. */
+#brand {
+    min-width: 136dp;
+    flex-shrink: 0;
+}
+
+#wordmark {
+    font-size: 24dp;
+    line-height: 26dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #FFC531;
+    font-effect: shadow(1dp 2dp #1E1420);
+}
+
+#build-version {
+    font-family: "JetBrains Mono";
+    font-weight: bold;
+    font-size: 10dp;
+    line-height: 12dp;
+    color: #BDB0D6;
+    white-space: nowrap;
+}
+
+#tabs {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6dp;
+}
+
+.tab {
+    padding: 5dp 12dp;
+    border-radius: 14dp;
+    font-size: 14dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #BDB0D6;
+}
+
+.tab:focus {
+    background-color: #3D2A6B;
+}
+
+/* The shown tab: the one the page's body names with its class. */
+
+.on-game #tab-game, .on-replays #tab-replays, .on-settings #tab-settings {
+    padding: 3dp 10dp;
+    border: 2dp #1E1420;
+    background-color: #FFF4DF;
+    color: #1E1420;
+}
+
+.on-game #tab-game:focus, .on-replays #tab-replays:focus, .on-settings #tab-settings:focus {
+    background-color: #FFC531;
+}
+
+#quit-place {
+    width: 136dp;
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+/* Quit's power sign, 16dp centred in the button: a ring open at the top,
+   with a bar through the gap. The gap is a cover the colour of the face
+   under it. */
+
+.quit {
+    position: relative;
+    box-sizing: border-box;
+    width: 28dp;
+    height: 28dp;
+    border-radius: 9dp;
+    border: 1dp #4A3A75;
+    background-color: #120C2C;
+}
+
+.quit:focus {
+    border-color: #1E1420;
+    background-color: #FF5A1F;
+}
+
+.quit-ring {
+    position: absolute;
+    box-sizing: border-box;
+    left: 7dp;
+    top: 7.5dp;
+    width: 12dp;
+    height: 12dp;
+    border-radius: 6dp;
+    border: 2dp #FFF4DF;
+}
+
+.quit-gap {
+    position: absolute;
+    left: 10.5dp;
+    top: 5dp;
+    width: 5dp;
+    height: 7.5dp;
+    background-color: #120C2C;
+}
+
+.quit:focus .quit-gap {
+    background-color: #FF5A1F;
+}
+
+.quit-bar {
+    position: absolute;
+    left: 12dp;
+    top: 6.5dp;
+    width: 2dp;
+    height: 7dp;
+    background-color: #FFF4DF;
+}
+
+/* The Game page: the kinds of game in rows down the page under the title
+   line, each a face over an ink drop with its picture on its left, and PLAY
+   at the bottom right with a line of help beside it. The lit row's border
+   is fuse, the chosen one's fuse too when the focus is elsewhere. A kind
+   that comes later is muted and tagged. */
+
+/* The rows take the height above the help line and PLAY, at most their own;
+   on a short window they close up. */
+#kinds {
+    position: absolute;
+    left: 28dp;
+    right: 28dp;
+    top: 124dp;
+    bottom: 140dp;
+    max-height: 306dp;
+    display: flex;
+    flex-direction: column;
+    gap: 12dp;
+}
+
+.kind-drop {
+    flex: 1;
+    min-height: 0;
+    border-radius: 16dp;
+    padding-bottom: 6dp;
+    background-color: #1E1420;
+}
+
+.kind {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 100%;
+    box-sizing: border-box;
+    /* The arrows go down the rows, whatever the page has beside them and
+       however near: left and right of a row go nowhere, up from the first
+       is the Game tab, and down from the last is PLAY, not EDIT TEAMS. Rows
+       as wide as the page have nothing beside them and the Game tab over
+       them anyway; the rules keep it so for rows that are narrower. */
+    nav-left: none;
+    nav-right: none;
+    padding: 10dp 14dp;
+    border-radius: 16dp;
+    border: 3dp #1E1420;
+    background-color: #2E1F55;
+}
+
+#kind-local { nav-up: #tab-game; nav-down: #kind-wormnet; }
+#kind-wormnet { nav-up: #kind-local; nav-down: #kind-steam; }
+#kind-steam { nav-up: #kind-wormnet; nav-down: #play-face; }
+
+.kind.chosen {
+    border-color: #FFC531B0;
+}
+
+.kind:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.kind-art {
+    flex: 0 0 116dp;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 16dp;
+    border-radius: 12dp;
+    background-color: #1B1440;
+}
+
+.kind-art img {
+    width: auto;
+    height: 40dp;
+}
+
+.kind-words {
+    flex: 1;
+    min-width: 0;
+}
+
+.kind-title {
+    margin-top: 2dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 26dp;
+    line-height: 30dp;
+}
+
+.kind-note {
+    font-size: 14dp;
+    line-height: 20dp;
+    color: #BDB0D6;
+}
+
+.kind.later .kind-art img, .kind.later .eyebrow, .kind.later .kind-title, .kind.later .kind-note {
+    opacity: 0.55;
+}
+
+.later-tag {
+    position: absolute;
+    top: 12dp;
+    right: 14dp;
+    padding: 0 7dp;
+    border-radius: 6dp;
+    background-color: #4A3A75;
+    font-family: "JetBrains Mono";
+    font-size: 10dp;
+    letter-spacing: 1.4dp;
+    line-height: 20dp;
+    color: #FFF4DF;
+}
+
+/* On a window too short for the rows at their own height they start nearer
+   the title line and close up, no taller for the room that makes than they
+   were. The tag keeps its place by the row's edge. */
+@media (max-height: 569dp) {
+    #kinds {
+        top: 112dp;
+        max-height: 298dp;
+        gap: 8dp;
+    }
+
+    .kind {
+        padding: 4dp 14dp;
+    }
+
+    .later-tag {
+        top: 6dp;
+    }
+}
+
+/* Closed up, a row holds its label, title and note down to here; on a
+   shorter window the small labels go, so each title keeps its note. */
+@media (max-height: 519dp) {
+    .kind .eyebrow {
+        display: none;
+    }
+}
+
+/* The stage's room, beside the rows on a window wide enough for both: the
+   app draws the stage in its middle, under the page, so nothing of it takes
+   the pointer. With a stage shown the rows keep to the left of it. */
+#stage {
+    display: none;
+    position: absolute;
+    left: 42%;
+    right: 16dp;
+    top: 124dp;
+    bottom: 140dp;
+    pointer-events: none;
+}
+
+@media (min-width: 1180dp) {
+    #stage {
+        display: block;
+    }
+
+    .staged #kinds {
+        right: 60%;
+    }
+}
+
+#play-help {
+    position: absolute;
+    left: 28dp;
+    right: 476dp;
+    bottom: 64dp;
+    font-size: 14dp;
+    color: #BDB0D6;
+}
+
+#play {
+    position: absolute;
+    right: 28dp;
+    bottom: 58dp;
+    width: 228dp;
+}
+
+.drop {
+    border-radius: 12dp;
+    padding-bottom: 4dp;
+    background-color: #1E1420;
+}
+
+.big-drop {
+    padding-bottom: 5dp;
+}
+
+.play-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 14dp;
+    height: 64dp;
+    box-sizing: border-box;
+    border-radius: 12dp;
+    border: 3dp #1E1420;
+    decorator: vertical-gradient(#FFD95A #F5A21F);
+    font-size: 36dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #1E1420;
+}
+
+.play-face:focus {
+    border-color: #FFF4DF;
+    decorator: vertical-gradient(#FFE58A #FFC531);
+}
+
+/* Up from PLAY is the row there is to play, not the nearest, which comes
+   later; left is EDIT TEAMS beside it. */
+#play-face {
+    nav-up: #kind-local;
+    nav-left: #edit-teams;
+}
+
+/* EDIT TEAMS, left of PLAY: smaller, cream words on the window's purple,
+   fuse when lit. */
+#edit-teams {
+    position: absolute;
+    right: 272dp;
+    bottom: 58dp;
+    width: 180dp;
+    nav-up: #kind-local;
+    nav-left: none;
+    nav-right: #play-face;
+}
+
+.teams-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 64dp;
+    box-sizing: border-box;
+    border-radius: 12dp;
+    border: 3dp #1E1420;
+    background-color: #3A2A6E;
+    font-size: 22dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #FFF4DF;
+}
+
+#edit-teams:focus .teams-face {
+    border-color: #FFC531;
+    background-color: #4A3A85;
+}
+
+/* While EDIT TEAMS is lit, the footer tells about it, and PLAY shows no key:
+   the key presses EDIT TEAMS. While a kind of game is lit the key chooses
+   it, which is to play only a Local Game, so PLAY shows no key then
+   either. */
+.page-foot .to-teams,
+.page-foot .to-kind,
+#kinds:focus ~ .page-foot .hint.to-play,
+#kinds:focus ~ #play .play-glyph,
+#kinds:focus ~ #play .play-key,
+#edit-teams:focus ~ .page-foot .to-play,
+#edit-teams:focus ~ #play .play-glyph,
+#edit-teams:focus ~ #play .play-key {
+    display: none;
+}
+
+#edit-teams:focus ~ .page-foot .help.to-teams {
+    display: block;
+}
+
+#kinds:focus ~ .page-foot .hint.to-kind,
+#edit-teams:focus ~ .page-foot .hint.to-teams {
+    display: flex;
+}
+
+/* On a narrow window the help line goes: the two buttons take its room. */
+@media (max-width: 760dp) {
+    #play-help {
+        display: none;
+    }
+}
+
+.play-key {
+    font-size: 13dp;
+    line-height: 26dp;
+}
+
+.glyph.round.play-glyph {
+    flex: 0 0 auto;
+    width: 26dp;
+    padding: 0;
+    font-size: 13dp;
+    line-height: 26dp;
+    border-radius: 15dp;
+}
+
+/* A window over the page, between the title line and the footer, as wide
+   as the menu: its face over an ink drop. */
+
+.window-drop {
+    position: absolute;
+    left: 28dp;
+    right: 28dp;
+    top: 92dp;
+    bottom: 54dp;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 8dp;
+    border-radius: 16dp;
+    background-color: #1E1420;
+}
+
+.window-face {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10dp;
+    padding: 14dp 16dp;
+    border-radius: 16dp;
+    border: 2dp #1E1420;
+    background-color: #2E1F55;
+}
+
+/* A window beside a card that tells about it, on the right. */
+
+.window-drop.beside-card {
+    right: 43%;
+}
+
+.about-card {
+    position: absolute;
+    left: 59%;
+    right: 28dp;
+    top: 92dp;
+    bottom: 62dp;
+    padding: 16dp 18dp;
+    border-radius: 16dp;
+    border: 2dp #3D2A6B;
+    background-color: #1F153FE6;
+}
+
+.about-title {
+    margin-top: 4dp;
+    font-size: 22dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+}
+
+.about-text {
+    margin-top: 8dp;
+}
+
+.about-line {
+    display: flex;
+    flex-direction: row;
+    margin-top: 12dp;
+    padding-top: 12dp;
+    border-top: 1dp #4A3A75;
+    color: #BDB0D6;
+}
+
+.about-line div {
+    flex: 1;
+}
+
+.about-value {
+    font-family: "JetBrains Mono";
+    text-align: right;
+    color: #FFF4DF;
+}
+
+.about-value.lit {
+    color: #FFC531;
+}
+
+/* A window's name over its well, with how many settings it holds, and a
+   line at its bottom. */
+
+.window-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 2dp;
+}
+
+.window-title {
+    flex: 1;
+    font-size: 22dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+}
+
+.window-foot {
+    position: absolute;
+    left: 18dp;
+    bottom: 14dp;
+}
+
+.warning {
+    font-size: 12dp;
+    color: #FFB27F;
+}
+
+/* A sunken panel in a window. */
+
+.well {
+    display: flex;
+    flex-direction: column;
+    padding: 2dp 6dp;
+    border-radius: 12dp;
+    border: 1dp #3D2A6B;
+    background-color: #1F153F;
+}
+
+/* A small button: a cream face over an ink drop. */
+
+.small-drop {
+    padding-bottom: 4dp;
+    border-radius: 10dp;
+    background-color: #1E1420;
+}
+
+.small-face {
+    padding: 3dp 14dp;
+    border-radius: 10dp;
+    border: 3dp #1E1420;
+    background-color: #FFF4DF;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #1E1420;
+}
+
+.small-face:focus {
+    background-color: #FFC531;
+}
+
+/* A stepper: its value between lilac arrows, which go dim at the ends of
+   its values, on its row. Lit, its row has the fuse frame, and the value
+   and arrows turn yellow. Left and Right step it. */
+
+.stepper {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 200dp;
+    padding: 4dp 0;
+    font-size: 14dp;
+}
+
+.step-value {
+    flex: 1;
+    text-align: center;
+}
+
+.stepper:focus .step-value {
+    color: #FFC531;
+}
+
+.step-arrow {
+    width: 22dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 20dp;
+    line-height: 20dp;
+    text-align: center;
+    color: #BDB0D6;
+    cursor: pointer;
+}
+
+.step-arrow.end {
+    color: #4A3A75;
+}
+
+.stepper:focus .step-arrow {
+    color: #FFC531;
+}
+
+.stepper:focus .step-arrow.end {
+    color: #FFC53150;
+}
+
+/* A slider in an ink tray: a line, sunset up to its bar, and the bar a
+   cream knob, fuse when lit. Left and Right move it; it has no arrows. The
+   tray takes twice its row's room left to the name, up to its widest, and
+   the slider all of the tray: sized by what it holds, the tray would shrink
+   to its padding, as RmlUi sizes it without the slider in it. */
+
+.slider-tray {
+    flex: 2 1 0;
+    max-width: 280dp;
+    padding: 4dp 12dp 7dp;
+    border-radius: 9dp;
+    background-color: #1E1420;
+}
+
+.slider {
+    display: block;
+    width: 100%;
+    height: 18dp;
+    tab-index: auto;
+    nav: auto;
+    cursor: pointer;
+}
+
+.slider slidertrack {
+    margin-top: 6dp;
+    height: 6dp;
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+/* RmlUi puts the sunset line where the track is, its margin included. */
+.slider sliderprogress {
+    height: 6dp;
+    border-radius: 3dp;
+    background-color: #F08A4B;
+}
+
+.slider sliderbar {
+    width: 18dp;
+    height: 18dp;
+    margin-left: -9dp;
+    margin-right: -9dp;
+    border-radius: 9dp;
+    background-color: #FFF4DF;
+}
+
+.slider:focus sliderbar {
+    background-color: #FFC531;
+}
+
+.slider sliderarrowdec, .slider sliderarrowinc {
+    width: 0;
+    height: 0;
+}
+
+/* The Settings sections: a row a setting, its name and a line under it on the
+   left, what changes it on the right. */
+
+.setting {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    padding: 6dp 10dp;
+    border-radius: 10dp;
+    border: 2dp #00000000;
+}
+
+/* The row of the lit control lights with it: a fuse frame and, on a slider,
+   a fuse line. */
+.setting.lit {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.setting.lit .slider sliderprogress {
+    background-color: #FFC531;
+}
+
+/* A setting's name keeps room for itself however narrow the window. */
+.setting-text {
+    flex: 1 1 0;
+    min-width: 104dp;
+    overflow: hidden;
+}
+
+/* A slider's value, right of it. */
+.setting-value {
+    width: 44dp;
+    font-family: "JetBrains Mono";
+    font-size: 14dp;
+    text-align: right;
+}
+
+/* A long folder wraps, so its last folder, the one that tells, shows. */
+.folder {
+    word-break: break-word;
+}
+
+/* CHANGE and the Window and Detail steppers sit at the right edge under
+   Quit: right of them is nothing, and up from each section's first control
+   is the Settings tab, so no arrow reaches Quit from the page. The sliders
+   are one under another; Left and Right on a slider move it, and on a
+   stepper step it. */
+#change-folder {
+    nav-up: #tab-settings;
+    nav-right: none;
+}
+
+#window {
+    nav-up: #tab-settings;
+}
+
+#detail {
+    nav-up: #tab-settings;
+}
+
+/* Down from the tabs is each section's first control, as up from it is the
+   Settings tab, so Up and Down come back to it. */
+.section-general .tab {
+    nav-down: #change-folder;
+}
+
+.section-display .tab {
+    nav-down: #window;
+}
+
+.section-match .tab {
+    nav-down: #detail;
+}
+
+.section-sound .tab {
+    nav-down: #ui-audio;
+}
+
+#ui-audio {
+    nav-up: #tab-settings;
+    nav-down: #ui-music;
+}
+
+#ui-music {
+    nav-up: #ui-audio;
+    nav-down: #game-volume;
+}
+
+#game-volume {
+    nav-up: #ui-music;
+    nav-down: #game-music;
+}
+
+#game-music {
+    nav-up: #game-volume;
+    nav-down: #in-background;
+}
+
+#in-background {
+    nav-up: #game-music;
+}
+
+/* The Controls section: a row a thing to do, its name, then its keys and its
+   gamepad's buttons, each a cell a press of which asks for a new one. The
+   rows scroll under the columns' names. What can't be changed is a note,
+   which the focus passes by; the cell asking is yellow. Up from the first
+   row is the Settings tab. */
+
+.section-controls .tab {
+    nav-down: #controls-keys-0;
+}
+
+/* The columns' names over the cells: as far in as a row's, past the well's
+   edge and the row's, and as far from the right, past the scrollbar. */
+.control-heads {
+    display: flex;
+    flex-direction: row;
+    gap: 10dp;
+    padding: 0 25dp 0 19dp;
+}
+
+.control-name {
+    flex: 0 0 140dp;
+}
+
+.control-head {
+    flex: 1 1 0;
+    padding: 0 8dp;
+}
+
+.control-list {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    margin-bottom: 22dp;
+}
+
+.control-list scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.control-list scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+.control-row {
+    padding: 3dp 10dp;
+}
+
+.control-cell {
+    flex: 1 1 0;
+    padding: 4dp 8dp;
+    border-radius: 8dp;
+    font-family: "JetBrains Mono";
+    font-size: 12dp;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background-color: #2E1F55;
+}
+
+.control-cell:focus {
+    color: #FFC531;
+    background-color: #1F153F;
+}
+
+.control-cell.fixed {
+    color: #8C80A8;
+    background-color: #00000000;
+}
+
+.control-cell.asked {
+    color: #1E1420;
+    background-color: #FFC531;
+}
+
+.control-cell.first {
+    nav-up: #tab-settings;
+}
+
+.control-part {
+    margin: 10dp 10dp 2dp;
+}
+
+/* The Replays page: the list fills the window beside the card and
+   scrolls, a row a recording, who played on the left, its kind and its date
+   on the right. The card tells about the lit row, with a button that plays
+   it at its foot. */
+
+.replay-list {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    padding: 4dp 6dp;
+}
+
+.replay-note {
+    padding: 8dp 12dp;
+}
+
+.replay {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12dp;
+    height: 50dp;
+    box-sizing: border-box;
+    margin-bottom: 2dp;
+    padding: 0 10dp;
+    border-radius: 8dp;
+    border: 2dp #00000000;
+    /* A row is as wide as the list: left of it is nothing, and right of it
+       the card's button while the card shows, which the app names. */
+    nav-left: none;
+    nav-right: none;
+}
+
+/* The lit row has the fuse frame: plum-2 alone is faint on the well. */
+.replay:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.on-replays.replays-listed .tab {
+    nav-down: #replay-0;
+}
+
+.replay.first {
+    nav-up: #tab-replays;
+}
+
+.replay-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.replay-kind {
+    width: 66dp;
+    text-align: center;
+    padding: 1dp 0;
+    border-radius: 6dp;
+    border: 1dp #4A3A75;
+    font-family: "JetBrains Mono";
+    font-size: 11dp;
+    letter-spacing: 1dp;
+    text-transform: uppercase;
+    color: #BDB0D6;
+}
+
+.replay-date {
+    font-family: "JetBrains Mono";
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+.replay:focus .replay-date {
+    color: #FFC531;
+}
+
+.caps {
+    text-transform: uppercase;
+}
+
+/* A recording too old to play: its row dimmed, and a tag in fuse on ink
+   beside its players and on its card. */
+.replay.old {
+    color: #BDB0D6A0;
+}
+
+.old-tag {
+    padding: 1dp 6dp;
+    border-radius: 6dp;
+    background-color: #1E1420;
+    font-family: "JetBrains Mono";
+    font-size: 11dp;
+    letter-spacing: 1dp;
+    color: #FFC531;
+}
+
+.old-note {
+    margin-top: 10dp;
+}
+
+/* The card's teams, a line each: a dot in its side's colour, its name and
+   its worms, over the length and the game that made it. */
+.card-teams {
+    margin-top: 12dp;
+    padding-top: 4dp;
+    border-top: 1dp #4A3A75;
+}
+
+.card-team {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    margin-top: 8dp;
+}
+
+/* A row's name, a team's or the Map library's map's. */
+.team-name, .map-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 15dp;
+}
+
+.team-worms {
+    color: #BDB0D6;
+}
+
+.team-dot {
+    width: 10dp;
+    height: 10dp;
+    border-radius: 3dp;
+}
+
+.team-0 {
+    background-color: #F0524F;
+}
+
+.team-1 {
+    background-color: #3E7BFA;
+}
+
+.team-2 {
+    background-color: #46C35A;
+}
+
+.team-3 {
+    background-color: #F2D034;
+}
+
+.team-4 {
+    background-color: #D45AD8;
+}
+
+.team-5 {
+    background-color: #3FD0D8;
+}
+
+/* The map over the card's words, its land above the water, as wide as the
+   card and a third as tall. */
+.card-map {
+    margin-bottom: 14dp;
+    border-radius: 12dp;
+    background-color: #140D2E;
+}
+
+.card-map img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* While the map is read the box keeps its room, blank: the picture there is
+   another recording's. */
+.card-map.blank img {
+    visibility: hidden;
+}
+
+/* On a short window the map goes, so the teams keep their room, and on one
+   not much taller it goes for more than four teams. */
+@media (max-height: 640dp) {
+    .card-map {
+        display: none;
+    }
+}
+
+@media (max-height: 800dp) {
+    .crowded .card-map {
+        display: none;
+    }
+}
+
+/* The Map library's card is its map: it stays on a short window too. */
+@media (max-height: 640dp) {
+    .library-card .card-map {
+        display: block;
+    }
+}
+
+/* The card's words keep clear of its button, under them: a title too long
+   for the card is cut. */
+.card-body {
+    position: absolute;
+    left: 18dp;
+    right: 18dp;
+    top: 16dp;
+    bottom: 97dp;
+    overflow: hidden;
+}
+
+/* A card with no button has its whole height. */
+.card-body.unplayable {
+    bottom: 16dp;
+}
+
+.card-play {
+    position: absolute;
+    left: 18dp;
+    right: 18dp;
+    bottom: 16dp;
+}
+
+.card-play .play-face {
+    white-space: nowrap;
+}
+
+/* Right and down from the button is nothing; left and up is the lit row,
+   which the app names. */
+#card-play {
+    nav-right: none;
+    nav-down: none;
+}
+
+/* On a narrow window the rows keep their players and dates, and the card's
+   button its one line. */
+@media (max-width: 700dp) {
+    .replay-kind {
+        display: none;
+    }
+
+    .card-play .play-face {
+        height: 52dp;
+        font-size: 24dp;
+    }
+
+    /* The card keeps its room for the players: a title as long as six
+       teams' names still fits. */
+    .card-body {
+        bottom: 85dp;
+    }
+
+    .card-body .about-title {
+        font-size: 18dp;
+    }
+
+    .card-play-note {
+        display: none;
+    }
+
+    /* An old row's tag says OLD alone, so the players keep their room. */
+    .old-too {
+        display: none;
+    }
+
+    /* An old card keeps its tag alone, and its teams and lines close up. */
+    .old-words {
+        display: none;
+    }
+
+    .card-teams {
+        margin-top: 8dp;
+    }
+
+    .card-team {
+        margin-top: 4dp;
+    }
+
+    .card-body .about-line {
+        margin-top: 6dp;
+        padding-top: 6dp;
+    }
+}
+
+.replay-list scrollbarvertical, .saved-list scrollbarvertical, .weapon-scroll scrollbarvertical,
+.files-list scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.replay-list scrollbarvertical sliderbar, .saved-list scrollbarvertical sliderbar,
+.weapon-scroll scrollbarvertical sliderbar, .files-list scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+
+/* The Welcome page: the first run's, before the tabs. A title and a line on
+   what WORMHEAD needs, the folder found or chosen in a window with what it
+   holds, a tick for each thing there and a red dash for each missing, the
+   player's name, and the two buttons under it. */
+
+.on-welcome #tabs {
+    display: none;
+}
+
+/* Without the tabs, Quit's place takes their room, so Quit stays at the
+   right. */
+.on-welcome #quit-place {
+    flex: 1;
+}
+
+#welcome {
+    position: absolute;
+    left: 19%;
+    right: 19%;
+    top: 26%;
+}
+
+.welcome-title {
+    font-family: "Lilita One";
+    font-size: 44dp;
+    font-weight: normal;
+    color: #FFF4DF;
+    font-effect: shadow(1dp 2dp #1E1420);
+}
+
+.welcome-text {
+    margin-top: 10dp;
+    font-size: 18dp;
+    line-height: 26dp;
+    font-effect: shadow(1dp 1dp #1E1420);
+}
+
+.window-drop.welcome-drop {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    margin-top: 24dp;
+}
+
+/* The window is as tall as what it holds. */
+.welcome-drop .window-face {
+    flex: 0 0 auto;
+    gap: 14dp;
+    padding: 16dp 18dp 18dp 18dp;
+}
+
+.folder-well {
+    display: block;
+    padding: 12dp 16dp;
+    font-family: "JetBrains Mono";
+    font-size: 16dp;
+    word-break: break-word;
+}
+
+.checks {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8dp 28dp;
+    padding: 2dp 4dp;
+}
+
+.check {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    font-size: 15dp;
+}
+
+.tick {
+    width: 5dp;
+    height: 11dp;
+    margin: 0 2dp 4dp 2dp;
+    border-right: 2dp #5BD46A;
+    border-bottom: 2dp #5BD46A;
+    transform: rotate(45deg);
+}
+
+.dash {
+    display: none;
+    width: 11dp;
+    height: 3dp;
+    background-color: #F0524F;
+}
+
+.check.missing {
+    color: #FFB27F;
+}
+
+/* A count is no pass or fail: no tick or dash. */
+.check.count {
+    color: #BDB0D6;
+}
+
+.missed-text {
+    font-size: 14dp;
+    color: #FFB27F;
+}
+
+.check.missing .tick {
+    display: none;
+}
+
+.check.missing .dash {
+    display: block;
+}
+
+/* The name's field in a row with its label and a note. */
+.welcome-name {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14dp;
+    margin-top: 20dp;
+}
+
+.welcome-name-text {
+    font-size: 17dp;
+    font-effect: shadow(1dp 1dp #1E1420);
+}
+
+.welcome-name .name-field {
+    width: 220dp;
+    flex: 0 0 auto;
+}
+
+.welcome-name-note {
+    font-size: 14dp;
+    color: #BDB0D6;
+}
+
+.welcome-buttons {
+    display: flex;
+    flex-direction: row;
+    gap: 18dp;
+    margin-top: 28dp;
+}
+
+.welcome-buttons .drop {
+    flex: 0 0 auto;
+}
+
+.welcome-buttons .play-face {
+    height: 58dp;
+    padding: 0 34dp;
+    font-size: 26dp;
+}
+
+/* The second button: cream words on the window's purple, fuse when lit. */
+.choose-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 58dp;
+    padding: 0 34dp;
+    box-sizing: border-box;
+    border-radius: 12dp;
+    border: 3dp #1E1420;
+    background-color: #3A2A6E;
+    font-size: 26dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #FFF4DF;
+}
+
+.choose-face:focus {
+    border-color: #FFC531;
+    background-color: #4A3A85;
+}
+
+/* On a narrow window the page takes the width, and its words and buttons
+   are smaller. */
+@media (max-width: 900dp) {
+    #welcome {
+        left: 28dp;
+        right: 28dp;
+        top: 80dp;
+    }
+
+    .welcome-title {
+        font-size: 30dp;
+    }
+
+    .welcome-text {
+        font-size: 15dp;
+        line-height: 21dp;
+    }
+
+    .welcome-buttons .play-face, .choose-face {
+        height: 50dp;
+        padding: 0 18dp;
+        font-size: 22dp;
+    }
+}
+
+/* On a short window the page starts under the title line, and keeps above
+   the footer. */
+@media (max-height: 640dp) {
+    #welcome {
+        top: 64dp;
+    }
+
+    .welcome-title {
+        font-size: 28dp;
+    }
+
+    .welcome-text {
+        margin-top: 4dp;
+    }
+
+    .window-drop.welcome-drop {
+        margin-top: 14dp;
+    }
+
+    .welcome-drop .window-face {
+        gap: 10dp;
+        padding: 12dp 16dp 14dp 16dp;
+    }
+
+    .welcome-name {
+        margin-top: 12dp;
+    }
+
+    .welcome-buttons {
+        margin-top: 16dp;
+    }
+}
+
+/* Match setup: the scheme's window on the left, its name's stepper in a
+   well of its own over its quick options', each value in the game's
+   numbers' face. Down from the tabs is the scheme, and the steppers are one
+   under another. */
+
+.window-drop.scheme-drop {
+    right: 50%;
+    margin-right: 8dp;
+}
+
+.match-setup .stepper {
+    flex: 0 0 auto;
+    width: 220dp;
+}
+
+.match-setup .step-value {
+    font-family: "JetBrains Mono";
+}
+
+.match-setup .tab {
+    nav-down: #scheme;
+}
+
+#scheme {
+    nav-up: #tab-game;
+    nav-down: #turn-time;
+}
+
+#turn-time {
+    nav-up: #scheme;
+    nav-down: #round-time;
+}
+
+#round-time {
+    nav-up: #turn-time;
+    nav-down: #wins;
+}
+
+#wins {
+    nav-up: #round-time;
+    nav-down: #worm-select;
+}
+
+#worm-select {
+    nav-up: #wins;
+    nav-down: #worm-energy;
+}
+
+#worm-energy {
+    nav-up: #worm-select;
+    nav-down: #placing-worms;
+}
+
+#placing-worms {
+    nav-up: #worm-energy;
+    nav-down: #weapons;
+}
+
+/* Weapons and All rules, rows in a well of their own under the quick
+   options, each with a note of what its page holds. Left of them is
+   nothing, never a tab. */
+.row-note {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12dp;
+    color: #BDB0D6;
+}
+
+#weapons {
+    nav-up: #placing-worms;
+    nav-down: #all-rules;
+    nav-left: none;
+}
+
+#all-rules {
+    nav-up: #weapons;
+    nav-down: #save-scheme;
+    nav-left: none;
+}
+
+/* SAVE AS and DELETE, side by side under Weapons and All rules (in the
+   window's head on a short window). DELETE is off, its words dim, while the
+   scheme is none of the player's files. */
+.scheme-buttons {
+    display: flex;
+    flex-direction: row;
+    gap: 12dp;
+}
+
+.scheme-button {
+    flex: 1;
+}
+
+.scheme-buttons .cancel-face {
+    height: 40dp;
+    font-size: 20dp;
+}
+
+.scheme-buttons .cancel-face.off {
+    color: #7E6FA6;
+}
+
+#save-scheme {
+    nav-up: #all-rules;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #delete-scheme;
+}
+
+#delete-scheme {
+    nav-up: #all-rules;
+    nav-down: none;
+    nav-left: #save-scheme;
+    nav-right: auto;
+}
+
+/* The Teams window, right of the scheme's: a row a team, its colour, name
+   and line, which a press opens, then Add a team; and under them the open
+   team's steppers and the button that takes it out. Up from the first row
+   is the Game tab, and right of the rows is nothing. */
+
+.window-drop.teams-drop {
+    left: 50%;
+    margin-left: 8dp;
+}
+
+.team-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    margin: 2dp 0;
+    padding: 6dp 10dp;
+    border-radius: 10dp;
+    border: 2dp #00000000;
+    nav-right: none;
+}
+
+.team-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.team-row.open {
+    background-color: #2A1D52;
+}
+
+.team-row.first {
+    nav-up: #tab-game;
+}
+
+.team-swatch {
+    width: 18dp;
+    height: 18dp;
+    border-radius: 5dp;
+}
+
+.add-mark {
+    width: 14dp;
+    height: 14dp;
+    border-radius: 5dp;
+    border: 2dp #BDB0D6;
+    font-size: 14dp;
+    line-height: 13dp;
+    text-align: center;
+    color: #BDB0D6;
+}
+
+.team-text, .map-text {
+    flex: 1;
+}
+
+.team-text .team-name, .map-text .map-name {
+    flex: none;
+}
+
+.team-line, .map-line {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12dp;
+    color: #BDB0D6;
+}
+
+/* A row's arrow is lilac, and yellow on the lit row. */
+.team-arrow, .map-arrow {
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 18dp;
+    color: #BDB0D6;
+}
+
+.team-row:focus .team-arrow, .file-row:focus .map-arrow {
+    color: #FFC531;
+}
+
+/* Under the list, apart from the rows that scroll. */
+.team-full {
+    margin-top: -4dp;
+    padding: 0 10dp;
+}
+
+.remove-line {
+    justify-content: flex-end;
+}
+
+.remove-face {
+    font-size: 14dp;
+}
+
+/* START THE GAME, at the window's foot however little is above it. */
+.start-drop {
+    flex: none;
+    margin-top: auto;
+}
+
+#start-match {
+    nav-right: none;
+}
+
+/* The Map window: the match's map, its land above the water, its theme and
+   room as small facts under it, and the row that rolls a new one. It shows
+   in the Scheme window's place while the page has the class "map-window"
+   (set by the app as the focus goes there), and on a wide window left of
+   it, the three windows a third of the page each. */
+
+.window-drop.map-drop {
+    display: none;
+    right: 50%;
+    margin-right: 8dp;
+}
+
+.map-window .window-drop.scheme-drop {
+    display: none;
+}
+
+.map-window .window-drop.map-drop {
+    display: flex;
+}
+
+.map-window .tab {
+    nav-down: #new-map;
+}
+
+/* The picture never grows past its own size, so on a narrow, short window
+   the row under it stays above the footer. */
+.map-box {
+    align-self: center;
+    width: 100%;
+    max-width: 480dp;
+    border-radius: 12dp;
+    background-color: #140D2E;
+}
+
+.map-box img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* While the map is built the box keeps its room, blank: the picture there
+   is the map before. */
+.map-box.blank img {
+    visibility: hidden;
+}
+
+.map-facts {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6dp;
+    min-height: 22dp;
+}
+
+.map-fact {
+    padding: 2dp 10dp;
+    border-radius: 10dp;
+    border: 1dp #5A4A8A;
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+/* Right of the Map window is the window beside it, though its rows are
+   team rows: none on a narrow window, where it shows alone. */
+#new-map, #map-editor {
+    nav-right: auto;
+}
+
+#map-editor {
+    nav-down: none;
+}
+
+@media (min-width: 1180dp) {
+    .window-drop.map-drop,
+    .map-window .window-drop.map-drop {
+        display: flex;
+        right: 66.67%;
+    }
+
+    .window-drop.scheme-drop,
+    .map-window .window-drop.scheme-drop {
+        display: flex;
+        left: 33.33%;
+        right: 33.33%;
+        margin-left: 8dp;
+    }
+
+    .window-drop.teams-drop {
+        left: 66.67%;
+    }
+
+    #new-map, #map-editor {
+        nav-right: #scheme;
+    }
+
+    .match-setup .stepper {
+        width: 190dp;
+    }
+}
+
+/* On a narrow window one window shows at a time, as wide as the page: the
+   scheme's, or the teams' while the page has the class "teams-window" (set
+   by the app as the focus goes there). Left from a team then goes nowhere,
+   and down from a tab goes to the Teams window. */
+@media (max-width: 900dp) {
+    .window-drop.scheme-drop {
+        right: 28dp;
+        margin-right: 0;
+    }
+
+    .window-drop.teams-drop {
+        display: none;
+        left: 28dp;
+        margin-left: 0;
+    }
+
+    .teams-window .window-drop.scheme-drop {
+        display: none;
+    }
+
+    .teams-window .window-drop.teams-drop {
+        display: flex;
+    }
+
+    .window-drop.map-drop {
+        right: 28dp;
+        margin-right: 0;
+    }
+
+    .team-row {
+        nav-left: none;
+    }
+
+    #new-map, #map-editor {
+        nav-right: none;
+    }
+
+    /* Down from a tab goes to the window shown, never to the hidden one. */
+    .teams-window .tab {
+        nav-down: auto;
+    }
+}
+
+/* On a short window the scheme's rows close up, so all of them, Weapons
+   and All rules too, fit above the footer; on a shorter one the teams' rows
+   close up too. Shorter still, Weapons and All rules sit side by side
+   without their notes, and SAVE AS and DELETE go up into the head. */
+@media (max-height: 640dp) {
+    .scheme-drop .window-face {
+        gap: 6dp;
+        padding: 8dp 12dp;
+    }
+
+    .match-setup .setting {
+        padding: 1dp 10dp;
+    }
+
+    .scheme-pages .team-row {
+        padding: 2dp 10dp;
+    }
+}
+
+@media (max-height: 560dp) {
+    .team-row, .file-row {
+        padding: 2dp 10dp;
+    }
+}
+
+@media (max-height: 520dp) {
+    .scheme-pages {
+        flex-direction: row;
+        gap: 6dp;
+    }
+
+    .scheme-pages .team-row {
+        flex: 1;
+        margin: 0;
+        padding: 0 10dp;
+    }
+
+    .scheme-pages .row-note {
+        display: none;
+    }
+
+    #weapons {
+        nav-down: none;
+        nav-right: #all-rules;
+    }
+
+    #all-rules {
+        nav-up: #placing-worms;
+        nav-left: #weapons;
+        nav-down: none;
+    }
+
+    /* SAVE AS and DELETE go up into the window's head, in place of its
+       note, over the scheme's stepper: Up from it goes to them. */
+    .scheme-buttons {
+        position: absolute;
+        top: 8dp;
+        right: 12dp;
+        width: 220dp;
+        gap: 6dp;
+    }
+
+    .scheme-buttons .cancel-face {
+        height: 26dp;
+        font-size: 14dp;
+    }
+
+    #scheme-note {
+        display: none;
+    }
+
+    #scheme {
+        nav-up: #save-scheme;
+    }
+
+    #save-scheme, #delete-scheme {
+        nav-up: #tab-game;
+        nav-down: #scheme;
+    }
+}
+
+/* As short as 480dp the scheme's windows and rows close up again, so the
+   two rows end inside the window. */
+@media (max-height: 500dp) {
+    .scheme-drop .window-face {
+        gap: 4dp;
+    }
+
+    .match-setup .setting {
+        padding: 0 10dp;
+    }
+}
+
+/* A team open with its controls can run out of a window up to 800dp tall:
+   there, while one is open, the rows keep what room is left above the
+   footer, in a list that scrolls only when they don't fit. The room is the
+   window's height less what is around the list (the page's head, the
+   window's head, the open team's controls, START THE GAME and the footer:
+   about 480dp), in steps of 20dp each taken at its lowest height (RmlUi has
+   no calc(), and a flex item that isn't a scroll container never shrinks
+   below what it holds). At 620dp and below START THE GAME makes way while
+   a team is open, as Y and F5 still start the game: there the room is
+   about 420dp, 380dp below 561dp where the rows close up.
+   RmlUi's arrow keys never cross the edge of a list that scrolls, so the
+   ways out of the rows and into them are named: Down from the last goes to
+   Colour (match_setup_page.hh), Left on a wide window to the Scheme window
+   (the Map window takes its place only while the focus is there), and
+   Down from a tab on a narrow one to the first row. */
+@media (max-height: 800dp) {
+    .teams-drop.team-opened .team-list {
+        display: block;
+        max-height: 300dp;
+        overflow-y: auto;
+    }
+}
+
+@media (max-height: 780dp) {
+    .teams-drop.team-opened .team-list { max-height: 280dp; }
+}
+
+@media (max-height: 760dp) {
+    .teams-drop.team-opened .team-list { max-height: 260dp; }
+}
+
+@media (max-height: 740dp) {
+    .teams-drop.team-opened .team-list { max-height: 240dp; }
+}
+
+@media (max-height: 720dp) {
+    .teams-drop.team-opened .team-list { max-height: 220dp; }
+}
+
+@media (max-height: 700dp) {
+    .teams-drop.team-opened .team-list { max-height: 200dp; }
+}
+
+@media (max-height: 680dp) {
+    .teams-drop.team-opened .team-list { max-height: 180dp; }
+}
+
+@media (max-height: 660dp) {
+    .teams-drop.team-opened .team-list { max-height: 160dp; }
+}
+
+@media (max-height: 640dp) {
+    .teams-drop.team-opened .team-list { max-height: 140dp; }
+}
+
+@media (max-height: 620dp) {
+    .teams-drop.team-opened .team-list { max-height: 180dp; }
+
+    .teams-drop.team-opened .start-drop {
+        display: none;
+    }
+}
+
+@media (max-height: 600dp) {
+    .teams-drop.team-opened .team-list { max-height: 160dp; }
+}
+
+@media (max-height: 580dp) {
+    .teams-drop.team-opened .team-list { max-height: 140dp; }
+}
+
+@media (max-height: 560dp) {
+    .teams-drop.team-opened .team-list { max-height: 160dp; }
+}
+
+@media (max-height: 540dp) {
+    .teams-drop.team-opened .team-list { max-height: 140dp; }
+}
+
+@media (max-height: 520dp) {
+    .teams-drop.team-opened .team-list { max-height: 120dp; }
+}
+
+@media (max-height: 500dp) {
+    .teams-drop.team-opened .team-list { max-height: 100dp; }
+}
+
+@media (max-height: 480dp) {
+    .teams-drop.team-opened .team-list { max-height: 80dp; }
+}
+
+@media (max-height: 800dp) and (min-width: 901dp) {
+    .teams-drop.team-opened .team-row {
+        nav-left: #scheme;
+    }
+}
+
+@media (max-height: 800dp) and (max-width: 900dp) {
+    .match-setup.teams-window.team-open .tab {
+        nav-down: #team-0;
+    }
+}
+
+.team-list scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.team-list scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+/* Add a team: the saved teams in a list that scrolls, a team in the match
+   already dimmed, and beside them the lit team's card with its worms in two
+   columns. How many teams there are, and places left, is right of the
+   title. */
+
+.page-note {
+    font-size: 13dp;
+    color: #BDB0D6;
+    /* On the sky, so outlined like the title. */
+    font-effect: outline(1dp #1E1420);
+}
+
+.saved-list {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    padding: 4dp 6dp;
+}
+
+.saved-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 52dp;
+    box-sizing: border-box;
+    margin-bottom: 2dp;
+    padding: 0 10dp;
+    border-radius: 8dp;
+    border: 2dp #00000000;
+    nav-left: none;
+    nav-right: none;
+}
+
+.saved-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.saved-row.taken .team-name {
+    color: #8C80A8;
+}
+
+.saved-row.first {
+    nav-up: #tab-game;
+}
+
+/* Create a new team, above the saved teams: a dashed box with a plus, then
+   its words. Up from it is the Game tab. */
+#new-team {
+    nav-up: #tab-game;
+}
+
+.new-mark {
+    width: 28dp;
+    height: 28dp;
+    margin-right: 14dp;
+    border-width: 2dp;
+    border-color: #7E6FA6;
+    border-radius: 6dp;
+    text-align: center;
+    line-height: 24dp;
+    font-size: 20dp;
+    color: #B9A8D9;
+}
+
+.new-row.refused .team-name {
+    color: #8C80A8;
+}
+
+.worm-names {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 12dp;
+    padding: 8dp 12dp;
+    border-radius: 10dp;
+    background-color: #1F153F;
+}
+
+.worm-name {
+    width: 50%;
+    padding: 2dp 0;
+}
+
+.card-foot {
+    margin-top: 14dp;
+    font-size: 12dp;
+    color: #BDB0D6;
+}
+
+/* Your teams: the column names over the list, each row's points on its
+   right, and on the card the figures WA's team info shows, in five tiles,
+   with the team's points under them. */
+.saved-heads {
+    display: flex;
+    flex-direction: row;
+    padding: 0 22dp 6dp 22dp;
+    font-family: "JetBrains Mono";
+    font-size: 10dp;
+    letter-spacing: 1.4dp;
+    color: #F08A4B;
+}
+
+.saved-head-team {
+    flex: 1;
+}
+
+.saved-points {
+    flex: none;
+    font-family: "JetBrains Mono";
+    font-size: 16dp;
+    color: #FFC531;
+}
+
+.figures-head {
+    margin-top: 14dp;
+}
+
+.team-figures {
+    display: flex;
+    flex-direction: row;
+    margin-top: 8dp;
+}
+
+.team-figure {
+    flex: 1;
+    margin-right: 6dp;
+    padding: 6dp 0;
+    border-radius: 8dp;
+    background-color: #2E1F55;
+    text-align: center;
+}
+
+.team-figure:last-child {
+    margin-right: 0;
+}
+
+.figure-value {
+    font-family: "JetBrains Mono";
+    font-size: 20dp;
+    color: #FFF4DF;
+}
+
+/* A longer name wraps within its tile, and the tiles grow with it. */
+.figure-name {
+    padding: 0 2dp;
+    font-size: 11dp;
+    line-height: 13dp;
+    color: #BDB0D6;
+}
+
+.points-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8dp;
+    padding: 6dp 12dp;
+    border-radius: 8dp;
+    background-color: #2E1F55;
+}
+
+.points-name {
+    flex: 1;
+}
+
+.points-value {
+    font-family: "JetBrains Mono";
+    font-size: 22dp;
+    color: #FFC531;
+}
+
+/* A short window keeps the card's figures in sight: the notes go, and the
+   worms' names close up. */
+@media (max-height: 640dp) {
+    .teams-card .card-foot {
+        display: none;
+    }
+
+    .teams-card .worm-names {
+        margin-top: 8dp;
+        padding: 4dp 12dp;
+    }
+
+    .teams-card .worm-name {
+        padding: 0;
+    }
+
+    .teams-card .about-line {
+        margin-top: 8dp;
+        padding-top: 8dp;
+    }
+
+    .teams-card .figures-head {
+        margin-top: 8dp;
+    }
+}
+
+/* The Team editor: a field for each name, the team's across the window and
+   the worms' in two columns of four, then the team's steppers and SAVE
+   TEAM. The arrows go from a field as from a button. */
+.window-drop.names-drop {
+    right: 50%;
+    margin-right: 8dp;
+}
+
+.window-drop.team-drop {
+    left: 50%;
+    margin-left: 8dp;
+}
+
+.field-label {
+    margin: 4dp 0 6dp 0;
+    font-size: 11dp;
+    letter-spacing: 2dp;
+    color: #FFB13B;
+    text-transform: uppercase;
+}
+
+.name-field {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: 34dp;
+    padding: 6dp 10dp;
+    border-radius: 9dp;
+    border: 2dp #3B2A5C;
+    background-color: #140D2E;
+    font-size: 15dp;
+    color: #FFF4DF;
+    tab-index: auto;
+    nav: auto;
+    cursor: text;
+}
+
+.name-field:focus {
+    border-color: #FFC531;
+}
+
+/* A field in a Settings section's row, as wide as the Display section's
+   steppers. */
+.setting-field {
+    width: 200dp;
+    flex: 0 0 auto;
+}
+
+.team-field {
+    height: 40dp;
+    font-size: 18dp;
+    margin-bottom: 12dp;
+}
+
+.worm-fields {
+    display: flex;
+    flex-direction: row;
+    gap: 14dp;
+}
+
+.worm-column {
+    flex: 1 1 0;
+}
+
+.worm-field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8dp;
+    margin-bottom: 8dp;
+}
+
+.worm-number {
+    width: 14dp;
+    color: #B9A8D9;
+}
+
+/* Up and down go along a column of names, and from its foot to the Team
+   window; left and right in a field move its caret, and right from the
+   second column's end goes to Special weapon. Up from Special weapon is the
+   Game tab, as from Match setup's windows. */
+#name-0 { nav-up: #tab-game; nav-down: #name-1; }
+#name-1 { nav-up: #name-0; nav-down: #name-2; }
+#name-2 { nav-up: #name-1; nav-down: #name-3; }
+#name-3 { nav-up: #name-2; nav-down: #name-4; }
+#name-4 { nav-up: #name-3; nav-down: #weapon; }
+#name-5 { nav-up: #name-0; nav-down: #name-6; nav-right: #weapon; }
+#name-6 { nav-up: #name-5; nav-down: #name-7; nav-right: #weapon; }
+#name-7 { nav-up: #name-6; nav-down: #name-8; nav-right: #weapon; }
+#name-8 { nav-up: #name-7; nav-down: #weapon; nav-right: #weapon; }
+#weapon { nav-up: #tab-game; nav-down: #grave; }
+#grave { nav-up: #weapon; nav-down: #voice; }
+#voice { nav-up: #grave; nav-down: #fanfare; }
+#fanfare { nav-up: #voice; nav-down: #save-team; }
+#save-team { nav-up: #fanfare; nav-down: none; nav-left: #name-8; nav-right: #delete-team; }
+#delete-team { nav-up: #fanfare; nav-down: none; nav-left: #save-team; nav-right: none; }
+
+/* The special weapon's and the grave's pictures, left of their steppers,
+   in a slot of one width so the steppers line up with or without one. */
+.setting-icon {
+    width: 52dp;
+    height: 48dp;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.weapon-icon {
+    width: 48dp;
+    height: 48dp;
+}
+
+.grave-icon {
+    width: 30dp;
+    height: 33dp;
+}
+
+.editor-problem {
+    margin: 10dp 4dp 0 4dp;
+    color: #FF8A6B;
+}
+
+.save-line {
+    margin-top: 14dp;
+}
+
+.save-face {
+    font-size: 26dp;
+    height: 52dp;
+}
+
+/* SAVE TEAM, and beside it DELETE TEAM for a team from the file. */
+.team-editor .save-line {
+    display: flex;
+    flex-direction: row;
+    gap: 12dp;
+}
+
+.save-button {
+    flex: 2;
+}
+
+.delete-button {
+    flex: 1;
+}
+
+.save-line .delete-face {
+    height: 52dp;
+    font-size: 20dp;
+}
+
+.save-line .delete-face.off {
+    color: #7E6FA6;
+}
+
+.save-face.refused {
+    decorator: none;
+    background-color: #4A3B66;
+    color: #B9A8D9;
+}
+
+/* On a narrow window each stepper goes under its name and its picture, as
+   wide as the window, the weapon's picture smaller, and SAVE TEAM is
+   smaller, so both windows fit side by side. */
+@media (max-width: 900dp) {
+    .team-drop .setting {
+        flex-wrap: wrap;
+        gap: 2dp;
+        padding: 2dp 8dp;
+    }
+
+    .team-drop .setting-text {
+        min-width: 0;
+    }
+
+    .team-drop .setting-icon {
+        width: 36dp;
+        height: 34dp;
+    }
+
+    .team-drop .weapon-icon {
+        width: 34dp;
+        height: 34dp;
+    }
+
+    .team-drop .stepper {
+        flex: 1 1 100%;
+        box-sizing: border-box;
+        width: auto;
+    }
+
+    .team-drop .save-face {
+        height: 44dp;
+        font-size: 22dp;
+    }
+
+    .team-drop .save-line .delete-face {
+        height: 44dp;
+        font-size: 16dp;
+    }
+
+    .team-editor .save-line {
+        margin-top: 6dp;
+    }
+}
+
+/* The scheme's rules: the shown group's rules one under another, each a
+   stepper, and the lit rule's card on the right. Up from a group's first
+   rule is the Game tab, and down from a tab the first rule. The footer
+   tells about the lit rule only where the card goes. */
+
+.scheme-rules .rule-help {
+    display: none;
+}
+
+.scheme-rules .stepper {
+    flex: 0 0 auto;
+    width: 220dp;
+}
+
+.scheme-rules .step-value {
+    font-family: "JetBrains Mono";
+}
+
+.scheme-rules .tab {
+    nav-down: auto;
+}
+
+#rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays {
+    nav-up: #tab-game;
+}
+
+/* On a narrower window the card goes and the window is in the middle;
+   the footer's help, about the lit rule, takes a line of its own, over the
+   hints, so a long one has two lines to fit in; and ‹ › Change goes, as
+   Enter Change says the same. */
+@media (max-width: 900dp) {
+    .scheme-rules .page-foot {
+        height: 58dp;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-content: center;
+        row-gap: 3dp;
+    }
+
+    .scheme-rules .help {
+        flex: 1 0 100%;
+    }
+
+    .scheme-rules .step-hint {
+        display: none;
+    }
+
+    .window-drop.rules-drop {
+        left: 50%;
+        right: auto;
+        width: 560dp;
+        margin-left: -280dp;
+    }
+
+    .scheme-rules .about-card, .scheme-rules .card-help {
+        display: none;
+    }
+
+    .scheme-rules .rule-help {
+        display: block;
+    }
+}
+
+@media (max-width: 640dp) {
+    .window-drop.rules-drop {
+        left: 28dp;
+        right: 28dp;
+        width: auto;
+        margin-left: 0;
+    }
+}
+
+/* On a short window the rows close up, so eight of them end above the
+   footer's two lines. */
+@media (max-height: 560dp) {
+    .rules-drop .window-face {
+        gap: 4dp;
+        padding: 6dp 12dp;
+    }
+
+    .scheme-rules .setting {
+        padding: 0 10dp;
+    }
+}
+
+/* The Map editor: the map on the left, as wide as it can be, and the
+   Generate window's steppers on the right, then New objects and USE THIS
+   MAP. Up from the shape is the Game tab. */
+
+.window-drop.preview-drop {
+    right: 42%;
+    margin-right: 8dp;
+}
+
+.window-drop.generate-drop {
+    left: 58%;
+    margin-left: 8dp;
+}
+
+/* The editor's map is as wide as its window, past the picture's size, but
+   never so tall that it fills its window: 130vh wide is about half the
+   window's height. */
+.preview-drop .map-box {
+    max-width: 130vh;
+}
+
+.map-editor .stepper {
+    flex: 0 0 auto;
+    width: 170dp;
+}
+
+.map-editor .tab {
+    nav-down: #map-shape;
+}
+
+#map-shape { nav-up: #tab-game; }
+#use-map { nav-down: none; }
+
+/* Under the map, Load a saved map and Save this map: left of the Generate
+   window's rows, which go left to them. They and the saved maps' rows are
+   rows of their own, styled as a team's. */
+.preview-drop .files-rows {
+    margin-top: 8dp;
+}
+
+.file-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    margin: 2dp 0;
+    padding: 6dp 10dp;
+    border-radius: 10dp;
+    border: 2dp #00000000;
+}
+
+.file-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+#load-map {
+    nav-up: #tab-game;
+    nav-down: #import-map;
+    nav-left: none;
+    nav-right: #map-shape;
+}
+
+#import-map {
+    nav-up: #load-map;
+    nav-down: #save-map;
+    nav-left: none;
+    nav-right: #map-shape;
+}
+
+#save-map {
+    nav-up: #import-map;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #map-shape;
+}
+
+.generate-drop .stepper, #new-objects, #use-map {
+    nav-left: #load-map;
+}
+
+/* A colour map's shape, bridges and objects are off, and Save this map
+   at a size no match plays: dim, still lit. */
+.generate-drop .setting.off .setting-text,
+.generate-drop .setting.off .step-value,
+.generate-drop .setting.off .step-arrow,
+.file-row.off .map-name,
+.file-row.off .map-arrow {
+    color: #6E6390;
+}
+
+/* The saved maps' window: the folder it shows, its rows, which scroll past
+   half the window's height, and CANCEL under them. A folder's row is in
+   the folder's colour. */
+.files-veil .menu-window-drop {
+    width: 600dp;
+}
+
+.files-list {
+    display: block;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 4dp 6dp;
+}
+
+.files-list .file-row {
+    nav-left: none;
+    nav-right: none;
+}
+
+.files-list .file-row.folder .map-name {
+    color: #FFD34D;
+}
+
+#files-cancel {
+    nav-down: none;
+    nav-left: none;
+    nav-right: none;
+}
+
+/* On a short window the rows close up and USE THIS MAP is smaller; on a
+   narrow one the steppers are too, so both windows fit side by side. */
+@media (max-height: 640dp) {
+    .map-editor .setting {
+        padding: 2dp 10dp;
+    }
+
+    .map-editor .save-face {
+        height: 44dp;
+        font-size: 22dp;
+    }
+
+    .map-editor .save-line {
+        margin-top: 6dp;
+    }
+}
+
+/* On a window as short as 480dp the rows go closer still, and Match
+   setup's map is smaller, so both windows end above the footer. */
+@media (max-height: 500dp) {
+    .map-editor .setting {
+        padding: 0 10dp;
+    }
+
+    .map-drop .map-box {
+        max-width: 400dp;
+    }
+}
+
+@media (max-width: 900dp) {
+    .window-drop.preview-drop {
+        right: 50%;
+    }
+
+    .window-drop.generate-drop {
+        left: 50%;
+    }
+
+    .generate-drop .setting-text {
+        min-width: 0;
+    }
+
+    .map-editor .stepper {
+        width: 128dp;
+    }
+}
+
+/* The scheme's weapons: the switches and the tiles on the left, which
+   scroll in a well, and the lit tile's card on the right. The tiles share
+   each row's width: eight to a row, the window's 39 in five rows, and fewer
+   where they would be too narrow. Up from the switches is Show, over the
+   tiles. */
+
+.window-drop.tiles-drop {
+    right: 320dp;
+}
+
+.window-drop.card-drop {
+    left: auto;
+    width: 276dp;
+}
+
+/* The cells keep their gap on their right and bottom: this padding, which
+   replaces .well's, gives the same on the left and top. */
+.weapon-scroll {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    padding: 6dp 0 0 6dp;
+}
+
+.weapon-switches {
+    display: flex;
+    flex-direction: row;
+    gap: 10dp;
+    margin-bottom: 8dp;
+}
+
+/* In the well, a switch has the window's colour. */
+.switch-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    padding: 6dp 12dp;
+    border-radius: 10dp;
+    border: 2dp #00000000;
+    background-color: #2E1F55;
+    font-size: 14dp;
+}
+
+.switch-face:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+#team-weapons, #super-weapons {
+    nav-up: #weapon-show;
+}
+
+.scheme-weapons .tab {
+    nav-down: #weapon-show;
+}
+
+.switch-value {
+    font-family: "JetBrains Mono";
+    color: #FFC531;
+}
+
+.weapon-tiles {
+    display: block;
+}
+
+.tiles-title {
+    margin: 4dp 0 6dp 2dp;
+    font-size: 14dp;
+    color: #BDB0D6;
+}
+
+/* A tile's place in its row, the gap after it in it. A tile is at least
+   130dp wide, where the longest name fits in two lines beside the icon, so a
+   row has as many tiles as the window's width gives it room for, up to ten. */
+.weapon-cell {
+    display: inline-block;
+    vertical-align: top;
+    box-sizing: border-box;
+    width: 10%;
+    padding: 0 6dp 6dp 0;
+}
+
+/* In the well, a tile has the window's colour. */
+.weapon-tile {
+    display: block;
+    padding: 4dp 6dp 5dp 6dp;
+    border-radius: 9dp;
+    border: 2dp #00000000;
+    background-color: #2E1F55;
+}
+
+.weapon-tile:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.weapon-tile.off {
+    opacity: 0.45;
+}
+
+/* The icon and the name over the four values, in the key's order. */
+.tile-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5dp;
+    height: 34dp;
+}
+
+.tile-icon {
+    flex: 0 0 auto;
+    width: 32dp;
+    height: 32dp;
+}
+
+.tile-name {
+    flex: 1 1 0;
+    font-size: 11dp;
+    line-height: 12dp;
+    color: #BDB0D6;
+    word-break: break-word;
+}
+
+.tile-values {
+    display: flex;
+    flex-direction: row;
+    gap: 2dp;
+    margin-top: 3dp;
+}
+
+.tile-value {
+    flex: 1 1 0;
+    text-align: center;
+    border-radius: 4dp;
+    font-family: "JetBrains Mono";
+    font-size: 13dp;
+    line-height: 18dp;
+    color: #BDB0D6;
+}
+
+.tile-value.lit {
+    background-color: #4A3A75;
+    color: #FFC531;
+}
+
+/* Over the tiles, Show and the four values' names, the chosen one lit: a
+   control that Left and Right step, the fuse frame round it when lit. Up
+   from it is the Game tab, and down from it the switches. */
+.value-keys {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4dp;
+    padding: 2dp 4dp;
+    border-radius: 10dp;
+    border: 2dp #00000000;
+    nav-up: #tab-game;
+    nav-down: #team-weapons;
+}
+
+.value-keys:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.value-label {
+    margin: 0 4dp;
+    font-family: "JetBrains Mono";
+    font-size: 11dp;
+    letter-spacing: 1dp;
+    text-transform: uppercase;
+    color: #BDB0D6;
+}
+
+.value-key {
+    padding: 3dp 10dp;
+    border-radius: 8dp;
+    background-color: #1F153F;
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+.value-key:hover {
+    color: #FFC531;
+}
+
+.value-key.lit {
+    background-color: #4A3A75;
+    color: #FFC531;
+}
+
+.weapon-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4dp;
+    margin: 6dp 0;
+}
+
+.weapon-fact {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 6dp 10dp;
+    border-radius: 9dp;
+    background-color: #1F153F;
+    font-size: 14dp;
+}
+
+.weapon-fact.lit {
+    background-color: #3D2A6B;
+    color: #FFC531;
+}
+
+.fact-value {
+    font-family: "JetBrains Mono";
+}
+
+/* Beside the card, the tiles to a row, one fewer at each step. */
+@media (max-width: 1720dp) {
+    .weapon-cell {
+        width: 11.111%;
+    }
+}
+
+@media (max-width: 1600dp) {
+    .weapon-cell {
+        width: 12.5%;
+    }
+}
+
+@media (max-width: 1460dp) {
+    .weapon-cell {
+        width: 14.285%;
+    }
+}
+
+@media (max-width: 1330dp) {
+    .weapon-cell {
+        width: 16.666%;
+    }
+}
+
+@media (max-width: 1200dp) {
+    .weapon-cell {
+        width: 20%;
+    }
+}
+
+/* Narrower still, the card goes, as the tiles need the width; the footer
+   says why a tile is off. */
+@media (max-width: 1100dp) {
+    .window-drop.tiles-drop {
+        right: 28dp;
+    }
+
+    .window-drop.card-drop {
+        display: none;
+    }
+
+    .weapon-cell {
+        width: 14.285%;
+    }
+}
+
+@media (max-width: 1040dp) {
+    .weapon-cell {
+        width: 16.666%;
+    }
+}
+
+@media (max-width: 900dp) {
+    .weapon-cell {
+        width: 20%;
+    }
+}
+
+@media (max-width: 760dp) {
+    .weapon-cell {
+        width: 25%;
+    }
+}
+
+/* WormNET: one window as wide as the page, its list scrolling: the local
+   network's games under a head in green, then each room under its head,
+   its name, topic and players, and its games or a line that it has none. A
+   game's row: the host's country in a box, the game's name over its host,
+   and a lock when it asks for a password. Under the list a line on how
+   WormNET stands, a dot before it, with when the games were read, and JOIN
+   GAME. */
+
+.game-list {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    padding: 4dp 6dp;
+}
+
+.game-list scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.game-list scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+.game-note {
+    padding: 8dp 12dp;
+}
+
+.list-row {
+    display: block;
+}
+
+/* A room's head: its name in mono, its topic after it, and how many are in
+   it at the right, over a line; under it, the line that says the room has no
+   game, when it has none. The first head has no room above it. Lit, it has
+   the fuse frame a game's row has. */
+.room-head {
+    display: block;
+    margin: 10dp 0 4dp 0;
+    padding: 4dp 10dp;
+    border-radius: 8dp;
+    border: 2dp #00000000;
+    nav-left: none;
+    nav-right: none;
+}
+
+.room-head:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.list-row.top .room-head {
+    margin-top: 2dp;
+}
+
+.room-line {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10dp;
+    padding-bottom: 4dp;
+    border-bottom: 1dp #4A3A75;
+}
+
+.room-name {
+    font-family: "JetBrains Mono";
+    font-size: 14dp;
+    color: #F08A4B;
+    white-space: nowrap;
+}
+
+.room-head.local .room-name {
+    letter-spacing: 1dp;
+    color: #7BE08A;
+}
+
+.room-topic {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+.room-players {
+    font-size: 12dp;
+    white-space: nowrap;
+}
+
+/* A room's HOST GAME, at the end of its line: an outlined tag, filled in
+   fuse while the head is lit, as the head is what a press hosts with. */
+.room-host {
+    padding: 1dp 8dp;
+    border-radius: 8dp;
+    border: 1dp #F08A4B;
+    font-size: 11dp;
+    letter-spacing: 1dp;
+    white-space: nowrap;
+    color: #F08A4B;
+}
+
+.room-head:focus .room-host {
+    border-color: #FFC531;
+    background-color: #FFC531;
+    color: #1E1420;
+}
+
+.room-empty {
+    padding: 6dp 0 2dp 0;
+    font-size: 13dp;
+}
+
+.game-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12dp;
+    height: 56dp;
+    box-sizing: border-box;
+    margin-bottom: 2dp;
+    padding: 0 10dp;
+    border-radius: 8dp;
+    border: 2dp #00000000;
+    /* A row is as wide as the list: left and right of it is nothing. */
+    nav-left: none;
+    nav-right: none;
+}
+
+/* The lit row has the fuse frame, as a recording's has. */
+.game-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.on-join .tab {
+    nav-down: #join-row-0;
+}
+
+.room-head.first, .game-row.first {
+    nav-up: #tab-game;
+}
+
+.room-head.last, .game-row.last {
+    nav-down: #join-game;
+}
+
+/* The box keeps its room for a game that names no country. */
+.game-flag {
+    width: 30dp;
+    height: 20dp;
+    box-sizing: border-box;
+    border-radius: 4dp;
+    border: 1dp #4A3A75;
+    background-color: #2E1F55;
+    font-family: "JetBrains Mono";
+    font-size: 11dp;
+    line-height: 18dp;
+    text-align: center;
+    color: #BDB0D6;
+}
+
+.game-words {
+    flex: 1;
+    min-width: 0;
+}
+
+.game-name, .game-host {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.game-name {
+    font-size: 16dp;
+}
+
+.game-host {
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+.game-row:focus .game-host {
+    color: #FFC531;
+}
+
+/* The lock: a bow over a case, in fuse. */
+.game-lock {
+    position: relative;
+    width: 12dp;
+    height: 15dp;
+}
+
+.lock-bow {
+    position: absolute;
+    left: 2dp;
+    top: 0;
+    width: 8dp;
+    height: 9dp;
+    box-sizing: border-box;
+    border-radius: 4dp 4dp 0 0;
+    border: 2dp #FFC531;
+}
+
+.lock-case {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 12dp;
+    height: 8dp;
+    border-radius: 2dp;
+    background-color: #FFC531;
+}
+
+.games-foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8dp;
+    padding: 0 2dp;
+}
+
+.status-dot {
+    width: 8dp;
+    height: 8dp;
+    border-radius: 4dp;
+    background-color: #8E84A8;
+}
+
+.status-dot.up {
+    background-color: #5BD46A;
+}
+
+.status-dot.down {
+    background-color: #FF7A3D;
+}
+
+.games-status {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13dp;
+}
+
+.games-read {
+    margin-right: 10dp;
+    font-size: 13dp;
+    white-space: nowrap;
+}
+
+/* JOIN GAME, at the window's foot on the right. With no game lit, it is
+   off, as START is. */
+.join-drop {
+    position: relative;
+    width: 228dp;
+}
+
+.join-drop .play-face {
+    gap: 8dp;
+    height: 48dp;
+    font-size: 26dp;
+    white-space: nowrap;
+}
+
+.join-drop .play-face.off {
+    decorator: none;
+    background-color: #4A3A85;
+    color: #8F82B5;
+}
+
+.join-drop .play-face.off:focus {
+    border-color: #FFC531;
+}
+
+/* Left and right of JOIN GAME is nothing; the page says what is up from it. */
+#join-game {
+    nav-left: none;
+    nav-right: none;
+    nav-down: none;
+}
+
+/* On a narrow window when the games were read goes: the status keeps the
+   line beside the button. */
+@media (max-width: 760dp) {
+    .games-read {
+        display: none;
+    }
+
+    .join-drop {
+        width: 190dp;
+    }
+
+    .join-drop .play-face {
+        font-size: 20dp;
+    }
+}
+
+/* Host a game: the room on the window's head, in mono as the WormNET page
+   names it; HOST GAME at the window's foot on the right. Down from the tabs
+   is the name's field, and from there the password's, the WormNAT2 switch
+   in a room, and HOST GAME. */
+.room-note {
+    font-family: "JetBrains Mono";
+    color: #F08A4B;
+}
+
+.host-foot {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: auto;
+}
+
+.host-drop {
+    width: 228dp;
+}
+
+.host-drop .play-face {
+    height: 48dp;
+    font-size: 26dp;
+    white-space: nowrap;
+}
+
+.on-host .tab {
+    nav-down: #host-name;
+}
+
+/* On a narrow window the fields and the switch give up width, so their rows
+   keep within the window. */
+.on-host .setting-field {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+#host-name {
+    nav-up: #tab-game;
+    nav-down: #host-password;
+}
+
+#host-password {
+    nav-up: #host-name;
+    nav-down: #host-wormnat2;
+}
+
+#host-wormnat2 {
+    nav-up: #host-password;
+    nav-down: #host-open;
+}
+
+#host-open {
+    nav-up: #host-wormnat2;
+    nav-left: none;
+    nav-right: none;
+    nav-down: none;
+}
+
+/* On the local network there is no WormNAT2 switch to stop at. */
+.host-local #host-password {
+    nav-down: #host-open;
+}
+
+.host-local #host-open {
+    nav-up: #host-password;
+}
+
+/* The lobby: its four panels on the page at once, side by side between the
+   title line and the footer: Players on the left, Teams over Chat in the
+   middle, Match on the right, each a window as wide as its share. */
+.lobby-panels {
+    position: absolute;
+    left: 28dp;
+    right: 28dp;
+    top: 92dp;
+    bottom: 54dp;
+    display: flex;
+    flex-direction: row;
+    gap: 16dp;
+}
+
+.lobby-panels .window-drop {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    min-width: 0;
+}
+
+.window-drop.players-drop {
+    flex: 23 1 0;
+}
+
+.lobby-middle {
+    flex: 42 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16dp;
+}
+
+/* The Teams panel as tall as its places, and Chat the rest. */
+.window-drop.lobby-teams-drop {
+    flex: 0 0 auto;
+}
+
+.lobby-teams-drop .window-face {
+    flex: 0 0 auto;
+}
+
+.window-drop.chat-drop {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.window-drop.lobby-match-drop {
+    flex: 28 1 0;
+}
+
+/* Players: a row a player, its nick over its role on the left, and on the
+   right a chip that says whether it is ready, green once it is. The rows
+   scroll once more players are in than the panel holds; under them, the
+   game's status, its words wrapping. */
+.lobby-list {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4dp 6dp;
+}
+
+.lobby-list scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.lobby-list scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+.lobby-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8dp;
+    height: 48dp;
+    box-sizing: border-box;
+    margin-bottom: 2dp;
+    padding: 0 10dp;
+    border-radius: 8dp;
+    border: 2dp #00000000;
+}
+
+.lobby-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+/* Up from a panel's first row goes to the page's tab, and Down from the
+   tabs to the players' first row while there is one (the page class
+   "lobby-players", set by the app), or else to the Match panel's: RmlUi's
+   own doesn't enter the scrolling list. Right of the Match panel is
+   nothing. */
+.on-lobby .tab {
+    nav-down: #match-scheme;
+}
+
+.on-lobby.lobby-players .tab {
+    nav-down: #player-0;
+}
+
+.lobby-row.first, .lobby-place.first .team-row, #match-scheme {
+    nav-up: #tab-game;
+}
+
+.lobby-match-drop .stepper {
+    nav-right: none;
+}
+
+.lobby-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.lobby-nick {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 16dp;
+}
+
+.lobby-role {
+    font-size: 12dp;
+    white-space: nowrap;
+    color: #F08A4B;
+}
+
+.ready-chip {
+    flex: 0 0 auto;
+    padding: 1dp 9dp;
+    border-radius: 10dp;
+    border: 1dp #5A4A8A;
+    font-size: 12dp;
+    white-space: nowrap;
+    color: #BDB0D6;
+}
+
+.ready-chip.ready {
+    border-color: #3E8E4A;
+    background-color: #1F3A2A;
+    color: #7BE08A;
+}
+
+/* Between rounds: a player back from the round, and one still coming back,
+   faint. */
+.ready-chip.back {
+    border-color: #6A5AA0;
+    background-color: #4A3A75;
+    color: #FFF4DF;
+}
+
+.ready-chip.coming {
+    border-color: #4A3A75;
+    color: #8F82B5;
+}
+
+/* The host's: a player whose connection is gone, and one who left the
+   game, until its row goes. */
+.ready-chip.lost {
+    border-color: #A3473D;
+    background-color: #3A1D2C;
+    color: #FF9B8A;
+}
+
+.ready-chip.left {
+    border-color: #4A3A75;
+    color: #8F82B5;
+}
+
+.lobby-status {
+    align-items: flex-start;
+}
+
+.lobby-status .status-dot {
+    margin-top: 5dp;
+}
+
+.lobby-status .games-status {
+    white-space: normal;
+}
+
+/* Under the players: the host's ready switch, a pill whose knob goes right
+   and turns green once the host is ready, faint while it takes no press;
+   the line on what START waits for; and START THE GAME, faint while it
+   can't start. Up from the switch goes to the players' last row (the app
+   names it), and Down from that row to the switch. */
+.ready-switch {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12dp;
+    height: 52dp;
+    box-sizing: border-box;
+    padding: 0 14dp;
+    border-radius: 12dp;
+    border: 2dp #3E2E6E;
+    background-color: #241845;
+    font-size: 18dp;
+}
+
+.ready-switch:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+}
+
+.ready-switch.on {
+    border-color: #3E8E4A;
+    background-color: #1F3A2A;
+}
+
+.ready-switch.on:focus {
+    border-color: #FFC531;
+}
+
+.ready-switch.on .switch-name {
+    color: #7BE08A;
+}
+
+.ready-switch.off {
+    opacity: 0.45;
+}
+
+/* The host started and waits for this player's ready: the switch flashes,
+   a quarter of a second lit and a quarter dark, as WA.exe's does. */
+.ready-switch.flash {
+    animation: 0.5s linear infinite ready-flash;
+}
+
+@keyframes ready-flash {
+    0% { border-color: #FFC531; background-color: #3D2A6B; }
+    49% { border-color: #FFC531; background-color: #3D2A6B; }
+    50% { border-color: #3E2E6E; background-color: #241845; }
+    100% { border-color: #3E2E6E; background-color: #241845; }
+}
+
+/* A window over a page's panels: the lobby's password window while the
+   host asks for the game's password, the lobby's that asks before leaving
+   between rounds, and Match setup's scheme window. The panels darkened
+   under it, and the window in the middle, its face over an ink drop. The
+   arrows stay in it. */
+.menu-window-veil {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 54dp;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #120A24B3;
+}
+
+.menu-window-drop {
+    width: 560dp;
+    padding-bottom: 8dp;
+    border-radius: 18dp;
+}
+
+.menu-window-face {
+    display: flex;
+    flex-direction: column;
+    gap: 12dp;
+    padding: 24dp 28dp;
+    border-radius: 18dp;
+    border: 2dp #4A3A75;
+    background-color: #2E1F55;
+}
+
+.menu-window-title {
+    font-size: 30dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+}
+
+.menu-window-line {
+    flex: 1;
+    min-width: 0;
+    font-size: 18dp;
+    color: #BDB0D6;
+}
+
+/* A line of the window itself, under its title, is as tall as its words,
+   two lines too on a narrow window; beside a flag it takes the row's room. */
+.menu-window-face > .menu-window-line {
+    flex: 0 0 auto;
+}
+
+.menu-window-buttons {
+    display: flex;
+    flex-direction: row;
+    gap: 22dp;
+    margin-top: 8dp;
+}
+
+.menu-window-button {
+    flex: 1;
+}
+
+.menu-window-buttons .play-face {
+    height: 58dp;
+    font-size: 28dp;
+}
+
+/* The password window's own parts: the lock and the game it joins, and
+   the field with its notes. */
+.password-head, .password-game {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12dp;
+}
+
+.password-lock {
+    transform: scale(1.6);
+    margin: 0 4dp;
+}
+
+.password-name {
+    color: #FFF4DF;
+}
+
+.password-label {
+    margin-top: 4dp;
+    font-size: 15dp;
+}
+
+.password-field {
+    height: 48dp;
+    font-size: 20dp;
+    nav-up: none;
+    nav-left: none;
+    nav-right: none;
+    nav-down: #lobby-password-join;
+}
+
+.password-notes {
+    display: flex;
+    flex-direction: row;
+}
+
+.password-notes .note {
+    flex: 1;
+}
+
+.password-time {
+    flex: 0 0 auto;
+    font-family: "JetBrains Mono";
+    text-align: right;
+}
+
+/* CANCEL: cream words on the window's purple, fuse when lit. */
+.cancel-face {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 58dp;
+    box-sizing: border-box;
+    border-radius: 12dp;
+    border: 3dp #1E1420;
+    background-color: #3A2A6E;
+    font-size: 28dp;
+    font-family: "Lilita One";
+    font-weight: normal;
+    color: #FFF4DF;
+}
+
+.cancel-face:focus {
+    border-color: #FFC531;
+    background-color: #4A3A85;
+}
+
+#lobby-password-cancel {
+    nav-up: #lobby-password;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #lobby-password-join;
+}
+
+#lobby-password-join {
+    nav-up: #lobby-password;
+    nav-down: none;
+    nav-left: #lobby-password-cancel;
+    nav-right: none;
+}
+
+/* The window that asks before leaving between rounds: the arrows stay in
+   it too. */
+#lobby-leave-stay {
+    nav-up: none;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #lobby-leave-go;
+}
+
+#lobby-leave-go {
+    nav-up: none;
+    nav-down: none;
+    nav-left: #lobby-leave-stay;
+    nav-right: none;
+}
+
+/* The host's Map window on the lobby: its rows, one under the other, and
+   the arrows stay in it. */
+#lobby-new-map {
+    nav-up: none;
+    nav-down: #lobby-map-library;
+    nav-left: none;
+    nav-right: none;
+}
+
+#lobby-map-library {
+    nav-up: #lobby-new-map;
+    nav-down: #lobby-map-editor;
+    nav-left: none;
+    nav-right: none;
+}
+
+#lobby-map-editor {
+    nav-up: #lobby-map-library;
+    nav-down: none;
+    nav-left: none;
+    nav-right: none;
+}
+
+/* Match setup's scheme window: a box for the name as the password
+   window's, a line under it that turns fuse when it says why the name
+   can't be, and CANCEL and SAVE; or the question to delete, with CANCEL
+   and DELETE. The arrows stay in it. */
+#scheme-name {
+    nav-down: #save-confirm;
+}
+
+.scheme-veil .note.refused {
+    color: #FF9B5C;
+}
+
+#delete-line {
+    flex: 0 0 auto;
+}
+
+#save-cancel {
+    nav-up: #scheme-name;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #save-confirm;
+}
+
+#save-confirm {
+    nav-up: #scheme-name;
+    nav-down: none;
+    nav-left: #save-cancel;
+    nav-right: none;
+}
+
+#delete-cancel {
+    nav-up: none;
+    nav-down: none;
+    nav-left: none;
+    nav-right: #delete-confirm;
+}
+
+#delete-confirm {
+    nav-up: none;
+    nav-down: none;
+    nav-left: #delete-cancel;
+    nav-right: none;
+}
+
+.switch-track {
+    position: relative;
+    flex: 0 0 auto;
+    width: 52dp;
+    height: 26dp;
+    border-radius: 13dp;
+    background-color: #4A3A75;
+}
+
+.ready-switch.on .switch-track {
+    background-color: #3FBF55;
+}
+
+.switch-knob {
+    position: absolute;
+    left: 4dp;
+    top: 4dp;
+    width: 18dp;
+    height: 18dp;
+    border-radius: 9dp;
+    background-color: #FFF4DF;
+}
+
+.ready-switch.on .switch-knob {
+    left: 30dp;
+    background-color: #1E1420;
+}
+
+.start-line {
+    min-height: 20dp;
+    font-size: 14dp;
+    text-align: center;
+    color: #BDB0D6;
+}
+
+.start-drop .play-face {
+    height: 56dp;
+    font-size: 28dp;
+    white-space: nowrap;
+}
+
+/* BACK TO THE LOBBY, longer than START's other words: smaller, so they
+   keep room at the button's ends. */
+.start-drop .play-face.long {
+    font-size: 22dp;
+}
+
+.start-drop .play-face.off {
+    decorator: none;
+    background-color: #4A3A85;
+    color: #8F82B5;
+}
+
+.start-drop .play-face.off:focus {
+    border-color: #FFC531;
+}
+
+/* The lobby between rounds, down to the Match panel's lock line: the host's
+   Back to the lobby, the round's banner over the teams, each place's wins
+   and pips, and the line under the map, which Match setup shows too between
+   an offline match's rounds. The players' chips are with the ready chips. */
+
+/* The host's Back to the lobby on the end screen, under START, and Match
+   setup's End the match between an offline match's rounds: smaller, in the
+   panel's purple, faint while it can't go back. */
+.back-face {
+    margin-top: 8dp;
+    padding: 8dp 0;
+    border-radius: 10dp;
+    border: 2dp #4A3A75;
+    background-color: #241845;
+    font-size: 16dp;
+    text-align: center;
+    color: #BDB0D6;
+}
+
+.back-face:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+    color: #FFF4DF;
+}
+
+.back-face.off {
+    opacity: 0.45;
+}
+
+/* Between rounds, over the teams: how the round ended, the winner's colour
+   in its swatch, gold framed for a win, and on the right the wins. */
+.round-banner {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14dp;
+    margin-bottom: 8dp;
+    padding: 8dp 14dp;
+    border-radius: 12dp;
+    border: 2dp #6A5AA0;
+    background-color: #3A2660;
+}
+
+.round-banner.won {
+    border-color: #FFC531;
+}
+
+.banner-swatch {
+    flex: 0 0 auto;
+    width: 30dp;
+    height: 30dp;
+    border-radius: 7dp;
+    border: 2dp #1E1420;
+}
+
+/* A draw's swatch, grey: a winner's takes its colour (team-0 to team-5). */
+.banner-swatch.no-winner {
+    background-color: #4A3A75;
+}
+
+.banner-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.banner-title {
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 22dp;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #FFF4DF;
+}
+
+/* Match setup's Teams window is narrower than the lobby's place, so its
+   banner's title is smaller. */
+.teams-drop .banner-title {
+    font-size: 20dp;
+}
+
+.round-banner.won .banner-title {
+    color: #FFC531;
+}
+
+.banner-line, .banner-note {
+    font-size: 12dp;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #BDB0D6;
+}
+
+.banner-score {
+    flex: 0 0 auto;
+    text-align: right;
+}
+
+.banner-count {
+    font-family: "Lilita One";
+    font-weight: normal;
+    font-size: 20dp;
+    white-space: nowrap;
+}
+
+/* A team's wins between rounds: a pip for each win the scheme needs, gold
+   once won, over its wins in words; the round's winners outlined in gold. */
+.lobby-place .team-row.winner, .team-list .team-row.winner {
+    border-color: #C9A03A;
+}
+
+.lobby-place .team-row.winner:focus, .team-list .team-row.winner:focus {
+    border-color: #FFC531;
+}
+
+.team-wins {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3dp;
+}
+
+.pips {
+    display: flex;
+    flex-direction: row;
+    gap: 3dp;
+}
+
+/* A pip is a ring until it is won, and a gold disc once won: the font's
+   circles, as RmlUi rounds a bordered box's corners only as far as its
+   inside allows, which makes a ring a rounded square. */
+.pip {
+    font-family: "JetBrains Mono";
+    font-size: 18dp;
+    line-height: 13dp;
+    color: #6A5AA0;
+}
+
+.pip.won {
+    color: #FFC531;
+}
+
+.wins-text {
+    font-size: 11dp;
+    white-space: nowrap;
+    color: #BDB0D6;
+}
+
+.team-row.winner .wins-text {
+    color: #FFC531;
+}
+
+/* Under the Match panel's map between rounds: when its rows open again. */
+.lock-line {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 10dp;
+    margin-top: 12dp;
+    padding: 0 6dp;
+}
+
+.lock-line .game-lock {
+    flex: 0 0 auto;
+    margin-top: 2dp;
+}
+
+.lock-words {
+    flex: 1;
+    min-width: 0;
+    font-size: 13dp;
+    color: #BDB0D6;
+}
+
+/* Teams: six places in two columns of three, a team's row in each place
+   that has one, and a free place keeping its room, faintly framed. */
+.lobby-places {
+    flex-direction: row;
+    gap: 6dp;
+    padding: 4dp 6dp;
+}
+
+.place-column {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.lobby-place {
+    height: 48dp;
+    margin: 2dp 0;
+}
+
+.lobby-place .team-row {
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    nav-right: auto;
+}
+
+.lobby-place .team-name {
+    flex: none;
+}
+
+/* A team's handicap is a mark at the end of its owner's line, which keeps
+   it however narrow the place: the owner's name gives way first. */
+.team-foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5dp;
+}
+
+.team-foot .team-line {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.handicap-mark {
+    flex: 0 0 auto;
+    padding: 0 4dp;
+    border-radius: 6dp;
+    border: 1dp #5A4A8A;
+    font-size: 10dp;
+    white-space: nowrap;
+    color: #BDB0D6;
+}
+
+.free-place {
+    height: 100%;
+    box-sizing: border-box;
+    border-radius: 10dp;
+    border: 1dp #2E2258;
+}
+
+/* An open team's controls under the places, their rows closer than Match
+   setup's, so Chat keeps some lines; while they show, Say names the Chat
+   panel, whose head gives the lines its room. */
+.lobby-team-controls {
+    padding: 2dp 6dp;
+}
+
+.lobby-team-controls .setting {
+    padding-top: 1dp;
+    padding-bottom: 1dp;
+}
+
+.lobby-team-controls .remove-line {
+    padding-top: 2dp;
+    padding-bottom: 3dp;
+}
+
+.lobby-middle.team-open .chat-drop .window-head {
+    display: none;
+}
+
+/* Chat: the lines at the well's foot, the newest last; the oldest go past
+   the well's top once more are said than it holds. RmlUi clips only what
+   goes past an element's bottom or right unless told to clip always. A
+   sender's name is in sunset, an action in lilac, and a line to the host
+   alone says so. */
+.chat-well {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    clip: always;
+}
+
+.chat-lines {
+    position: absolute;
+    left: 12dp;
+    right: 12dp;
+    bottom: 6dp;
+    display: flex;
+    flex-direction: column;
+    gap: 3dp;
+}
+
+.chat-line {
+    flex: 0 0 auto;
+    font-size: 14dp;
+}
+
+.chat-from {
+    color: #F08A4B;
+}
+
+.chat-to {
+    color: #BDB0D6;
+}
+
+.chat-line.action {
+    color: #BDB0D6;
+}
+
+/* Say: the field the host types its line in, under the lines. */
+.chat-say {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12dp;
+}
+
+.chat-say-name {
+    flex: 0 0 auto;
+    font-size: 15dp;
+    color: #BDB0D6;
+}
+
+.chat-field {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+}
+
+.chat-field:placeholder-shown {
+    color: #8A7DAA;
+}
+
+/* Match: the scheme over its quick options, then the map, as values in the
+   game's numbers' face, without arrows: a name keeps its room, and a value,
+   as wide as its text and centred, ends in an ellipsis if too long for the
+   rest. An empty value keeps its line, so the rows don't move as the
+   values come. */
+.on-lobby .stepper {
+    flex: 1 1 0;
+    justify-content: center;
+    width: auto;
+    min-width: 0;
+    padding: 2dp 0;
+}
+
+.on-lobby .step-value {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 17dp;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: "JetBrains Mono";
+}
+
+.lobby-match-drop .setting {
+    padding: 4dp 10dp;
+}
+
+.lobby-match-drop .setting-text {
+    flex: 0 0 auto;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+/* A panel's name keeps its room, and the note beside it gives way. */
+.lobby-panels .window-title {
+    flex: 0 0 auto;
+}
+
+.lobby-panels .window-head .note {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: right;
+}
+
+/* On a narrow window the panels close up and the middle gives the sides
+   room: a player's chip goes under its nick, and the rows' words get
+   smaller. */
+@media (max-width: 900dp) {
+    .lobby-panels {
+        gap: 10dp;
+    }
+
+    .lobby-middle {
+        flex: 42 1 0;
+        gap: 10dp;
+    }
+
+    .window-drop.players-drop {
+        flex: 22 1 0;
+    }
+
+    .window-drop.lobby-match-drop {
+        flex: 28 1 0;
+    }
+
+    .lobby-panels .window-face {
+        gap: 6dp;
+        padding: 10dp;
+    }
+
+    /* The host's row has its role too, and grows to hold it. */
+    .lobby-row {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 2dp;
+        height: auto;
+        min-height: 52dp;
+        padding: 4dp 6dp;
+    }
+
+    .lobby-text {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+
+    .lobby-nick {
+        font-size: 14dp;
+    }
+
+    .lobby-place .team-row {
+        gap: 6dp;
+        padding: 4dp 6dp;
+    }
+
+    .lobby-place .team-name {
+        font-size: 13dp;
+    }
+
+    .lobby-place .team-line {
+        font-size: 11dp;
+    }
+
+    .lobby-match-drop .setting {
+        gap: 6dp;
+        padding: 3dp 6dp;
+        font-size: 13dp;
+    }
+
+    /* An open team's names give its values their room. */
+    .lobby-team-controls .setting {
+        gap: 6dp;
+        font-size: 13dp;
+    }
+
+    .lobby-team-controls .setting-text {
+        flex: 0 0 64dp;
+        min-width: 0;
+    }
+
+    .chat-line {
+        font-size: 13dp;
+    }
+
+    /* START's words are smaller, and take two lines where one doesn't hold
+       them. */
+    .players-drop .play-face {
+        height: auto;
+        min-height: 56dp;
+        padding: 4dp 8dp;
+        white-space: normal;
+        font-size: 20dp;
+        line-height: 22dp;
+        text-align: center;
+    }
+
+    .players-drop .play-face.long {
+        font-size: 18dp;
+        line-height: 20dp;
+    }
+
+    /* The ready switch's name goes under its track. */
+    .players-drop .ready-switch {
+        flex-direction: column;
+        justify-content: center;
+        gap: 4dp;
+        height: auto;
+        min-height: 52dp;
+        padding: 6dp 8dp;
+    }
+
+    .players-drop .switch-name {
+        font-size: 14dp;
+        white-space: nowrap;
+    }
+}
+
+/* On a narrower window the lobby's footer keeps its hints, each on one
+   line, and the help line goes, as the Game page's does: the hints take
+   its room. */
+@media (max-width: 760dp) {
+    .on-lobby .page-foot {
+        gap: 10dp;
+    }
+
+    .on-lobby .page-foot .help {
+        display: none;
+    }
+
+    .on-lobby .page-foot .hint {
+        white-space: nowrap;
+    }
+}
+
+/* On a window both narrow and short, the Players panel's switch, START and
+   rows close up, so the list keeps at least one whole player in sight. */
+@media (max-width: 900dp) and (max-height: 560dp) {
+    .players-drop .window-face {
+        gap: 4dp;
+    }
+
+    .lobby-row {
+        min-height: 40dp;
+        padding: 3dp 6dp;
+    }
+
+    .players-drop .ready-switch {
+        gap: 2dp;
+        min-height: 40dp;
+        padding: 4dp 8dp;
+    }
+
+    .players-drop .play-face {
+        min-height: 40dp;
+        padding: 2dp 6dp;
+        font-size: 16dp;
+        line-height: 18dp;
+    }
+
+    .players-drop .play-face.long {
+        font-size: 15dp;
+        line-height: 18dp;
+    }
+}
+
+/* On a short window the places and the match's rows close up, so the chat
+   keeps a few lines. */
+@media (max-height: 640dp) {
+    .lobby-place {
+        height: 40dp;
+    }
+
+    .lobby-panels .window-face {
+        gap: 6dp;
+    }
+
+    .lobby-match-drop .setting {
+        padding-top: 1dp;
+        padding-bottom: 1dp;
+    }
+
+    .chat-field {
+        height: 28dp;
+        padding: 3dp 8dp;
+        font-size: 14dp;
+    }
+}
+
+/* On a window this short, Say names the Chat panel: the lines keep its
+   head's room. While a team is open, the places are lines of the teams'
+   names and colours, under no head, and Chat is Say alone. */
+@media (max-height: 520dp) {
+    .chat-drop .window-head {
+        display: none;
+    }
+
+    .lobby-middle.team-open .lobby-teams-drop .window-head {
+        display: none;
+    }
+
+    .lobby-middle.team-open .lobby-place {
+        height: 26dp;
+    }
+
+    .lobby-middle.team-open .team-foot {
+        display: none;
+    }
+
+    .lobby-middle.team-open .chat-well {
+        display: none;
+    }
+}

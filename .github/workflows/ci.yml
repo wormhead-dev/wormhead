@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the libraries, the app and their tests in Release, warnings as
+# errors, on every pull request to main and every push to main: MSVC on x64
+# and x86 (size_t is 32 bits there, and MSVC's conversion warnings find what
+# x64 does not), GCC and Clang with libc++. The tests that need the
+# installed game or its recordings skip. The sanitizers, coverage, the
+# fuzzers and clang-tidy run every night (nightly.yml). On Linux, SDL is
+# built without its X11 and Wayland backends: the runners have no display,
+# and the backends need system headers the runners do not have.
+#
+# Every build compiles through ccache: a store per job and compiler, restored
+# before the build and saved after it, failed builds included (a pull request
+# reads its own store first, then main's). CPM's source cache keeps the fetched
+# dependencies. The build folders are not cached: CMake's and Ninja's state
+# in them can go stale, and ccache's entries, named by the compiler, its flags
+# and the source with its includes, cannot.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_MAXSIZE: 2G
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The msvc preset: Ninja Multi-Config in the developer prompt's
+  # architecture, the generator ccache works under.
+  msvc:
+    name: MSVC ${{ matrix.arch }} Release
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            vcvars: x64
+          - arch: x86
+            vcvars: x64_x86
+    env:
+      CCACHE_VERSION: 4.14.2
+      CCACHE_SHA256: 6993ce645e53192cec592ee23186200b574ac4c59097ecde8d9cfd681b47ae84
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put MSVC's ${{ matrix.vcvars }} environment on the path
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "no Visual Studio with the C++ tools" }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" ${{ matrix.vcvars }} >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat ${{ matrix.vcvars }} failed" }
+      - name: Install ccache ${{ env.CCACHE_VERSION }}
+        run: |
+          $zip = "$env:RUNNER_TEMP\ccache.zip"
+          Invoke-WebRequest -OutFile $zip `
+            "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/ccache-$env:CCACHE_VERSION-windows-x86_64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:CCACHE_SHA256) { throw "ccache's zip has another SHA-256" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\ccache"
+          (Get-ChildItem "$env:RUNNER_TEMP\ccache" -Recurse -Filter ccache.exe).DirectoryName >> $env:GITHUB_PATH
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: msvc-${{ matrix.arch }}-${{ env.VCToolsVersion }}
+      - name: Configure
+        id: configure
+        run: cmake --preset msvc -DWH_CCACHE=ON
+      - name: Build
+        id: build
+        run: cmake --build --preset msvc-release -- -k 0
+      - name: Test
+        run: ctest --preset msvc-release --parallel $env:NUMBER_OF_PROCESSORS
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}
+
+  gcc:
+    name: GCC 16 Release
+    runs-on: ubuntu-24.04
+    container: gcc:16
+    timeout-minutes: 90
+    env:
+      CC: gcc
+      CXX: g++
+    steps:
+      - name: Install CMake, Ninja and ccache
+        id: tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake ninja-build ccache zstd
+          echo "gcc=$(gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: gcc-${{ steps.tools.outputs.gcc }}
+      - name: Configure
+        id: configure
+        run: |
+          cmake --preset linux -DWH_CCACHE=ON \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+      - name: Build
+        id: build
+        run: cmake --build --preset linux-release -- -k 0
+      - name: Test
+        run: ctest --preset linux-release --parallel "$(nproc)"
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}
+
+  # Clang has warnings of its own (cmake/Warnings.cmake), and libc++ is
+  # stricter than libstdc++ about missing includes. This job also checks
+  # that the GPU renderer's committed shader code was compiled from its
+  # .hlsl files as they are (the GPU tests skip on runners without a GPU).
+  clang:
+    name: Clang 23 Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the shader code against its .hlsl files
+        run: python3 code/app/gpu/shaders/compile_shaders.py --check-sources
+      - uses: ./.github/actions/llvm
+      - name: Install Ninja and ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: clang-${{ env.LLVM_VERSION }}
+          compiler-check: string:llvm-${{ env.LLVM_VERSION }}
+      - name: Configure
+        id: configure
+        run: |
+          cmake --preset linux-clang -DWH_CCACHE=ON \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+      - name: Build
+        id: build
+        run: cmake --build --preset linux-clang-release -- -k 0
+      - name: Test
+        run: ctest --preset linux-clang-release --parallel "$(nproc)"
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}

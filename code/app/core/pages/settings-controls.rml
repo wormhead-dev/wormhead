@@ -1,0 +1,101 @@
+<rml>
+<head>
+<title>Settings: controls</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The keys and the gamepad's buttons a match is played with, from the data
+model "settings" (made by the app, pages/controls_page.cc): a row a thing to
+do, `match_controls`, then the open weapon panel's, `panel_controls`, the
+screen's, `screen_controls`, a replay's, `replay_controls`, and the
+chat's, `chat_controls`, each with its keys on the left and its buttons on
+the right. A screen or chat row's key keeps the Shift, Ctrl and Alt held
+with it (`asked_held`). A press of either
+asks for the new key or button, which the app takes as the next one pressed
+(`controls_asked`), a stick for the view's row (`asked_stick`); Escape, the
+left button, a click for a gamepad's, or what the row has already leaves it
+as it was. What can't be changed shows
+as a note. Under the rows, Reset controls puts them
+all back.
+The card on the right tells how, and which row is asking. The page opens
+with the focus on the first row's keys.
+-->
+<body template="menu" class="on-settings section-controls" open-focus="controls-keys-0">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Settings</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="settings">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Controls</div><div class="note">Keyboard and gamepad</div></div>
+<div class="control-heads"><div class="control-name"></div><div class="eyebrow control-head">KEYBOARD</div><div class="eyebrow control-head">GAMEPAD</div></div>
+<div class="well control-list">
+<div class="setting control-row" focus-lights="" data-for="row : match_controls">
+<div class="control-name">{{ row.name }}</div>
+<div class="control-cell" data-attr-id="'controls-keys-' + it_index" data-class-face="row.keys_action != ''" data-class-fixed="row.keys_action == ''" data-class-asked="row.keys_asked" data-class-first="it_index == 0" data-attr-action="row.keys_action" sound="click" focus-shows="settings.about=controls">{{ row.keys }}</div>
+<div class="control-cell" data-attr-id="'controls-pad-' + it_index" data-class-face="row.pad_action != ''" data-class-fixed="row.pad_action == ''" data-class-asked="row.pad_asked" data-class-first="it_index == 0" data-attr-action="row.pad_action" sound="click" focus-shows="settings.about=controls">{{ row.pad }}</div>
+</div>
+<div class="eyebrow control-part">WITH THE WEAPON PANEL OPEN</div>
+<div class="setting control-row" focus-lights="" data-for="row : panel_controls">
+<div class="control-name">{{ row.name }}</div>
+<div class="control-cell" data-attr-id="'controls-panel-keys-' + it_index" data-class-face="row.keys_action != ''" data-class-fixed="row.keys_action == ''" data-class-asked="row.keys_asked" data-attr-action="row.keys_action" sound="click" focus-shows="settings.about=controls">{{ row.keys }}</div>
+<div class="control-cell" data-attr-id="'controls-panel-' + it_index" data-class-face="row.pad_action != ''" data-class-fixed="row.pad_action == ''" data-class-asked="row.pad_asked" data-attr-action="row.pad_action" sound="click" focus-shows="settings.about=controls">{{ row.pad }}</div>
+</div>
+<div class="eyebrow control-part">ON THE SCREEN</div>
+<div class="setting control-row" focus-lights="" data-for="row : screen_controls">
+<div class="control-name">{{ row.name }}</div>
+<div class="control-cell" data-attr-id="'controls-screen-keys-' + it_index" data-class-face="row.keys_action != ''" data-class-fixed="row.keys_action == ''" data-class-asked="row.keys_asked" data-attr-action="row.keys_action" sound="click" focus-shows="settings.about=controls">{{ row.keys }}</div>
+<div class="control-cell" data-attr-id="'controls-screen-' + it_index" data-class-face="row.pad_action != ''" data-class-fixed="row.pad_action == ''" data-class-asked="row.pad_asked" data-attr-action="row.pad_action" sound="click" focus-shows="settings.about=controls">{{ row.pad }}</div>
+</div>
+<div class="eyebrow control-part">IN A REPLAY</div>
+<div class="setting control-row" focus-lights="" data-for="row : replay_controls">
+<div class="control-name">{{ row.name }}</div>
+<div class="control-cell" data-attr-id="'controls-replay-keys-' + it_index" data-class-face="row.keys_action != ''" data-class-fixed="row.keys_action == ''" data-class-asked="row.keys_asked" data-attr-action="row.keys_action" sound="click" focus-shows="settings.about=controls">{{ row.keys }}</div>
+<div class="control-cell" data-attr-id="'controls-replay-' + it_index" data-class-face="row.pad_action != ''" data-class-fixed="row.pad_action == ''" data-class-asked="row.pad_asked" data-attr-action="row.pad_action" sound="click" focus-shows="settings.about=controls">{{ row.pad }}</div>
+</div>
+<div class="eyebrow control-part">FOR THE CHAT</div>
+<div class="setting control-row" focus-lights="" data-for="row : chat_controls">
+<div class="control-name">{{ row.name }}</div>
+<div class="control-cell" data-attr-id="'controls-chat-keys-' + it_index" data-class-face="row.keys_action != ''" data-class-fixed="row.keys_action == ''" data-class-asked="row.keys_asked" data-attr-action="row.keys_action" sound="click" focus-shows="settings.about=controls">{{ row.keys }}</div>
+<div class="control-cell" data-attr-id="'controls-chat-' + it_index" data-class-face="row.pad_action != ''" data-class-fixed="row.pad_action == ''" data-class-asked="row.pad_asked" data-attr-action="row.pad_action" sound="click" focus-shows="settings.about=controls">{{ row.pad }}</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Reset controls</div>
+<div class="small-drop"><div id="controls-reset" class="face small-face" action="settings:controls:reset" focus-shows="settings.about=controls-reset">RESET</div></div>
+</div>
+</div>
+<div class="note window-foot">Settings are kept for the next run.</div>
+</div>
+</div>
+<div class="about-card" data-model="settings">
+<div class="eyebrow">CONTROLS</div>
+<div data-if="controls_asked">
+<div class="about-title">{{ asked_name }}</div>
+<div id="controls-about-key" class="about-text" data-if="!asked_pad &amp;&amp; !asked_held">Press the key or the mouse button for it. Escape, a left click or its own key leaves it as it was.</div>
+<div id="controls-about-held-key" class="about-text" data-if="!asked_pad &amp;&amp; asked_held">Press the key for it, with Shift, Ctrl or Alt held if it should need them, or the mouse button. Escape, a left click or its own key leaves it as it was.</div>
+<div id="controls-about-button" class="about-text" data-if="asked_pad &amp;&amp; !asked_stick">Press the button or the trigger for it, or push a stick the way for it. Its own button, Escape or a click leaves it as it was.</div>
+<div id="controls-about-stick" class="about-text" data-if="asked_stick">Push the stick for it. Its own stick, Escape or a click leaves it as it was.</div>
+<div class="about-text">A key or a button another row has moves here. The keys a match keeps for the weapons can't be taken but by a replay's rows, as the digits set a fuse in a match and the speed in a replay.</div>
+</div>
+<div data-if="!controls_asked &amp;&amp; about != 'controls-reset'">
+<div class="about-title">Keys and buttons</div>
+<div class="about-text">What each one does in a match, a replay or the chat. Press a key or a button on a row to change it; the one pressed next takes its place.</div>
+<div class="about-text">The mouse's wheel zooms and its motion moves the view too. Escape can't be put on a row by pressing it: Reset controls brings it back.</div>
+</div>
+<div data-if="!controls_asked &amp;&amp; about == 'controls-reset'">
+<div class="about-title">Reset controls</div>
+<div class="about-text">Puts every key and button back as they were on the first run.</div>
+</div>
+</div>
+<div class="page-foot" data-model="settings">
+<div class="help" data-if="!controls_asked &amp;&amp; about != 'controls-reset'">Press a row's key or button to change it.</div>
+<div class="help" data-if="!controls_asked &amp;&amp; about == 'controls-reset'">Puts them all back at once.</div>
+<div class="help" data-if="controls_asked">Waiting for {{ asked_stick ? 'a stick' : asked_pad ? 'a button' : 'a key' }}.</div>
+<div class="hint" data-if="controls_asked"><div class="glyph">Esc</div><div>Cancel</div></div>
+<div class="hint" data-if="!controls_asked &amp;&amp; about != 'controls-reset'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
+<div class="hint" data-if="!controls_asked &amp;&amp; about == 'controls-reset'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Reset</div></div>
+<div class="hint" data-if="!controls_asked"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

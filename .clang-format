@@ -1,0 +1,55 @@
+# The project's style (docs/style-guide.md). scripts/library_gate.py checks
+# every C++ file against it.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortEnumsOnASingleLine: false
+DerivePointerAlignment: false
+PointerAlignment: Left
+IndentCaseLabels: false
+SpacesBeforeTrailingComments: 2
+# Includes in groups, each sorted, a blank line between: the file's own
+# header, the library's private headers (src/), the libraries' public ones
+# (wh/), the tests' helpers (support/), Catch2, RmlUi and its backends, SDL,
+# spdlog, toml++, then the standard library's.
+IncludeBlocks: Regroup
+MainIncludeChar: Any
+IncludeCategories:
+  - Regex: '^<wh/'
+    Priority: 2
+  - Regex: '^<support/'
+    Priority: 3
+  - Regex: '^<catch2/'
+    Priority: 4
+  - Regex: '^<RmlUi[/_]'
+    Priority: 5
+  - Regex: '^<SDL3/'
+    Priority: 6
+  - Regex: '^<spdlog/'
+    Priority: 7
+  - Regex: '^<toml\+\+/'
+    Priority: 8
+  - Regex: '\.hh>$'
+    Priority: 1
+  - Regex: '^<'
+    Priority: 9
+SortIncludes: CaseSensitive
+BreakBeforeTernaryOperators: true
+# Constructor initialisers on the constructor's line when they fit, else one
+# per line below it, comma first.
+BreakConstructorInitializers: BeforeComma
+PackConstructorInitializers: CurrentLine
+AlignTrailingComments:
+  Kind: Leave
+ReflowComments: false
+# Every block in braces, a blank line between definitions, never two blank
+# lines in a row.
+InsertBraces: true
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1

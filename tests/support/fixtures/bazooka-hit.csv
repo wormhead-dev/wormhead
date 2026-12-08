@@ -1,0 +1,15 @@
+# Bazooka hit: team 1's worm takes the bazooka and fires it at team 2's
+# first worm, which the explosion throws and hurts (44 points); the turn
+# ends, the damage is shown and team 2's turn begins.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Run with --ammo 1=-1 (weapon 1, the bazooka, without limit for every
+# alliance), from the bazooka case's start (the same seed and setup).
+# F1 cycles the function key's group; the bazooka is its first weapon.
+520,F1,1
+522,F1,0
+# Aim a little above level, less than the bazooka case does.
+560,Up,1
+580,Up,0
+# Hold Space to charge, release to fire.
+640,Space,1
+675,Space,0

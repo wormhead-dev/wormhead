@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// wh::match_engine::ReplayChecks -- the checks WA.exe's engine makes of a
+// .WAgame's stream as it plays it, for whoever steps the engine: play_back, or
+// a front end that shows the match. A check is due at the start and after each
+// sync point. Command 9 makes the start's: its word is the start checksum.
+// Command 8 makes a sync point's: its first word is the frame counter when the
+// point was taken, its second the checksum it took. A command outside WA.exe's
+// checksum set that comes while a check is due means the recording skipped it
+// ("Checksum Missing in Frame N"). A command 8 or 9 for another frame, or with
+// no check due, is compared with nothing, as WA.exe only notes it; either way
+// the check is no longer due. Which checks WA.exe makes follows the
+// recording's container format (the settings' container_format).
+#pragma once
+
+#include <wh/match_engine/engine_options.hh>
+#include <wh/match_engine/step_feed.hh>
+#include <wh/sim/state/match_state.hh>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+
+namespace wh::match_engine {
+
+// The first check that failed.
+struct Divergence {
+    enum class Kind : std::uint8_t {
+        START_CHECKSUM,  // command 9's word 0
+        SYNC_CHECKSUM,   // command 8's word 1 against the last sync point's checksum
+        NO_SYNC_POINT,   // a command 8 of the match's frame with no sync point of wh-sim's to check
+        START_MISSING,   // a command before command 9 in frame 0: `recorded` is its id
+        SYNC_MISSING,    // a command before the command 8 of wh-sim's sync point: `recorded` is its id
+    };
+    Kind kind = Kind::START_CHECKSUM;
+    std::size_t step = 0;            // the step the command was taken in, from 0
+    std::uint32_t recorded = 0;      // the command's word
+    std::uint32_t ours = 0;          // wh-sim's value
+    std::size_t command_offset = 0;  // in the body
+
+    friend bool operator==(const Divergence&, const Divergence&) = default;
+};
+
+class ReplayChecks {
+public:
+    // `start_checksum` is wh-sim's of the match as set up. Below logic version
+    // 33 the checksums add the landscape's art, which wh-sim does not keep:
+    // `art_checksum` gives its part as the match has left it, asked here and
+    // at each sync point.
+    explicit ReplayChecks(std::uint32_t start_checksum, std::function<std::uint32_t()> art_checksum = {});
+
+    // A step's commands as the engine is about to take them
+    // (EngineOptions::before_step, StepAhead::fed), each compared the first
+    // time a step is handed it; one handed again can still skip a check due
+    // since. False from the first check that failed on: nothing is checked
+    // after it.
+    bool heard(const sim::MatchState& match, std::span<const FedCommand> fed);
+
+    // A step the engine took (EngineOptions::after_step): its sync point's
+    // checksum is the next command 8's to match.
+    void stepped(const sim::MatchState& match, const TakenStep& taken);
+
+    [[nodiscard]] const std::optional<Divergence>& divergence() const { return divergence_; }
+
+    // The steps taken so far.
+    [[nodiscard]] std::size_t steps() const { return steps_; }
+
+    // Command 8s that matched.
+    [[nodiscard]] std::size_t sync_checks() const { return sync_checks_; }
+
+    // Command 8s and 9s for another frame while a check was due, which
+    // WA.exe notes without comparing.
+    [[nodiscard]] std::size_t other_frame_checks() const { return other_frame_checks_; }
+
+    // Command 8s and 9s with no check due (a second for the same point, or
+    // one that came late), which WA.exe notes without comparing.
+    [[nodiscard]] std::size_t spurious_checks() const { return spurious_checks_; }
+
+    // A command 9 was taken and matched.
+    [[nodiscard]] bool start_checked() const { return start_checked_; }
+
+    // A command 9 that differed, with a command 107 in its step carrying
+    // wh-sim's start checksum: the recorded match's own machines disagreed.
+    [[nodiscard]] bool start_disputed() const { return start_disputed_; }
+
+private:
+    // A command as WA.exe takes it. False at a check no later command of the
+    // step can settle.
+    bool take(const sim::MatchState& match, const FedCommand& fed);
+    // A command 8.
+    bool take_sync(const sim::MatchState& match, const FedCommand& fed);
+    // A played recording's start is due in frame 0 from the format that
+    // checks it, unless its peers' frames aren't told apart there.
+    [[nodiscard]] bool start_due(const sim::MatchState& match) const;
+    // What WA.exe checks before any command while a check is due. False at a
+    // check the command skipped.
+    bool before(const sim::MatchState& match, const FedCommand& fed);
+    void fail(Divergence::Kind kind, std::size_t offset, std::uint32_t recorded_word, std::uint32_t ours);
+
+    [[nodiscard]] std::uint32_t art() const { return art_checksum_ ? art_checksum_() : 0; }
+
+    std::function<std::uint32_t()> art_checksum_;
+    std::uint32_t start_checksum_;
+    // The checksum of wh-sim's last sync point.
+    std::uint32_t last_sync_ = 0;
+    std::optional<Divergence> divergence_;
+    // A check is due.
+    bool due_ = false;
+    // The step the start's check was last made due in.
+    std::optional<std::size_t> armed_step_;
+    // The frame of wh-sim's last sync point.
+    std::optional<std::uint32_t> sync_frame_;
+    std::size_t steps_ = 0;
+    std::size_t sync_checks_ = 0;
+    std::size_t other_frame_checks_ = 0;
+    std::size_t spurious_checks_ = 0;
+    bool start_checked_ = false;
+    bool start_disputed_ = false;
+};
+
+}  // namespace wh::match_engine

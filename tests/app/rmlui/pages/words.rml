@@ -1,0 +1,17 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A card whose words are in elements inside it, one bound to its model's
+`count`, with spaces around some, one the style takes out, and one taken out
+with the card around it. The card has the busy cursor, which the elements in
+it take too.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 20dp; }
+.out { display: none; }
+#card { cursor: wait; }
+</style>
+</head>
+<body><div data-model="words"><div id="card"><div>  Worms </div><div><span>{{ count }}</span> left</div><div class="out">Hidden</div><div id="empty"/></div><div class="out"><div id="inside-out">Gone</div></div></div></body>
+</rml>

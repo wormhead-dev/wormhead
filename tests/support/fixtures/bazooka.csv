@@ -1,0 +1,13 @@
+# Bazooka: team 1's worm takes the bazooka, aims and fires a charged shot.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Run with --ammo 1=-1 (weapon 1, the bazooka, without limit for every
+# alliance); the slice otherwise gives no ammunition.
+# F1 cycles the function key's group; the bazooka is its first weapon.
+520,F1,1
+522,F1,0
+# Aim a little above level.
+560,Up,1
+590,Up,0
+# Hold Space to charge, release to fire.
+640,Space,1
+680,Space,0

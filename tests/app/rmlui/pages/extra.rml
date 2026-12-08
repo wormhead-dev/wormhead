@@ -1,0 +1,15 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!-- A page with a button that has the focus, foot hints marked as its extra, alternate and menu actions, the alternate and menu ones with a sound of their own and pressed in a field for text too, and a field for text that asks for what is typed in. -->
+<style>
+body { width: 100%; height: 100%; }
+#button { position: absolute; left: 0; top: 0; width: 90px; height: 40px; tab-index: auto; }
+#hint { position: absolute; left: 0; top: 60px; width: 90px; height: 20px; }
+#alternate { position: absolute; left: 100px; top: 60px; width: 90px; height: 20px; }
+#menu { position: absolute; left: 200px; top: 60px; width: 90px; height: 20px; }
+#field { position: absolute; left: 0; top: 100px; width: 90px; height: 20px; }
+</style>
+</head>
+<body><div id="button" action="page:press" autofocus=""/><div id="hint" extra="" action="page:again"/><div id="alternate" alternate="" in-field="" action="page:other" sound="yes"/><div id="menu" menu="" in-field="" action="page:start" sound="refused"/><input id="field" type="text" action="page:typed"/></body>
+</rml>

@@ -1,0 +1,21 @@
+# Bazooka from the weapon panel, at full power: team 1's worm opens the panel
+# with the right button, moves the pointer to its top-left corner (the first
+# row's first cell, the bazooka, weapon 1, F1's group) and picks it with the
+# left button; then it aims and holds Space until the shot leaves by itself at
+# full power (state FIRING). Run with --ammo 1=-1 (weapon 1, the bazooka, without
+# limit for every alliance), from the bazooka case's start (the same seed and
+# setup). The pointer and its buttons are timed by displayed frames
+# ("frame[+frames]", as the fixture applies them at a displayed frame's start);
+# the keys by engine frames.
+520,MouseRight,1
+520+2,MouseRight,0
+520+10,pointer,30 20
+520+12,pointer,-400 -400
+520+16,MouseLeft,1
+520+18,MouseLeft,0
+# Aim a little above level.
+560,Up,1
+580,Up,0
+# Hold Space past full power: the shot leaves by itself.
+640,Space,1
+760,Space,0

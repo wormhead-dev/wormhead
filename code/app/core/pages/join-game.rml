@@ -1,0 +1,82 @@
+<rml>
+<head>
+<title>WormNET</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The games to join, from the data model "join" (made by the app,
+pages/join_game_page.cc): the local network's games under a head of their
+own, or a line that it has none, then each WormNET room under its head,
+with its name, topic and players, and its games, or a line that it has
+none. A game's row has its host's country, its name and host, and a lock
+when it asks for a password. The list's head says how many games there are,
+or the lit game's place among them; the lit row's `focus-shows` names it in
+`lit`, and the footer tells of its room. Under the list a line says how
+WormNET stands (`dot`, `status`) and when its games were read
+(`read_note`); X, F6 or a click on the foot hint (marked `alternate`) reads
+them again. The list says under its rows that the local network's games
+still show while WormNET gives none (`tray_note`). A head hosts a game in
+its section, the local network or the room: it shows HOST GAME, and
+pressed, it asks for "join:host:" and its row, which opens Host a game
+there; the footer says so while one is lit (`host_hint`). A game, on the
+local network or on WormNET, pressed, asks for "join:game:" and its row, as
+JOIN GAME does for the lit one (`join_action`), which opens the game's
+lobby, where it asks for its password once its host does; the footer says
+so while one is lit (`can_join`). JOIN GAME is off with no game lit. The
+page opens with the focus on its tab, and the app lights the first game as
+the games come, or the row lit when the page last showed. A head takes the
+focus as a game does, so the arrows bring every section into view, an empty
+one too: the line that says a section has no game is in its head. A row is
+a head or a game: its other half is hidden, and has no id. The arrows don't
+cross a scrolling list's edge by themselves, so each tab names the first
+row below it (on this page alone, which its body's class "on-join" names),
+the first row names the page's tab above it, and the last row JOIN GAME
+below it. Up from JOIN GAME is the lit row (`join_up`). The model is on the
+window and the footer, not the body: the frame's title line has a model of
+its own, and RmlUi's models don't nest.
+-->
+<body template="menu" class="on-game on-join" open-focus="tab-game">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">WormNET</div>
+</div>
+</div>
+<div class="window-drop" data-model="join">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Games</div><div class="note">{{ place_note }}</div></div>
+<div id="join-list" class="well game-list">
+<div class="list-row" data-for="row : rows" data-class-top="it_index == 0">
+<div class="face room-head" data-if="row.head" data-attr-id="row.head ? 'join-row-' + it_index : ''" data-class-local="row.local" data-class-first="row.first" data-class-last="row.last" sound="click" data-attr-action="'join:host:' + it_index" data-attr-focus-shows="'join.lit=' + it_index">
+<div class="room-line">
+<div class="room-name">{{ row.title }}</div>
+<div class="room-topic">{{ row.topic }}</div>
+<div class="note room-players">{{ row.players }}</div>
+<div class="room-host">HOST GAME</div>
+</div>
+<div class="note room-empty" data-if="row.empty_note != ''">{{ row.empty_note }}</div>
+</div>
+<div class="face game-row" data-if="!row.head" data-attr-id="row.head ? '' : 'join-row-' + it_index" data-class-first="row.first" data-class-last="row.last" sound="click" data-attr-action="'join:game:' + it_index" data-attr-focus-shows="'join.lit=' + it_index">
+<div class="game-flag"><span data-if="row.country != ''">{{ row.country }}</span></div>
+<div class="game-words"><div class="game-name">{{ row.name }}</div><div class="game-host">{{ row.host }}</div></div>
+<div class="game-lock" data-if="row.password"><div class="lock-bow"/><div class="lock-case"/></div>
+</div>
+</div>
+<div class="note game-note" data-if="tray_note != ''">{{ tray_note }}</div>
+</div>
+<div class="games-foot">
+<div data-attr-class="'status-dot ' + dot"/>
+<div class="games-status">{{ status }}</div>
+<div class="note games-read">{{ read_note }}</div>
+<div class="drop big-drop join-drop"><div id="join-game" class="face play-face" data-class-off="!can_join" data-style-nav-up="join_up" data-attr-action="join_action" data-attr-sound="can_join ? 'click' : 'refused'"><div>JOIN GAME</div></div></div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="join">
+<div class="help">{{ help }}</div>
+<div class="hint" data-if="host_hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host a game here</div></div>
+<div id="join-game-hint" class="hint" data-if="can_join"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Join the game</div></div>
+<div class="hint pressable" alternate="" action="join:read" sound="click"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>{{ read_hint }}</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

@@ -1,0 +1,130 @@
+<rml>
+<head>
+<title>Settings: display</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+Whether the window is fullscreen, from the data model "settings" (made by
+the app, pages/settings_page.cc), on a stepper: Left asks for a window and
+Right for fullscreen, each but at its own end, and a press for the other.
+Under it the interface's scale on a stepper: Left and Right step to the
+scale before and after, but at either end, and a press to the next one,
+from the last round to Automatic. Under that V-sync, on a stepper as the
+window's: Left asks for off and Right for on, each but at its own end, and
+a press for the other. Then the screen the window is on, on a stepper as
+the scale's, from the screens connected (the app keeps them up to date).
+Then the renderer, on a stepper as the scale's: the CPU, then SDL on each
+GPU driver there is, with a note while the driver kept waits for the next
+run. Last the loading screen, on a stepper as the window's: Left asks for
+the modern one and Right for the classic one, each but at its own end, and
+a press for the other; a note by it says when the CPU draws the worlds,
+which then has the classic one only. The card on the right tells about the
+lit stepper, which sets `about` as it takes the focus; the scale in use,
+`ui_scale_now`, which a scale too big for the window or Automatic can make
+another than the one chosen; and the GPU driver running, `renderer_now`.
+The page opens with the focus on the window's.
+-->
+<body template="menu" class="on-settings section-display" open-focus="window">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Settings</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="settings">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Display</div><div class="note">6 settings</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">Window</div>
+<div id="window" class="face stepper" focus-shows="settings.about=window" data-attr-action="fullscreen ? 'settings:window:windowed' : 'settings:window:fullscreen'" data-attr-step-left="fullscreen ? 'settings:window:windowed' : ''" data-attr-step-right="fullscreen ? '' : 'settings:window:fullscreen'">
+<div class="step-arrow" data-class-end="!fullscreen" data-attr-action="fullscreen ? 'settings:window:windowed' : ''" data-attr-sound="fullscreen ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ fullscreen ? 'FULLSCREEN' : 'WINDOWED' }}</div>
+<div class="step-arrow" data-class-end="fullscreen" data-attr-action="fullscreen ? '' : 'settings:window:fullscreen'" data-attr-sound="fullscreen ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">UI scale</div>
+<div id="ui-scale" class="face stepper" focus-shows="settings.about=ui-scale" data-attr-action="ui_scale_next" data-attr-step-left="ui_scale_less" data-attr-step-right="ui_scale_more">
+<div class="step-arrow" data-class-end="ui_scale_less == ''" data-attr-action="ui_scale_less" data-attr-sound="ui_scale_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ ui_scale }}</div>
+<div class="step-arrow" data-class-end="ui_scale_more == ''" data-attr-action="ui_scale_more" data-attr-sound="ui_scale_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">V-sync</div>
+<div id="vsync" class="face stepper" focus-shows="settings.about=vsync" data-attr-action="vsync ? 'settings:vsync:off' : 'settings:vsync:on'" data-attr-step-left="vsync ? 'settings:vsync:off' : ''" data-attr-step-right="vsync ? '' : 'settings:vsync:on'">
+<div class="step-arrow" data-class-end="!vsync" data-attr-action="vsync ? 'settings:vsync:off' : ''" data-attr-sound="vsync ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ vsync ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="vsync" data-attr-action="vsync ? '' : 'settings:vsync:on'" data-attr-sound="vsync ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Screen</div>
+<div id="screen" class="face stepper" focus-shows="settings.about=screen" data-attr-action="screen_next" data-attr-step-left="screen_less" data-attr-step-right="screen_more">
+<div class="step-arrow" data-class-end="screen_less == ''" data-attr-action="screen_less" data-attr-sound="screen_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ screen }}</div>
+<div class="step-arrow" data-class-end="screen_more == ''" data-attr-action="screen_more" data-attr-sound="screen_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Renderer</div>
+<div id="renderer-restart" class="note" data-if="renderer_restart">Restart to use {{ renderer_kept }}</div>
+</div>
+<div id="renderer" class="face stepper" focus-shows="settings.about=renderer" data-attr-action="renderer_next" data-attr-step-left="renderer_less" data-attr-step-right="renderer_more">
+<div class="step-arrow" data-class-end="renderer_less == ''" data-attr-action="renderer_less" data-attr-sound="renderer_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ renderer }}</div>
+<div class="step-arrow" data-class-end="renderer_more == ''" data-attr-action="renderer_more" data-attr-sound="renderer_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Loading screen</div>
+<div id="modern-loading-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
+</div>
+<div id="modern-loading" class="face stepper" focus-shows="settings.about=modern-loading" data-attr-action="modern_loading ? 'settings:modern-loading:off' : 'settings:modern-loading:on'" data-attr-step-left="modern_loading ? '' : 'settings:modern-loading:on'" data-attr-step-right="modern_loading ? 'settings:modern-loading:off' : ''">
+<div class="step-arrow" data-class-end="modern_loading" data-attr-action="modern_loading ? '' : 'settings:modern-loading:on'" data-attr-sound="modern_loading ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ modern_loading ? 'MODERN' : 'CLASSIC' }}</div>
+<div class="step-arrow" data-class-end="!modern_loading" data-attr-action="modern_loading ? 'settings:modern-loading:off' : ''" data-attr-sound="modern_loading ? 'click' : 'refused'">›</div>
+</div>
+</div>
+</div>
+<div class="note window-foot">Settings are kept for the next run.</div>
+</div>
+</div>
+<div class="about-card" data-model="settings">
+<div class="eyebrow">DISPLAY</div>
+<div data-if="about == 'window'">
+<div class="about-title">Window</div>
+<div class="about-text">Fullscreen fills the screen; a window can be moved and sized.</div>
+</div>
+<div data-if="about == 'ui-scale'">
+<div class="about-title">UI scale</div>
+<div class="about-text">How big the menus are drawn. Automatic grows them with the window, 2x at 2560 by 1440; 1x to 3x hold one size, as far as the window has room for it.</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ ui_scale_now }}</div></div>
+</div>
+<div data-if="about == 'vsync'">
+<div class="about-title">V-sync</div>
+<div class="about-text">Each frame waits for the screen to refresh, so the picture never tears. Off, a frame shows as soon as it is drawn: a little less delay, but the picture can tear. Either way no more frames are drawn than the screen shows.</div>
+</div>
+<div data-if="about == 'screen'">
+<div class="about-title">Screen</div>
+<div class="about-text">The screen the game shows on: a window moves to its middle, and fullscreen fills it. The game opens on the screen it was last on.</div>
+</div>
+<div data-if="about == 'renderer'">
+<div class="about-title">Renderer</div>
+<div class="about-text">What draws the match and the sky and stage behind the menus. CPU draws them the way Worms Armageddon does, without the drop shadow. SDL draws them on the GPU, through a driver such as Vulkan or DX12. The menus are always drawn on the GPU, and another driver is used from the next start.</div>
+<div class="about-line"><div>GPU driver now</div><div class="about-value lit">{{ renderer_now }}</div></div>
+</div>
+<div data-if="about == 'modern-loading'">
+<div class="about-title">Loading screen</div>
+<div class="about-text">How a match comes in. Modern: the menu opens from its middle like a porthole, and the match is already playing beneath it. Classic: the loading screen of Worms Armageddon, its bar filling as the match loads. Only an SDL renderer, chosen above, shows the modern one; the CPU always shows the classic one.</div>
+</div>
+</div>
+<div class="page-foot">
+<div class="help">Left and right change the value.</div>
+<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

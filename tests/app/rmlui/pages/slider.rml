@@ -1,0 +1,23 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A slider from 0 to 100 in steps of 10 at the top left, in pixels, in a 320 by
+200 window, at the value `level` of the data model "slider" and with the focus
+as the page opens: 200 pixels wide, its bar 20, and no arrows. Under it a
+button.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#slider { position: absolute; left: 0; top: 0; width: 200px; height: 20px; tab-index: auto; nav: auto; }
+#slider slidertrack { height: 20px; }
+#slider sliderbar { width: 20px; height: 20px; }
+#slider sliderarrowdec, #slider sliderarrowinc { width: 0; height: 0; }
+#below { position: absolute; left: 0; top: 60px; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+</style>
+</head>
+<body><div data-model="slider">
+<input id="slider" type="range" min="0" max="100" step="10" data-attr-value="level" action="level" autofocus=""/>
+<div id="below" action="below"/>
+</div></body>
+</rml>

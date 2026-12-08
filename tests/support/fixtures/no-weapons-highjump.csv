@@ -1,0 +1,26 @@
+# Double Backspace (high jump) standing at the first spawn, then a single Backspace later.
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+650,Backspace,1
+655,Backspace,0
+660,Backspace,1
+665,Backspace,0
+# A second double tap with a longer gap.
+1000,Backspace,1
+1010,Backspace,0
+1030,Backspace,1
+1040,Backspace,0
+# Single backflip for contrast.
+1400,Backspace,1
+1410,Backspace,0
+# Fast double tap (80 ms), then a third tap while airborne.
+1700,Backspace,1
+1704,Backspace,0
+1708,Backspace,1
+1712,Backspace,0
+1725,Backspace,1
+1730,Backspace,0
+# Backspace held for over a second, then a quick second tap.
+2100,Backspace,1
+2160,Backspace,0
+2165,Backspace,1
+2170,Backspace,0

@@ -1,0 +1,378 @@
+<rml>
+<head>
+<title>Lobby</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The lobby of the game the player hosts, or joined, from the data model
+"lobby" (made by the app, pages/lobby_page.cc), the game's name on the
+title line. Four panels, all on screen at once: Players on the left, Teams
+over Chat in the middle, Match on the right. Left and Right go between
+them, Up and Down along a panel's rows, and the rows name where they go
+past the players' scrolling list and the free places (`right`, `left`,
+`down`, `match_left`; the page class "lobby-players", set by the app,
+while it lists one).
+Players lists the players, the host's row first, each with a chip that
+says whether it is ready, the host's and the player's own marked (`role`),
+and how many are in of how many the lobby takes (`count_note`). Under them
+a line says how the game stands (`dot`, `status`): on its way to WormNET,
+open in its room or on the local network, or why it didn't open; in a game
+joined, how the join stands, or why it ended. While a password is on its
+way to the host (`password_sent`), that line is lobby-sending.
+Under them, the player's ready switch, I am ready (`ready_on`; it takes a
+press only as it can turn over, `ready_takes`), a line on what START waits
+for (`start_line`), and START THE GAME, off until it can start
+(`start_on`). X, or F6, turns the switch over, and the Menu button, or F7,
+presses START, which is the host's alone (`hosting`) and shows while
+`start_shows` says. In a game joined,
+the switch shows while the player is in the lobby (`ready_shows`), and Say
+while it is in the game (`say_shows`); once the host started while the
+player isn't ready, the switch flashes (`ready_flash`) and the line says
+so, and a press starts the game here too, as in WA.exe.
+Teams shows its six places, three on the left and three on the right
+(`left_places`, `right_places`), each team with its colour, its owner and
+its worms, and its handicap at the end of that line; an empty place keeps
+its room. While the host can bring a team, the first free place is Add
+your team, which opens the host's saved teams (Add a team), and the lobby
+shows again with the team brought in it. A press on a team shows its
+colour, worms and handicap under the places, as Match setup's Teams window
+does, or puts them away: the host sets them for every team, as in WA.exe,
+and takes any team out. In a game joined, the player brings its own teams
+the same way, one at a time, each in once the host takes it, and a press
+on one of its own takes it back out, as a click on it does in WA.exe; the
+others only show. A place's `about` is what the footer tells of it as it
+is lit. Chat shows the lines the players said, the newest at the bottom
+(`chat_lines`), an action in the words of its sender, a line to the player
+marked so, and the player's own to one other marked with whom it went to;
+under them, Say takes the player's line (`typed`, at most `say_length`),
+and Enter sends it; in a game joined, /afk or /away makes the player
+ready whenever the host is, and Say then says so until the player types
+in it again. Y, the Chat hint, goes there from anywhere on the page, and Back from there goes back
+to the control lit before, or to the tab once Say was left and lit again;
+while Say is lit, the footer tells how to say a line and how to leave.
+Match shows the scheme the game plays by, its six quick options and the
+map, as values; the host's own map, which the map library doesn't name,
+says so. In a game being joined the values are empty until the host lets
+the player in, each row as tall as with one. Only the host's Map row takes a press, in the lobby
+(`map_action`): it opens the Map window over the panels (`map_window`,
+which the app sets), lit on its first row, with the arrows kept in it.
+New random map makes a map, the Map library (pages/map-library.rml) and
+the Map editor (pages/map-editor.rml) open over the lobby, and the map
+made or chosen is the game's, sent to every player. Back puts the window
+away, and the Map row is lit again; the X, Y and Menu hints go while it
+shows. A press on any other row is refused.
+In a game joined, while the host asks for the game's password
+(`asks_password`), the password window shows over the panels: the game's
+line, its host's `country`, its name and `hosted_by`, the box the player
+types it in (`password`, 16 characters at most, as WA.exe's), how long is
+left to give it (`password_time`), and CANCEL and JOIN. The app gives the
+box the focus as the window opens, and the arrows stay in the window. Enter
+in the box, A or JOIN gives the password to the host, and an empty one
+nothing; CANCEL, B or Esc leave the game, as back does.
+Back goes to Host a game, and closes the game unless it failed; in a game
+joined, back leaves it and goes to the WormNET page (`back_hint`). Between
+rounds back asks first, as a leave ends the match: a window over the panels
+(`leave_asked`, which the app sets) says what leaving does (`leave_title`,
+`leave_line`), with CANCEL and CLOSE THE GAME or LEAVE THE GAME
+(`leave_text`). It opens on CANCEL, the arrows stay in it, and back again,
+or CANCEL, puts it away; the X, Y and Menu hints go while it shows. In
+the host's lobby, a press on another player's row (`row.action`, which
+the app sets only there) asks the same way whether to send the player away
+(`remove_asked`, `remove_title`), with CANCEL and REMOVE. The
+footer tells about the lit row, which sets `about` as it takes the focus
+and clears it as it loses it. With no row lit, it says where players find
+the game once they can (`findable`, `local`, `room`), and how a game hosted
+directly takes them (`direct`), or that only players on its network can
+when it is listed at a private address (`listed_privately`), or else what
+goes on (`help`). The page opens on its tab.
+Between the rounds of a match (`between`), the same page shows the end
+screen, or once the match is over the match-over screen: the title says
+which round is over (`title`), and the status line goes. A player's chip
+says whether it is back from the round, or on the host's side that its
+connection is gone, then on the end screen whether a joined player is ready
+(`row.chip`, `row.state`). On the end screen the host's ready switch takes
+a press once everyone is back, and START starts the next round once
+everyone is back and ready; both show while enough sides have a team in for
+it (`start_shows`). Once the match is over the host has no switch, and START
+takes everyone back to the lobby (`start_text`, `start_hint`, `start_help`,
+`start_up`, where Up goes from it, and `start_long`, whose words take a
+smaller size). On the end screen a smaller Back to the lobby under START
+ends the match early (`back_shows`, `back_on`, `back_help`), with no key of
+its own. A joined
+player's switch shows on the end screen and takes a press once everyone is
+back, and everyone's Say stays. Over the teams, a banner says how the round ended
+(`banner_title`, `banner_line`, `banner_score`, `banner_score_note`,
+`banner_colour`, `banner_won`); the places are read only, each team with its
+wins (`place.wins`), its pips while the scheme needs a few (`place.pips`,
+`place.pip_0` to `place.pip_8`), and the round's winners outlined
+(`place.winner`). The Teams note says how many wins take the match, the
+Match note which round is next or how many were played (`match_note`), and
+a lock line under the map says when they open again (`lock_line`).
+-->
+<body template="menu" class="on-game on-lobby" open-focus="tab-game">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title" data-model="lobby">{{ title }}</div>
+</div>
+<div class="page-note" data-model="lobby">{{ name }}</div>
+</div>
+<div class="lobby-panels" data-model="lobby">
+<div class="window-drop players-drop">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Players</div><div class="note">{{ count_note }}</div></div>
+<div id="lobby-player-list" class="well lobby-list">
+<div class="face lobby-row" data-for="row : rows" data-attr-id="row.id" data-class-first="it_index == 0" data-style-nav-right="row.right" data-style-nav-down="row.down" data-attr-action="row.action" data-attr-sound="row.sound" data-attr-focus-shows="row.shows" blur-shows="lobby.about=">
+<div class="lobby-text">
+<div class="lobby-nick">{{ row.nick }}</div>
+<div class="lobby-role" data-if="row.role != ''">{{ row.role }}</div>
+</div>
+<div data-attr-class="'ready-chip ' + row.chip">{{ row.state }}</div>
+</div>
+</div>
+<div class="games-foot lobby-status" data-if="status_shows">
+<div data-attr-class="'status-dot ' + dot"/>
+<div class="games-status" data-attr-id="password_sent ? 'lobby-sending' : ''">{{ status }}</div>
+</div>
+<div id="lobby-ready" class="face ready-switch" data-if="ready_shows" data-class-on="ready_on" data-class-off="!ready_takes" data-class-flash="ready_flash" data-style-nav-up="ready_up" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" focus-shows="lobby.about=ready" blur-shows="lobby.about="><div class="switch-track"><div class="switch-knob"/></div><div class="switch-name">I am ready</div></div>
+<div id="lobby-start-line" class="start-line" data-if="hosting || start_line != ''">{{ start_line }}</div>
+<div class="drop big-drop start-drop" data-if="start_shows"><div id="lobby-start" class="face play-face" data-class-off="!start_on" data-class-long="start_long" data-style-nav-up="start_up" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" focus-shows="lobby.about=start" blur-shows="lobby.about="><div id="lobby-start-words">{{ start_text }}</div></div></div>
+<div id="lobby-back" class="face back-face" data-if="back_shows" data-class-off="!back_on" action="lobby:back-to-lobby" data-attr-sound="back_on ? 'click' : 'refused'" focus-shows="lobby.about=back-to-lobby" blur-shows="lobby.about=">Back to the lobby</div>
+</div>
+</div>
+<div class="lobby-middle" data-class-team-open="team_open">
+<div class="window-drop lobby-teams-drop">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Teams</div><div class="note">{{ team_note }}</div></div>
+<div class="round-banner" data-if="between" data-class-won="banner_won">
+<div data-attr-class="'banner-swatch ' + (banner_colour == '' ? 'no-winner' : banner_colour)"/>
+<div class="banner-text"><div id="lobby-banner-title" class="banner-title">{{ banner_title }}</div><div class="banner-line">{{ banner_line }}</div></div>
+<div class="banner-score" data-if="banner_score != ''"><div id="lobby-banner-score" class="banner-count">{{ banner_score }}</div><div class="banner-note">{{ banner_score_note }}</div></div>
+</div>
+<div class="well lobby-places">
+<div class="place-column">
+<div class="lobby-place" data-for="place : left_places" data-class-first="it_index == 0">
+<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
+<div class="add-mark" data-if="place.add">+</div>
+<div data-if="place.filled" data-attr-class="'team-swatch ' + place.colour"></div>
+<div class="team-text"><div class="team-name" data-if="place.filled">{{ place.name }}</div><div class="team-name" data-if="place.add">Add your team</div><div class="team-foot" data-if="place.filled"><div class="team-line">{{ place.line }}</div><div class="handicap-mark" data-if="place.handicap != ''">{{ place.handicap }}</div></div></div>
+<div class="team-arrow" data-if="!place.open &amp;&amp; place.action != ''">›</div>
+<div class="team-wins" data-if="place.wins != ''"><div class="pips" data-if="place.pips"><div data-if="place.pip_0 != ''" data-attr-class="'pip ' + place.pip_0">{{ place.pip_0 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_1 != ''" data-attr-class="'pip ' + place.pip_1">{{ place.pip_1 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_2 != ''" data-attr-class="'pip ' + place.pip_2">{{ place.pip_2 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_3 != ''" data-attr-class="'pip ' + place.pip_3">{{ place.pip_3 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_4 != ''" data-attr-class="'pip ' + place.pip_4">{{ place.pip_4 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_5 != ''" data-attr-class="'pip ' + place.pip_5">{{ place.pip_5 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_6 != ''" data-attr-class="'pip ' + place.pip_6">{{ place.pip_6 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_7 != ''" data-attr-class="'pip ' + place.pip_7">{{ place.pip_7 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_8 != ''" data-attr-class="'pip ' + place.pip_8">{{ place.pip_8 == 'won' ? '●' : '○' }}</div></div><div class="wins-text">{{ place.wins }}</div></div>
+</div>
+<div class="free-place" data-if="!place.filled &amp;&amp; !place.add"/>
+</div>
+</div>
+<div class="place-column">
+<div class="lobby-place" data-for="place : right_places" data-class-first="it_index == 0">
+<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
+<div class="add-mark" data-if="place.add">+</div>
+<div data-if="place.filled" data-attr-class="'team-swatch ' + place.colour"></div>
+<div class="team-text"><div class="team-name" data-if="place.filled">{{ place.name }}</div><div class="team-name" data-if="place.add">Add your team</div><div class="team-foot" data-if="place.filled"><div class="team-line">{{ place.line }}</div><div class="handicap-mark" data-if="place.handicap != ''">{{ place.handicap }}</div></div></div>
+<div class="team-arrow" data-if="!place.open &amp;&amp; place.action != ''">›</div>
+<div class="team-wins" data-if="place.wins != ''"><div class="pips" data-if="place.pips"><div data-if="place.pip_0 != ''" data-attr-class="'pip ' + place.pip_0">{{ place.pip_0 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_1 != ''" data-attr-class="'pip ' + place.pip_1">{{ place.pip_1 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_2 != ''" data-attr-class="'pip ' + place.pip_2">{{ place.pip_2 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_3 != ''" data-attr-class="'pip ' + place.pip_3">{{ place.pip_3 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_4 != ''" data-attr-class="'pip ' + place.pip_4">{{ place.pip_4 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_5 != ''" data-attr-class="'pip ' + place.pip_5">{{ place.pip_5 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_6 != ''" data-attr-class="'pip ' + place.pip_6">{{ place.pip_6 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_7 != ''" data-attr-class="'pip ' + place.pip_7">{{ place.pip_7 == 'won' ? '●' : '○' }}</div><div data-if="place.pip_8 != ''" data-attr-class="'pip ' + place.pip_8">{{ place.pip_8 == 'won' ? '●' : '○' }}</div></div><div class="wins-text">{{ place.wins }}</div></div>
+</div>
+<div class="free-place" data-if="!place.filled &amp;&amp; !place.add"/>
+</div>
+</div>
+</div>
+<div class="well team-controls lobby-team-controls" data-if="team_open">
+<div class="setting" focus-lights="">
+<div class="setting-text">Colour</div>
+<div id="lobby-team-colour" class="face stepper" data-style-nav-up="open_row" focus-shows="lobby.about=team-colour" blur-shows="lobby.about=" action="lobby:team:colour:up" step-left="lobby:team:colour:down" step-right="lobby:team:colour:up">
+<div class="step-arrow" action="lobby:team:colour:down">‹</div>
+<div class="step-value">{{ open_colour }}</div>
+<div class="step-arrow" action="lobby:team:colour:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Worms</div>
+<div id="lobby-team-worms" class="face stepper" focus-shows="lobby.about=team-worms" blur-shows="lobby.about=" data-attr-action="most_worms ? '' : 'lobby:team:worms:up'" data-attr-step-left="fewest_worms ? '' : 'lobby:team:worms:down'" data-attr-step-right="most_worms ? '' : 'lobby:team:worms:up'">
+<div class="step-arrow" data-class-end="fewest_worms" data-attr-action="fewest_worms ? '' : 'lobby:team:worms:down'" data-attr-sound="fewest_worms ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ open_worms }}</div>
+<div class="step-arrow" data-class-end="most_worms" data-attr-action="most_worms ? '' : 'lobby:team:worms:up'" data-attr-sound="most_worms ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Handicap</div>
+<div id="lobby-team-handicap" class="face stepper" focus-shows="lobby.about=team-handicap" blur-shows="lobby.about=" action="lobby:team:handicap:up" step-left="lobby:team:handicap:down" step-right="lobby:team:handicap:up">
+<div class="step-arrow" action="lobby:team:handicap:down">‹</div>
+<div class="step-value">{{ open_handicap }}</div>
+<div class="step-arrow" action="lobby:team:handicap:up">›</div>
+</div>
+</div>
+<div class="setting remove-line"><div id="lobby-team-remove" class="face small-face remove-face" action="lobby:team:remove" focus-shows="lobby.about=team-remove" blur-shows="lobby.about=">Take {{ open_name }} out</div></div>
+</div>
+</div>
+</div>
+<div class="window-drop chat-drop">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Chat</div></div>
+<div class="well chat-well">
+<div class="chat-lines">
+<div data-for="line : chat_lines" data-attr-class="'chat-line ' + line.kind"><span class="chat-from" data-if="line.from != ''">{{ line.from }}</span><span class="chat-to" data-if="line.kind == 'private'" data-attr-id="'chat-to-you-' + it_index"> to you</span><span class="chat-to" data-if="line.kind == 'sent-private'" data-attr-id="'chat-to-' + it_index"> to {{ line.to }}</span> {{ line.text }}</div>
+<div id="lobby-no-chat" class="note chat-empty" data-if="no_chat">What the players say shows here.</div>
+</div>
+</div>
+<div class="chat-say" data-if="say_shows">
+<div class="chat-say-name">Say</div>
+<input id="lobby-say" class="name-field chat-field" type="text" placeholder="Type a message" data-attr-maxlength="say_length" data-attr-value="typed" action="lobby:say" send-action="lobby:send" focus-shows="lobby.about=say" blur-shows="lobby.about="/>
+</div>
+</div>
+</div>
+</div>
+<div class="window-drop lobby-match-drop">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Match</div><div id="lobby-match-note" class="note">{{ match_note }}</div></div>
+<div class="well">
+<div class="setting scheme-row" focus-lights="">
+<div class="setting-text">Scheme</div>
+<div id="match-scheme" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=scheme" blur-shows="lobby.about="><div id="match-scheme-name" class="step-value">{{ scheme_name }}</div></div>
+</div>
+</div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">Turn time</div>
+<div id="match-turn-time" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=turn-time" blur-shows="lobby.about="><div class="step-value">{{ turn_time }}</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Round time</div>
+<div id="match-round-time" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=round-time" blur-shows="lobby.about="><div class="step-value">{{ round_time }}</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Wins needed</div>
+<div id="match-wins" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=wins" blur-shows="lobby.about="><div class="step-value">{{ wins }}</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Worm select</div>
+<div id="match-worm-select" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=worm-select" blur-shows="lobby.about="><div class="step-value">{{ worm_select }}</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Worm energy</div>
+<div id="match-worm-energy" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=worm-energy" blur-shows="lobby.about="><div class="step-value">{{ worm_energy }}</div></div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Placing worms</div>
+<div id="match-placing-worms" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=placing-worms" blur-shows="lobby.about="><div class="step-value">{{ placing_worms }}</div></div>
+</div>
+</div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">Map</div>
+<div id="match-map" class="face stepper" data-style-nav-left="match_left" data-attr-action="map_action" data-attr-sound="map_action == '' ? 'refused' : 'click'" focus-shows="lobby.about=map" blur-shows="lobby.about="><div id="match-map-name" class="step-value">{{ map_name }}</div></div>
+</div>
+</div>
+<div class="lock-line" data-if="lock_line != ''"><div class="game-lock"><div class="lock-bow"/><div class="lock-case"/></div><div id="lobby-lock-line" class="lock-words">{{ lock_line }}</div></div>
+</div>
+</div>
+</div>
+<div class="menu-window-veil" data-model="lobby" data-if="asks_password">
+<div class="drop menu-window-drop">
+<div class="menu-window-face">
+<div class="password-head"><div class="game-lock password-lock"><div class="lock-bow"/><div class="lock-case"/></div><div class="menu-window-title">This game needs a password</div></div>
+<div class="password-game"><div class="game-flag"><span data-if="country != ''">{{ country }}</span></div><div class="menu-window-line"><span class="password-name">{{ name }}</span>{{ hosted_by }}</div></div>
+<div class="password-label">Password</div>
+<input id="lobby-password" class="name-field password-field" type="password" maxlength="16" data-attr-value="password" action="lobby:password" send-action="lobby:join"/>
+<div class="password-notes"><div class="note">The host checks it when you join.</div><div id="lobby-password-time" class="note password-time">{{ password_time }}</div></div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="lobby-password-cancel" class="face cancel-face" action="lobby:cancel" sound="click"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="lobby-password-join" class="face play-face" action="lobby:join" sound="click"><div>JOIN</div></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="menu-window-veil" data-model="lobby" data-if="leave_asked">
+<div class="drop menu-window-drop">
+<div class="menu-window-face">
+<div id="lobby-leave-title" class="menu-window-title">{{ leave_title }}</div>
+<div class="menu-window-line">{{ leave_line }}</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="lobby-leave-stay" class="face cancel-face" action="lobby:stay" sound="click" focus-shows="lobby.about=leave-stay" blur-shows="lobby.about="><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="lobby-leave-go" class="face cancel-face" action="lobby:leave" sound="click" focus-shows="lobby.about=leave-go" blur-shows="lobby.about="><div>{{ leave_text }}</div></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="menu-window-veil" data-model="lobby" data-if="remove_asked">
+<div class="drop menu-window-drop">
+<div class="menu-window-face">
+<div id="lobby-remove-title" class="menu-window-title">{{ remove_title }}</div>
+<div class="menu-window-line">They are told the host removed them from the game. Nothing stops them joining again.</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="lobby-remove-cancel" class="face cancel-face" action="lobby:keep-player" sound="click" focus-shows="lobby.about=remove-keep" blur-shows="lobby.about="><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="lobby-remove-confirm" class="face cancel-face" action="lobby:remove-player" sound="click" focus-shows="lobby.about=remove-go" blur-shows="lobby.about="><div>REMOVE</div></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="menu-window-veil" data-model="lobby" data-if="map_window">
+<div class="drop menu-window-drop">
+<div class="menu-window-face">
+<div id="lobby-map-title" class="menu-window-title">Map</div>
+<div class="well">
+<div id="lobby-new-map" class="face team-row first" action="map:new" focus-shows="lobby.about=new-map" blur-shows="lobby.about="><div class="team-text"><div class="team-name">New random map</div></div><div class="team-arrow">›</div></div>
+<div id="lobby-map-library" class="face team-row" action="match:map-library" focus-shows="lobby.about=map-library" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map library</div></div><div class="team-arrow">›</div></div>
+<div id="lobby-map-editor" class="face team-row" action="match:map-editor" focus-shows="lobby.about=map-editor" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map editor</div></div><div class="team-arrow">›</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="lobby">
+<div class="help" data-if="about == 'player'">Who is in the game, and whether each is ready.</div>
+<div id="lobby-guest-help" class="help" data-if="about == 'guest'">Who is in the game, and whether each is ready. A press asks whether to remove this player from the game.</div>
+<div id="lobby-keep-help" class="help" data-if="about == 'remove-keep'">The window closes, and the player stays in the game.</div>
+<div id="lobby-remove-help" class="help" data-if="about == 'remove-go'">Sends the player away from the game. The others see them leave.</div>
+<div id="lobby-ready-help" class="help" data-if="hosting &amp;&amp; !between &amp;&amp; about == 'ready'">Tell the players you are happy with the teams and the match. Any change to them takes everyone's ready back.</div>
+<div id="lobby-joined-ready-help" class="help" data-if="!hosting &amp;&amp; !between &amp;&amp; about == 'ready'">Tell the host you are happy with the teams and the match. A change the host makes takes your ready back on its side, though it still shows here.</div>
+<div id="lobby-host-round-ready-help" class="help" data-if="hosting &amp;&amp; between &amp;&amp; about == 'ready'">Tell the players you are ready for the next round, which starts once everyone is. Ready takes a press once everyone is back from this one.</div>
+<div id="lobby-round-ready-help" class="help" data-if="!hosting &amp;&amp; between &amp;&amp; about == 'ready'">Tell the host you are ready for the next round. Ready takes a press once everyone is back from this one.</div>
+<div id="lobby-start-help" class="help" data-if="about == 'start'">{{ start_help }}</div>
+<div id="lobby-back-help" class="help" data-if="about == 'back-to-lobby'">{{ back_help }}</div>
+<div id="lobby-round-team-help" class="help" data-if="about == 'round-team'">A team in the match: its colour, its owner, and the rounds it won.</div>
+<div class="help" data-if="hosting &amp;&amp; about == 'team'">A team in the game: its colour, its owner and how many of its worms play. A press shows its colour, worms and handicap, which you set for every team as the host.</div>
+<div id="lobby-joined-team-help" class="help" data-if="!hosting &amp;&amp; about == 'team'">A team in the game: its colour, its owner and how many of its worms play.</div>
+<!-- The open team's lines are Match setup's (match-setup.rml), but for taking a team out: keep them alike. -->
+<div class="help" data-if="about == 'team-colour'">Teams of one colour play as allies.</div>
+<div class="help" data-if="about == 'team-worms'">How many of the team's worms play.</div>
+<div class="help" data-if="about == 'team-handicap'">The team's worms start with a quarter less energy, or a quarter more.</div>
+<div class="help" data-if="about == 'team-remove'">The team leaves the game, and stays in its player's saved teams.</div>
+<div class="help" data-if="about == 'add-team'">Bring one of your saved teams into the game.</div>
+<div id="lobby-own-team-help" class="help" data-if="about == 'own-team'">Your team in the game. A press takes it back out; it stays in your saved teams.</div>
+<div class="help" data-if="about == 'scheme'">The scheme the game plays by.</div>
+<!-- The quick options' lines, Turn time to Placing worms, are Match setup's (match-setup.rml) word for word: keep the two alike. -->
+<div class="help" data-if="about == 'turn-time'">How long each turn lasts.</div>
+<div class="help" data-if="about == 'round-time'">How long the match plays before sudden death starts.</div>
+<div class="help" data-if="about == 'wins'">How many rounds a team must win to take the match.</div>
+<div class="help" data-if="about == 'worm-select'">Off: the worms take turns in order. On: players choose the worm that moves each turn. Random: the game picks it.</div>
+<div class="help" data-if="about == 'worm-energy'">How much energy each worm starts with.</div>
+<div class="help" data-if="about == 'placing-worms'">Whether players place their worms on the map as the match starts.</div>
+<div class="help" data-if="about == 'map' &amp;&amp; map_action == ''">The map the game plays on, from the game's own maps.</div>
+<div id="lobby-map-help" class="help" data-if="about == 'map' &amp;&amp; map_action != ''">The map the game plays on. Make a new one or choose another: every player gets it, and everyone's ready goes back.</div>
+<div id="lobby-new-map-help" class="help" data-if="about == 'new-map'">A new map made at random, sent to every player.</div>
+<div id="lobby-map-library-help" class="help" data-if="about == 'map-library'">Choose one of the game's own maps.</div>
+<div id="lobby-map-editor-help" class="help" data-if="about == 'map-editor'">Make a map of your own: its shape, theme, bridges and objects.</div>
+<div id="lobby-say-help" class="help" data-if="hosting &amp;&amp; about == 'say'">Enter says it to everyone. Start with /me to say what you do, or with /msg and a nick to say it to one player.</div>
+<div id="lobby-joined-say-help" class="help" data-if="!hosting &amp;&amp; about == 'say'">Enter says it to everyone. Start with /me to say what you do, or with /msg and a nick to say it to one player. /afk makes you ready whenever the host is, until you type here again.</div>
+<div id="lobby-help" class="help" data-if="about == '' &amp;&amp; !findable &amp;&amp; !asks_password">{{ help }}</div>
+<div id="lobby-password-help" class="help" data-if="asks_password">Type the password the host gave you.</div>
+<div id="lobby-stay-help" class="help" data-if="about == 'leave-stay'">The window closes, and you stay in the game.</div>
+<div id="lobby-close-help" class="help" data-if="hosting &amp;&amp; about == 'leave-go'">Closes the game for every player.</div>
+<div id="lobby-leave-help" class="help" data-if="!hosting &amp;&amp; about == 'leave-go'">You leave the game, and go back to the WormNET page.</div>
+<div id="lobby-wormnet-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; !local &amp;&amp; !direct">Players find your game in {{ room }} on the WormNET page.</div>
+<div id="lobby-direct-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; !local &amp;&amp; direct &amp;&amp; !listed_privately">Players find your game in {{ room }} on the WormNET page, and connect straight to this computer.</div>
+<div id="lobby-private-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; !local &amp;&amp; direct &amp;&amp; listed_privately">Only players on your network can reach your game. For the others, host it with Through WormNAT2 on.</div>
+<div id="lobby-local-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; local">Players on your local network find your game in their list.</div>
+<div class="hint" data-if="about == 'add-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose a team</div></div>
+<div class="hint" data-if="hosting &amp;&amp; about == 'team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Show or hide</div></div>
+<div id="lobby-own-team-hint" class="hint" data-if="about == 'own-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take it back</div></div>
+<div class="hint" data-if="about == 'team-colour' || about == 'team-worms' || about == 'team-handicap'"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div id="lobby-map-hint" class="hint" data-if="about == 'map' &amp;&amp; map_action != ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change the map</div></div>
+<div id="lobby-map-window-hint" class="hint" data-if="map_window"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
+<div class="hint" data-if="about == 'team-remove'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take out</div></div>
+<div id="lobby-remove-hint" class="hint" data-if="about == 'guest' &amp;&amp; !remove_asked"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Remove player</div></div>
+<div id="lobby-ready-hint" class="hint pressable" alternate="" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" data-if="ready_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Ready on or off</div></div>
+<div id="lobby-chat-hint" class="hint pressable" extra="" action="lobby:chat" sound="click" data-if="say_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Chat</div></div>
+<div id="lobby-password-hint" class="hint" data-if="asks_password"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Join</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div id="lobby-leave-say" data-if="about == 'say'">Leave the chat</div><div data-if="about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked">{{ back_hint }}</div><div id="lobby-leave-cancel" data-if="leave_asked">Cancel</div><div id="lobby-map-cancel" data-if="map_window">Cancel</div><div id="lobby-remove-back" data-if="remove_asked">Cancel</div></div>
+<div id="lobby-start-hint" class="hint pressable" menu="" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" data-if="start_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph pad-only">MENU</div><div class="glyph key-only">F7</div><div>{{ start_hint }}</div></div>
+</div>
+</body>
+</rml>

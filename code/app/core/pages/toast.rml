@@ -1,0 +1,25 @@
+<rml>
+<head>
+<title>Toast</title>
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="toast.rcss"/>
+</head>
+<!--
+A short notice over whatever is shown, from the data model "toast" (made by
+the app, src/overlays/toast.cc). It takes no input: the page under it keeps
+the focus. It fades in and out by itself; the app takes it away when its
+time is up (Toast::SHOWN_MS).
+-->
+<body class="toast-page" data-model="toast">
+<div class="toast-place">
+<div class="toast">
+<div class="toast-mark">!</div>
+<div class="toast-words">
+<div class="toast-heading">{{ heading }}</div>
+<div class="toast-name">{{ name }}</div>
+<div class="toast-reason">{{ reason }}</div>
+</div>
+</div>
+</div>
+</body>
+</rml>

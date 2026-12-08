@@ -1,0 +1,27 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Buttons that set the text `about` of the data model "card" as they take the
+focus, in pixels, in a 320 by 200 window, as focus_shows.rml places them. The
+first, with the focus as the page opens, sets the model's `kind`, which the
+page binds; the second sets "second"; the third sets the model's `third`,
+and names none while it is empty. Under the first, a box that isn't a
+button, whose action is `about`.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#first, #second, #third { position: absolute; top: 0; width: 90px; height: 40px; tab-index: auto; }
+#first { left: 0; }
+#second { left: 110px; }
+#third { left: 220px; }
+#about { position: absolute; left: 0; top: 100px; width: 90px; height: 40px; }
+</style>
+</head>
+<body><div data-model="card">
+<div id="first" data-attr-focus-shows="'card.about=' + kind" autofocus=""/>
+<div id="second" focus-shows="card.about=second"/>
+<div id="third" data-attr-focus-shows="third == '' ? '' : 'card.about=' + third"/>
+<div id="about" data-attr-action="about"/>
+</div></body>
+</rml>

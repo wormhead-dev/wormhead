@@ -1,0 +1,17 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Two buttons in one place at the top left, in pixels, in a 320 by 200 window:
+the first shows while the page has the class "lit", the second while it
+hasn't.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#on, #off { position: absolute; left: 0; top: 0; width: 100px; height: 40px; }
+#on, .lit #off { display: none; }
+.lit #on { display: block; }
+</style>
+</head>
+<body><div id="on" action="on"/><div id="off" action="off"/></body>
+</rml>

@@ -1,0 +1,17 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+A field for text at the top left, at the value `text` of the data model
+"field" and with the focus as the page opens, which asks for "text" and what
+is typed in.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#field { position: absolute; left: 0; top: 0; width: 200px; height: 20px; }
+</style>
+</head>
+<body><div data-model="field">
+<input id="field" type="text" data-attr-value="text" action="text" autofocus=""/>
+</div></body>
+</rml>

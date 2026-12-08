@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Restore the caches
+description: >
+  Restores the job's ccache store and CPM's source cache into build/ and
+  points ccache and CPM at them. save-caches saves them after the build.
+inputs:
+  key:
+    description: >
+      The ccache store's name: the job and its compiler's version, so a new
+      compiler starts a new store.
+    required: true
+  compiler-check:
+    description: >
+      How ccache tells the compiler changed (its compiler_check). The default
+      hashes the compiler's program on every call: cheap for MSVC's and GCC's
+      drivers, slow for the one large program LLVM's release builds Clang as,
+      which is named by its pinned release instead.
+    default: content
+runs:
+  using: composite
+  steps:
+    - name: Point ccache and CPM at build/
+      id: folders
+      shell: bash
+      env:
+        COMPILER_CHECK: ${{ inputs.compiler-check }}
+      run: |
+        {
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/build/ccache"
+          echo "CCACHE_COMPILERCHECK=$COMPILER_CHECK"
+          echo "CPM_SOURCE_CACHE=$GITHUB_WORKSPACE/build/cpm"
+          echo "CACHES_RESTORED_AT=$(date +%s)"
+        } >> "$GITHUB_ENV"
+        # The dependencies' entry is named by the files that fetch them, so
+        # it changes only when a dependency does.
+        dependencies=$({ echo cmake/CPM.cmake; grep -rl --include='*.cmake' --include=CMakeLists.txt \
+          --exclude-dir=build --exclude-dir=.git CPMAddPackage .; } | LC_ALL=C sort | xargs cat | sha256sum | cut -c1-16)
+        echo "dependencies=$dependencies" >> "$GITHUB_OUTPUT"
+    - name: Restore the compiler cache
+      id: ccache
+      uses: actions/cache/restore@v6
+      with:
+        path: build/ccache
+        key: ccache-${{ inputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ccache-${{ inputs.key }}-
+    - name: Restore the dependencies
+      id: cpm
+      uses: actions/cache/restore@v6
+      with:
+        path: build/cpm
+        key: cpm-${{ runner.os }}-${{ steps.folders.outputs.dependencies }}
+        restore-keys: cpm-${{ runner.os }}-
+    - name: Hand the keys to save-caches
+      shell: bash
+      env:
+        CCACHE_KEY: ${{ steps.ccache.outputs.cache-primary-key }}
+        CPM_KEY: ${{ steps.cpm.outputs.cache-primary-key }}
+        CPM_HIT: ${{ steps.cpm.outputs.cache-hit }}
+      run: |
+        {
+          echo "CCACHE_KEY=$CCACHE_KEY"
+          echo "CPM_KEY=$CPM_KEY"
+          echo "CPM_HIT=$CPM_HIT"
+        } >> "$GITHUB_ENV"
+        ccache --zero-stats

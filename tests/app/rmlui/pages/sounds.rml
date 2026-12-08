@@ -1,0 +1,23 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Three buttons side by side at the top left, in pixels, in a 320 by 200
+window: a plain one with the focus as the page opens, one whose press sounds
+"yes" with a mark inside it, and one whose press names a sound that isn't
+one. Under them a box that is off: no focus, and a press on it is refused,
+on the mark inside it too. Under that a field for text.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#plain, #yes, #odd { position: absolute; top: 0; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+#plain { left: 0; }
+#yes { left: 100px; }
+#odd { left: 200px; }
+#mark, #off-mark { width: 20px; height: 20px; }
+#off { position: absolute; left: 0; top: 60px; width: 90px; height: 40px; }
+#field { position: absolute; left: 0; top: 120px; width: 200px; height: 30px; }
+</style>
+</head>
+<body><div id="plain" autofocus=""/><div id="yes" sound="yes"><div id="mark"/></div><div id="odd" sound="loud"/><div id="off" sound="refused"><div id="off-mark"/></div><input id="field" type="text"/></body>
+</rml>

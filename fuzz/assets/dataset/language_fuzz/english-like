@@ -1,0 +1,12 @@
+﻿English
+#version 3.8.1
+
+YES "Yes"
+NO "No"  # a comment
+VOWELS "aeiou"
+CONSONANTS "bcdfg"
+CUSTOM "\1 and \2\I\n\_\m"
+GAME_BAZOOKA "Bazooka"
+LIST
+  "a\,"
+  "b\,"

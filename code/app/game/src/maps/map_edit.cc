@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/game/maps/map_edit.hh>
+
+#include <wh/assets/maps/map.hh>
+#include <wh/assets/pictures/colour_cut.hh>
+#include <wh/assets/pictures/paletted_picture.hh>
+#include <wh/game/maps/match_map.hh>
+#include <wh/match_setup/quick_options.hh>
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace wh::game {
+
+namespace {
+
+constexpr std::int32_t FULL_PERCENT = 100;
+constexpr std::int32_t LAST_FRAME = PERCENT_FRAMES - 1;
+// Reseed's step: x' = 1664525 x + 1013904223.
+constexpr std::uint32_t RESEED_MULTIPLIER = 1'664'525U;
+constexpr std::uint32_t RESEED_INCREMENT = 1'013'904'223U;
+// A map without the indestructible border.
+constexpr std::int32_t NO_BORDER = 1;
+constexpr std::int32_t MOST_WATER_PERCENT = 100;
+
+// The frame a percent loads as in the editor: (percent * 9 + 50) / 100.
+std::int32_t frame_of(std::int32_t percent) {
+    return std::clamp((percent * LAST_FRAME + FULL_PERCENT / 2) / FULL_PERCENT, 0, LAST_FRAME);
+}
+
+std::int32_t stepped(std::int32_t at, std::int32_t count, match_setup::StepWay way) {
+    return way == match_setup::StepWay::UP ? (at + 1) % count : (at + count - 1) % count;
+}
+
+void step_percent(std::int32_t& percent, match_setup::StepWay way) {
+    percent = FULL_PERCENT * stepped(frame_of(percent), PERCENT_FRAMES, way) / LAST_FRAME;
+}
+
+// The header the editor's generator makes `source` from: none for a map file
+// of a picture, whose header holds its theme but not its land.
+std::optional<assets::MapHeader> generated_header(const MatchMapSource& source) {
+    if (const auto* file = std::get_if<MapFile>(&source)) {
+        const auto thm = assets::read_thm(file->thm);
+        return thm && thm->type == assets::ThmType::GENERATED ? std::optional(thm->header) : std::nullopt;
+    }
+
+    return map_header(source);
+}
+
+// A map file of a picture as the editor reads it, its PNG after the type.
+std::optional<assets::MapPicture> file_picture(const MatchMapSource& source) {
+    const auto* file = std::get_if<MapFile>(&source);
+    const auto png = file != nullptr ? assets::thm_png(file->thm) : std::nullopt;
+    if (!png) {
+        return std::nullopt;
+    }
+    auto picture = assets::read_map_png(*png, assets::MapPngOptions{.mode = assets::MapReadMode::EDITOR});
+    return picture ? std::optional(std::move(*picture)) : std::nullopt;
+}
+
+}  // namespace
+
+MapEdit::MapEdit(const MatchMapSource& source)
+    : map_(generated_header(source).or_else([] { return map_header(seeded_map(0)); }).value())
+    , source_(map_) {
+    if (auto picture = file_picture(source)) {
+        load_png(std::move(*picture));
+    }
+}
+
+// A loaded colour map's header: the bridges' and the objects' sliders aren't
+// loaded, and water outside 0 to 100 is 0.
+void MapEdit::take_header(const assets::MapHeader& header) {
+    const assets::MapHeader kept = map_;
+    map_ = header;
+    map_.objects_percent = kept.objects_percent;
+    map_.bridges_percent = kept.bridges_percent;
+    if (map_.water_percent < 0 || map_.water_percent > MOST_WATER_PERCENT) {
+        map_.water_percent = 0;
+    }
+}
+
+void MapEdit::load_png(assets::MapPicture picture) {
+    take_header(picture.header);
+    picture_ = std::move(picture);
+    image_ = assets::write_map_png_image(*picture_).value();
+    changed();
+}
+
+void MapEdit::load_cus(assets::CusMap map) {
+    take_header_theme_zero(map.header);
+    take_picture(std::move(map.picture));
+}
+
+// WA's map editor loads an .img or a land.dat with the header zero but for the
+// border box, which it checks.
+void MapEdit::load_picture(assets::PalettedPicture picture) {
+    assets::MapHeader header;
+    header.no_indestructible_border = 1;
+    take_header_theme_zero(header);
+    take_picture(std::move(picture));
+}
+
+void MapEdit::import_picture(assets::PalettedPicture picture) { take_picture(std::move(picture)); }
+
+void MapEdit::take_header_theme_zero(const assets::MapHeader& header) {
+    const std::int32_t version = map_.terrain().version;
+    take_header(header);
+    map_.terrain_word = assets::pack_terrain({.index = 0, .version = version});
+    map_.reserved = 0;
+    map_.spawn_quota = 0;
+}
+
+void MapEdit::take_picture(assets::PalettedPicture&& loaded) {
+    assets::PalettedPicture taken = std::move(loaded);
+    assets::MapPicture picture;
+    picture.width = taken.width;
+    picture.height = taken.height;
+    picture.palette = taken.palette;
+    picture.palette_count = taken.palette_count;
+    picture.pixels = std::move(taken.pixels);
+    picture_ = std::move(picture);
+    image_ = assets::write_map_png_image(*picture_).value();
+    changed();
+}
+
+// The map the match plays: the header, or the picture with the header as
+// the editor writes it, its last word 0. A colour map's rows stay deflated,
+// so only its header chunk is written again.
+void MapEdit::changed() {
+    if (!image_) {
+        source_ = map_;
+        return;
+    }
+    assets::MapHeader written = map_;
+    written.reserved = 0;
+    source_ = MapFile{.thm = assets::write_png_thm(written, *image_)};
+}
+
+MapFile MapEdit::map_file() const {
+    if (const auto* file = std::get_if<MapFile>(&source_)) {
+        return *file;
+    }
+    return MapFile{.thm = assets::write_generated_thm(map_)};
+}
+
+std::optional<std::vector<std::uint8_t>> MapEdit::saved_png() const {
+    const auto* file = std::get_if<MapFile>(&source_);
+    const auto png = file != nullptr ? assets::thm_png(file->thm) : std::nullopt;
+    if (!png) {
+        return std::nullopt;
+    }
+    return std::vector<std::uint8_t>(png->begin(), png->end());
+}
+
+bool MapEdit::too_many_colours() const { return picture_ && picture_->palette_count > assets::MOST_MAP_COLOURS; }
+
+void MapEdit::cut_colours() {
+    if (!picture_ || !too_many_colours()) {
+        return;
+    }
+    assets::MapPicture& colour_map = *picture_;
+    assets::PalettedPicture picture;
+    picture.width = colour_map.width;
+    picture.height = colour_map.height;
+    picture.palette = colour_map.palette;
+    picture.palette_count = colour_map.palette_count;
+    picture.pixels = std::move(colour_map.pixels);
+    take_picture(assets::cut_map_colours(picture));
+}
+
+bool MapEdit::unplayable_size() const {
+    return picture_ && assets::map_size_error(picture_->width, picture_->height, map_.cavern != 0).has_value();
+}
+
+std::int32_t MapEdit::shape() const {
+    return (map_.cavern != 0 ? MAP_OUTLINES : 0) + std::clamp(map_.variant, 0, MAP_OUTLINES - 1);
+}
+
+void MapEdit::roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_seed) {
+    if (colour()) {
+        return;
+    }
+    const std::int32_t held = std::clamp(shape, 0, MAP_SHAPES - 1);
+    map_.seed = seed;
+    map_.object_seed = object_seed;
+    map_.cavern = held >= MAP_OUTLINES ? 1 : 0;
+    map_.variant = held % MAP_OUTLINES;
+    map_.spawn_quota = assets::DEFAULT_SPAWN_QUOTA;
+    changed();
+}
+
+void MapEdit::reseed() {
+    std::uint32_t& stepped_seed = colour() ? map_.seed : map_.object_seed;
+    stepped_seed = (stepped_seed * RESEED_MULTIPLIER) + RESEED_INCREMENT;
+    changed();
+}
+
+void MapEdit::step_theme(match_setup::StepWay way) {
+    const auto count = static_cast<std::int32_t>(assets::TERRAIN_COUNT);
+    const auto index = static_cast<std::uint32_t>(stepped(static_cast<std::int32_t>(map_.terrain().index), count, way));
+    const std::int32_t version = colour() ? map_.terrain().version : 0;
+    map_.terrain_word = assets::pack_terrain({.index = index, .version = version});
+    changed();
+}
+
+void MapEdit::step_bridges(match_setup::StepWay way) {
+    if (!colour()) {
+        step_percent(map_.bridges_percent, way);
+        changed();
+    }
+}
+
+void MapEdit::step_objects(match_setup::StepWay way) {
+    if (!colour()) {
+        step_percent(map_.objects_percent, way);
+        changed();
+    }
+}
+
+void MapEdit::step_border() {
+    map_.no_indestructible_border = indestructible_border() ? NO_BORDER : 0;
+    changed();
+}
+
+}  // namespace wh::game

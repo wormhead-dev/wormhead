@@ -1,0 +1,82 @@
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Human timings at 50 frames per second: one frame is 20 ms. Repeated downs while held are OS key auto-repeat.
+# Jump: taps of two, four and eight frames.
+# Jump while walking right, then a tap in mid-air and one right at landing.
+# Return held a second with auto-repeat.
+# Double Return 80 ms apart.
+# Jump left with auto-repeat on Left, landing near the slope.
+520,Return,1
+522,Return,0
+620,Return,1
+624,Return,0
+720,Return,1
+728,Return,0
+800,Right,1
+810,Return,1
+813,Return,0
+830,Return,1
+832,Return,0
+870,Return,1
+872,Return,0
+880,Right,0
+950,Return,1
+975,Return,1
+977,Return,1
+979,Return,1
+981,Return,1
+983,Return,1
+985,Return,1
+987,Return,1
+989,Return,1
+991,Return,1
+993,Return,1
+995,Return,1
+997,Return,1
+999,Return,1
+1000,Return,0
+1100,Return,1
+1102,Return,0
+1104,Return,1
+1106,Return,0
+1200,Left,1
+1220,Return,1
+1223,Return,0
+1225,Left,1
+1227,Left,1
+1229,Left,1
+1231,Left,1
+1233,Left,1
+1235,Left,1
+1237,Left,1
+1239,Left,1
+1241,Left,1
+1243,Left,1
+1245,Left,1
+1247,Left,1
+1249,Left,1
+1251,Left,1
+1253,Left,1
+1255,Left,1
+1257,Left,1
+1259,Left,1
+1261,Left,1
+1263,Left,1
+1265,Left,1
+1267,Left,1
+1269,Left,1
+1271,Left,1
+1273,Left,1
+1275,Left,1
+1277,Left,1
+1279,Left,1
+1281,Left,1
+1283,Left,1
+1285,Left,1
+1287,Left,1
+1289,Left,1
+1291,Left,1
+1293,Left,1
+1295,Left,1
+1297,Left,1
+1299,Left,1
+1300,Left,0

@@ -1,0 +1,71 @@
+/* The look of the spinner while a match loads in the modern way
+   (pages/loading-spinner.rml): eight dots in a ring turning in the top
+   right corner, on a plate like Quit's just left of it in the tab bar
+   (pages/menu.rcss, #tab-bar and .quit). The dots fade behind the brightest,
+   which leads. Dots rather than a ring with one bright side, as the
+   interface draws a circle this small with flat sides. A click goes through
+   it. */
+
+body.loading-spinner-page {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    pointer-events: none;
+}
+
+/* Centred in the tab bar's 46dp, 10dp left of Quit, which is 12dp in from
+   the right. Unseen for its first tenth of a second, then fading in until
+   0.4 s. */
+.loading-spinner {
+    position: absolute;
+    top: 9dp;
+    right: 50dp;
+    box-sizing: border-box;
+    width: 28dp;
+    height: 28dp;
+    border-radius: 9dp;
+    border: 1dp #4A3A75;
+    background-color: #120C2C;
+    animation: 0.4s linear-in-out loading-spinner-in;
+}
+
+/* The plate's inside, 26dp square, one turn every 0.9 s. */
+.loading-spinner-dots {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 26dp;
+    height: 26dp;
+    animation: 0.9s linear infinite loading-spinner-turn;
+}
+
+/* Each dot 4dp, its middle 7dp from the plate's, an eighth of a turn from
+   the next: the first at the top, the rest clockwise, each fainter than the
+   one before it but the first. Their colours fade them rather than their
+   opacity, which would keep them from fading in with the plate. */
+.loading-spinner-dot {
+    position: absolute;
+    width: 4dp;
+    height: 4dp;
+    border-radius: 2dp;
+}
+
+.loading-spinner-dot.at-1 { left: 11dp; top: 4dp; background-color: #FFC531; }
+.loading-spinner-dot.at-2 { left: 15.95dp; top: 6.05dp; background-color: #FFC5312E; }
+.loading-spinner-dot.at-3 { left: 18dp; top: 11dp; background-color: #FFC5313D; }
+.loading-spinner-dot.at-4 { left: 15.95dp; top: 15.95dp; background-color: #FFC53152; }
+.loading-spinner-dot.at-5 { left: 11dp; top: 18dp; background-color: #FFC5316B; }
+.loading-spinner-dot.at-6 { left: 6.05dp; top: 15.95dp; background-color: #FFC5318C; }
+.loading-spinner-dot.at-7 { left: 4dp; top: 11dp; background-color: #FFC531B3; }
+.loading-spinner-dot.at-8 { left: 6.05dp; top: 6.05dp; background-color: #FFC531D9; }
+
+@keyframes loading-spinner-in {
+    0% { opacity: 0; }
+    25% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+@keyframes loading-spinner-turn {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

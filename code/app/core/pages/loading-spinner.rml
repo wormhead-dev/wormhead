@@ -1,0 +1,23 @@
+<rml>
+<head>
+<title>Loading spinner</title>
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="loading-spinner.rcss"/>
+</head>
+<!--
+The spinner in the top right corner while a match loads in the modern way
+(src/running_app.cc): the menu goes on under it as it was, and the spinner
+says the match is on its way. It fades in, so a match that loads at once
+barely shows it, and goes as the menu opens over the match. It has no words
+and takes no input.
+-->
+<body class="loading-spinner-page">
+<div id="loading-spinner" class="loading-spinner">
+<div class="loading-spinner-dots">
+<div class="loading-spinner-dot at-1"/><div class="loading-spinner-dot at-2"/><div class="loading-spinner-dot at-3"/>
+<div class="loading-spinner-dot at-4"/><div class="loading-spinner-dot at-5"/><div class="loading-spinner-dot at-6"/>
+<div class="loading-spinner-dot at-7"/><div class="loading-spinner-dot at-8"/>
+</div>
+</div>
+</body>
+</rml>

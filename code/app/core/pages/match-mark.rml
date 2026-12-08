@@ -1,0 +1,28 @@
+<rml>
+<head>
+<title>Match mark</title>
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="match-mark.rcss"/>
+</head>
+<!--
+WORMHEAD's own mark over a match that SDL draws, in its top right corner:
+this build's version number, from the data model "version" (made by the app,
+pages/version_line.cc), and the file version of the game folder's WA.exe,
+read from its version resource (src/overlays/match_mark.cc). Without a
+WA.exe whose version reads, the mark names WORMHEAD alone. The commit is
+left out: it would stretch the mark towards the top centre, where WA's
+messages are, and the log and --version carry it. WA.exe draws no version
+in a match, so a match the CPU draws, as WA.exe does, has no mark. Under
+the mark, smaller, is the website's address, for a new player
+to find where WORMHEAD lives; it is only text, not a link. The mark takes
+no input.
+For translators: "WORMHEAD" and "WA" are names and stay as they are; the
+numbers are versions; the address stays as it is.
+-->
+<body class="match-mark-page" data-model="version">
+<div id="mark-corner">
+<div id="match-mark">WORMHEAD {{ version_number }}<span data-if="wa_known"> · WA {{ wa_version }}</span></div>
+<div id="match-website">wormhead-dev.github.io</div>
+</div>
+</body>
+</rml>

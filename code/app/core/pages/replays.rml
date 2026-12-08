@@ -1,0 +1,91 @@
+<rml>
+<head>
+<title>Replays</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The recordings in the game folder's User\Games, from the data model
+"replays" (made by the app, pages/replays_page.cc): a row a recording, the
+newest first, which Enter or a click plays, and under the last row a note
+when the folder holds more than the page lists. The list's head says how
+many there are, or the lit row's place among them. The lit row's
+`focus-shows` names its action in `lit`, and the app fills the card beside
+the list from it (`card` and the values after it) and from the recording's
+file: the teams in their sides' colours, the match's length and the game
+that recorded it, with a button that plays the row. Over them the map, the
+picture "replay-map", once the app has read it (`card_map`); its box stays
+blank while the app reads it (`card_map_box`), so the words don't jump down
+when it comes. A recording too old to play is dimmed and tagged in the list
+in place of its kind, and its card has no button, nor the foot Play replay
+(`play_hint`). Right on a row goes to the button while it shows
+(`row_right`), and Left and Up from it back to the row. The page opens with
+the focus on its tab, and the app moves it to the first row once the rows
+are there, or to the row lit or played last. The arrows don't cross a
+scrolling list's edge by themselves, so each tab names the first row below
+it while there is one (the page class "replays-listed", set by the app),
+and the first row names the page's tab above it. The model is on the list,
+the card and the footer, not the body: the frame's title line has a model
+of its own, and RmlUi's models don't nest.
+-->
+<body template="menu" class="on-replays" open-focus="tab-replays">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Replays</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="replays">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Newest first</div><div class="note" data-if="card">{{ place_note }}</div><div class="note" data-if="!card"><span data-if="listed">{{ count_note }}</span></div></div>
+<div class="well replay-list">
+<div class="note replay-note" data-if="no_game">Choose Worms Armageddon's folder in Settings to see its recordings</div>
+<div class="note replay-note" data-if="empty">No recordings yet in the game folder's User\Games</div>
+<div class="face replay" data-for="row : rows" data-attr-id="'replay-' + it_index" data-class-first="it_index == 0" data-class-old="row.old" data-attr-action="row.action" data-attr-focus-shows="'replays.lit=' + row.action" data-style-nav-right="row_right">
+<div class="replay-title">{{ row.title }}</div>
+<div class="old-tag" data-if="row.old"><span class="old-too">TOO </span>OLD</div>
+<div class="replay-kind" data-if="row.kind != ''">{{ row.kind }}</div>
+<div class="replay-date">{{ row.date }}</div>
+</div>
+<div class="note replay-note" data-if="more">{{ more_note }}</div>
+</div>
+<div class="note old-note" data-if="old_note">Recordings made by old versions of the game can't be played.</div>
+</div>
+</div>
+<div class="about-card replay-card" data-model="replays">
+<div class="card-body" data-class-unplayable="card_old" data-class-crowded="card_teams.size > 4">
+<div data-if="!card">
+<div class="eyebrow">RECORDING</div>
+<div data-if="listed">
+<div class="about-title">Choose a recording</div>
+<div class="about-text">Who played it, how and when show here.</div>
+</div>
+<div data-if="no_game">
+<div class="about-title">No game folder yet</div>
+<div class="about-text">Its recordings show here once Settings has Worms Armageddon's folder.</div>
+</div>
+<div data-if="empty">
+<div class="about-title">Nothing to play</div>
+<div class="about-text">The matches the game records show here.</div>
+</div>
+</div>
+<div data-if="card">
+<div class="card-map" data-if="card_map_box" data-class-blank="!card_map"><img src="picture:replay-map" width="480" height="160"/></div>
+<div class="eyebrow caps">{{ card_when }}</div>
+<div class="about-title">{{ card_title }}</div>
+<div class="about-text card-old" data-if="card_old"><span class="old-tag">TOO OLD</span><span class="old-words"> An older WA made it, so it can't be played.</span></div>
+<div data-if="!card_old"><div class="about-text card-play-note" data-if="!card_facts">Play replay shows the match from its start, as it was played.</div></div>
+<div class="card-teams" data-if="card_facts">
+<div class="card-team" data-for="team : card_teams"><div data-attr-class="'team-dot ' + team.colour"></div><div class="team-name">{{ team.name }}</div><div class="team-worms">{{ team.worms }}</div></div>
+</div>
+<div class="about-line" data-if="card_length != ''"><div>Length</div><div class="about-value">{{ card_length }}</div></div>
+<div class="about-line" data-if="card_made != ''"><div>Made with</div><div class="about-value">{{ card_made }}</div></div>
+</div>
+</div>
+<div class="drop big-drop card-play" data-if="card_action != ''"><div id="card-play" class="face play-face" data-attr-action="card_action" data-style-nav-left="card_back" data-style-nav-up="card_back"><div>PLAY REPLAY</div></div></div>
+</div>
+<div class="page-foot" data-model="replays">
+<div class="help"><span data-if="listed">Up and down move through the list.</span></div>
+<div class="hint" data-if="play_hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Play replay</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

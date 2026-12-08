@@ -1,0 +1,10 @@
+# my keys
+[match]
+jump = Return, KpEnter, Gamepad.South
+fire = Space, Mouse.Left
+walk_left = Left, Gamepad.LeftX-, Gamepad.DpadLeft
+[chat]
+text_paste = Shift+NoCtrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+V
+[camera]
+camera_lock = Home
+camera_scroll_lock = ScrollLock

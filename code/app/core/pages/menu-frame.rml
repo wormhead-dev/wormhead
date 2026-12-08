@@ -1,0 +1,50 @@
+<template name="menu" content="page">
+<head>
+<!--
+What every menu page shares: the tab bar along the top, with the wordmark
+and this build's version under it (the data model "version",
+pages/version_line.cc, as "0.1.0 (1a2b3c4d5e6f)", never translated), the tabs
+and Quit, over a fade that keeps it and the page's title line
+readable over the sky. A page uses it with <body template="menu">, names its
+tab with the body's class (on-game, on-replays or on-settings), and its
+content goes in #page, before the tab bar, so it takes the focus first. A
+page's content starts with its title line (.page-head) and ends with its
+footer (.page-foot), whose hints name the gamepad's buttons while the page
+has the class "pad" (set by the app, pages/hints_page.cc), or else the keys.
+On a tab with more than one page, its sections, from the data model
+"sections" (pages/sections_page.cc), go on the right of the title line.
+-->
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="menu.rcss"/>
+</head>
+<body>
+<div id="top-fade"/>
+<div id="top-fade-out"/>
+<div id="page"/>
+<div id="section-line" data-model="sections" data-if="has_sections">
+<div class="sections">
+<div class="glyph pad-only">LT</div><div class="glyph key-only">Q</div>
+<div class="section" data-for="section : sections" data-class-shown="section.shown" data-attr-action="section.action" sound="click">{{ section.title }}</div>
+<div class="glyph pad-only">RT</div><div class="glyph key-only">E</div>
+</div>
+</div>
+<div id="tab-bar">
+<div id="brand">
+<div id="wordmark">WORMHEAD</div>
+<div id="build-version" data-model="version">{{ version }}</div>
+</div>
+<div id="tabs">
+<div class="glyph tab-glyph pad-only">LB</div>
+<div class="glyph tab-glyph key-only">PgUp</div>
+<div id="tab-game" class="tab" action="tab:game">GAME</div>
+<div id="tab-replays" class="tab" action="tab:replays">REPLAYS</div>
+<div id="tab-settings" class="tab" action="tab:settings">SETTINGS</div>
+<div class="glyph tab-glyph pad-only">RB</div>
+<div class="glyph tab-glyph key-only">PgDn</div>
+</div>
+<div id="quit-place">
+<div class="quit" action="quit"><div class="quit-ring"/><div class="quit-gap"/><div class="quit-bar"/></div>
+</div>
+</div>
+</body>
+</template>

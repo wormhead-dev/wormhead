@@ -1,0 +1,21 @@
+# R in a turn without damage: no-weapons-input.csv plus R. WA.exe keeps the
+# request but the turn's end never arms the replay (no damage this turn, and the
+# scheme's automatic-replay thresholds are 25000 damage / 20 kills).
+550,Right,1
+600,Right,0
+650,Return,1
+660,Return,0
+700,R,1
+706,R,0
+750,Backspace,1
+760,Backspace,0
+850,Space,1
+860,Space,0
+900,F1,1
+910,F1,0
+2800,Right,1
+2810,Right,0
+3450,Left,1
+3500,Left,0
+3550,Return,1
+3560,Return,0

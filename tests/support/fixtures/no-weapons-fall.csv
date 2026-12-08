@@ -1,0 +1,6 @@
+# Walk the first active worm west off the 340-pixel cliff (terrain revision 3:
+# x 1640..1840, top Y 195) onto the shelf at Y 535 (x 1480..1640).
+# Use with the setup seed verify_match_fall_damage.py selects (the first seed
+# whose first active worm spawns on the cliff); see the gravestone README.
+550,Left,1
+2000,Left,0

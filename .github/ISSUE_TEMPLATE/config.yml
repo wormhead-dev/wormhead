@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Download the newest WORMHEAD
+    url: https://github.com/wormhead-dev/wormhead/releases
+    about: Your problem may already be fixed. Check you have the newest version first.
+  - name: Ask a question
+    url: https://github.com/wormhead-dev/wormhead/discussions
+    about: For questions and help that aren't a problem with WORMHEAD itself.

@@ -1,0 +1,16 @@
+# The first turn starts at frame 500. At 560 PageDown opens the chat line: a
+# recorded offline match takes no step while the line is open and its player is
+# not away, so what follows is timed by displayed frames ("frame+frames",
+# counted from the first displayed frame that began with the engine's frame at
+# least 560). "hi" and Return send one line to everyone, which joins the
+# recording before the next step; PageUp shuts the line and the round goes on.
+# The characters arrive as WM_CHAR alone, without their keys.
+560+0,PageDown,1
+560+2,PageDown,0
+560+6,char,h
+560+8,char,i
+560+10,char,0x0D
+560+14,PageUp,1
+560+16,PageUp,0
+600,Right,1
+630,Right,0

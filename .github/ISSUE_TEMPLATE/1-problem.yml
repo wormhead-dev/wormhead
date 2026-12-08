@@ -1,0 +1,105 @@
+name: Something went wrong
+description: A problem while playing, watching a replay, online or in the menus.
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Answer what you can and leave the rest empty.
+
+        If WORMHEAD doesn't start at all, or can't find your Worms Armageddon, use the form **"WORMHEAD won't start or can't find the game"** instead.
+
+  - type: input
+    id: version
+    attributes:
+      label: WORMHEAD version
+      description: |
+        It's in the top left corner of the menu, under the WORMHEAD name. Copy it as it is shown.
+      placeholder: 0.1.0 (1a2b3c4d5e6f)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - In a match on this computer
+        - In an online or LAN game
+        - Watching a replay
+        - In the menus
+        - Sound or music
+        - Keyboard, mouse or gamepad
+        - Somewhere else
+    validations:
+      required: false
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you saw, and what you expected to happen instead. A screenshot helps a lot.
+      placeholder: My worm fell through the ground after the bazooka hit it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen too?
+      description: The steps that lead to it, if you know them. Does it happen every time?
+      placeholder: |
+        1. Start a match on any map
+        2. Fire the bazooka at the ground under a worm
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Replay and log
+      description: |
+        These two files tell us the most. Drag them into this box.
+
+        **The replay** (for anything that went wrong in a match): it's in your Worms Armageddon folder, under **User\Games**. Its name starts with the date of the match and lists the players. WORMHEAD shows where your Worms Armageddon folder is in **SETTINGS > GENERAL > Game folder**. GitHub only takes it inside a zip: right-click it and choose **Compress to ZIP file** (on Windows 10: **Send to > Compressed (zipped) folder**).
+
+        **The log**: press **Windows key + R**, paste `%APPDATA%\wormlab\wormhead` and press Enter. Attach **wormhead.log**. If you have started WORMHEAD again since the problem, attach **wormhead.1.log** too, which is the run before. The log shows your folder names, which can include your Windows user name; you can blank that out.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Renderer
+      description: In WORMHEAD, **SETTINGS > DISPLAY > Renderer**.
+      options:
+        - SDL VULKAN
+        - SDL DX12
+        - CPU
+        - I don't know
+    validations:
+      required: false
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11
+        - Windows 10
+        - Older Windows
+        - Linux (I built WORMHEAD myself)
+        - Something else
+        - I don't know
+    validations:
+      required: false
+
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Your graphics card, a gamepad you use, or anything you think may matter.
+    validations:
+      required: false

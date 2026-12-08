@@ -1,0 +1,95 @@
+<rml>
+<head>
+<title>Settings: sound</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The sound's four volumes, from the data model "settings" (made by the app,
+pages/settings_page.cc): the menu's sounds and music, a match's whole sound,
+and its music's share of that, each on a slider from silent to full,
+`full_volume`, that moves in `volume_step`s. Under them whether the sound
+plays on in the background, on a stepper: Left asks for off and Right for
+on, each but at its own end, and a press for the other.
+The card on the right tells about the lit control, which sets `about` as it
+takes the focus, and a slider's step. The page opens with the focus on its
+first slider.
+-->
+<body template="menu" class="on-settings section-sound" open-focus="ui-audio">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Settings</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="settings">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Sound</div><div class="note">5 settings</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">UI audio</div>
+<div class="slider-tray"><input id="ui-audio" focus-shows="settings.about=ui-audio" class="slider" type="range" min="0" data-attr-max="full_volume" data-attr-step="volume_step" data-attr-value="ui_audio" action="settings:sound:ui_audio"/></div>
+<div class="setting-value">{{ ui_audio }}%</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">UI music</div>
+<div class="slider-tray"><input id="ui-music" focus-shows="settings.about=ui-music" class="slider" type="range" min="0" data-attr-max="full_volume" data-attr-step="volume_step" data-attr-value="ui_music" action="settings:sound:ui_music"/></div>
+<div class="setting-value">{{ ui_music }}%</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Game volume</div>
+<div class="slider-tray"><input id="game-volume" focus-shows="settings.about=game-volume" class="slider" type="range" min="0" data-attr-max="full_volume" data-attr-step="volume_step" data-attr-value="game_volume" action="settings:sound:game_volume"/></div>
+<div class="setting-value">{{ game_volume }}%</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Game music</div>
+<div class="slider-tray"><input id="game-music" focus-shows="settings.about=game-music" class="slider" type="range" min="0" data-attr-max="full_volume" data-attr-step="volume_step" data-attr-value="game_music" action="settings:sound:game_music"/></div>
+<div class="setting-value">{{ game_music }}%</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Sound in background</div>
+<div id="in-background" class="face stepper" focus-shows="settings.about=in-background" data-attr-action="in_background ? 'settings:sound-in-background:off' : 'settings:sound-in-background:on'" data-attr-step-left="in_background ? 'settings:sound-in-background:off' : ''" data-attr-step-right="in_background ? '' : 'settings:sound-in-background:on'">
+<div class="step-arrow" data-class-end="!in_background" data-attr-action="in_background ? 'settings:sound-in-background:off' : ''" data-attr-sound="in_background ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ in_background ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="in_background" data-attr-action="in_background ? '' : 'settings:sound-in-background:on'" data-attr-sound="in_background ? 'refused' : 'click'">›</div>
+</div>
+</div>
+</div>
+<div class="note window-foot">Settings are kept for the next run.</div>
+</div>
+</div>
+<div class="about-card" data-model="settings">
+<div class="eyebrow">SOUND</div>
+<div data-if="about == 'ui-audio'">
+<div class="about-title">UI audio</div>
+<div class="about-text">How loud the menu's buttons are as they're lit and pressed.</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ ui_audio }}%</div></div>
+<div class="about-line"><div>One step</div><div class="about-value">{{ volume_step }}%</div></div>
+</div>
+<div data-if="about == 'ui-music'">
+<div class="about-title">UI music</div>
+<div class="about-text">How loud the menu's music is.</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ ui_music }}%</div></div>
+<div class="about-line"><div>One step</div><div class="about-value">{{ volume_step }}%</div></div>
+</div>
+<div data-if="about == 'game-volume'">
+<div class="about-title">Game volume</div>
+<div class="about-text">How loud a match is, its sounds and its music together, once a match plays them.</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ game_volume }}%</div></div>
+<div class="about-line"><div>One step</div><div class="about-value">{{ volume_step }}%</div></div>
+</div>
+<div data-if="about == 'game-music'">
+<div class="about-title">Game music</div>
+<div class="about-text">How loud a match's music is next to its sounds, as a part of the game volume: at 100% as loud as they are. It starts at 75%, as in Worms Armageddon.</div>
+<div class="about-line"><div>Now</div><div class="about-value lit">{{ game_music }}%</div></div>
+<div class="about-line"><div>One step</div><div class="about-value">{{ volume_step }}%</div></div>
+</div>
+<div data-if="about == 'in-background'">
+<div class="about-title">Sound in background</div>
+<div class="about-text">Whether the music and a match play on while another window is in front. Off, they fall silent there until WORMHEAD is back in front.</div>
+</div>
+</div>
+<div class="page-foot">
+<div class="help">Left and right change the value.</div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

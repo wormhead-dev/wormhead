@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# wh-renderer-match-view's tests: one file per module, in the library's
+# areas, and the whole view's frames (match_view_*_tests.cc).
+add_executable(wh-renderer-match-view-tests
+    camera/camera_view_tests.cc
+    effects/effects_tests.cc
+    effects/extras_tests.cc
+    effects/screen_fade_tests.cc
+    effects/screen_shake_tests.cc
+    effects/sprite_pool_tests.cc
+    effects/thrown_effects_tests.cc
+    hud/board_lines_tests.cc
+    hud/board_tests.cc
+    hud/board_text_tests.cc
+    hud/chat_band_tests.cc
+    hud/chat_history_tests.cc
+    hud/chat_layout_tests.cc
+    hud/chat_panel_tests.cc
+    hud/hud_binding_tests.cc
+    hud/hud_slides_tests.cc
+    hud/menu_view_tests.cc
+    hud/pause_menu_tests.cc
+    hud/phone_tests.cc
+    hud/players_sidebar_tests.cc
+    hud/team_panel_tests.cc
+    hud/turn_timer_tests.cc
+    hud/weapon_panel_picture_tests.cc
+    hud/weapon_panel_tests.cc
+    match_view_crates_tests.cc
+    match_view_kinds_tests.cc
+    match_view_landscape_tests.cc
+    match_view_objects_tests.cc
+    match_view_projectile_tests.cc
+    match_view_recordings_tests.cc
+    match_view_teams_tests.cc
+    match_view_tests.cc
+    match_view_worms_tests.cc
+    objects/objects_binding_tests.cc
+    objects/objects_tests.cc
+    teams/team_binding_tests.cc
+    teams/team_draw_tests.cc
+    teams/teams_seen_tests.cc
+    text/font_driver_tests.cc
+    text/match_text_pictures_tests.cc
+    text/text_image_tests.cc
+    weapons/projectile_binding_tests.cc
+    weapons/projectile_draw_tests.cc
+    weapons/weapon_entities_tests.cc
+    world/debris_draw_tests.cc
+    world/drawn_kinds_binding_tests.cc
+    world/land_art_tests.cc
+    world/land_follower_tests.cc
+    world/land_shapes_tests.cc
+    world/land_view_tests.cc
+    world/landscape_binding_tests.cc
+    world/landscape_draw_tests.cc
+    world/landscape_view_tests.cc
+    world/wind_bar_draw_tests.cc
+    worms/crosshair_tests.cc
+    worms/rope_draw_tests.cc
+    worms/weapon_icon_tests.cc
+    worms/worm_binding_tests.cc
+    worms/worm_draw_tests.cc
+    worms/worm_tags_tests.cc
+)
+target_include_directories(wh-renderer-match-view-tests PRIVATE $<TARGET_PROPERTY:wh-renderer-match-view,SOURCE_DIR>/src)
+target_link_libraries(wh-renderer-match-view-tests PRIVATE wh-renderer-match-view wh-test-support)
+wh_warnings(wh-renderer-match-view-tests)
+wh_source_groups(wh-renderer-match-view-tests)
+catch_discover_tests(wh-renderer-match-view-tests TEST_PREFIX "wh-renderer-match-view: " DISCOVERY_MODE PRE_TEST)

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Save the caches
+description: >
+  Saves what restore-caches restored: the ccache store, from every run, and
+  CPM's source cache when its set of dependencies changed. A pull request's
+  next push reads its own store first and main's after it.
+inputs:
+  configured:
+    description: Whether the configure succeeded, so CPM fetched every dependency.
+    required: true
+  built:
+    description: Whether the build succeeded, so it used every entry it needs.
+    required: true
+runs:
+  using: composite
+  steps:
+    # An entry the build did not use is one an older source or flag left, so
+    # the saved store holds one build. A failed build stopped early and did
+    # not reach them all.
+    - name: Drop the entries the build did not use
+      if: inputs.built == 'true'
+      shell: bash
+      run: ccache --evict-older-than "$(( $(date +%s) - CACHES_RESTORED_AT ))s"
+    - name: Show ccache's statistics
+      shell: bash
+      run: ccache --show-stats
+    - name: Save the compiler cache
+      uses: actions/cache/save@v6
+      with:
+        path: build/ccache
+        key: ${{ env.CCACHE_KEY }}
+    - name: Save the dependencies
+      if: inputs.configured == 'true' && env.CPM_HIT != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: build/cpm
+        key: ${{ env.CPM_KEY }}

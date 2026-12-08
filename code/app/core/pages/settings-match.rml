@@ -1,0 +1,91 @@
+<rml>
+<head>
+<title>Settings: match</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+How a match is drawn, from the data model "settings" (made by the app,
+pages/settings_page.cc), on four steppers. The detail level's: Left and
+Right step to the level under and over it, but at either end, and a press
+to the next one, from the most round to none. The name tags', the replay
+info's and the drop shadow's: Left asks for off and Right for on, each but
+at its own end, and a press for the other; a note by the drop shadow's says
+when the CPU draws the worlds, which then have none. The card on the right
+tells about the lit stepper, which sets `about` as it takes the focus. The
+page opens with the focus on the detail level's.
+-->
+<body template="menu" class="on-settings section-match" open-focus="detail">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Settings</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="settings">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Match</div><div class="note">4 settings</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">Detail</div>
+<div id="detail" class="face stepper" focus-shows="settings.about=detail" data-attr-action="detail_next" data-attr-step-left="detail_less" data-attr-step-right="detail_more">
+<div class="step-arrow" data-class-end="detail_less == ''" data-attr-action="detail_less" data-attr-sound="detail_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ detail }}</div>
+<div class="step-arrow" data-class-end="detail_more == ''" data-attr-action="detail_more" data-attr-sound="detail_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">See-through name tags</div>
+<div id="see-through-tags" class="face stepper" focus-shows="settings.about=see-through-tags" data-attr-action="see_through_tags ? 'settings:match:see-through-tags:off' : 'settings:match:see-through-tags:on'" data-attr-step-left="see_through_tags ? 'settings:match:see-through-tags:off' : ''" data-attr-step-right="see_through_tags ? '' : 'settings:match:see-through-tags:on'">
+<div class="step-arrow" data-class-end="!see_through_tags" data-attr-action="see_through_tags ? 'settings:match:see-through-tags:off' : ''" data-attr-sound="see_through_tags ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ see_through_tags ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="see_through_tags" data-attr-action="see_through_tags ? '' : 'settings:match:see-through-tags:on'" data-attr-sound="see_through_tags ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Replay info</div>
+<div id="replay-info" class="face stepper" focus-shows="settings.about=replay-info" data-attr-action="replay_info ? 'settings:match:replay-info:off' : 'settings:match:replay-info:on'" data-attr-step-left="replay_info ? 'settings:match:replay-info:off' : ''" data-attr-step-right="replay_info ? '' : 'settings:match:replay-info:on'">
+<div class="step-arrow" data-class-end="!replay_info" data-attr-action="replay_info ? 'settings:match:replay-info:off' : ''" data-attr-sound="replay_info ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ replay_info ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="replay_info" data-attr-action="replay_info ? '' : 'settings:match:replay-info:on'" data-attr-sound="replay_info ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Drop shadow</div>
+<div id="drop-shadow-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
+</div>
+<div id="drop-shadow" class="face stepper" focus-shows="settings.about=drop-shadow" data-attr-action="drop_shadow ? 'settings:match:drop-shadow:off' : 'settings:match:drop-shadow:on'" data-attr-step-left="drop_shadow ? 'settings:match:drop-shadow:off' : ''" data-attr-step-right="drop_shadow ? '' : 'settings:match:drop-shadow:on'">
+<div class="step-arrow" data-class-end="!drop_shadow" data-attr-action="drop_shadow ? 'settings:match:drop-shadow:off' : ''" data-attr-sound="drop_shadow ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ drop_shadow ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="drop_shadow" data-attr-action="drop_shadow ? '' : 'settings:match:drop-shadow:on'" data-attr-sound="drop_shadow ? 'refused' : 'click'">›</div>
+</div>
+</div>
+</div>
+<div class="note window-foot">Settings are kept for the next run.</div>
+</div>
+</div>
+<div class="about-card" data-model="settings">
+<div class="eyebrow">MATCH</div>
+<div data-if="about == 'detail'">
+<div class="about-title">Detail</div>
+<div class="about-text">How much of the scenery a match draws, from 0, the least, to 5, all of it. 1 adds the water's front waves, 2 the sky's colour bands and the water behind the land, 3 the smooth sky, 4 the debris explosions throw, and 5 the far scenery and what drifts in the sky.</div>
+</div>
+<div data-if="about == 'see-through-tags'">
+<div class="about-title">See-through name tags</div>
+<div class="about-text">The worms' names and health, and the crates' labels, drawn see-through, so the land shows behind them.</div>
+</div>
+<div data-if="about == 'replay-info'">
+<div class="about-title">Replay info</div>
+<div class="about-text">While a replay plays: the clocks to parts of a second, the game's speed to more digits, every mine's and shot's fuse, and what each crate holds. A match played live never shows them.</div>
+</div>
+<div data-if="about == 'drop-shadow'">
+<div class="about-title">Drop shadow</div>
+<div class="about-text">The land, the worms and everything else in the world cast a shadow on the sky and the scenery behind them. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
+</div>
+</div>
+<div class="page-foot">
+<div class="help">Left and right change the value.</div>
+<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+</div>
+</body>
+</rml>

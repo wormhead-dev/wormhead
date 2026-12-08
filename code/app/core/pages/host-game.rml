@@ -1,0 +1,94 @@
+<rml>
+<head>
+<title>Host a game</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The game the player hosts in a WormNET room or on the local network
+(`local`), from the data model "host" (made by the app,
+pages/host_game_page.cc): where it is hosted (`room`), and the fields of
+its name and its password, each saying each change as it is typed. An empty
+password lets anyone join. In a room, the WormNAT2 switch says whether the
+players come through the proxy or straight to this computer's `port`
+(`wormnat2`); the app keeps it in the settings. HOST GAME opens the game,
+and the lobby with it.
+The card on the right, and the help under the page, tell about the lit
+control, which sets `about` as it takes the focus. The page opens with the
+focus on HOST GAME, so the game opens with the name it offers at one press.
+-->
+<body template="menu" class="on-game on-host" open-focus="host-open">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Host a game</div>
+</div>
+</div>
+<div class="window-drop beside-card" data-model="host">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Your game</div><div class="note room-note">{{ room }}</div></div>
+<div class="well">
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Name</div>
+<div id="host-wormnet-note" class="note" data-if="!local">As WormNET lists it</div>
+<div id="host-local-note" class="note" data-if="local">As the local network lists it</div>
+</div>
+<input id="host-name" class="name-field setting-field" type="text" maxlength="29" data-attr-value="name" action="host:name" focus-shows="host.about=name"/>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Password</div>
+<div class="note">Empty: anyone can join</div>
+</div>
+<input id="host-password" class="name-field setting-field" type="password" maxlength="16" data-attr-value="password" action="host:password" focus-shows="host.about=password"/>
+</div>
+<div class="setting" focus-lights="" data-if="!local">
+<div class="setting-text">
+<div>Through WormNAT2</div>
+<div id="host-wormnat2-note" class="note" data-if="wormnat2">No port of yours to open</div>
+<div id="host-direct-note" class="note" data-if="!wormnat2">Port <span id="host-direct-port">{{ port }}</span> open to the players</div>
+</div>
+<div id="host-wormnat2" class="face stepper setting-field" focus-shows="host.about=wormnat2" data-attr-action="wormnat2 ? 'host:wormnat2:off' : 'host:wormnat2:on'" data-attr-step-left="wormnat2 ? 'host:wormnat2:off' : ''" data-attr-step-right="wormnat2 ? '' : 'host:wormnat2:on'">
+<div class="step-arrow" data-class-end="!wormnat2" data-attr-action="wormnat2 ? 'host:wormnat2:off' : ''" data-attr-sound="wormnat2 ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ wormnat2 ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="wormnat2" data-attr-action="wormnat2 ? '' : 'host:wormnat2:on'" data-attr-sound="wormnat2 ? 'refused' : 'click'">›</div>
+</div>
+</div>
+</div>
+<div class="host-foot">
+<div class="drop big-drop host-drop"><div id="host-open" class="face play-face" action="host:open" sound="click" focus-shows="host.about=open"><div>HOST GAME</div></div></div>
+</div>
+</div>
+</div>
+<div class="about-card" data-model="host">
+<div class="eyebrow">{{ room }}</div>
+<div data-if="about == 'name'">
+<div class="about-title">Name</div>
+<div class="about-text" data-if="!local">The name your game has on WormNET's list, where the other players find it.</div>
+<div class="about-text" data-if="local">The name your game has in the lists of the players on your local network.</div>
+</div>
+<div data-if="about == 'password'">
+<div class="about-title">Password</div>
+<div class="about-text">The players who join type it first. Left empty, anyone can join.</div>
+</div>
+<div data-if="about == 'wormnat2'">
+<div class="about-title">Through WormNAT2</div>
+<div class="about-text">On, players reach your game through WormNET's WormNAT2 proxy, so no port of yours has to be open.</div>
+<div id="host-about-wormnat2-off" class="about-text">Off, they connect straight to this computer, as Worms Armageddon hosts without WormNAT2. It needs an address of its own on the internet, with port {{ port }} open to the players. Behind a router, only players on your network can reach it.</div>
+</div>
+<div data-if="about == 'open'">
+<div class="about-title">Host game</div>
+<div id="host-about-through" class="about-text" data-if="!local &amp;&amp; wormnat2">Opens your game in this room. Players reach it through WormNET's WormNAT2 proxy, so no port of yours has to be open.</div>
+<div id="host-about-direct" class="about-text" data-if="!local &amp;&amp; !wormnat2">Opens your game in this room. Players connect straight to this computer, on port {{ port }}.</div>
+<div class="about-text" data-if="local">Opens your game on your local network. Players there find it in their list and connect to this computer.</div>
+</div>
+</div>
+<div class="page-foot" data-model="host">
+<div class="help" data-if="about == 'name'">Type the game's name.</div>
+<div class="help" data-if="about == 'password'">Type a password, or leave it empty.</div>
+<div class="help" data-if="about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
+<div class="help" data-if="about == 'open'">Your game opens, and its lobby shows the players who join.</div>
+<div class="hint" data-if="about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to WormNET</div></div>
+</div>
+</body>
+</rml>

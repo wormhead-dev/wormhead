@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# wh-controls: what the players' controls do in a match:
+# device-neutral events, actions with any number of bindings each, contexts,
+# and the edge models, WA.exe's among them as a profile, turned into the
+# match's commands. No SDL, no platform headers, no global state.
+add_library(wh-controls STATIC
+    include/wh/controls/actions/action.hh
+    include/wh/controls/actions/action_reader.hh
+    include/wh/controls/actions/action_rule.hh
+    include/wh/controls/actions/binding_set.hh
+    include/wh/controls/actions/bindings_error.hh
+    include/wh/controls/actions/bindings_text.hh
+    include/wh/controls/actions/capture.hh
+    include/wh/controls/actions/context.hh
+    include/wh/controls/actions/context_stack.hh
+    include/wh/controls/actions/edge_model.hh
+    include/wh/controls/actions/modifier.hh
+    include/wh/controls/actions/query.hh
+    include/wh/controls/actions/trigger.hh
+    include/wh/controls/commands/cursor.hh
+    include/wh/controls/commands/match_input.hh
+    include/wh/controls/commands/team_input.hh
+    include/wh/controls/commands/weapon_keys.hh
+    include/wh/controls/devices/devices.hh
+    include/wh/controls/devices/event_outcome.hh
+    include/wh/controls/devices/latch.hh
+    include/wh/controls/devices/pointer.hh
+    include/wh/controls/devices/pointer_button.hh
+    include/wh/controls/devices/pointer_buttons.hh
+    include/wh/controls/devices/pointer_reading.hh
+    include/wh/controls/devices/stick_pointer.hh
+    include/wh/controls/devices/window_request.hh
+    include/wh/controls/devices/window_state.hh
+    include/wh/controls/engine/chat_line.hh
+    include/wh/controls/engine/chat_message.hh
+    include/wh/controls/engine/chat_setup.hh
+    include/wh/controls/engine/local_action.hh
+    include/wh/controls/events/control.hh
+    include/wh/controls/events/control_name.hh
+    include/wh/controls/events/input_event.hh
+    include/wh/controls/events/key.hh
+    include/wh/controls/events/key_event.hh
+    include/wh/controls/events/lock_event.hh
+    include/wh/controls/events/mouse_button.hh
+    include/wh/controls/events/gamepad_axis.hh
+    include/wh/controls/events/gamepad_axis_event.hh
+    include/wh/controls/events/gamepad_button.hh
+    include/wh/controls/events/gamepad_button_event.hh
+    include/wh/controls/events/gamepad_event.hh
+    include/wh/controls/events/pointer_button_event.hh
+    include/wh/controls/events/pointer_motion.hh
+    include/wh/controls/events/text_event.hh
+    include/wh/controls/events/wheel_event.hh
+    include/wh/controls/focus/focus_handle.hh
+    include/wh/controls/focus/focus_stack.hh
+    include/wh/controls/focus/focus_stacks.hh
+    include/wh/controls/panel/weapon_panel.hh
+    include/wh/controls/profile/default_bindings.hh
+    include/wh/controls/profile/wa_actions.hh
+    include/wh/controls/profile/wa_bindings.hh
+    include/wh/controls/profile/wa_virtual_keys.hh
+    src/actions/action.cc
+    src/actions/action_reader.cc
+    src/actions/binding_set.cc
+    src/actions/bindings_text.cc
+    src/actions/context.cc
+    src/actions/context_stack.cc
+    src/commands/automatic_commands.cc
+    src/commands/cursor_commands.cc
+    src/commands/match_input.cc
+    src/commands/match_view.cc
+    src/commands/match_view.hh
+    src/commands/panel.hh
+    src/commands/panel_commands.cc
+    src/commands/pixels.hh
+    src/commands/produce_context.hh
+    src/commands/producers.hh
+    src/commands/team_producers.cc
+    src/commands/weapon_keys.cc
+    src/commands/worm_keys.cc
+    src/devices/devices.cc
+    src/devices/pointer.cc
+    src/devices/stick_pointer.cc
+    src/engine/chat.cc
+    src/engine/chat.hh
+    src/engine/chat_setup.cc
+    src/engine/engine_keys.cc
+    src/engine/engine_keys.hh
+    src/events/control_name.cc
+    src/focus/focus_stack.cc
+    src/panel/weapon_panel.cc
+    src/profile/default_bindings.cc
+    src/profile/wa_actions.cc
+    src/profile/wa_bindings.cc
+    src/profile/wa_virtual_keys.cc
+)
+target_include_directories(wh-controls PUBLIC include PRIVATE src)
+target_compile_features(wh-controls PUBLIC cxx_std_23)
+target_link_libraries(wh-controls PUBLIC wh-ids wh-sim PRIVATE wh-assets wh-math)
+wh_warnings(wh-controls)
+wh_source_groups(wh-controls)

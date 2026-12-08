@@ -1,0 +1,67 @@
+<rml>
+<head>
+<title>Game</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The kinds of game, a row each down the page, and PLAY, with EDIT TEAMS beside
+it. A Local Game is the one PLAY starts, and its row and PLAY open Match
+setup; the WormNET row opens WormNET's games and rooms; a Steam Game comes
+later, so its row refuses a press. EDIT TEAMS opens Your teams, the saved
+teams to edit; while it is lit the footer tells about it, and PLAY shows no
+key, as the key presses EDIT TEAMS. While a row is lit the footer's hint says
+the key chooses it, and PLAY shows no key then either. The rows and EDIT
+TEAMS come before PLAY and the footer, for the style to follow their focus.
+
+On a wide window the page keeps the room beside the rows for the stage, a
+worm on an island that the app draws there itself, under the page. A page
+with the staged class has a stage, and its rows keep to the left.
+-->
+<body template="menu" class="on-game">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Choose a game</div>
+</div>
+</div>
+<div id="kinds">
+<div class="kind-drop"><div id="kind-local" class="face kind chosen" autofocus="" action="game:play">
+<div class="kind-art"><img src="kind-local.png"/></div>
+<div class="kind-words">
+<div class="eyebrow">ON THIS PC</div>
+<div class="kind-title">Local Game</div>
+<div class="kind-note">2 to 6 teams on this PC</div>
+</div>
+</div></div>
+<div class="kind-drop"><div id="kind-wormnet" class="face kind" action="game:join">
+<div class="kind-art"><img src="kind-wormnet.png"/></div>
+<div class="kind-words">
+<div class="eyebrow">ONLINE</div>
+<div class="kind-title">WormNET</div>
+<div class="kind-note">The games in its rooms</div>
+</div>
+</div></div>
+<div class="kind-drop"><div id="kind-steam" class="face kind later" sound="refused">
+<div class="kind-art"><img src="kind-steam.png"/></div>
+<div class="kind-words">
+<div class="eyebrow">ONLINE</div>
+<div class="kind-title">Steam Game</div>
+<div class="kind-note">Play with your Steam friends</div>
+</div>
+<div class="later-tag">LATER</div>
+</div></div>
+</div>
+<div id="stage"></div>
+<div id="play-help">Play will open Match setup, where you choose the map, the scheme and the teams.</div>
+<div id="edit-teams" class="face drop big-drop" action="game:teams"><div class="teams-face"><div>EDIT TEAMS</div></div></div>
+<div id="play" class="drop big-drop">
+<div id="play-face" class="face play-face" action="game:play"><div class="glyph round play-glyph pad-only">A</div><div class="glyph play-key key-only">Enter</div><div>PLAY</div></div>
+</div>
+<div class="page-foot">
+<div class="help to-play">Up and down pick the kind of game. Steam games come later.</div>
+<div class="help to-teams">Your saved teams: their names, who plays them, their weapon and their grave.</div>
+<div class="hint to-play"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Play</div></div>
+<div class="hint to-kind"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
+<div class="hint to-teams"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Edit teams</div></div>
+</div>
+</body>
+</rml>

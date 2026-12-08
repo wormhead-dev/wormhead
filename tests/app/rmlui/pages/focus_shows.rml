@@ -1,0 +1,28 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+Buttons that set the text `about` of the data model "card" as they take the
+focus, in pixels, in a 320 by 200 window. Along the top: the first, with the
+focus as the page opens, and the second; then one that names a value the
+model hasn't, and under it one that names no value at all. Under the first,
+a box that isn't a button, whose action is `about`.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#first, #second, #missing, #unnamed { position: absolute; width: 90px; height: 40px; tab-index: auto; }
+#first { left: 0; top: 0; }
+#second { left: 110px; top: 0; }
+#missing { left: 220px; top: 0; }
+#unnamed { left: 220px; top: 100px; }
+#about { position: absolute; left: 0; top: 100px; width: 90px; height: 40px; }
+</style>
+</head>
+<body><div data-model="card">
+<div id="first" focus-shows="card.about=first" autofocus=""/>
+<div id="second" focus-shows="card.about=second"/>
+<div id="missing" focus-shows="card.gone=missing"/>
+<div id="unnamed" focus-shows="about"/>
+<div id="about" data-attr-action="about"/>
+</div></body>
+</rml>

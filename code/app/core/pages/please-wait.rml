@@ -1,0 +1,20 @@
+<rml>
+<head>
+<title>Please wait</title>
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="please-wait.rcss"/>
+</head>
+<!--
+The box over the menu while a match's land is made, before WA's loading
+screen shows (src/running_app.cc), as WA.exe's front end shows its
+LoadingDialog then: its "Please wait... working..." (WA's string 41,
+PLEASEWAIT) and the busy cursor over the whole window. It is a dialog, so the
+menu under it gets no mouse; it has no control of its own.
+For translators: the words the box shows while the game gets a match ready,
+a second or so; the same as WA's own "Please wait... working..." in that
+language.
+-->
+<body id="please-wait-page" class="please-wait-page">
+<div id="please-wait" class="please-wait">Please wait... working...</div>
+</body>
+</rml>

@@ -1,0 +1,39 @@
+/* The match mark's look (pages/match-mark.rml): small and faint in the top
+   right corner, with the website's address under it, over the match, where
+   WA's HUD draws nothing. A click goes through it. Its own sheet, since no
+   menu page is shown under it. The colours are the menu's: cream #FFF4DF,
+   night #120C2C. */
+
+body.match-mark-page {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    pointer-events: none;
+}
+
+#mark-corner {
+    position: absolute;
+    top: 6dp;
+    right: 8dp;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-family: "JetBrains Mono";
+    font-weight: bold;
+    white-space: nowrap;
+    color: #FFF4DF;
+    font-effect: shadow(1dp 1dp #120C2C);
+}
+
+#match-mark {
+    font-size: 10dp;
+    line-height: 12dp;
+    opacity: 0.6;
+}
+
+/* The website's address, smaller under the mark, as faint as it. */
+#match-website {
+    font-size: 8dp;
+    line-height: 10dp;
+    opacity: 0.6;
+}

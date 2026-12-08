@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The checks too slow for every pull request, every night on main and by hand
+# from the Actions tab (Run workflow, on any branch): the tests under
+# AddressSanitizer and UndefinedBehaviorSanitizer, the libraries' coverage,
+# every fuzz target, and clang-tidy over every translation unit. The last
+# three are the library gate's parts (scripts/library_gate.py,
+# docs/testing.md). Caching and SDL's options as in ci.yml.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"  # every night, 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_MAXSIZE: 2G
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sanitize:
+    name: Clang 23 ASan and UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/llvm
+      - name: Install Ninja and ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: sanitize-${{ env.LLVM_VERSION }}
+          compiler-check: string:llvm-${{ env.LLVM_VERSION }}
+      - name: Configure
+        id: configure
+        run: |
+          cmake --preset linux-sanitize -DWH_CCACHE=ON \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+      - name: Build
+        id: build
+        run: cmake --build --preset linux-sanitize -- -k 0
+      - name: Test
+        run: ctest --preset linux-sanitize --parallel "$(nproc)"
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}
+
+  # The runners have neither the installed game nor the recordings, so the
+  # tests that read them skip. The tests that need neither must still cover
+  # every engine library at 100%, and each app library at 80% of its lines
+  # (--with-app).
+  # The app's window and GPU tests run on X11 under Xvfb, with Mesa's
+  # software Vulkan driver (lavapipe). A run on main also writes the
+  # README's two coverage badges, the share of the engine's and of the app's
+  # lines the tests ran, to the badges branch: one commit, replaced each
+  # night.
+  coverage:
+    name: Clang 23 coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/llvm
+      - name: Install Ninja, ccache, X11, Xvfb and lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxtst-dev libxkbcommon-dev xvfb mesa-vulkan-drivers
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: coverage-${{ env.LLVM_VERSION }}
+          compiler-check: string:llvm-${{ env.LLVM_VERSION }}
+      # The gate configures again with the preset alone, and CMake keeps
+      # these options from the first configure.
+      - name: Configure
+        id: configure
+        run: cmake --preset linux-coverage -DWH_CCACHE=ON -DSDL_WAYLAND=OFF
+      - name: Build
+        id: build
+        run: cmake --build --preset linux-coverage -- -k 0
+      - name: Coverage
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          LLVM_ROOT="$HOME/llvm" xvfb-run -a -s "-screen 0 1920x1080x24" \
+            python3 scripts/library_gate.py --only coverage --with-app --report build/coverage-report \
+            --summary build/coverage-summary.json
+      # A badge shows the share rounded down, so it never says more than was
+      # measured.
+      - name: Commit the coverage badges
+        if: ${{ !cancelled() && hashFiles('build/coverage-summary.json') != '' && github.ref == 'refs/heads/main' }}
+        env:
+          SOURCE: ${{ github.sha }}
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/badges
+          python3 - build/coverage-summary.json build/badges <<'EOF'
+          import json, sys
+          from pathlib import Path
+          areas = json.loads(Path(sys.argv[1]).read_text())['areas']
+          for area, label in (('engine', 'engine coverage'), ('app', 'app coverage')):
+              lines, covered = areas[area]['lines'], areas[area]['covered']
+              tenths = covered * 1000 // lines
+              colour = next(name for least, name in ((1000, 'brightgreen'), (950, 'green'), (900, 'yellowgreen'),
+                                                     (800, 'yellow'), (0, 'orange')) if tenths >= least)
+              share = '100%' if tenths == 1000 else f'{tenths // 10}.{tenths % 10}%'
+              badge = {'schemaVersion': 1, 'label': label, 'message': share, 'color': colour}
+              Path(sys.argv[2], f'{area}-coverage.json').write_text(json.dumps(badge) + '\n')
+          EOF
+          cd build/badges
+          git init -q -b badges
+          git add -A
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "badges: coverage of $SOURCE"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" badges
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: coverage-report
+          path: build/coverage-report
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}
+
+  # Each target starts from its tracked seeds and from the inputs it found on
+  # the nights before, kept on the fuzz-dataset branch: one commit, its
+  # folder per target, merged down after every run so it holds only inputs
+  # that reach code the others don't. A run on main replaces that commit; a
+  # run on another branch reads it and leaves it. The inputs that crash a
+  # target are kept as the job's artifact.
+  fuzz:
+    name: Clang 23 libFuzzer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/llvm
+      - name: Install Ninja and ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: fuzz-${{ env.LLVM_VERSION }}
+          compiler-check: string:llvm-${{ env.LLVM_VERSION }}
+      - name: Configure
+        id: configure
+        run: cmake --preset linux-fuzz -DWH_CCACHE=ON
+      - name: Build
+        id: build
+        run: cmake --build --preset linux-fuzz -- -k 0
+      - name: Fetch the fuzz dataset
+        run: |
+          mkdir -p build/fuzz-dataset
+          if git fetch --depth=1 origin fuzz-dataset; then
+            git archive FETCH_HEAD | tar -x -C build/fuzz-dataset
+          fi
+      - name: Fuzz
+        run: |
+          LLVM_ROOT="$HOME/llvm" python3 scripts/library_gate.py --only fuzz --fuzz-seconds 120 \
+            --fuzz-dataset build/fuzz-dataset
+      # A failed run's dataset is kept too: what it found before the crash
+      # still reaches new code, and the targets that passed were merged down.
+      - name: Commit the fuzz dataset
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' }}
+        working-directory: build/fuzz-dataset
+        env:
+          SOURCE: ${{ github.sha }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b fuzz-dataset
+          git add -A
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "fuzz dataset: grown from $SOURCE"
+          git push -q --force "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" fuzz-dataset
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: fuzz-crashes
+          path: build/linux-fuzz/artifacts
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: ./.github/actions/save-caches
+        if: ${{ !cancelled() }}
+        with:
+          configured: ${{ steps.configure.outcome == 'success' }}
+          built: ${{ steps.build.outcome == 'success' }}
+
+  # clang-tidy reads the coverage and fuzz builds' compile databases, so both
+  # are configured and neither is built. The gate configures again with the
+  # presets alone; with CPM's source cache the dependencies are not fetched
+  # and patched a second time.
+  tidy:
+    name: clang-tidy 23
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/llvm
+      - name: Install Ninja and ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: ./.github/actions/restore-caches
+        with:
+          key: tidy-${{ env.LLVM_VERSION }}
+          compiler-check: string:llvm-${{ env.LLVM_VERSION }}
+      - name: Configure
+        run: |
+          cmake --preset linux-coverage -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
+          cmake --preset linux-fuzz
+      - name: clang-tidy
+        run: LLVM_ROOT="$HOME/llvm" python3 scripts/library_gate.py --only tidy

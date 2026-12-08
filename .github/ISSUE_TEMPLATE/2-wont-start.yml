@@ -1,0 +1,103 @@
+name: WORMHEAD won't start or can't find the game
+description: WORMHEAD doesn't open, closes at once, shows a black screen, or can't find Worms Armageddon.
+title: "[Setup] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you write, a few things that fix most problems:
+
+        - **Windows says "Windows protected your PC".** WORMHEAD's builds aren't signed yet. Choose **More info**, then **Run anyway**.
+        - **You need your own Worms Armageddon, updated to 3.8.1.** WORMHEAD finds a Steam copy by itself. For a GOG or CD copy, choose its folder: **SETTINGS > GENERAL > Game folder > CHANGE**.
+        - **The game folder must be one WORMHEAD can write to**, because your teams, schemes and replays are saved there.
+        - **32-bit Windows** needs the zip whose name ends in **-windows-x86.zip**.
+
+        Still stuck? Tell us below. Answer what you can and leave the rest empty.
+
+  - type: dropdown
+    id: what-happens
+    attributes:
+      label: What happens?
+      options:
+        - Nothing happens when I start wormhead.exe
+        - An error message appears
+        - The window opens and closes at once
+        - The screen stays black
+        - It can't find my Worms Armageddon, or says its files aren't in the folder
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Tell us more
+      description: The exact words of any error message (a screenshot is fine), and what you did just before.
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: WORMHEAD version
+      description: |
+        If the menu opens, it's in its top left corner, under the WORMHEAD name. If it doesn't, give the name of the zip you downloaded.
+      placeholder: wormhead-0.1.0-windows-x64.zip
+    validations:
+      required: false
+
+  - type: dropdown
+    id: game-copy
+    attributes:
+      label: Where is your Worms Armageddon from?
+      options:
+        - Steam
+        - GOG
+        - CD, updated to 3.8.1
+        - CD, not updated
+        - Somewhere else
+        - I don't know
+    validations:
+      required: false
+
+  - type: input
+    id: game-folder
+    attributes:
+      label: Your Worms Armageddon folder
+      description: |
+        The folder WORMHEAD is set to is shown in **SETTINGS > GENERAL > Game folder**. On Steam you can find it by right-clicking Worms Armageddon in your library and choosing **Manage > Browse local files**.
+      placeholder: C:\Program Files (x86)\Steam\steamapps\common\Worms Armageddon
+    validations:
+      required: false
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Press **Windows key + R**, paste `%APPDATA%\wormlab\wormhead` and press Enter. Drag **wormhead.log** into this box. If the folder isn't there, say so: that helps too. The log shows your folder names, which can include your Windows user name; you can blank that out.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11
+        - Windows 10
+        - Older Windows
+        - Linux (I built WORMHEAD myself)
+        - Something else
+        - I don't know
+    validations:
+      required: false
+
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Your graphics card, an antivirus that may have blocked it, or anything you think may matter.
+    validations:
+      required: false

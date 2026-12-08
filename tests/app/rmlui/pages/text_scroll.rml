@@ -1,0 +1,39 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+focus_scroll.rml's list with rows that are no controls: twenty rows of 30
+pixels, text-0 to text-19, which take no focus, each with an action, in a
+320 by 200 list that scrolls.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#list { display: block; width: 320px; height: 200px; overflow-y: auto; }
+.row { display: block; height: 30px; }
+scrollbarvertical { width: 10px; }
+scrollbarvertical sliderbar { min-height: 10px; }
+</style>
+</head>
+<body><div id="list">
+<div class="row" action="text-0"/>
+<div class="row" action="text-1"/>
+<div class="row" action="text-2"/>
+<div class="row" action="text-3"/>
+<div class="row" action="text-4"/>
+<div class="row" action="text-5"/>
+<div class="row" action="text-6"/>
+<div class="row" action="text-7"/>
+<div class="row" action="text-8"/>
+<div class="row" action="text-9"/>
+<div class="row" action="text-10"/>
+<div class="row" action="text-11"/>
+<div class="row" action="text-12"/>
+<div class="row" action="text-13"/>
+<div class="row" action="text-14"/>
+<div class="row" action="text-15"/>
+<div class="row" action="text-16"/>
+<div class="row" action="text-17"/>
+<div class="row" action="text-18"/>
+<div class="row" action="text-19"/>
+</div></body>
+</rml>

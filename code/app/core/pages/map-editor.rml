@@ -1,0 +1,199 @@
+<rml>
+<head>
+<title>Map editor</title>
+<link type="text/template" href="menu-frame.rml"/>
+</head>
+<!--
+The match's map as the Map editor makes another, from the data model
+"mapedit" (made by the app, pages/map_editor_page.cc). The Map window shows
+the map, the picture "match-map", once the app has built it (`map_shown`),
+and how many places for worms it has; while a map changed is built the
+picture before it stays. The Generate window has steppers for its shape,
+whose steps roll a new map of the shape stepped to, as A rolls one of the
+same shape; its theme; how much of it is bridges and objects; and its
+indestructible border. Left and Right step them going round, as does a
+press of either arrow. A colour map, a picture loaded (`colour`), has its
+shape, bridges and objects off. One of more than 113 colours
+(`too_many_colours`) says that USE THIS MAP and Save this map cut them to
+113 first, as Worms Armageddon does. One of a size no match plays
+(`unplayable_size`) says so, and those two show as refused. New objects moves the objects and bridges and keeps
+the outline. USE THIS MAP makes the map the match's and goes back to Match
+setup; back leaves the match's map as it was. Under the map, Load a saved
+map opens the window of the player's saved maps (`files_window` "list"):
+the rows of the folder it shows (`files_rows`), where A opens a folder, or
+loads a map and closes the window, and X asks whether to delete a map
+("delete"); and Save this map opens the window with the name to save it
+as ("save"), which asks before saving over a map. Import a picture opens
+the list of pictures in User\Import ("import"), where A imports one; a
+picture of another size than a map's asks first whether to stretch or
+centre it, or shrink or crop it ("fit"). Back, as CANCEL, goes from the
+question to the list and closes the others; in the question of fit it
+centres or crops, as Escape does in Worms Armageddon. While a picture is
+read, then cut, the window shows a line of it (`files_work`) and takes no
+action, as Worms Armageddon shows one at each step. The footer tells
+about the lit control, which sets `about` as it takes the focus. The page
+opens with the focus on the shape.
+-->
+<body template="menu" class="on-game map-editor" open-focus="map-shape">
+<div class="page-head">
+<div class="page-name">
+<div class="page-title">Map editor</div>
+</div>
+</div>
+<div class="window-drop preview-drop" data-model="mapedit">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Map</div><div id="map-kind" class="note">{{ colour ? 'Picture' : 'Generated' }}</div></div>
+<div class="map-box" data-class-blank="!map_shown"><img src="picture:match-map" width="480" height="160"/></div>
+<div class="map-facts">
+<div class="map-fact" data-if="map_shown">{{ map_places }}</div>
+<div class="note" data-if="map_failed">The map can't be built from the game's files.</div>
+<div id="map-colours" class="note" data-if="too_many_colours">It has more than 113 colours. Using or saving the map cuts them to 113, as Worms Armageddon does.</div>
+<div id="map-size" class="note" data-if="unplayable_size">No match plays a map of this size. A map is 640 x 32 to 28408 x 30552, in steps of 8.</div>
+</div>
+<div class="well files-rows">
+<div id="load-map" class="face file-row first" action="mapfiles:load" focus-shows="mapedit.about=load"><div class="map-text"><div class="map-name">Load a saved map</div></div><div class="map-arrow">›</div></div>
+<div id="import-map" class="face file-row" action="mapfiles:import" focus-shows="mapedit.about=import"><div class="map-text"><div class="map-name">Import a picture</div></div><div class="map-arrow">›</div></div>
+<div id="save-map" class="face file-row" data-class-off="unplayable_size" action="mapfiles:save-as" focus-shows="mapedit.about=save"><div class="map-text"><div class="map-name">Save this map</div></div><div class="map-arrow">›</div></div>
+</div>
+</div>
+</div>
+<div class="window-drop generate-drop" data-model="mapedit">
+<div class="window-face">
+<div class="window-head"><div class="window-title">Generate</div></div>
+<div class="well">
+<div class="setting" focus-lights="" data-class-off="colour">
+<div class="setting-text">Shape</div>
+<div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action="mapedit:roll" step-left="mapedit:shape:down" step-right="mapedit:shape:up">
+<div class="step-arrow" action="mapedit:shape:down">‹</div>
+<div class="step-value">{{ shape }}</div>
+<div class="step-arrow" action="mapedit:shape:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Theme</div>
+<div id="map-theme" class="face stepper" focus-shows="mapedit.about=theme" action="mapedit:theme:up" step-left="mapedit:theme:down" step-right="mapedit:theme:up">
+<div class="step-arrow" action="mapedit:theme:down">‹</div>
+<div class="step-value">{{ theme }}</div>
+<div class="step-arrow" action="mapedit:theme:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="" data-class-off="colour">
+<div class="setting-text">Bridges</div>
+<div id="map-bridges" class="face stepper" focus-shows="mapedit.about=bridges" action="mapedit:bridges:up" step-left="mapedit:bridges:down" step-right="mapedit:bridges:up">
+<div class="step-arrow" action="mapedit:bridges:down">‹</div>
+<div class="step-value">{{ bridges }}</div>
+<div class="step-arrow" action="mapedit:bridges:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="" data-class-off="colour">
+<div class="setting-text">Objects</div>
+<div id="map-objects" class="face stepper" focus-shows="mapedit.about=objects" action="mapedit:objects:up" step-left="mapedit:objects:down" step-right="mapedit:objects:up">
+<div class="step-arrow" action="mapedit:objects:down">‹</div>
+<div class="step-value">{{ objects }}</div>
+<div class="step-arrow" action="mapedit:objects:up">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">Border</div>
+<div id="map-border" class="face stepper" focus-shows="mapedit.about=border" action="mapedit:border:up" step-left="mapedit:border:down" step-right="mapedit:border:up">
+<div class="step-arrow" action="mapedit:border:down">‹</div>
+<div class="step-value">{{ border }}</div>
+<div class="step-arrow" action="mapedit:border:up">›</div>
+</div>
+</div>
+<div id="new-objects" class="face team-row" action="mapedit:reseed" focus-shows="mapedit.about=new-objects">
+<div class="team-text"><div class="team-name">New objects</div></div>
+<div class="team-arrow">›</div>
+</div>
+</div>
+<div class="save-line"><div id="use-map" class="face play-face save-face" data-class-refused="unplayable_size" action="mapedit:use" focus-shows="mapedit.about=use"><div>USE THIS MAP</div></div></div>
+</div>
+</div>
+<div class="menu-window-veil files-veil" data-model="mapedit" data-if="files_window != ''">
+<div class="drop menu-window-drop">
+<div class="menu-window-face" data-if="files_window == 'list' || files_window == 'import'">
+<div class="menu-window-title">{{ files_title }}</div>
+<div id="files-place" class="note">{{ files_place }}</div>
+<div class="well files-list">
+<div class="face file-row" data-for="row : files_rows" data-attr-id="row.id" data-attr-action="row.action" data-class-folder="row.kind != 'map'" data-style-nav-up="row.up" data-style-nav-down="row.down" data-attr-focus-shows="'mapedit.about=files-' + row.kind"><div class="map-text"><div class="map-name">{{ row.name }}</div></div><div class="map-arrow">›</div></div>
+<div id="files-empty" class="note" data-if="files_empty">{{ files_none }}</div>
+</div>
+<div id="files-work" class="note" data-if="files_work != ''">{{ files_work }}</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="files-cancel" class="face cancel-face" data-style-nav-up="files_last" action="mapfiles:cancel" sound="click" focus-shows="mapedit.about=window-cancel"><div>CANCEL</div></div></div>
+</div>
+</div>
+<div class="menu-window-face" data-if="files_window == 'save'">
+<div class="menu-window-title">Save the map</div>
+<div class="password-label">Name</div>
+<input id="map-name" class="name-field password-field" type="text" maxlength="255" data-attr-value="files_name" action="mapfiles:name" send-action="mapfiles:save" send-keeps="" focus-shows="mapedit.about=save-name"/>
+<div id="map-save-note" class="note" data-class-refused="files_refused">{{ files_note }}</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="map-save-cancel" class="face cancel-face" action="mapfiles:cancel" sound="click" focus-shows="mapedit.about=window-cancel"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-save-confirm" class="face play-face" action="mapfiles:save" sound="click" focus-shows="mapedit.about=save-name"><div>{{ files_button }}</div></div></div>
+</div>
+</div>
+<div class="menu-window-face" data-if="files_window == 'fit'">
+<div class="menu-window-title">Fit the picture</div>
+<div id="map-fit-line" class="menu-window-line">{{ files_question }}</div>
+<div id="map-fit-work" class="note" data-if="files_work != ''">{{ files_work }}</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="map-fit-place" class="face cancel-face" action="mapfiles:place" sound="click" focus-shows="mapedit.about=fit-place"><div>{{ files_centre }}</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-fit-stretch" class="face play-face" action="mapfiles:stretch" sound="click" focus-shows="mapedit.about=fit-stretch"><div>{{ files_stretch }}</div></div></div>
+</div>
+</div>
+<div class="menu-window-face" data-if="files_window == 'delete'">
+<div class="menu-window-title">Delete the map?</div>
+<div id="map-delete-line" class="menu-window-line"><span class="password-name">{{ files_delete }}</span> goes from the game's SavedLevels folder, for Worms Armageddon too.</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="map-delete-cancel" class="face cancel-face" action="mapfiles:cancel" sound="click" focus-shows="mapedit.about=window-cancel"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-delete-confirm" class="face cancel-face" action="mapfiles:delete-file" sound="click" focus-shows="mapedit.about=delete-file"><div>DELETE</div></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="page-foot" data-model="mapedit">
+<div class="help" data-if="about == 'shape' &amp;&amp; !colour">The land's outline, as an island or under a cavern's roof.</div>
+<div class="help" data-if="(about == 'shape' || about == 'bridges' || about == 'objects') &amp;&amp; colour">A picture map has its own land: this is off.</div>
+<div class="help" data-if="about == 'theme'">The land's look: its soil, its sky and the objects on it.</div>
+<div class="help" data-if="about == 'bridges' &amp;&amp; !colour">How many bridges the map has between its islands.</div>
+<div class="help" data-if="about == 'objects' &amp;&amp; !colour">How many of the theme's objects stand on the land.</div>
+<div class="help" data-if="about == 'border'">A wall round the map that nothing breaks.</div>
+<div class="help" data-if="about == 'new-objects' &amp;&amp; !colour">The objects and bridges somewhere new. The land's outline stays.</div>
+<div class="help" data-if="about == 'new-objects' &amp;&amp; colour">A new island under the picture, for a map that has one.</div>
+<div class="help" data-if="about == 'use' &amp;&amp; !unplayable_size &amp;&amp; !too_many_colours">The match plays on this map.</div>
+<div class="help" data-if="about == 'use' &amp;&amp; too_many_colours &amp;&amp; !unplayable_size">The match plays on this map, its colours cut to 113 first.</div>
+<div class="help" data-if="about == 'use' &amp;&amp; unplayable_size">A map of this size can't be played.</div>
+<div class="help" data-if="about == 'load'">Open a map you saved, or one saved in Worms Armageddon.</div>
+<div class="help" data-if="about == 'import'">Make a picture map of a .bmp, .jpg, .pcx or .tga file in User\Import.</div>
+<div class="help" data-if="about == 'save' &amp;&amp; !unplayable_size &amp;&amp; !too_many_colours">Keep this map in the game's SavedLevels folder, to load it again.</div>
+<div class="help" data-if="about == 'save' &amp;&amp; too_many_colours &amp;&amp; !unplayable_size">Keep this map in the game's SavedLevels folder, its colours cut to 113 first.</div>
+<div class="help" data-if="about == 'save' &amp;&amp; unplayable_size">A map of this size can't be saved: it wouldn't load again.</div>
+<div class="help" data-if="about == 'files-map'">Load this map into the editor.</div>
+<div class="help" data-if="about == 'files-folder'">Open this folder.</div>
+<div class="help" data-if="about == 'files-up'">Back to the folder above.</div>
+<div class="help" data-if="about == 'files-picture'">Make a map of this picture, its colours cut to 64 and black.</div>
+<div class="help" data-if="about == 'fit-stretch'">The picture fills the map, 1920 x 696, whatever its shape.</div>
+<div class="help" data-if="about == 'fit-place'">The picture keeps its size, in the middle of the map.</div>
+<div id="map-save-help" class="help" data-if="about == 'save-name'">Type the map's name.</div>
+<div id="map-delete-help" class="help" data-if="about == 'delete-file'">The file goes for good.</div>
+<div class="help" data-if="about == 'window-cancel' &amp;&amp; files_window != 'delete'">Close this window.</div>
+<div class="help" data-if="about == 'window-cancel' &amp;&amp; files_window == 'delete'">Back to the list, keeping the map.</div>
+<div class="help" data-if="about == ''">Make another map for the match.</div>
+<div class="hint" data-if="files_window == '' &amp;&amp; about != 'new-objects' &amp;&amp; about != 'use' &amp;&amp; about != 'load' &amp;&amp; about != 'import' &amp;&amp; about != 'save' &amp;&amp; !(colour &amp;&amp; (about == 'shape' || about == 'bridges' || about == 'objects'))"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div class="hint" data-if="about == 'shape' &amp;&amp; !colour"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>New map</div></div>
+<div class="hint" data-if="about == 'new-objects'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>New objects</div></div>
+<div class="hint" data-if="about == 'use' &amp;&amp; !unplayable_size"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use map</div></div>
+<div class="hint" data-if="about == 'load' || about == 'import' || (about == 'save' &amp;&amp; !unplayable_size)"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
+<div class="hint" data-if="about == 'files-map'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Load</div></div>
+<div class="hint" data-if="about == 'files-picture'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Import</div></div>
+<div class="hint" data-if="about == 'fit-stretch' || about == 'fit-place'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
+<div class="hint" data-if="about == 'files-folder' || about == 'files-up'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
+<div id="map-delete-hint" class="hint pressable" alternate="" action="mapfiles:delete" sound="click" data-if="about == 'files-map'"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Delete</div></div>
+<div id="map-save-hint" class="hint" data-if="about == 'save-name'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>{{ files_hint }}</div></div>
+<div class="hint" data-if="about == 'delete-file'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete</div></div>
+<div class="hint" data-if="files_window != ''"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ files_back }}</div></div>
+<div class="hint" data-if="files_window == ''"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Match setup</div></div>
+</div>
+</body>
+</rml>

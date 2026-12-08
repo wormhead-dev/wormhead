@@ -1,0 +1,15 @@
+# A library's tests, tools and fuzz targets: .clang-tidy with these relaxed.
+# Tests may seed std::mt19937 with a constant (that is the point: a repeatable
+# case), keep fixtures in static storage, and use <random>; the tools also
+# talk to the host. They keep the library ban on C stdio.
+# The static analyzer is off here: it found nothing in tests and costs two
+# thirds of the run (Catch2's macros; projectile_tests.cc alone takes 65 s).
+InheritParentConfig: true
+Checks: >
+  -bugprone-throwing-static-initialization,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -clang-analyzer-*
+CheckOptions:
+  portability-restrict-system-includes.Includes: '*,-cstdio,-stdio.h,-string.h'

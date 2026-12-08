@@ -1,0 +1,6 @@
+# The first turn starts at frame 500 (the ready countdown). The worm walks,
+# then at 700 the engine's menu forces sudden death (command 58): no round
+# time left, and sudden death begins as the first turn times out.
+550,Right,1
+600,Right,0
+700,menu,sudden_death

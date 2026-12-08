@@ -1,0 +1,13 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!-- A page whose extra, alternate and menu actions' hints are hidden, as a page's model hides them, the alternate and menu ones marked to be pressed in a field for text, and a field for text that asks for what is typed in. -->
+<style>
+body { width: 100%; height: 100%; }
+#button { position: absolute; left: 0; top: 0; width: 90px; height: 40px; tab-index: auto; }
+#foot { display: none; }
+#field { position: absolute; left: 0; top: 100px; width: 90px; height: 20px; }
+</style>
+</head>
+<body><div id="button" action="page:press" autofocus=""/><div id="foot"><div extra="" action="page:again"/><div alternate="" in-field="" action="page:other"/><div menu="" in-field="" action="page:start"/></div><input id="field" type="text" action="page:typed"/></body>
+</rml>

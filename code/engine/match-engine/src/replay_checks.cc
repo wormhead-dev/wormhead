@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/match_engine/replay_checks.hh>
+
+#include <wh/match_engine/engine_options.hh>
+#include <wh/match_engine/step_feed.hh>
+#include <wh/protocol/commands.hh>
+#include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/match.hh>
+#include <wh/sim/state/match_state.hh>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <utility>
+
+namespace wh::match_engine {
+
+namespace {
+
+namespace commands = protocol::commands;
+
+// The playback formats from which the start is checked, and from which, with
+// peers, frame 0 is not told apart.
+constexpr std::uint32_t CHECKED_START_FORMAT = 9;
+constexpr std::uint32_t PEERS_FORMAT = 13;
+// Command 13's reports a frame-0 command may be before the start (word 1).
+constexpr std::array<std::int32_t, 4> EARLY_REPORTS = {1, -1, 2, 5};
+// Command 112's byte that lets it come before the start with checked sizes.
+constexpr std::size_t BLOB_EARLY_BYTE = 8;
+
+std::uint32_t word(const commands::Command& command, std::size_t index) {
+    return static_cast<std::uint32_t>(command.payload.word(index));
+}
+
+// Ids in WA.exe's checksum set that commands::Id doesn't name.
+constexpr std::array<std::int32_t, 6> UNNAMED_CHECKSUM_SET = {43, 96, 97, 99, 102, 119};
+
+// The commands WA.exe takes while a check is due (its checksum set).
+bool in_checksum_set(commands::Id id) {
+    switch (id) {
+    case commands::Id::TEAM_CONTROL:
+    case commands::Id::SYNC_CHECKSUM:
+    case commands::Id::START_CHECKSUM:
+    case commands::Id::LOADING_PERCENT:
+    case commands::Id::TIMING_REPORT:
+    case commands::Id::TEAM_STATUS:
+    case commands::Id::CHAT:
+    case commands::Id::PATCHED_EXE_REPORT:
+    case commands::Id::CHECKSUM_DISAGREED:
+    case commands::Id::PLAYER_LEFT:
+    case commands::Id::BAD_PACKET:
+    case commands::Id::BAD_COMMANDS:
+    case commands::Id::BLOB:
+    case commands::Id::PACKETS_SKIPPED:
+        return true;
+    default:
+        return std::ranges::contains(UNNAMED_CHECKSUM_SET, static_cast<std::int32_t>(id));
+    }
+}
+
+std::uint32_t format_of(const sim::MatchState& match) { return match.settings.container_format; }
+
+// Whether a command may come in frame 0 before command 9 (WA.exe's "Checksum
+// Missing in Frame 0").
+bool may_precede_start(const sim::MatchState& match, const commands::Command& command) {
+    const std::uint8_t teams = match.settings.participant_count;
+    switch (command.id) {
+    case commands::Id::START_CHECKSUM:
+    case commands::Id::LOADING_PERCENT:
+        return true;
+    default:
+        break;
+    }
+
+    if (match.setup.checks_command_sizes != 0) {
+        if (command.id == commands::Id::CHAT) {
+            return teams <= 1;
+        }
+
+        return command.id == commands::Id::BLOB && teams > 1 && command.payload.bytes()[BLOB_EARLY_BYTE] == 1;
+    }
+
+    if (command.id == commands::Id::CHAT || command.id == commands::Id::TEAM_CONTROL) {
+        return true;
+    }
+
+    return command.id == commands::Id::TEAM_STATUS && std::ranges::contains(EARLY_REPORTS, command.payload.word(1));
+}
+
+}  // namespace
+
+ReplayChecks::ReplayChecks(std::uint32_t start_checksum, std::function<std::uint32_t()> art_checksum)
+    : art_checksum_(std::move(art_checksum))
+    , start_checksum_(start_checksum + art()) {}
+
+bool ReplayChecks::heard(const sim::MatchState& match, std::span<const FedCommand> fed) {
+    if (divergence_) {
+        return false;
+    }
+
+    // WA.exe makes the start's check due as each step of frame 0 begins,
+    // unless an instant replay is showing: a played peer's report that ends a
+    // step inside frame 0 makes it due again.
+    if (armed_step_ != steps_ && match.data.frame.frame == 0 && match.transient.sync.replaying == 0 &&
+        start_due(match)) {
+        armed_step_ = steps_;
+        due_ = true;
+    }
+
+    // A command handed again was taken by no step yet: a check made due
+    // since (a step of frame 0 after a played peer's report) is skipped by it
+    // as WA.exe dispatches it now. What it checks itself was checked the
+    // first time.
+    for (const FedCommand& command : fed) {
+        if (!before(match, command) || (!command.again && !take(match, command))) {
+            return false;
+        }
+    }
+
+    // A start checksum no machine shared.
+    return !divergence_;
+}
+
+bool ReplayChecks::start_due(const sim::MatchState& match) const {
+    const std::uint32_t format = format_of(match);
+    return format >= CHECKED_START_FORMAT && !(match.settings.peers && format >= PEERS_FORMAT);
+}
+
+bool ReplayChecks::before(const sim::MatchState& match, const FedCommand& fed) {
+    if (!due_) {
+        return true;
+    }
+
+    const commands::Command& command = fed.command;
+    if (match.data.frame.frame == 0 && start_due(match)) {
+        if (may_precede_start(match, command)) {
+            return true;
+        }
+
+        due_ = false;
+        fail(Divergence::Kind::START_MISSING, fed.offset, static_cast<std::uint32_t>(command.id), start_checksum_);
+        return false;
+    }
+
+    if (in_checksum_set(command.id)) {
+        return true;
+    }
+
+    // The check goes, said from playback format 9 on, and not while the peers
+    // have no team in play. Below format 9 WA.exe walks the team markers and
+    // may say it too; that path isn't ported, and the replay datasets hold no
+    // such recording (formats 12, 19 and 20), so it goes unsaid there.
+    due_ = false;
+    if (format_of(match) < CHECKED_START_FORMAT ||
+        (match.settings.peers && match.transient.active_teams.with_player == 0)) {
+        return true;
+    }
+
+    fail(Divergence::Kind::SYNC_MISSING, fed.offset, static_cast<std::uint32_t>(command.id), last_sync_);
+    return false;
+}
+
+bool ReplayChecks::take(const sim::MatchState& match, const FedCommand& fed) {
+    const commands::Command& command = fed.command;
+    const std::uint32_t frame = match.data.frame.frame;
+    if (command.id == commands::Id::START_CHECKSUM) {
+        // With no check due ("Checksum Spurious in Frame N / 0"), or after
+        // frame 0 ("Checksum Mismatch in Frame N / 0"), WA.exe notes it and
+        // compares nothing.
+        const bool due = due_;
+        due_ = false;
+        if (!due) {
+            ++spurious_checks_;
+        } else if (frame != 0) {
+            ++other_frame_checks_;
+        } else if (word(command, 0) != start_checksum_) {
+            fail(Divergence::Kind::START_CHECKSUM, fed.offset, word(command, 0), start_checksum_);
+        } else {
+            start_checked_ = true;
+        }
+    } else if (command.id == commands::Id::CHECKSUM_DISAGREED && divergence_ && word(command, 0) == start_checksum_) {
+        // The recording machine's own start differed from another machine's,
+        // and wh-sim's is that other one: the match's machines disagreed,
+        // not wh-sim.
+        divergence_.reset();
+        start_disputed_ = true;
+    } else if (command.id == commands::Id::SYNC_CHECKSUM) {
+        return take_sync(match, fed);
+    }
+
+    return true;
+}
+
+bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed) {
+    const commands::Command& command = fed.command;
+    const std::uint32_t frame = match.data.frame.frame;
+    const bool due = due_;
+    due_ = false;
+    // With peers and no team of theirs in play it is compared with nothing.
+    if (match.settings.peers && match.transient.active_teams.with_player == 0) {
+        return true;
+    }
+
+    // WA.exe notes a check for another frame ("Checksum Mismatch in Frame
+    // N / M"), and one with no check due ("Checksum Spurious in Frame N"),
+    // and compares nothing: in-sync recordings made online carry both.
+    if (word(command, 0) != frame) {
+        ++(due ? other_frame_checks_ : spurious_checks_);
+        return true;
+    }
+
+    // A second check of this frame's sync point, or one after a check for
+    // another frame took it.
+    if (!due && sync_frame_ == frame) {
+        ++spurious_checks_;
+        return true;
+    }
+
+    // A check of this frame where wh-sim took no sync point: the recording's
+    // machine took one. (A check due in frame 0 before a sync point is the
+    // start's, which a command 8 skips before it gets here.)
+    if (!due) {
+        fail(Divergence::Kind::NO_SYNC_POINT, fed.offset, word(command, 1), 0);
+        return false;
+    }
+
+    if (word(command, 1) != last_sync_) {
+        fail(Divergence::Kind::SYNC_CHECKSUM, fed.offset, word(command, 1), last_sync_);
+        return false;
+    }
+
+    ++sync_checks_;
+    return true;
+}
+
+void ReplayChecks::fail(Divergence::Kind kind, std::size_t offset, std::uint32_t recorded_word, std::uint32_t ours) {
+    divergence_ =
+        Divergence{.kind = kind, .step = steps_, .recorded = recorded_word, .ours = ours, .command_offset = offset};
+}
+
+void ReplayChecks::stepped(const sim::MatchState& match, const TakenStep& taken) {
+    ++steps_;
+    // The step's sync point makes its check due.
+    if (taken.taken == taken.commands.size() && sim::took_sync_point(match)) {
+        last_sync_ = sim::match_checksum(match) + art();
+        sync_frame_ = match.data.frame.frame;
+        due_ = true;
+    }
+}
+
+}  // namespace wh::match_engine

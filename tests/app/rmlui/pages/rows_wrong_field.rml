@@ -1,0 +1,17 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<!--
+The rows of the list `rows` in the data model "listed", each reading a field
+`missing` no row has, and the list's `count`, which no list has.
+-->
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+.row { display: block; width: 320px; height: 30px; }
+</style>
+</head>
+<body><div data-model="listed">
+<div class="row" data-for="row : rows">{{ row.missing }}</div>
+<div class="row">{{ rows.count }}</div>
+</div></body>
+</rml>

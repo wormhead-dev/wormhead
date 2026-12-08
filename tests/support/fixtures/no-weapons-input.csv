@@ -1,0 +1,23 @@
+# Zero-based engine capture frame, SDL scancode name, key down (1) / up (0).
+# Initial ready countdown ends at frame 500 with the current fixture.
+# Fifty Right-held captures must produce commands 31 at frames 550..599.
+550,Right,1
+600,Right,0
+# Ten captures held: the pressed-alt latch must produce one jump/backflip.
+650,Return,1
+660,Return,0
+750,Backspace,1
+760,Backspace,0
+# Fire and selection keys must not grant ammunition or activate a weapon.
+850,Space,1
+860,Space,0
+900,F1,1
+910,F1,0
+# No team owns input between the first timeout and the next team activation.
+2800,Right,1
+2810,Right,0
+# The second team's countdown has finished by these captures.
+3450,Left,1
+3500,Left,0
+3550,Return,1
+3560,Return,0
