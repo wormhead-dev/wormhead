@@ -280,7 +280,10 @@ std::vector<std::int16_t> crowd_heard() {
 
 // A match ending soon, an explosion started at each of its pairs of engine
 // frames: how loud its sounds are after each pair, played in the app's frames
-// of `engine_frames` engine frames each.
+// of `engine_frames` engine frames each. An app's frame stops running its
+// engine frames once they took longer than the game allows, as a slow
+// machine's may (a sanitizer's build); the frame left out is played in a
+// frame of its own, so that each pair is the same two engine frames.
 std::vector<std::int16_t> explosions_heard(std::uint64_t engine_frames) {
     constexpr std::uint64_t PAIR = 2;
 
@@ -301,13 +304,21 @@ std::vector<std::int16_t> explosions_heard(std::uint64_t engine_frames) {
         // Played at the pair's first step's end.
         sound->on_event(wh::sim::SoundStarted{.sound = EffectSample::EXPLOSION1});
         std::array<std::int16_t, VALUES_A_FRAME> frames{};
-        for (std::uint64_t played = 0; played < PAIR; played += engine_frames) {
-            now += engine_frames * FrameClock::FRAME_MS;
+        for (std::uint64_t played = 0; played < PAIR;) {
+            const std::uint64_t due = std::min(engine_frames, PAIR - played);
+            const std::size_t steps = match.steps();
+            now += due * FrameClock::FRAME_MS;
             match.advance(now, devices);
-            for (std::uint64_t frame = 0; frame < engine_frames; ++frame) {
+            // Each engine frame of the round takes a step; once the match
+            // has ended, none does.
+            const std::uint64_t run = match.end() ? due : match.steps() - steps;
+            REQUIRE(run > 0);
+            for (std::uint64_t frame = 0; frame < run; ++frame) {
                 frames.fill(0);
                 sound->mix_into(frames);
             }
+
+            played += run;
         }
 
         loudest.push_back(std::ranges::max(frames));
