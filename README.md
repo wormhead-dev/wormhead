@@ -7,7 +7,8 @@
 <p align="center">
   <a href="../../releases">Download</a> ·
   <a href="docs/building.md">Build</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
 <p align="center">
