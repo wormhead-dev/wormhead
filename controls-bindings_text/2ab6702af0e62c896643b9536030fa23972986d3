@@ -1,0 +1,8 @@
+[menu]
+minimize = Shift+Escape
+pause_menu = Escape
+[cursor]
+direction_left=
+shape_next=
+[game]
+ope_=ey#

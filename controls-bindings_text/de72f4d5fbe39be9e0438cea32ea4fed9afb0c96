@@ -1,0 +1,5 @@
+# t
+[chat]
+text_paste = Shift+NoCtrl+NoAlt+Insert, Shift+Ctrl+NoAlt+V
+[camera]
+camera_lock = ÿ

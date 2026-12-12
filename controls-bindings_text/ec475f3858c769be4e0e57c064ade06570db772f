@@ -1,0 +1,19 @@
+
+[match]
+jump =h
+fire =Space, Mouse.Left
+walk_left =t,Gamepad.DpadLeft
+[chat]
+text_paste = V
+[camera]
+camera_lock =e
+camera_scroll_lock= k
+[menu]
+minimize=Escape
+pause_menu= Escape
+[cursor]
+direction_left=t
+shape_next = Right
+cursor_fast = Left, RightShift, Gamepad.RightTrigger+
+[game]
+open_chat = Key#5E

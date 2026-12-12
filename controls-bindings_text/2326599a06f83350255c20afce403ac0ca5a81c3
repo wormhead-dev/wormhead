@@ -1,0 +1,8 @@
+[cursor]
+direction_left= L,RightShift, Key#5E
+[cursor]
+[camera]
+camera_lock=e
+[cursor]
+[game]
+open_chat=

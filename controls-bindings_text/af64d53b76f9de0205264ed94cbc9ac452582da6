@@ -1,0 +1,3 @@
+[match]
+jump= Return, KpEnter,Space, Mouse.Left
+walk_left=t,  NoShift+Ctrl+NoAlt+Insert,t, Gamepad.LeftX-, Shift+Ctrl+Alt+V

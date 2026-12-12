@@ -1,0 +1,6 @@
+[match]
+jump =Left,Left
+[chat]
+text_paste=Home
+[cursor]
+direction_left=Left

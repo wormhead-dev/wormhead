@@ -1,0 +1,11 @@
+[Mission]
+MissionNumber=1
+WinningCondition=3
+[Description]
+Name=444rmageddon=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=-1
+FixedWind=-35
+Friction=96
+Sound=3

@@ -1,0 +1,4 @@
+[match]
+jUmp =Gamepad.DpadLeft
+[chat]
+text_paste=Shift+NoCtrl+Alt+V

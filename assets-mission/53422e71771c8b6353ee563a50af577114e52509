@@ -1,0 +1,27 @@
+[Mission]
+MissionNumber=1
+WinningCondition=0
+[Description]
+Name=5
+;comment
+[ Options ]x
+	TurnTime § 0x14 
+
+RoundTime5-99
+no equals here[Teamzs]
+nningCondition=0
+[Description]
+Name=5
+;comment
+[ Options ]x
+	TurnTime = 0x14 
+
+RoundTime=-99[Mission]
+MissionNumber=1
+WinningCondition=0
+[Description]
+N
+Sound=35
+[Options]
+T
+[Team

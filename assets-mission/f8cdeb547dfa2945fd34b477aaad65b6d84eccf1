@@ -1,0 +1,18 @@
+[Mission]
+MissionNumber=1
+WinningCono eion=2
+[HumanTeam]
+NumberOfWorms=2
+Ammo_Bazooka=3
+Delay_Mine=1
+Worm1_XPosition=10
+[quals here[Teams]
+TeamsInMission=4
+[Humaition=5
+Ammo_Armageddon=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=-1
+FixedWind=-3
+[Humaition=5ams]
+TeamsInMission=7

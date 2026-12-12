@@ -1,0 +1,8 @@
+# es
+[match]
+jump =Gamepad.South
+fire = Space,Left
+walk_left =t, Gamepad.DpadLeft
+[chat]
+text_paste = Gamepad.South
+f=r

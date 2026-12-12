@@ -1,0 +1,17 @@
+
+[match]
+jump =r,Mouse.Left
+walk_left = Left, Gamepad.LeftX-, t,Shift+Ctrl+NoAlt+V
+[camera]
+camera_lock = Home
+camera_scroll_lock = ScrollLock
+[menu]
+minimize = e
+pause_menu = Escape
+[cursor]
+direction_left = Left
+shape_next = Right
+cursor_fast=Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, t, NoAlt+t,Ctrl+NoAlt+t, Gamepad.LeftX-,t, Gamepad.LeftX-,NoAlt+Insert,t,t, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, A, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert
+# mAlt+Insp`d.Ri
+[game]
+open_chat = Key#0E

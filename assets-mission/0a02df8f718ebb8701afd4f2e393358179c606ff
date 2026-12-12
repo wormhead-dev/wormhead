@@ -1,0 +1,12 @@
+[Mission]
+MissionNumber=1
+WinningCondition=1
+[Description]—
+Name=5
+[Optionurn_TurnNumber=0
+[Event0008]
+TypeOfEve-nt=17
+EventEnd=ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ1
+[Sequence0001]
+TypeOfEvent=15
+EventEnd=1

@@ -1,0 +1,10 @@
+[Mission]
+MissionNumber= )ere[Teams]
+TeamsInMission=2
+[HumanTeam]
+NumberOfWorms=2
+Ammo_Bazooka=3
+Delay_Ridn=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=Skilon=°žçæ7

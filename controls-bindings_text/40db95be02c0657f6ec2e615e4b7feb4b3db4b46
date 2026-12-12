@@ -1,0 +1,3 @@
+#s
+[match]
+fire =NoCtrl+NoAlt+Insert, NoShift+NoCtrl+Insert, NoCtrl+Insert, NoShift+NoCtrl+Insert

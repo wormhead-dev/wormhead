@@ -1,0 +1,7 @@
+#eys
+[match]
+jump = Return, KpEnter, Gamepad.South
+fire =Space,Left
+walk_left = Left,Gamepad.LeftX-, t
+[chat]
+text_paste =

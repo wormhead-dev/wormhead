@@ -1,0 +1,11 @@
+#s
+[match]
+jump =r,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,t, G,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+I, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, Ctrl+NoAlt+Insert, Gamepad.South
+fire = Space, Mouse.Left
+walk_left = Left, Gamepad.LeftX-, Gamepad.DpadLeft
+[chat]
+text_paste = NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left,Left, Gamepad.LeftX-,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,t, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Alt+Return, Left, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert
+# mAl+Inse##Ü
+#Shift+Ct ightShift,amepad.RightTrigger+
+[game]
+open_chat = Key#5E

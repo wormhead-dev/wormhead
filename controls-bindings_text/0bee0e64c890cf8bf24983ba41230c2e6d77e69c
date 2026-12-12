@@ -1,0 +1,3 @@
+[match]
+jump=Left
+walk_left=Left,GG.D

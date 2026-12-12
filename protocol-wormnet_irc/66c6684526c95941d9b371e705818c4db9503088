@@ -1,0 +1,8 @@
+ : 32r 
+:s 32r o
+:s 64r a
+32r :s
+ 32r o
+:s 32r 
+:s 64s t
+:s 32r o/LS

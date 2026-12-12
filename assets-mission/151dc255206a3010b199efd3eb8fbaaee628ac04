@@ -1,0 +1,16 @@
+[Mission]
+MissionNumber=1
+WinningCondition=0
+[Description]
+Name=5
+;comment
+[ Options ]x
+	TurnTime = 0x14 
+
+RoundTime=-99
+no equals here[Teams]
+TeamsInMission=2
+[ction=96
+Sound=3
+[Teams]
+TeamsInMission=7

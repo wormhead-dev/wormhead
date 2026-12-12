@@ -1,0 +1,6 @@
+#  k
+[camera]
+camera_lock = ScrollLock
+[menu]
+minimize = Shift+e
+pause_menu = LeftShift, RightShift, RightShift, G

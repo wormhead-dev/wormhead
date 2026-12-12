@@ -1,0 +1,3 @@
+#
+[match]
+jump = r, KpEnter,n, KpEnter, KpEnter, G

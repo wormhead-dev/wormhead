@@ -1,0 +1,6 @@
+# my keys
+[match]
+jump = Left, Gamepad.LeftX+,NoShift+Ctrl+NoAlt+Gamepad.RightTrigger+
+[game]
+open_chat =RightShift, Gamepad.tTr+
+[t =

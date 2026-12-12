@@ -1,0 +1,8 @@
+[match]
+jump = Gamepad.South
+fire=Mouse.Left
+walk_left=Gamepad.LeftX-,Gamepad.DpadLeft
+[chat]
+text_paste = Key#7E,Gamepad.RightTrigger+
+[game]
+open_chat = Key#9E

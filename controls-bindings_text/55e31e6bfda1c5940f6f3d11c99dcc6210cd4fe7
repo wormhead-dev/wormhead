@@ -1,0 +1,8 @@
+[menu]
+minimize = Shift+Escape
+pause_menu = Escape
+[cursor]
+
+cursor_fast = Shift+t, t
+[chat]
+text_paste = Shift+

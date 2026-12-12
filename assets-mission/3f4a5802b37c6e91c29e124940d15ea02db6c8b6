@@ -1,0 +1,20 @@
+[Mission]
+MissionNumber=1
+WinningConditio$n=0ondition=0
+[Description]
+Name=59=9
+no aquels hember=3
+Worm1_NameN=1
+Worm1_XPosition=11
+[CPUTeam1]
+TeamSkill=80
+AlliedGroup=2
+SoundBank="1"
+NumberOfWorms=4 
+[Teams]
+TeamsInMission=2
+[Humaition=5
+Ammo_Armageddon=
+[Enviroment]
+LandFile=data\land.dat
+WisIn.Mission=7

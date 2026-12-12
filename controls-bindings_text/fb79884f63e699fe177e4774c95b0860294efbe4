@@ -1,0 +1,3 @@
+
+[match]
+jump = Return,Gamepad.LeftX-,Gamepad.LeftX-,NoAlt+insert,Gamepad.LeftX-,

@@ -1,0 +1,6 @@
+# m¹
+[match]
+jump = Return, KpEnter, Gamepad.South
+fire =Gamepad.LeftX-, Left, Gamepad.LeftX-, t
+[chat]
+text_paste =

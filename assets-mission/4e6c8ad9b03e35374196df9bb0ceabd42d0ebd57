@@ -1,0 +1,25 @@
+[Mission]
+MissionNumber=1
+WinningCondition=0
+[Descriptÿÿe = 0x14 
+
+RoundTime=-99
+no equals here[Teams]
+TeamsInMission=2
+[HumanTeam]
+NumberOfWorms=2
+Ammo_Bazooka=3
+Delay_Mine=1
+Worm1_XPosition=10
+[CPUTeam1]r=4
+Worm1_FixedWeapon=99
+Worm1_XPosition=5
+Ammo_Armageddon=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=-1
+FixedWind=-35
+Friction=96
+Sound=3
+[Teams]
+TeamsInMission=7

@@ -1,0 +1,21 @@
+[Mission]
+MissionNumber=1
+WinningConditio$n=0
+[Deaition=5
+Ammo_Armageddon=1
+[Enviroment]
+LandFileme = 0x14 
+
+Rime=-99s
+no equals here[Teams]
+TeamsInMission=2
+[Humaition=5
+Ammo_ArAmageddon=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=-1
+FixedWind=-35
+Friction=96
+Sound=3
+[Teams]
+TeamsInMission=7

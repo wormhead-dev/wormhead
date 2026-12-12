@@ -1,0 +1,7 @@
+#  k
+[camera]
+camera_lock = ScrollLock
+[menu]
+minimize = Shift+e
+pause_menu = LeftShift, RightShift, RightShift, Gamepad.RightTrigger+
+[game]

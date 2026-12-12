@@ -1,0 +1,7 @@
+# left = Lefft
+[chat]
+text_paste = Shift+NoCtrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+N
+[match]
+jump = Return, KpEnter,t
+walk_left = Left, Gamepad.LeftX-, Gamepad.DpadLeft
+[

@@ -1,0 +1,3 @@
+#Ý
+[match]
+jump = Return, Left, G,NoAlt+Insert,Gamepad.LeftX-,NoAlt+insert,Gamepad.LeftX-,tS

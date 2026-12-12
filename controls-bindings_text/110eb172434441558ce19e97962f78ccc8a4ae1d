@@ -1,0 +1,5 @@
+
+[match]
+jump =KpEnter, Gamepad.LeftX+,Escape
+[cursor]
+direction_left= Gamepad.RightTrigger+

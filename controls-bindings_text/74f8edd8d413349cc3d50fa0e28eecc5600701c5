@@ -1,0 +1,5 @@
+[menu]
+minimize= Shift+Escape
+pause_menu=Left,Right
+[game]
+open_chat=Key#9E

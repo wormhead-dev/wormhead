@@ -1,0 +1,6 @@
+[menu]
+minimize= Escape
+pause_menu = Escape
+[cursor]
+shape_next = Right
+cursor_fast =.L

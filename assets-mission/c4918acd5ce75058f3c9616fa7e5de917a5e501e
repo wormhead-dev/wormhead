@@ -1,0 +1,12 @@
+[Mission]
+MissionNumber=1
+WinningCondition=ÿÿÿndTime=-99
+[Teams]
+TeamsInMission=2=1
+Worm1_XPosition=InMission=2
+[HumanT~am]	
+NumberOfWorms=2
+AmAmmo=2
+[Sequence0003]
+TypeOfEvent=15
+EventEnd=1

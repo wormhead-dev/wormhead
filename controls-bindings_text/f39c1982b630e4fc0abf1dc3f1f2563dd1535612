@@ -1,0 +1,4 @@
+#Ýkeys
+[match]
+jump =  Left, Gamepad.LeftX-,Alt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert, Ctrl+N, Gamepad.LeftX-,NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,Insert
+#  #keys-

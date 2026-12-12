@@ -1,0 +1,2 @@
+[match]
+jump =r, Alt+Insert,NoShift+NoCtrl+Alt+Alt+

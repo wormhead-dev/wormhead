@@ -1,0 +1,4 @@
+#
+[match]
+jump= Mouse.Left, Mouse.Left, Mouse.Left
+w

@@ -1,0 +1,11 @@
+[Mission]
+MissionNumber=1
+WinningCondition=0
+[Description]als here[Teams]
+TeamsInMission=3
+[HumanTapon=30
+Worm1_XPosition=5
+Amho_Armageddon=1
+[Enviroment]
+LandFile=data\land.dat
+Wind=-1Mission=7

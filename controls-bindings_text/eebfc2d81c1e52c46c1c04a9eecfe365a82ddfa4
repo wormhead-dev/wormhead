@@ -1,0 +1,3 @@
+[match]
+jump =R,v,Gamepad.South
+fire=e,

@@ -1,0 +1,8 @@
+# my
+[chat]
+text_paste =W
+[camera]
+camera_lock = Home
+camera_scroll_lock = t,G
+[game]
+open_chat = Key#4E
