@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <pages/match_setup_page.hh>
 #include <pages/team_steps.hh>
 
 #include <wh/protocol/lobby/client.hh>
@@ -59,6 +60,9 @@ inline constexpr std::string_view REMOVE_PLAYER_ACTION = "lobby:remove-player";
 // opens lit on its first row, New random map.
 inline constexpr std::string_view MAP_WINDOW_ACTION = "lobby:map";
 inline constexpr std::string_view MAP_WINDOW_FIRST_ID = "lobby-new-map";
+// The Match panel's buttons that open the scheme's weapons and rules.
+inline constexpr std::string_view LOBBY_WEAPONS_ID = "match-weapons";
+inline constexpr std::string_view LOBBY_RULES_ID = "match-rules";
 
 // What only the host of a game has on the lobby page: how the game stands
 // on WormNET, the open team's controls, Say and START.
@@ -83,6 +87,9 @@ struct LobbyHosting {
     // between the rounds. A game started goes back to its lobby off the
     // lists, and its lobby takes changes and starts again.
     protocol::lobby::HostStage stage = protocol::lobby::HostStage::LOBBY;
+    // The name of the scheme the host picked, including a user scheme file's
+    // name; empty falls back to the wire scheme's name.
+    std::string_view scheme_name;
 };
 
 // How the join of a game the player joined stands, the player's own nick,
@@ -232,9 +239,9 @@ struct LobbyShown {
 // names its sender, whom the host's went `to`, and its `text`; `no_chat`
 // while there are none; and
 // Say's `typed` line and `say_length`, the most it takes. The Match panel's:
-// the scheme's as Match setup's
-// (scheme_values), `map_name`, and `match_left`, where Left goes from
-// its rows.
+// the scheme's as Match setup's (scheme_values), `scheme_changes` while the
+// host can change the scheme and its options, `map_name`, and `match_left`,
+// where Left goes from its rows.
 // Under the players: the player's ready switch, `ready_on` while its row is
 // ready, `ready_takes` while a press turns it over, `ready_flash` while the
 // host started and waits for it, in a game joined, and `ready_up`, where Up
@@ -313,5 +320,9 @@ struct PasswordAction {
 // window's (team_step), a team named by its slot. None for another
 // action.
 [[nodiscard]] std::optional<TeamStep> lobby_team_step(std::string_view action);
+
+// What a Match panel stepper's action asks for: "lobby:" and one of Match
+// setup's scheme actions (scheme_step). None for another action.
+[[nodiscard]] std::optional<SchemeStep> lobby_scheme_step(std::string_view action);
 
 }  // namespace wh::app

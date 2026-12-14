@@ -1554,6 +1554,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         holding->follow_lobby_teams(lobby_game().teams(), ui_);
         holding->follow_lobby_map(
             LobbyMap{.name = host_game_.map_name(), .seed = host_game_.map_seed(), .own = host_game_.own_map()});
+        holding->follow_lobby_scheme(host_game_.scheme());
     }
 
     if (auto* asking = std::get_if<MenuScreen>(&screen_)) {
@@ -2095,6 +2096,19 @@ void RunningApp::handle_ui_requests() {
             continue;
         }
 
+        if (const auto step = lobby_scheme_step(action)) {
+            if (!step->option) {
+                step_lobby_scheme(step->way);
+            } else {
+                host_game_.step_quick_option(*step->option, step->way, ui_);
+                if (auto* menu = std::get_if<MenuScreen>(&screen_)) {
+                    menu->follow_lobby_scheme(host_game_.scheme());
+                }
+            }
+
+            continue;
+        }
+
         if (const auto slot = team_taken_back(action)) {
             joined_game_.take_back_team(*slot, ui_);
             continue;
@@ -2136,6 +2150,7 @@ void RunningApp::handle_ui_requests() {
             }
 
             host_game_.open(settings_.player.name, game_folder_, *builtins, sdl::random_bits(), ui_);
+            menu->follow_lobby_scheme(host_game_.scheme());
             carry_out(menu->apply_action(menu::OPEN_LOBBY, ui_));
             continue;
         }
@@ -2248,6 +2263,12 @@ void RunningApp::carry_out(ScreenRequest request) {
     case ScreenRequest::USE_LOBBY_MAP:
         if (const auto* menu = std::get_if<MenuScreen>(&screen_); menu != nullptr && menu->used_map()) {
             host_game_.choose_own_map(*menu->used_map(), std::nullopt, ui_);
+        }
+
+        return;
+    case ScreenRequest::CHANGE_LOBBY_SCHEME:
+        if (const auto* menu = std::get_if<MenuScreen>(&screen_)) {
+            host_game_.set_scheme(menu->lobby_scheme(), ui_);
         }
 
         return;
@@ -2389,8 +2410,27 @@ void RunningApp::step_scheme() {
     }
 
     const std::vector<game::UserScheme> files = game::read_user_schemes(game_folder_);
+    tell_passed_schemes(files, menu->step_scheme(*builtins, files, ui_));
+}
+
+void RunningApp::step_lobby_scheme(match_setup::StepWay way) {
+    // Without the game's built-ins there is nothing to step through.
+    const auto& builtins = game_builtins();
+    if (!builtins) {
+        spdlog::warn("the scheme isn't stepped: {}", unread_schemes_text(builtins.error()));
+        return;
+    }
+
+    const std::vector<game::UserScheme> files = game::read_user_schemes(game_folder_);
+    tell_passed_schemes(files, host_game_.step_scheme(*builtins, way, files, ui_));
+    if (auto* menu = std::get_if<MenuScreen>(&screen_)) {
+        menu->follow_lobby_scheme(host_game_.scheme());
+    }
+}
+
+void RunningApp::tell_passed_schemes(std::span<const game::UserScheme> files, std::span<const std::string> passed) {
     // A toast for each file passed over, the last one staying.
-    for (const std::string& name : menu->step_scheme(*builtins, files, ui_)) {
+    for (const std::string& name : passed) {
         const auto file = std::ranges::find(files, name, &game::UserScheme::file);
         const std::string reason = file->scheme.error_or(std::string());
         spdlog::warn("the scheme {} is passed over: {}", name, reason);

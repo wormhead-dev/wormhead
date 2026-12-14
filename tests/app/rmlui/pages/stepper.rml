@@ -5,7 +5,9 @@
 A stepper at the top left, in pixels, with the focus as the page opens: Left
 asks for "less", and Right for nothing, as at the end of its values. Its
 arrows at its two ends do the same by the mouse, the right one refused. A
-button right of it, which Right would reach from any other control.
+button right of it, which Right would reach from any other control. Below it,
+a control whose bound step attributes are both empty and a button right of it,
+so Right moves the focus from the inert control to the button beside it.
 -->
 <style>
 body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
@@ -14,6 +16,8 @@ body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 
 #less { left: 0; }
 #more { right: 0; }
 #beside { position: absolute; left: 120px; top: 0; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+#inert { position: absolute; left: 0; top: 60px; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+#inert-beside { position: absolute; left: 120px; top: 60px; width: 90px; height: 40px; tab-index: auto; nav: auto; }
 </style>
 </head>
 <body>
@@ -22,5 +26,7 @@ body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 
 <div id="more" class="arrow" action="" sound="refused"/>
 </div>
 <div id="beside" action="beside"/>
+<div id="inert" step-left="" step-right="" action="inert"/>
+<div id="inert-beside" action="inert-beside"/>
 </body>
 </rml>

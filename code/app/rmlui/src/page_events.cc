@@ -305,13 +305,16 @@ bool PageEvents::step(Rml::Element& element, int key) {
         return false;
     }
 
-    const Rml::Variant* action = element.GetAttribute(key == Rml::Input::KI_LEFT ? STEP_LEFT : STEP_RIGHT);
-    if (action == nullptr || action->GetType() != Rml::Variant::STRING) {
+    const Rml::String* left = text_of(element, STEP_LEFT);
+    const Rml::String* right = text_of(element, STEP_RIGHT);
+    // Only a stepper that can step at least one way keeps Left and Right; one
+    // whose bound attributes are both empty leaves them to move the focus.
+    if (left == nullptr && right == nullptr) {
         return false;
     }
 
-    if (const Rml::String& named = action->GetReference<Rml::String>(); !named.empty()) {
-        actions_.push_back(named);
+    if (const Rml::String* named = key == Rml::Input::KI_LEFT ? left : right; named != nullptr) {
+        actions_.push_back(*named);
         sounds_.push_back(ui::Sound::CLICK);
     }
 

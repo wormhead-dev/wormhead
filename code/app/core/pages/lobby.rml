@@ -51,16 +51,22 @@ in it again. Y, the Chat hint, goes there from anywhere on the page, and Back fr
 to the control lit before, or to the tab once Say was left and lit again;
 while Say is lit, the footer tells how to say a line and how to leave.
 Match shows the scheme the game plays by, its six quick options and the
-map, as values; the host's own map, which the map library doesn't name,
-says so. In a game being joined the values are empty until the host lets
-the player in, each row as tall as with one. Only the host's Map row takes a press, in the lobby
-(`map_action`): it opens the Map window over the panels (`map_window`,
+map; the host's own map, which the map library doesn't name, says so. In a
+game being joined the values are empty until the host lets the player in,
+each row as tall as with one. While the host's lobby takes changes
+(`scheme_changes`), the scheme and its six quick options are steppers that
+Left and Right step, as on Match setup, and Weapons and All rules under
+them open the scheme's weapons (pages/scheme-weapons.rml) and rules
+(pages/scheme-rules.rml) over the lobby: every change goes to every player,
+and everyone's ready goes back. The host's Map row takes a press in the
+lobby (`map_action`): it opens the Map window over the panels (`map_window`,
 which the app sets), lit on its first row, with the arrows kept in it.
 New random map makes a map, the Map library (pages/map-library.rml) and
 the Map editor (pages/map-editor.rml) open over the lobby, and the map
 made or chosen is the game's, sent to every player. Back puts the window
 away, and the Map row is lit again; the X, Y and Menu hints go while it
-shows. A press on any other row is refused.
+shows. On a joined player's side or between rounds, the Match rows are read
+only and a press on them is refused.
 In a game joined, while the host asks for the game's password
 (`asks_password`), the password window shows over the panels: the game's
 line, its host's `country`, its name and `hosted_by`, the box the player
@@ -225,34 +231,66 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="well">
 <div class="setting scheme-row" focus-lights="">
 <div class="setting-text">Scheme</div>
-<div id="match-scheme" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=scheme" blur-shows="lobby.about="><div id="match-scheme-name" class="step-value">{{ scheme_name }}</div></div>
+<div id="match-scheme" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:pick:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:pick:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:pick:up' : ''" focus-shows="lobby.about=scheme" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:pick:down">‹</div>
+<div id="match-scheme-name" class="step-value">{{ scheme_name }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:pick:up">›</div>
+</div>
 </div>
 </div>
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Turn time</div>
-<div id="match-turn-time" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=turn-time" blur-shows="lobby.about="><div class="step-value">{{ turn_time }}</div></div>
+<div id="match-turn-time" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:turn-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" focus-shows="lobby.about=turn-time" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:turn-time:down">‹</div>
+<div class="step-value">{{ turn_time }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:turn-time:up">›</div>
+</div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Round time</div>
-<div id="match-round-time" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=round-time" blur-shows="lobby.about="><div class="step-value">{{ round_time }}</div></div>
+<div id="match-round-time" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:round-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:round-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:round-time:up' : ''" focus-shows="lobby.about=round-time" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:round-time:down">‹</div>
+<div class="step-value">{{ round_time }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:round-time:up">›</div>
+</div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Wins needed</div>
-<div id="match-wins" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=wins" blur-shows="lobby.about="><div class="step-value">{{ wins }}</div></div>
+<div id="match-wins" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:wins:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:wins:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:wins:up' : ''" focus-shows="lobby.about=wins" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:wins:down">‹</div>
+<div class="step-value">{{ wins }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:wins:up">›</div>
+</div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm select</div>
-<div id="match-worm-select" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=worm-select" blur-shows="lobby.about="><div class="step-value">{{ worm_select }}</div></div>
+<div id="match-worm-select" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-select:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" focus-shows="lobby.about=worm-select" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-select:down">‹</div>
+<div class="step-value">{{ worm_select }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-select:up">›</div>
+</div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm energy</div>
-<div id="match-worm-energy" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=worm-energy" blur-shows="lobby.about="><div class="step-value">{{ worm_energy }}</div></div>
+<div id="match-worm-energy" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-energy:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" focus-shows="lobby.about=worm-energy" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-energy:down">‹</div>
+<div class="step-value">{{ worm_energy }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-energy:up">›</div>
+</div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Placing worms</div>
-<div id="match-placing-worms" class="face stepper" data-style-nav-left="match_left" sound="refused" focus-shows="lobby.about=placing-worms" blur-shows="lobby.about="><div class="step-value">{{ placing_worms }}</div></div>
+<div id="match-placing-worms" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:placing-worms:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" focus-shows="lobby.about=placing-worms" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:placing-worms:down">‹</div>
+<div class="step-value">{{ placing_worms }}</div>
+<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:placing-worms:up">›</div>
 </div>
+</div>
+</div>
+<div class="well lobby-scheme-pages" data-if="scheme_changes">
+<div id="match-weapons" class="face team-row" data-style-nav-left="match_left" action="match:weapons" focus-shows="lobby.about=weapons" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Weapons</div></div><div class="team-arrow">›</div></div>
+<div id="match-rules" class="face team-row" action="match:rules" focus-shows="lobby.about=all-rules" blur-shows="lobby.about="><div class="team-text"><div class="team-name">All rules</div></div><div class="team-arrow">›</div></div>
 </div>
 <div class="well">
 <div class="setting" focus-lights="">
@@ -336,7 +374,8 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="help" data-if="about == 'team-remove'">The team leaves the game, and stays in its player's saved teams.</div>
 <div class="help" data-if="about == 'add-team'">Bring one of your saved teams into the game.</div>
 <div id="lobby-own-team-help" class="help" data-if="about == 'own-team'">Your team in the game. A press takes it back out; it stays in your saved teams.</div>
-<div class="help" data-if="about == 'scheme'">The scheme the game plays by.</div>
+<div class="help" data-if="about == 'scheme' &amp;&amp; !scheme_changes">The scheme the game plays by.</div>
+<div id="lobby-scheme-help" class="help" data-if="about == 'scheme' &amp;&amp; scheme_changes">The scheme the game plays by. Left and right choose another; everyone's ready goes back.</div>
 <!-- The quick options' lines, Turn time to Placing worms, are Match setup's (match-setup.rml) word for word: keep the two alike. -->
 <div class="help" data-if="about == 'turn-time'">How long each turn lasts.</div>
 <div class="help" data-if="about == 'round-time'">How long the match plays before sudden death starts.</div>
@@ -344,6 +383,8 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="help" data-if="about == 'worm-select'">Off: the worms take turns in order. On: players choose the worm that moves each turn. Random: the game picks it.</div>
 <div class="help" data-if="about == 'worm-energy'">How much energy each worm starts with.</div>
 <div class="help" data-if="about == 'placing-worms'">Whether players place their worms on the map as the match starts.</div>
+<div id="lobby-weapons-help" class="help" data-if="about == 'weapons'">Ammo, power, delay and crate chance for every weapon in this scheme.</div>
+<div id="lobby-rules-help" class="help" data-if="about == 'all-rules'">Every rule of the scheme, from retreat time and crates to sudden death.</div>
 <div class="help" data-if="about == 'map' &amp;&amp; map_action == ''">The map the game plays on, from the game's own maps.</div>
 <div id="lobby-map-help" class="help" data-if="about == 'map' &amp;&amp; map_action != ''">The map the game plays on. Make a new one or choose another: every player gets it, and everyone's ready goes back.</div>
 <div id="lobby-new-map-help" class="help" data-if="about == 'new-map'">A new map made at random, sent to every player.</div>
@@ -363,7 +404,8 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="hint" data-if="about == 'add-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose a team</div></div>
 <div class="hint" data-if="hosting &amp;&amp; about == 'team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Show or hide</div></div>
 <div id="lobby-own-team-hint" class="hint" data-if="about == 'own-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take it back</div></div>
-<div class="hint" data-if="about == 'team-colour' || about == 'team-worms' || about == 'team-handicap'"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div class="hint" data-if="about == 'team-colour' || about == 'team-worms' || about == 'team-handicap' || (scheme_changes &amp;&amp; (about == 'scheme' || about == 'turn-time' || about == 'round-time' || about == 'wins' || about == 'worm-select' || about == 'worm-energy' || about == 'placing-worms'))"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div id="lobby-scheme-pages-hint" class="hint" data-if="about == 'weapons' || about == 'all-rules'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
 <div id="lobby-map-hint" class="hint" data-if="about == 'map' &amp;&amp; map_action != ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change the map</div></div>
 <div id="lobby-map-window-hint" class="hint" data-if="map_window"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
 <div class="hint" data-if="about == 'team-remove'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take out</div></div>

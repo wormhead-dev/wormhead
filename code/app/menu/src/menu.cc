@@ -62,7 +62,8 @@ void Menu::forget(MenuTab tab) { left_on_.at(tab_index(tab)) = page_of(tab); }
 bool Menu::holds_lobby() const {
     const MenuPage game = page_in(MenuTab::GAME);
     return game == MenuPage::LOBBY || (game == MenuPage::ADD_TEAM && add_from_ == MenuPage::LOBBY) ||
-           ((game == MenuPage::MAP_LIBRARY || game == MenuPage::MAP_EDITOR) && map_from_ == MenuPage::LOBBY);
+           ((game == MenuPage::MAP_LIBRARY || game == MenuPage::MAP_EDITOR) && map_from_ == MenuPage::LOBBY) ||
+           ((game == MenuPage::SCHEME_RULES || game == MenuPage::SCHEME_WEAPONS) && scheme_from_ == MenuPage::LOBBY);
 }
 
 MenuRequest Menu::take(const ChooseTab& chosen) {
@@ -106,7 +107,7 @@ MenuRequest Menu::take(const GoBack& /*back*/) {
         break;
     case MenuPage::SCHEME_RULES:
     case MenuPage::SCHEME_WEAPONS:
-        page_ = MenuPage::MATCH_SETUP;
+        page_ = scheme_from_;
         break;
     case MenuPage::TEAM_EDITOR:
         page_ = editor_from_;
@@ -177,7 +178,10 @@ MenuRequest Menu::take(const OpenTeamEditor& /*open*/) {
 }
 
 MenuRequest Menu::take(const OpenSchemeRules& /*open*/) {
-    if (page_ == MenuPage::MATCH_SETUP || page_ == MenuPage::SCHEME_WEAPONS) {
+    if (page_ == MenuPage::MATCH_SETUP || page_ == MenuPage::LOBBY) {
+        scheme_from_ = page_;
+        page_ = MenuPage::SCHEME_RULES;
+    } else if (page_ == MenuPage::SCHEME_WEAPONS) {
         page_ = MenuPage::SCHEME_RULES;
     }
 
@@ -203,7 +207,10 @@ MenuRequest Menu::take(const OpenMapLibrary& /*open*/) {
 }
 
 MenuRequest Menu::take(const OpenSchemeWeapons& /*open*/) {
-    if (page_ == MenuPage::MATCH_SETUP || page_ == MenuPage::SCHEME_RULES) {
+    if (page_ == MenuPage::MATCH_SETUP || page_ == MenuPage::LOBBY) {
+        scheme_from_ = page_;
+        page_ = MenuPage::SCHEME_WEAPONS;
+    } else if (page_ == MenuPage::SCHEME_RULES) {
         page_ = MenuPage::SCHEME_WEAPONS;
     }
 

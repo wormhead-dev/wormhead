@@ -40,9 +40,11 @@ namespace wh::rmlui {
 // same way, "lobby:send:hello", and the field empties, which it doesn't ask
 // for as a change. Enter changes nothing else.
 //
-// A stepper, a control with a `step-left` and a `step-right`, keeps the focus
-// on Left and Right: each asks for the action it names, with a click, or for
-// nothing when it names none, at that end of the stepper's values.
+// A stepper, a control with a `step-left` or `step-right` naming an action,
+// keeps the focus on Left and Right: each asks for the action it names, with
+// a click, or for nothing when it names none, at that end of the stepper's
+// values. When neither names an action, as on a bound control that cannot step
+// right now, Left and Right leave it alone and move the focus.
 //
 // On every page a press sounds, as the left button, Enter or Space goes
 // down: the `sound` of the element pressed or of the nearest one around it

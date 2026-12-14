@@ -2207,6 +2207,15 @@ TEST_CASE("Left and Right step a stepper with a click, or at its end do nothing,
     CHECK(ui.take_sounds().empty());
     press_enter(ui);
     CHECK(ui.take_actions() == std::vector<std::string>{"stepper"});
+
+    // A control whose bound step attributes are both empty leaves Left and
+    // Right to move the focus to the control beside it.
+    REQUIRE(ui.focus("stepper", "inert"));
+    std::ignore = ui.take_sounds();
+    CHECK(ui.apply(RIGHT_DOWN));
+    CHECK(ui.focused("stepper") == "inert-beside");
+    CHECK(ui.take_actions().empty());
+    CHECK(ui.take_sounds() == Sounds{Sound::HOVER});
 }
 
 TEST_CASE("a click on a stepper's arrow asks for its step, and at its end is refused and asks for nothing", "[ui]") {

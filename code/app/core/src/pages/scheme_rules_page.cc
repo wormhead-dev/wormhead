@@ -288,10 +288,11 @@ std::string rule_text(SchemeRule rule, std::int32_t shown) {
     return std::to_string(shown);
 }
 
-rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RuleGroup group) {
+rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RuleGroup group, bool over_lobby) {
     rmlui::PageValues values{
         {"group", std::string(group_of(group).key)},
         {"scheme_name", scheme.name()},
+        {"back_hint", std::string(over_lobby ? "Back to the lobby" : "Back to Match setup")},
     };
     rmlui::PageRows cards;
     for (const RuleName& name : RULE_NAMES) {
@@ -329,8 +330,8 @@ std::expected<void, std::string> add_scheme_rules_model(rmlui::UI& ui) {
     return ui.add_model(SCHEME_RULES_MODEL, values);
 }
 
-void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, RuleGroup group) {
-    for (const auto& [name, value] : scheme_rules_values(scheme, group)) {
+void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, RuleGroup group, bool over_lobby) {
+    for (const auto& [name, value] : scheme_rules_values(scheme, group, over_lobby)) {
         if (const auto set = ui.set_value(SCHEME_RULES_MODEL, name, value); !set) {
             spdlog::error("the scheme's rules can't show {}: {}", name, set.error());
         }

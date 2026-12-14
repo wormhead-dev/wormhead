@@ -1021,4 +1021,53 @@ TEST_CASE("a game joined sets every value the host's game sets, those of the hos
     CHECK(text(host_side, "password").empty());
     CHECK(text(host_side, "password_time").empty());
     CHECK(text(host_side, "country").empty());
+    CHECK(flag(host_side, "scheme_changes"));
+    CHECK_FALSE(flag(join_side, "scheme_changes"));
+}
+
+TEST_CASE("the Match panel's scheme controls open only while the host's lobby takes changes, and keep a file's name",
+          "[app]") {
+    using wh::app::lobby_scheme_step;
+    using wh::app::SchemeStep;
+    using wh::match_setup::QuickOption;
+    using wh::match_setup::StepWay;
+
+    LobbyShown open = shown(HostedStatus::OPEN);
+    CHECK(flag(lobby_values(open), "scheme_changes"));
+
+    // A user scheme file's name shows on the host's side even though the wire
+    // scheme carries no file name.
+    std::get<LobbyHosting>(open.side).scheme_name = "MyShopper";
+    CHECK(text(lobby_values(open), "scheme_name") == "MyShopper");
+
+    // Between rounds or before the game opens, the Match panel is read only.
+    LobbyShown between = shown(HostedStatus::STARTED);
+    between.rounds = wh::app::LobbyRounds{};
+    CHECK_FALSE(flag(lobby_values(between), "scheme_changes"));
+
+    CHECK_FALSE(flag(lobby_values(shown(HostedStatus::LISTING)), "scheme_changes"));
+    CHECK_FALSE(flag(lobby_values(shown(HostedStatus::FAILED)), "scheme_changes"));
+
+    // Back in the lobby after rounds (status STARTED, stage LOBBY), changes
+    // open again.
+    LobbyShown back = shown(HostedStatus::STARTED);
+    std::get<LobbyHosting>(back.side).stage = HostStage::LOBBY;
+    CHECK(flag(lobby_values(back), "scheme_changes"));
+
+    // Match panel stepper actions mirror Match setup's under the "lobby:" prefix.
+    CHECK(lobby_scheme_step("lobby:scheme:pick:up") == SchemeStep{.option = std::nullopt, .way = StepWay::UP});
+    CHECK(lobby_scheme_step("lobby:scheme:pick:down") == SchemeStep{.option = std::nullopt, .way = StepWay::DOWN});
+    CHECK(lobby_scheme_step("lobby:scheme:turn-time:up") ==
+          SchemeStep{.option = QuickOption::TURN_TIME, .way = StepWay::UP});
+    CHECK(lobby_scheme_step("lobby:scheme:round-time:down") ==
+          SchemeStep{.option = QuickOption::ROUND_TIME, .way = StepWay::DOWN});
+    CHECK(lobby_scheme_step("lobby:scheme:wins:up") == SchemeStep{.option = QuickOption::WINS, .way = StepWay::UP});
+    CHECK(lobby_scheme_step("lobby:scheme:worm-select:down") ==
+          SchemeStep{.option = QuickOption::WORM_SELECT, .way = StepWay::DOWN});
+    CHECK(lobby_scheme_step("lobby:scheme:worm-energy:up") ==
+          SchemeStep{.option = QuickOption::WORM_ENERGY, .way = StepWay::UP});
+    CHECK(lobby_scheme_step("lobby:scheme:placing-worms:down") ==
+          SchemeStep{.option = QuickOption::PLACING_WORMS, .way = StepWay::DOWN});
+    CHECK_FALSE(lobby_scheme_step("scheme:pick:up").has_value());
+    CHECK_FALSE(lobby_scheme_step("lobby:team:colour:up").has_value());
 }

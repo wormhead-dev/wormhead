@@ -4,8 +4,8 @@
 <link type="text/template" href="menu-frame.rml"/>
 </head>
 <!--
-The weapons of Match setup's scheme, from the data model "weapons" (made by
-the app, pages/scheme_weapons_page.cc). Each tile shows its weapon's icon,
+The weapons of Match setup's or the lobby's scheme, from the data model
+"weapons" (made by the app, pages/scheme_weapons_page.cc). Each tile shows its
 while `icons` says the app has them, and all four of its values: Ammo,
 Power, Delay and Crates, in the order of the key over the tiles, Show.
 `shown` names the value chosen, lit in the key and on every tile, which the
@@ -95,7 +95,7 @@ page opens on the first tile.
 <div class="hint" data-if="about == 'team-weapons' || about == 'super-weapons'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>On or off</div></div>
 <div class="hint" data-if="about == 'weapon-show'"><div class="glyph">‹ ›</div><div>Value</div></div>
 <div class="hint pad-only" data-if="about != 'weapon-show'"><div class="glyph">RS</div><div>Value</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Match setup</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ back_hint }}</div></div>
 </div>
 </body>
 </rml>
