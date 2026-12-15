@@ -7031,7 +7031,7 @@ TEST_CASE("the lobby's scheme, quick options and All rules change the hosted gam
     }));
     CHECK(menu().choices().scheme == offline_scheme);
 
-    // Down to Weapons, right to All rules, Enter to open All rules, step Worm
+    // Down to Weapons, down to All rules, Enter to open All rules, step Worm
     // energy, Esc back to the lobby.
     const std::uint8_t energy_before =
         ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::INITIAL_WORM_ENERGY));
@@ -7041,7 +7041,7 @@ TEST_CASE("the lobby's scheme, quick options and All rules change the hosted gam
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
-                  {SDL_SCANCODE_RIGHT, SDLK_RIGHT},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_RETURN, SDLK_RETURN}});
     REQUIRE(hosting.page() == MenuPage::SCHEME_RULES);
     hosting.keys({{SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
