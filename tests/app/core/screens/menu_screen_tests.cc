@@ -5915,7 +5915,12 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     CHECK(boxes[0].left + boxes[0].width <= boxes[1].left);
     CHECK(boxes[1].left + boxes[1].width <= boxes[2].left);
     CHECK(boxes[2].left + boxes[2].width <= boxes[3].left);
-    CHECK(boxes[4].left + boxes[4].width <= boxes[5].left);
+    if (height <= 520) {
+        CHECK(boxes[4].left + boxes[4].width <= boxes[5].left);
+    } else {
+        CHECK(boxes[4].left == boxes[5].left);
+        CHECK(boxes[4].top + boxes[4].height <= boxes[5].top);
+    }
     // Every Match row's stepper column lines up at the same left and width.
     for (const std::string_view id : {"match-turn-time", "match-round-time", "match-wins", "match-worm-select",
                                       "match-worm-energy", "match-placing-worms", "match-map"}) {
@@ -5968,9 +5973,16 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     REQUIRE(MenuScreen::focus(ui, "match-weapons"));
     ui.update({.width = width, .height = height});
     CHECK_FALSE(shows(ui, "lobby-step-hint"));
-    CHECK(press(Key::RIGHT) == "match-rules");
-    CHECK(press(Key::RIGHT) == "match-rules");
-    CHECK(press(Key::LEFT) == "match-weapons");
+    if (height <= 520) {
+        CHECK(press(Key::RIGHT) == "match-rules");
+        CHECK(press(Key::RIGHT) == "match-rules");
+        CHECK(press(Key::LEFT) == "match-weapons");
+    } else {
+        CHECK(press(Key::RIGHT) == "match-weapons");
+        CHECK(press(Key::DOWN) == "match-rules");
+        CHECK(press(Key::RIGHT) == "match-rules");
+        CHECK(press(Key::UP) == "match-weapons");
+    }
     CHECK(press(Key::LEFT) != "match-weapons");
     REQUIRE(MenuScreen::focus(ui, "team-3"));
     CHECK(press(Key::UP) == "tab-game");

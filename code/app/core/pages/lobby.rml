@@ -289,8 +289,16 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 </div>
 <div class="well lobby-scheme-pages" data-if="scheme_changes">
-<div id="match-weapons" class="face team-row" data-style-nav-left="match_left" action="match:weapons" focus-shows="lobby.about=weapons" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Weapons</div></div><div class="team-arrow">›</div></div>
-<div id="match-rules" class="face team-row" action="match:rules" focus-shows="lobby.about=all-rules" blur-shows="lobby.about="><div class="team-text"><div class="team-name">All rules</div></div><div class="team-arrow">›</div></div>
+<div id="match-weapons" class="face team-row" data-style-nav-left="match_left" action="match:weapons" focus-shows="lobby.about=weapons" blur-shows="lobby.about=">
+<div class="team-text"><div class="team-name">Weapons</div></div>
+<div class="row-note">Ammo, power, delay, crates</div>
+<div class="team-arrow">›</div>
+</div>
+<div id="match-rules" class="face team-row" data-class-to-player="match_left == '#player-0'" data-class-no-left="match_left == 'none'" action="match:rules" focus-shows="lobby.about=all-rules" blur-shows="lobby.about=">
+<div class="team-text"><div class="team-name">All rules</div></div>
+<div class="row-note">Time, crates, objects and more</div>
+<div class="team-arrow">›</div>
+</div>
 </div>
 <div class="well">
 <div class="setting" focus-lights="">

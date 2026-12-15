@@ -4395,36 +4395,23 @@ body {
     font-family: "JetBrains Mono";
 }
 
-.lobby-scheme-pages {
-    flex-direction: row;
-    gap: 6dp;
-    padding: 2dp 6dp;
-}
-
+/* Weapons and All rules match Match setup's stacked rows with their notes,
+   and fold side by side without their notes on a short window so Map stays
+   in sight. */
 .lobby-scheme-pages .team-row {
-    flex: 1 1 0;
-    min-width: 0;
-    gap: 4dp;
-    margin: 0;
     padding: 4dp 10dp;
 }
 
 .lobby-scheme-pages .team-text {
-    min-width: 0;
+    flex: 1 0 auto;
 }
 
-.lobby-scheme-pages .team-name {
-    flex: none;
-    font-size: 14dp;
+#match-rules.to-player {
+    nav-left: #player-0;
 }
 
-#match-weapons {
-    nav-right: #match-rules;
-}
-
-#match-rules {
-    nav-left: #match-weapons;
-    nav-right: none;
+#match-rules.no-left {
+    nav-left: none;
 }
 
 .lobby-match-drop .setting {
@@ -4536,22 +4523,16 @@ body {
         line-height: 16dp;
     }
 
-    .lobby-scheme-pages {
-        gap: 4dp;
-        padding: 2dp 4dp;
-    }
-
     .lobby-scheme-pages .team-row {
-        gap: 2dp;
-        padding: 3dp 4dp;
+        padding: 3dp 6dp;
     }
 
     .lobby-scheme-pages .team-name {
-        font-size: 11dp;
+        font-size: 13dp;
     }
 
-    .lobby-scheme-pages .team-arrow {
-        font-size: 14dp;
+    .lobby-scheme-pages .row-note {
+        display: none;
     }
 
     /* An open team's names give its values their room. */
@@ -4671,6 +4652,7 @@ body {
     }
 
     .lobby-scheme-pages .team-row {
+        margin: 0;
         padding-top: 2dp;
         padding-bottom: 2dp;
     }
@@ -4704,5 +4686,49 @@ body {
 
     .lobby-middle.team-open .chat-well {
         display: none;
+    }
+
+    .lobby-scheme-pages {
+        flex-direction: row;
+        gap: 4dp;
+        padding: 2dp 4dp;
+    }
+
+    .lobby-scheme-pages .team-row {
+        flex: 1 1 0;
+        min-width: 0;
+        gap: 2dp;
+        margin: 0;
+        padding: 2dp 4dp;
+    }
+
+    .lobby-scheme-pages .team-text {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .lobby-scheme-pages .team-name {
+        font-size: 11dp;
+    }
+
+    .lobby-scheme-pages .team-arrow {
+        font-size: 14dp;
+    }
+
+    .lobby-scheme-pages .row-note {
+        display: none;
+    }
+
+    #match-weapons {
+        nav-right: #match-rules;
+        nav-down: #match-map;
+    }
+
+    #match-rules,
+    #match-rules.to-player,
+    #match-rules.no-left {
+        nav-up: #match-placing-worms;
+        nav-left: #match-weapons;
+        nav-down: #match-map;
     }
 }
