@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_library(wh-app-rmlui STATIC
+    include/wh/rmlui/hint_glyph.hh
     include/wh/rmlui/page_box.hh
     include/wh/rmlui/page_layer.hh
     include/wh/rmlui/page_values.hh
@@ -8,6 +9,8 @@ add_library(wh-app-rmlui STATIC
     include/wh/rmlui/ui.hh
     src/files.cc
     src/files.hh
+    src/hint_glyph_instancer.cc
+    src/hint_glyph_instancer.hh
     src/hint_keys.cc
     src/hint_keys.hh
     src/page_events.cc

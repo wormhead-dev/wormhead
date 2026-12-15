@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/rmlui/hint_glyph.hh>
 #include <wh/rmlui/page_box.hh>
 #include <wh/rmlui/page_layer.hh>
 #include <wh/rmlui/shown_text.hh>
@@ -2530,4 +2531,113 @@ TEST_CASE("under a page that takes only what it uses, F5, F6 and F7 with no acti
     CHECK_FALSE(ui.apply(KeyChanged{.key = Key::F6, .down = true, .repeat = true}));
     CHECK_FALSE(ui.apply(KeyChanged{.key = Key::F7, .down = true, .repeat = true}));
     CHECK(ui.take_actions().empty());
+}
+
+TEST_CASE("action-hint follows the focused control, requires an active action or send-action, and updates target id",
+          "[ui]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Screen screen = hidden_screen();
+    UI ui = must(UI::create(screen.device, screen.swapchain));
+    must(ui.load_font(font_file()));
+    must(ui.add_model("hints", PageValues{{"action", std::string("go:bound")},
+                                          {"label", std::string("Bound label")},
+                                          {"hint_id", std::string("bound-hint")}}));
+    must(ui.show("action_hint", page_file("action_hint.rml"), PageLayer::MENU));
+    lay_out(ui);
+
+    // #first has autofocus, action, action-hint, and action-hint-id.
+    CHECK(ui.box("action_hint", "first-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
+    CHECK(shown_words(ui, "action_hint", "first-hint") == "Go first");
+
+    // #second has no action-hint-id: target restores its default id.
+    REQUIRE(ui.focus("action_hint", "second"));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("action_hint", "first-hint").has_value());
+    CHECK(ui.box("action_hint", "default-hint").has_value());
+    CHECK(shown_words(ui, "action_hint", "default-hint") == "Go second");
+
+    // #bound follows dynamic attribute updates on refresh, and hides when
+    // action becomes empty.
+    REQUIRE(ui.focus("action_hint", "bound"));
+    lay_out(ui);
+    CHECK(shown_words(ui, "action_hint", "bound-hint") == "Bound label");
+
+    must(ui.set_value("hints", "label", std::string("Updated label")));
+    ui.refresh();
+    CHECK(shown_words(ui, "action_hint", "bound-hint") == "Updated label");
+
+    must(ui.set_value("hints", "action", std::string()));
+    ui.refresh();
+    CHECK_FALSE(ui.box("action_hint", "bound-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
+
+    must(ui.set_value("hints", "action", std::string("go:bound")));
+    ui.refresh();
+    CHECK(shown_words(ui, "action_hint", "bound-hint") == "Updated label");
+
+    // #no-hint has an action but no action-hint: hint hides.
+    REQUIRE(ui.focus("action_hint", "no-hint"));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("action_hint", "bound-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
+
+    // #field uses send-action rather than action: hint shows while focused.
+    REQUIRE(ui.focus("action_hint", "field"));
+    lay_out(ui);
+    CHECK(shown_words(ui, "action_hint", "send-hint") == "Send text");
+
+    // Leaving a hovered button clears the focus and hides the action hint.
+    REQUIRE(ui.apply(PointerMoved{.x = 30.0F, .y = 20.0F}));
+    lay_out(ui);
+    CHECK(shown_words(ui, "action_hint", "first-hint") == "Go first");
+    REQUIRE(ui.apply(PointerMoved{.x = 300.0F, .y = 180.0F}));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("action_hint", "first-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
+}
+
+TEST_CASE("hint-glyph expands registered caps for keyboard, gamepad, both, and cloned data-for/data-if rows", "[ui]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Screen screen = hidden_screen();
+    UI ui = must(UI::create(screen.device, screen.swapchain));
+    must(ui.load_font(font_file()));
+    ui.add_hint_glyph("accept", wh::rmlui::HintGlyph{.pad = "A", .key = "Enter", .both = {}, .round = true});
+    ui.add_hint_glyph("step", wh::rmlui::HintGlyph{.pad = {}, .key = {}, .both = "<>", .round = false});
+    must(ui.add_model("glyphs",
+                      PageValues{{"shown", false},
+                                 {"rows", PageRows{{{"name", std::string("One")}}, {{"name", std::string("Two")}}}}}));
+    const CapturedLogs logs;
+    must(ui.show("hint_glyph", page_file("hint_glyph.rml"), PageLayer::MENU));
+    lay_out(ui);
+
+    // Unregistered key logs one warning and renders empty.
+    CHECK(std::ranges::count_if(logs.warnings(),
+                                [](const Logged& entry) { return entry.text.contains("hint-glyph unknown"); }) == 1);
+    CHECK(shown_words(ui, "hint_glyph", "missing") == std::optional<std::string>(""));
+
+    // Keyboard mode shows key-only ("Enter"), plus shared both ("<>"), and
+    // data-for clones without duplicating caps.
+    CHECK(shown_words(ui, "hint_glyph", "pair") == std::optional<std::string>("Enter"));
+    CHECK(shown_words(ui, "hint_glyph", "both") == std::optional<std::string>("<>"));
+    CHECK(shown_words(ui, "hint_glyph", "loop") == std::optional<std::string>("Enter One Enter Two"));
+    CHECK_FALSE(ui.box("hint_glyph", "conditional").has_value());
+
+    must(ui.set_value("glyphs", "shown", true));
+    ui.refresh();
+    CHECK(shown_words(ui, "hint_glyph", "conditional") == std::optional<std::string>("Enter"));
+
+    // Gamepad class switches pad-only ("A") on and key-only ("Enter") off.
+    ui.set_page_class("pad", true);
+    lay_out(ui);
+    CHECK(shown_words(ui, "hint_glyph", "pair") == std::optional<std::string>("A"));
+    CHECK(shown_words(ui, "hint_glyph", "both") == std::optional<std::string>("<>"));
+    CHECK(shown_words(ui, "hint_glyph", "conditional") == std::optional<std::string>("A"));
+    CHECK(shown_words(ui, "hint_glyph", "loop") == std::optional<std::string>("A One A Two"));
 }

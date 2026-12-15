@@ -1,0 +1,20 @@
+<rml>
+<head>
+<link type="text/rcss" href="base.rcss"/>
+<style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+.glyph { display: inline-block; }
+.glyph.round { border-radius: 8px; }
+.pad-only, .pad .key-only { display: none; }
+.pad .pad-only { display: inline-block; }
+.row { display: block; height: 24px; }
+</style>
+</head>
+<body data-model="glyphs">
+<div id="pair" class="row"><hint-glyph key="accept"/></div>
+<div id="both" class="row"><hint-glyph key="step"/></div>
+<div id="missing" class="row"><hint-glyph key="unknown"/></div>
+<div id="conditional" class="row" data-if="shown"><hint-glyph key="accept"/></div>
+<div id="loop"><div class="row" data-for="item : rows"><hint-glyph key="accept"/><div>{{ item.name }}</div></div></div>
+</body>
+</rml>

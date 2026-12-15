@@ -5,6 +5,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/ID.h>
@@ -37,6 +38,11 @@ constexpr const char* BLUR_SHOWS = "blur-shows";
 constexpr const char* FOCUS_LIGHTS = "focus-lights";
 constexpr const char* LIT = "lit";
 constexpr const char* ON_STEPPER = "on-stepper";
+constexpr const char* ON_ACTION_HINT = "on-action-hint";
+constexpr const char* ACTION_HINT = "action-hint";
+constexpr const char* ACTION_HINT_ID = "action-hint-id";
+constexpr const char* ACTION_HINT_TARGET_SELECTOR = "[action-hint-target]";
+constexpr const char* ACTION_HINT_LABEL_SELECTOR = "[action-hint-label]";
 constexpr const char* STEP_LEFT = "step-left";
 constexpr const char* STEP_RIGHT = "step-right";
 // The elements, foot hints, that F5 or a gamepad's Y presses, F6 or X, and
@@ -137,6 +143,47 @@ const Rml::String* text_of(const Rml::Element& element, const char* attribute) {
 
 bool steps(const Rml::Element& element) {
     return text_of(element, STEP_LEFT) != nullptr || text_of(element, STEP_RIGHT) != nullptr;
+}
+
+bool set_element_text(Rml::Element& target, const char* selector, const Rml::String& value) {
+    Rml::Element* label = target.QuerySelector(selector);
+    if (label == nullptr) {
+        return false;
+    }
+
+    if (label->GetNumChildren() == 1) {
+        if (auto* existing = dynamic_cast<Rml::ElementText*>(label->GetChild(0)); existing != nullptr) {
+            if (existing->GetText() == value) {
+                return false;
+            }
+
+            existing->SetText(value);
+            return true;
+        }
+    }
+
+    bool changed = label->HasChildNodes() || !value.empty();
+    while (label->HasChildNodes()) {
+        label->RemoveChild(label->GetFirstChild());
+    }
+
+    if (!value.empty()) {
+        if (Rml::ElementDocument* document = label->GetOwnerDocument(); document != nullptr) {
+            if (Rml::ElementPtr node = document->CreateTextNode(value)) {
+                label->AppendChild(std::move(node));
+            }
+        }
+    }
+
+    return changed;
+}
+
+void set_target_id(Rml::Element& target, const Rml::String& id) {
+    if (id.empty()) {
+        target.RemoveAttribute("id");
+    } else {
+        target.SetId(id);
+    }
 }
 
 }  // namespace
@@ -349,6 +396,7 @@ void PageEvents::light_around(Rml::Element* focused) {
 
     lit_ = std::move(lit);
     static_cast<void>(light_stepper(focused));
+    static_cast<void>(light_action_hint(focused));
 }
 
 bool PageEvents::light_stepper(Rml::Element* focused) {
@@ -371,6 +419,57 @@ bool PageEvents::light_stepper(Rml::Element* focused) {
     }
 
     return true;
+}
+
+bool PageEvents::light_action_hint(Rml::Element* focused) {
+    Rml::Element* control = focused != nullptr && focusable(focused) == focused ? focused : nullptr;
+    const Rml::String* hint = control != nullptr ? text_of(*control, ACTION_HINT) : nullptr;
+    const bool active =
+        hint != nullptr && (text_of(*control, ACTION) != nullptr || text_of(*control, SEND_ACTION) != nullptr);
+    Rml::ElementDocument* page = active ? control->GetOwnerDocument() : nullptr;
+    const Rml::String* hint_id = active ? text_of(*control, ACTION_HINT_ID) : nullptr;
+
+    Rml::Element* was = action_hint_page_.get();
+    const bool page_changed = was != page;
+    if (page_changed) {
+        if (was != nullptr) {
+            was->SetClass(ON_ACTION_HINT, false);
+            if (Rml::Element* target = was->QuerySelector(ACTION_HINT_TARGET_SELECTOR); target != nullptr) {
+                set_target_id(*target, action_hint_default_id_);
+                static_cast<void>(set_element_text(*target, ACTION_HINT_LABEL_SELECTOR, ""));
+            }
+        }
+
+        action_hint_default_id_.clear();
+    }
+
+    bool target_changed = false;
+    if (page != nullptr) {
+        Rml::Element* target = page->QuerySelector(ACTION_HINT_TARGET_SELECTOR);
+        if (page_changed) {
+            page->SetClass(ON_ACTION_HINT, true);
+            action_hint_page_ = page->GetObserverPtr();
+            if (target != nullptr) {
+                action_hint_default_id_ = target->GetId();
+            }
+        }
+
+        if (target != nullptr) {
+            const Rml::String& wanted_id = hint_id != nullptr ? *hint_id : action_hint_default_id_;
+            if (target->GetId() != wanted_id) {
+                set_target_id(*target, wanted_id);
+                target_changed = true;
+            }
+
+            if (set_element_text(*target, ACTION_HINT_LABEL_SELECTOR, *hint)) {
+                target_changed = true;
+            }
+        }
+    } else {
+        action_hint_page_.reset();
+    }
+
+    return page_changed || target_changed;
 }
 
 void PageEvents::press(Rml::Element& element) {
