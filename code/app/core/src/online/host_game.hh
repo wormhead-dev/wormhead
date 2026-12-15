@@ -198,6 +198,10 @@ public:
     // A game on the local network is gone as it closes.
     [[nodiscard]] bool hosting() const { return lobby_ != nullptr || !closing_.empty(); }
 
+    // Whether the hosted game is still reaching WormNAT2 or listing on WormNET
+    // before the lobby opens.
+    [[nodiscard]] bool opening() const;
+
 private:
     // Host a game for the place chosen.
     void show_choices(rmlui::UI& ui);

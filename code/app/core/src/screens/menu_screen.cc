@@ -1187,6 +1187,11 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         }
     }
 
+    if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() == menu::MenuPage::LOBBY &&
+        opening_window_) {
+        opening_focus_ = true;
+    }
+
     // Back on a tab, the control lit as it was left is lit again. The
     // Replays page lights its row itself, by its recording, as it reads its
     // list again.
@@ -1268,6 +1273,27 @@ void MenuScreen::team_brought(std::optional<std::size_t> place, rmlui::UI& ui) {
 void MenuScreen::game_ended(rmlui::UI& ui) {
     if (menu_.page() == menu::MenuPage::LOBBY) {
         apply(menu::GoBack{}, ui);
+    }
+}
+
+void MenuScreen::follow_opening_window(bool opening, rmlui::UI& ui) {
+    if (opening != std::exchange(opening_window_, opening)) {
+        opening_focus_ = true;
+    }
+
+    if (!menu_.holds_lobby()) {
+        opening_focus_ = false;
+    }
+
+    if (!opening_focus_ || menu_.page() != menu::MenuPage::LOBBY) {
+        return;
+    }
+
+    opening_focus_ = false;
+    ui.refresh();
+    const std::string_view lit = opening ? OPENING_CANCEL_ID : GAME_TAB_ID;
+    if (!focus(ui, lit)) {
+        spdlog::warn("the lobby's {} takes no focus", lit);
     }
 }
 

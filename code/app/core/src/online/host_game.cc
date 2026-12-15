@@ -574,6 +574,15 @@ bool HostGame::between_rounds() const {
     return stage == protocol::lobby::HostStage::END_SCREEN || stage == protocol::lobby::HostStage::MATCH_OVER;
 }
 
+bool HostGame::opening() const {
+    if (!lobby_) {
+        return false;
+    }
+
+    const wormnet::HostedStatus status = lobby_->game().status();
+    return status == wormnet::HostedStatus::REACHING_PROXY || status == wormnet::HostedStatus::LISTING;
+}
+
 void HostGame::show(rmlui::UI& ui) {
     const wormnet::HostedGame& game = lobby_->game();
     const std::vector<wormnet::LobbyPlayer> players = lobby_->players();

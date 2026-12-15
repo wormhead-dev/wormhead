@@ -3939,6 +3939,69 @@ body {
     nav-right: none;
 }
 
+/* The host's opening window while WormNAT2 or WormNET opens the game: its
+   eight-dot spinner beside the game's name, its live status, and CANCEL with
+   the arrows kept on it. */
+.opening-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14dp;
+}
+
+.opening-head .menu-window-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.opening-spinner {
+    position: relative;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 28dp;
+    height: 28dp;
+    border-radius: 9dp;
+    border: 1dp #4A3A75;
+    background-color: #120C2C;
+}
+
+.opening-spinner-dots {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 26dp;
+    height: 26dp;
+    animation: 0.9s linear infinite opening-spinner-turn;
+}
+
+.opening-spinner-dot {
+    position: absolute;
+    width: 4dp;
+    height: 4dp;
+    border-radius: 2dp;
+}
+
+.opening-spinner-dot.at-1 { left: 11dp; top: 4dp; background-color: #FFC531; }
+.opening-spinner-dot.at-2 { left: 15.95dp; top: 6.05dp; background-color: #FFC5312E; }
+.opening-spinner-dot.at-3 { left: 18dp; top: 11dp; background-color: #FFC5313D; }
+.opening-spinner-dot.at-4 { left: 15.95dp; top: 15.95dp; background-color: #FFC53152; }
+.opening-spinner-dot.at-5 { left: 11dp; top: 18dp; background-color: #FFC5316B; }
+.opening-spinner-dot.at-6 { left: 6.05dp; top: 15.95dp; background-color: #FFC5318C; }
+.opening-spinner-dot.at-7 { left: 4dp; top: 11dp; background-color: #FFC531B3; }
+.opening-spinner-dot.at-8 { left: 6.05dp; top: 6.05dp; background-color: #FFC531D9; }
+
+@keyframes opening-spinner-turn {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+#lobby-opening-cancel {
+    nav-up: none;
+    nav-down: none;
+    nav-left: none;
+    nav-right: none;
+}
+
 /* Match setup's scheme window: a box for the name as the password
    window's, a line under it that turns fuse when it says why the name
    can't be, and CANCEL and SAVE; or the question to delete, with CANCEL

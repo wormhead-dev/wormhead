@@ -244,6 +244,10 @@ public:
     // page goes back to the one that opened it, the WormNET page, which
     // lights the game's row again, or Host a game.
     void game_ended(rmlui::UI& ui);
+    // Once a frame: the lobby's opening window while WormNAT2 or WormNET opens
+    // a hosted game. As it opens, the focus goes to its CANCEL; as it closes
+    // once the lobby opens, to the tab.
+    void follow_opening_window(bool opening, rmlui::UI& ui);
     // Once a frame: the lobby's password window. As it opens, the focus goes
     // to its box, as WA.exe's join dialog's does, and as it closes, to the
     // tab: at once on the lobby, or as the player comes back to it from
@@ -621,8 +625,10 @@ private:
     bool typing_ = false;
     // The lobby's control lit as Y went to Say, while Say keeps the focus.
     std::string before_say_;
-    // The lobby showed its password window at the last frame, and whether
-    // the focus is still to follow it, the lobby being on another tab.
+    // The lobby showed its opening or password window at the last frame, and
+    // whether the focus is still to follow it, the lobby being on another tab.
+    bool opening_window_ = false;
+    bool opening_focus_ = false;
     bool password_window_ = false;
     bool password_focus_ = false;
     // Back on the lobby asks before leaving; the window that asks shows, and

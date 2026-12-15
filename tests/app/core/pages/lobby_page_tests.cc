@@ -505,27 +505,30 @@ TEST_CASE("the host's Map row names its own map file so, and a joined player's l
     LobbyShown joined = own;
     joined.side = joined_at(Step::LOBBY);
     CHECK(text(lobby_values(joined), "map_name").empty());
+    CHECK_FALSE(flag(lobby_values(joined), "opening"));
 }
 
 TEST_CASE("the lobby's status line follows the game to WormNET, and says when it is open", "[app]") {
-    const auto [status, dot, line, help, findable] =
+    const auto [status, dot, line, help, findable, opening, back_hint] =
         GENERATE(std::tuple{HostedStatus::REACHING_PROXY, "waiting", "Reaching the WormNAT2 proxy…",
-                            "The game opens on WormNET in a moment.", false},
+                            "The game opens on WormNET in a moment.", false, true, "Cancel"},
                  std::tuple{HostedStatus::LISTING, "waiting", "Listing the game in #AnythingGoes…",
-                            "The game opens on WormNET in a moment.", false},
+                            "The game opens on WormNET in a moment.", false, true, "Cancel"},
                  // Open, the page says where players find it.
-                 std::tuple{HostedStatus::OPEN, "up", "Open in #AnythingGoes", "", true});
+                 std::tuple{HostedStatus::OPEN, "up", "Open in #AnythingGoes", "", true, false, "Close the game"});
     CAPTURE(status);
     const PageValues values = lobby_values(shown(status));
     CHECK(text(values, "dot") == dot);
     CHECK(text(values, "status") == line);
     CHECK(text(values, "help") == help);
+    CHECK(flag(values, "opening") == opening);
     CHECK(flag(values, "findable") == findable);
     CHECK_FALSE(flag(values, "local"));
     CHECK_FALSE(flag(values, "direct"));
     CHECK_FALSE(flag(values, "listed_privately"));
     CHECK(text(values, "room") == "#AnythingGoes");
     CHECK(text(values, "count_note") == "2 here, up to 7");
+    CHECK(text(values, "back_hint") == back_hint);
 }
 
 TEST_CASE("the lobby of a game hosted directly says the address it is open at, where players connect", "[app]") {
@@ -575,6 +578,7 @@ TEST_CASE("the lobby says when the proxy left, that nobody more can join, and ho
     CHECK(text(values, "help") == "The players in stay. To let more in, close the game and host it again.");
     // Nor does the footer say where players find the game.
     CHECK_FALSE(flag(values, "findable"));
+    CHECK_FALSE(flag(values, "opening"));
     CHECK(text(values, "back_hint") == "Close the game");
 }
 
@@ -667,6 +671,7 @@ TEST_CASE("a game that started says so, and how to let the players go", "[app]")
     CHECK(text(values, "status") == "The game started.");
     CHECK(text(values, "help") == "Close the game to let the players go.");
     CHECK_FALSE(flag(values, "findable"));
+    CHECK_FALSE(flag(values, "opening"));
     CHECK(text(values, "back_hint") == "Close the game");
     CHECK_FALSE(flag(values, "ready_takes"));
 }

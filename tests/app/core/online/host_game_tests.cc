@@ -474,11 +474,19 @@ TEST_CASE("the game closes once the menu leaves its lobby, and WormNET takes it 
     }
 
     Hosting hosting;
+    HostGame local(hosting.local_options(), THROUGH_WORMNAT2);
+    local.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    local.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK_FALSE(local.opening());
+
     HostGame game(hosting.options(), THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     CHECK_FALSE(game.hosting());
+    CHECK_FALSE(game.opening());
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
+    REQUIRE(hosting.run(game, [&] { return !game.opening(); }));
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.settle(game, ewa));
     REQUIRE(ewa.client().step() == lobby::Step::LOBBY);

@@ -1560,6 +1560,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
     }
 
     if (auto* asking = std::get_if<MenuScreen>(&screen_)) {
+        asking->follow_opening_window(lobby_kept && host_game_.opening(), ui_);
         asking->follow_password_window(lobby_kept ? joined_game_.password_window() : PasswordWindow{}, ui_);
         // Between rounds a leave ends a match: back asks first.
         asking->ask_before_leaving(lobby_kept && lobby_game().between_rounds(), ui_);

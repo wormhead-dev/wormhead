@@ -99,6 +99,10 @@ bool failed(const LobbyHosting& hosting) {
     return hosting.status == wormnet::HostedStatus::FAILED || hosting.status == wormnet::HostedStatus::CLOSED;
 }
 
+bool opening(const LobbyHosting& hosting) {
+    return hosting.status == wormnet::HostedStatus::REACHING_PROXY || hosting.status == wormnet::HostedStatus::LISTING;
+}
+
 // Whether the host's lobby takes changes and starts: open, or back from the
 // rounds of a match, off the lists.
 bool takes_changes(const LobbyHosting& hosting) {
@@ -630,16 +634,25 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
             shown.rounds ? std::format("{} here", here) : std::format("{} here, up to {}", here, hosting.most_players);
     }
 
+    const bool is_opening = opening(hosting);
+    std::string_view back_hint = "Close the game";
+    if (failed(hosting)) {
+        back_hint = "Back to Host a game";
+    } else if (is_opening) {
+        back_hint = "Cancel";
+    }
+
     const bool changes = takes_changes(hosting) && !shown.rounds;
     rmlui::PageValues values{
         {"count_note", std::move(count_note)},
         {"dot", dot(hosting)},
         {"status", status_text(shown, hosting)},
         {"help", shown.rounds ? host_rounds_help(*shown.rounds) : help(hosting)},
+        {"opening", is_opening},
         {"findable", findable(hosting)},
         {"direct", !hosting.listed_at.empty()},
         {"listed_privately", listed_privately(hosting)},
-        {"back_hint", std::string(failed(hosting) ? "Back to Host a game" : "Close the game")},
+        {"back_hint", std::string(back_hint)},
         {"hosting", true},
         {"scheme_changes", changes},
         {"map_action", std::string(changes ? MAP_WINDOW_ACTION : "")},
@@ -694,6 +707,7 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyJoin& join,
         {"dot", dot(join)},
         {"status", status_text(shown, join)},
         {"help", shown.rounds ? joined_rounds_help(*shown.rounds, players) : help(join)},
+        {"opening", false},
         {"findable", false},
         {"direct", false},
         {"listed_privately", false},

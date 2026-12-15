@@ -41,9 +41,10 @@ inline constexpr std::string_view READY_ID = "lobby-ready";
 inline constexpr std::string_view START_ID = "lobby-start";
 inline constexpr std::string_view BACK_TO_LOBBY_ID = "lobby-back";
 inline constexpr std::string_view BACK_TO_LOBBY_ACTION = "lobby:back-to-lobby";
-// The password window's box, and its CANCEL, which leaves the game as back
-// does.
+// The password window's box, and its CANCEL (also the opening window's CANCEL),
+// which leaves the game as back does.
 inline constexpr std::string_view PASSWORD_ID = "lobby-password";
+inline constexpr std::string_view OPENING_CANCEL_ID = "lobby-opening-cancel";
 inline constexpr std::string_view CANCEL_JOIN_ACTION = "lobby:cancel";
 // The window that asks before leaving the game between rounds: its CANCEL,
 // which puts it away, and its CLOSE THE GAME or LEAVE THE GAME, which goes
@@ -253,6 +254,8 @@ struct LobbyShown {
 // its words are BACK TO THE LOBBY, which take a smaller size, and the host's
 // Back to the lobby under it, `back_shows` until the match is over,
 // `back_on` while a press goes back, and `back_help`.
+// The host's opening window: `opening` while reaching the proxy or listing the
+// game on WormNET, before the lobby opens, with CANCEL and the live `status`.
 // The password window's, in a game joined: `asks_password` while the host
 // asks for the game's password, the box's `password`, `password_time`, the
 // seconds left to give it ("28 s left"), empty once they stop, the host's

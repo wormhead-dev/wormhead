@@ -7274,6 +7274,86 @@ TEST_CASE(
     CHECK(logs.warnings().empty());
 }
 
+TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANCEL and drops it once open", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    const CapturedLogs logs;
+    MenuScreen screen = lobby_screen(ui);
+
+    wh::rmlui::PageValues values;
+    wh::app::LobbyHosting side;
+    side.status = wh::wormnet::HostedStatus::REACHING_PROXY;
+    side.most_players = 7;
+    wh::app::LobbyShown shown{.name = "Ola's game",
+                              .room = "#AnythingGoes",
+                              .host = "Ola",
+                              .players = {},
+                              .teams = {},
+                              .can_add = false,
+                              .chat = {},
+                              .scheme = {},
+                              .map = "Junk",
+                              .side = side};
+    const auto show_opening = [&](wh::wormnet::HostedStatus status) {
+        std::get<wh::app::LobbyHosting>(shown.side).status = status;
+        wh::app::show_lobby(ui, shown, values);
+        const bool is_opening =
+            status == wh::wormnet::HostedStatus::REACHING_PROXY || status == wh::wormnet::HostedStatus::LISTING;
+        screen.follow_opening_window(is_opening, ui);
+        ui.update({.width = WIDE, .height = TALL});
+    };
+
+    show_opening(wh::wormnet::HostedStatus::REACHING_PROXY);
+    CHECK(shows(ui, "lobby-opening-window"));
+    CHECK(shown_words(ui, "menu", "lobby-opening-title") == "Opening Ola's game");
+    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Reaching the WormNAT2 proxy…");
+    CHECK(shows(ui, "lobby-opening-cancel"));
+    CHECK(shows(ui, "lobby-opening-hint"));
+    CHECK_FALSE(shows(ui, "lobby-start-hint"));
+    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+
+    for (const Key arrow : {Key::UP, Key::DOWN, Key::LEFT, Key::RIGHT}) {
+        CHECK(pressed(ui, arrow) == "lobby-opening-cancel");
+    }
+
+    // Switching tabs while listing brings focus back to CANCEL on return.
+    CHECK(screen.apply_action("tab:replays", ui) == ScreenRequest::NONE);
+    REQUIRE(screen.page() == MenuPage::REPLAYS);
+    show_opening(wh::wormnet::HostedStatus::LISTING);
+    CHECK_FALSE(shows(ui, "lobby-opening-status"));
+    CHECK(MenuScreen::focused(ui) != "lobby-opening-cancel");
+    CHECK(screen.apply_action("tab:game", ui) == ScreenRequest::NONE);
+    REQUIRE(screen.page() == MenuPage::LOBBY);
+    show_opening(wh::wormnet::HostedStatus::LISTING);
+    CHECK(shows(ui, "lobby-opening-window"));
+    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Listing the game in #AnythingGoes…");
+    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+
+    // Once the game opens, the window goes and focus returns to the tab.
+    show_opening(wh::wormnet::HostedStatus::OPEN);
+    CHECK_FALSE(shows(ui, "lobby-opening-window"));
+    CHECK_FALSE(shows(ui, "lobby-opening-hint"));
+    CHECK(shows(ui, "lobby-start-hint"));
+    CHECK(MenuScreen::focused(ui) == "tab-game");
+
+    // Pressing CANCEL while opening leaves the lobby back to Host a game.
+    show_opening(wh::wormnet::HostedStatus::LISTING);
+    REQUIRE(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    std::ignore = ui.apply(KeyChanged{.key = Key::RETURN, .down = true});
+    std::ignore = ui.apply(KeyChanged{.key = Key::RETURN, .down = false});
+    const std::vector<std::string> actions = ui.take_actions();
+    REQUIRE(actions == std::vector<std::string>{std::string(wh::app::CANCEL_JOIN_ACTION)});
+    CHECK(screen.apply_action(actions.front(), ui) == ScreenRequest::NONE);
+    CHECK(screen.page() == MenuPage::HOST_GAME);
+    screen.follow_opening_window(false, ui);
+    CHECK(logs.warnings().empty());
+}
+
 TEST_CASE("Esc in the lobby's password box leaves the game", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
