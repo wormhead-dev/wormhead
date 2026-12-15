@@ -51,9 +51,9 @@ opens with the focus on the shape.
 <div id="map-size" class="note" data-if="unplayable_size">No match plays a map of this size. A map is 640 x 32 to 28408 x 30552, in steps of 8.</div>
 </div>
 <div class="well files-rows">
-<div id="load-map" class="face file-row first" action="mapfiles:load" focus-shows="mapedit.about=load"><div class="map-text"><div class="map-name">Load a saved map</div></div><div class="map-arrow">›</div></div>
-<div id="import-map" class="face file-row" action="mapfiles:import" focus-shows="mapedit.about=import"><div class="map-text"><div class="map-name">Import a picture</div></div><div class="map-arrow">›</div></div>
-<div id="save-map" class="face file-row" data-class-off="unplayable_size" action="mapfiles:save-as" focus-shows="mapedit.about=save"><div class="map-text"><div class="map-name">Save this map</div></div><div class="map-arrow">›</div></div>
+<div id="load-map" class="face file-row first" action="mapfiles:load" action-hint="Open" focus-shows="mapedit.about=load"><div class="map-text"><div class="map-name">Load a saved map</div></div><div class="map-arrow">›</div></div>
+<div id="import-map" class="face file-row" action="mapfiles:import" action-hint="Open" focus-shows="mapedit.about=import"><div class="map-text"><div class="map-name">Import a picture</div></div><div class="map-arrow">›</div></div>
+<div id="save-map" class="face file-row" data-class-off="unplayable_size" action="mapfiles:save-as" data-attr-action-hint="unplayable_size ? '' : 'Open'" focus-shows="mapedit.about=save"><div class="map-text"><div class="map-name">Save this map</div></div><div class="map-arrow">›</div></div>
 </div>
 </div>
 </div>
@@ -63,10 +63,10 @@ opens with the focus on the shape.
 <div class="well">
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Shape</div>
-<div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action="mapedit:roll" step-left="mapedit:shape:down" step-right="mapedit:shape:up">
-<div class="step-arrow" action="mapedit:shape:down">‹</div>
+<div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action-hint="New map" data-attr-action="colour ? '' : 'mapedit:roll'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:shape:down'" data-attr-step-right="colour ? '' : 'mapedit:shape:up'">
+<div class="step-arrow" action="mapedit:shape:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ shape }}</div>
-<div class="step-arrow" action="mapedit:shape:up">›</div>
+<div class="step-arrow" action="mapedit:shape:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="">
@@ -79,18 +79,18 @@ opens with the focus on the shape.
 </div>
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Bridges</div>
-<div id="map-bridges" class="face stepper" focus-shows="mapedit.about=bridges" action="mapedit:bridges:up" step-left="mapedit:bridges:down" step-right="mapedit:bridges:up">
-<div class="step-arrow" action="mapedit:bridges:down">‹</div>
+<div id="map-bridges" class="face stepper" focus-shows="mapedit.about=bridges" data-attr-action="colour ? '' : 'mapedit:bridges:up'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:bridges:down'" data-attr-step-right="colour ? '' : 'mapedit:bridges:up'">
+<div class="step-arrow" action="mapedit:bridges:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ bridges }}</div>
-<div class="step-arrow" action="mapedit:bridges:up">›</div>
+<div class="step-arrow" action="mapedit:bridges:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Objects</div>
-<div id="map-objects" class="face stepper" focus-shows="mapedit.about=objects" action="mapedit:objects:up" step-left="mapedit:objects:down" step-right="mapedit:objects:up">
-<div class="step-arrow" action="mapedit:objects:down">‹</div>
+<div id="map-objects" class="face stepper" focus-shows="mapedit.about=objects" data-attr-action="colour ? '' : 'mapedit:objects:up'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:objects:down'" data-attr-step-right="colour ? '' : 'mapedit:objects:up'">
+<div class="step-arrow" action="mapedit:objects:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ objects }}</div>
-<div class="step-arrow" action="mapedit:objects:up">›</div>
+<div class="step-arrow" action="mapedit:objects:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="">
@@ -101,12 +101,12 @@ opens with the focus on the shape.
 <div class="step-arrow" action="mapedit:border:up">›</div>
 </div>
 </div>
-<div id="new-objects" class="face team-row" action="mapedit:reseed" focus-shows="mapedit.about=new-objects">
+<div id="new-objects" class="face team-row" action="mapedit:reseed" action-hint="New objects" focus-shows="mapedit.about=new-objects">
 <div class="team-text"><div class="team-name">New objects</div></div>
 <div class="team-arrow">›</div>
 </div>
 </div>
-<div class="save-line"><div id="use-map" class="face play-face save-face" data-class-refused="unplayable_size" action="mapedit:use" focus-shows="mapedit.about=use"><div>USE THIS MAP</div></div></div>
+<div class="save-line"><div id="use-map" class="face play-face save-face" data-class-refused="unplayable_size" action="mapedit:use" data-attr-action-hint="unplayable_size ? '' : 'Use map'" focus-shows="mapedit.about=use"><div>USE THIS MAP</div></div></div>
 </div>
 </div>
 <div class="menu-window-veil files-veil" data-model="mapedit" data-if="files_window != ''">
@@ -115,7 +115,7 @@ opens with the focus on the shape.
 <div class="menu-window-title">{{ files_title }}</div>
 <div id="files-place" class="note">{{ files_place }}</div>
 <div class="well files-list">
-<div class="face file-row" data-for="row : files_rows" data-attr-id="row.id" data-attr-action="row.action" data-class-folder="row.kind != 'map'" data-style-nav-up="row.up" data-style-nav-down="row.down" data-attr-focus-shows="'mapedit.about=files-' + row.kind"><div class="map-text"><div class="map-name">{{ row.name }}</div></div><div class="map-arrow">›</div></div>
+<div class="face file-row" data-for="row : files_rows" data-attr-id="row.id" data-attr-action="row.action" data-attr-action-hint="row.kind == 'map' ? 'Load' : (row.kind == 'picture' ? 'Import' : 'Open')" data-class-folder="row.kind != 'map'" data-style-nav-up="row.up" data-style-nav-down="row.down" data-attr-focus-shows="'mapedit.about=files-' + row.kind"><div class="map-text"><div class="map-name">{{ row.name }}</div></div><div class="map-arrow">›</div></div>
 <div id="files-empty" class="note" data-if="files_empty">{{ files_none }}</div>
 </div>
 <div id="files-work" class="note" data-if="files_work != ''">{{ files_work }}</div>
@@ -126,11 +126,11 @@ opens with the focus on the shape.
 <div class="menu-window-face" data-if="files_window == 'save'">
 <div class="menu-window-title">Save the map</div>
 <div class="password-label">Name</div>
-<input id="map-name" class="name-field password-field" type="text" maxlength="255" data-attr-value="files_name" action="mapfiles:name" send-action="mapfiles:save" send-keeps="" focus-shows="mapedit.about=save-name"/>
+<input id="map-name" class="name-field password-field" type="text" maxlength="255" data-attr-value="files_name" action="mapfiles:name" send-action="mapfiles:save" send-keeps="" data-attr-action-hint="files_hint" action-hint-id="map-save-hint" focus-shows="mapedit.about=save-name"/>
 <div id="map-save-note" class="note" data-class-refused="files_refused">{{ files_note }}</div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="map-save-cancel" class="face cancel-face" action="mapfiles:cancel" sound="click" focus-shows="mapedit.about=window-cancel"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="map-save-confirm" class="face play-face" action="mapfiles:save" sound="click" focus-shows="mapedit.about=save-name"><div>{{ files_button }}</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-save-confirm" class="face play-face" action="mapfiles:save" data-attr-action-hint="files_hint" action-hint-id="map-save-hint" sound="click" focus-shows="mapedit.about=save-name"><div>{{ files_button }}</div></div></div>
 </div>
 </div>
 <div class="menu-window-face" data-if="files_window == 'fit'">
@@ -138,8 +138,8 @@ opens with the focus on the shape.
 <div id="map-fit-line" class="menu-window-line">{{ files_question }}</div>
 <div id="map-fit-work" class="note" data-if="files_work != ''">{{ files_work }}</div>
 <div class="menu-window-buttons">
-<div class="drop big-drop menu-window-button"><div id="map-fit-place" class="face cancel-face" action="mapfiles:place" sound="click" focus-shows="mapedit.about=fit-place"><div>{{ files_centre }}</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="map-fit-stretch" class="face play-face" action="mapfiles:stretch" sound="click" focus-shows="mapedit.about=fit-stretch"><div>{{ files_stretch }}</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-fit-place" class="face cancel-face" action="mapfiles:place" action-hint="Choose" sound="click" focus-shows="mapedit.about=fit-place"><div>{{ files_centre }}</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-fit-stretch" class="face play-face" action="mapfiles:stretch" action-hint="Choose" sound="click" focus-shows="mapedit.about=fit-stretch"><div>{{ files_stretch }}</div></div></div>
 </div>
 </div>
 <div class="menu-window-face" data-if="files_window == 'delete'">
@@ -147,7 +147,7 @@ opens with the focus on the shape.
 <div id="map-delete-line" class="menu-window-line"><span class="password-name">{{ files_delete }}</span> goes from the game's SavedLevels folder, for Worms Armageddon too.</div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="map-delete-cancel" class="face cancel-face" action="mapfiles:cancel" sound="click" focus-shows="mapedit.about=window-cancel"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="map-delete-confirm" class="face cancel-face" action="mapfiles:delete-file" sound="click" focus-shows="mapedit.about=delete-file"><div>DELETE</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="map-delete-confirm" class="face cancel-face" action="mapfiles:delete-file" action-hint="Delete" sound="click" focus-shows="mapedit.about=delete-file"><div>DELETE</div></div></div>
 </div>
 </div>
 </div>
@@ -180,20 +180,11 @@ opens with the focus on the shape.
 <div class="help" data-if="about == 'window-cancel' &amp;&amp; files_window != 'delete'">Close this window.</div>
 <div class="help" data-if="about == 'window-cancel' &amp;&amp; files_window == 'delete'">Back to the list, keeping the map.</div>
 <div class="help" data-if="about == ''">Make another map for the match.</div>
-<div class="hint" data-if="files_window == '' &amp;&amp; about != 'new-objects' &amp;&amp; about != 'use' &amp;&amp; about != 'load' &amp;&amp; about != 'import' &amp;&amp; about != 'save' &amp;&amp; !(colour &amp;&amp; (about == 'shape' || about == 'bridges' || about == 'objects'))"><div class="glyph">‹ ›</div><div>Change</div></div>
-<div class="hint" data-if="about == 'shape' &amp;&amp; !colour"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>New map</div></div>
-<div class="hint" data-if="about == 'new-objects'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>New objects</div></div>
-<div class="hint" data-if="about == 'use' &amp;&amp; !unplayable_size"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use map</div></div>
-<div class="hint" data-if="about == 'load' || about == 'import' || (about == 'save' &amp;&amp; !unplayable_size)"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
-<div class="hint" data-if="about == 'files-map'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Load</div></div>
-<div class="hint" data-if="about == 'files-picture'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Import</div></div>
-<div class="hint" data-if="about == 'fit-stretch' || about == 'fit-place'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
-<div class="hint" data-if="about == 'files-folder' || about == 'files-up'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
-<div id="map-delete-hint" class="hint pressable" alternate="" action="mapfiles:delete" sound="click" data-if="about == 'files-map'"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Delete</div></div>
-<div id="map-save-hint" class="hint" data-if="about == 'save-name'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>{{ files_hint }}</div></div>
-<div class="hint" data-if="about == 'delete-file'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete</div></div>
-<div class="hint" data-if="files_window != ''"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ files_back }}</div></div>
-<div class="hint" data-if="files_window == ''"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Match setup</div></div>
+<div class="hint step-hint"><hint-glyph key="step"/><div>Change</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div id="map-delete-hint" class="hint pressable" alternate="" action="mapfiles:delete" sound="click" data-if="about == 'files-map'"><hint-glyph key="alternate"/><div>Delete</div></div>
+<div class="hint" data-if="files_window != ''"><hint-glyph key="back"/><div>{{ files_back }}</div></div>
+<div class="hint" data-if="files_window == ''"><hint-glyph key="back"/><div>Back to Match setup</div></div>
 </div>
 </body>
 </rml>

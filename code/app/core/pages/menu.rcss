@@ -106,7 +106,7 @@ body {
     border-radius: 10dp;
 }
 
-.tab-glyph {
+.tab-glyph, #tabs hint-glyph .glyph {
     margin: 0 4dp;
 }
 
@@ -222,6 +222,30 @@ body {
     flex-direction: row;
     align-items: center;
     gap: 6dp;
+}
+
+hint-glyph {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6dp;
+}
+
+/* Focus-derived footer hints: shown while the focused control is an active
+   stepper (on-stepper) or declares a non-empty action-hint with an active
+   action or send-action (on-action-hint). */
+.step-hint,
+.action-hint {
+    display: none;
+}
+
+.on-stepper .step-hint,
+.on-action-hint .action-hint {
+    display: flex;
+}
+
+.on-stepper .rs-value-hint {
+    display: none;
 }
 
 /* A hint the mouse can press too, which lights under it as a button does:
@@ -4466,14 +4490,6 @@ body {
     flex: 0 0 112dp;
     min-width: 0;
     white-space: nowrap;
-}
-
-.on-lobby .step-hint {
-    display: none;
-}
-
-.on-lobby.on-stepper .step-hint {
-    display: flex;
 }
 
 /* A panel's name keeps its room, and the note beside it gives way. */
