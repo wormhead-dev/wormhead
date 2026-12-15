@@ -221,6 +221,24 @@ TEST_CASE("Create's numbers and the address it refuses", "[wormnet-http]") {
     CHECK(http::game_type_value(0) == 1686568960);
     CHECK(http::game_type_value(0xFFFF) == 1686634495);
 
+    CHECK(http::country_word("PL") == 0x4C50);
+    CHECK(http::country_word("pl") == 0x4C50);
+    CHECK(http::country_word("Gb") == 0x4247);
+    CHECK(http::country_word("") == 0);
+    CHECK(http::country_word("P") == 0);
+    CHECK(http::country_word("POL") == 0);
+    CHECK(http::country_word("@A") == 0);
+    CHECK(http::country_word("[A") == 0);
+    CHECK(http::country_word("{A") == 0);
+    CHECK(http::country_word("A1") == 0);
+
+    CHECK(http::country_flag_index("GB") == 0);
+    CHECK(http::country_flag_index("UK") == 0);
+    CHECK(http::country_flag_index("pl") == 37);
+    CHECK(http::country_flag_index("US") == 48);
+    CHECK(http::country_flag_index("SK") == 49);
+    CHECK(http::country_flag_index("") == 49);
+
     CHECK(http::flag_index(0) == -1);
     CHECK(http::flag_index(1) == 0);
     CHECK(http::flag_index(49) == 48);

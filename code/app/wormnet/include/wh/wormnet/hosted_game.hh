@@ -51,6 +51,9 @@ struct HostedOnWormnet {
     std::string address;
     // The channel that lists the game, as "#AnythingGoes".
     std::string channel;
+    // The host's two-letter ISO 3166-1 country code (as "PL"); empty when
+    // none is known.
+    std::string country;
 };
 
 struct HostedGameOptions {

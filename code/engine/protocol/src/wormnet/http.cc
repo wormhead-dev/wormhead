@@ -35,8 +35,46 @@ constexpr std::int32_t NO_STATUS = 1000;
 constexpr int DECIMAL_BASE = 10;
 constexpr std::size_t STATUS_DIGITS = 3;
 constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
+constexpr unsigned BYTE_BITS = 8;
 // By Edition.
 constexpr std::array<std::string_view, 3> EDITION_SUFFIXES{" (CD)", " (Steam)", ""};
+
+struct CountryFlag {
+    std::uint16_t word;
+    std::int32_t index;
+};
+
+constexpr std::uint16_t packed_country(char first, char second) {
+    return static_cast<std::uint16_t>(static_cast<std::uint8_t>(first) |
+                                      (static_cast<std::uint16_t>(static_cast<std::uint8_t>(second)) << BYTE_BITS));
+}
+
+constexpr bool is_ascii_letter(char letter) {
+    return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
+}
+
+// The 49 classic WormNET country flags (Loc 0 to 48), with both "GB" and "UK"
+// mapping to the United Kingdom flag (0). Countries outside this table use
+// Loc 49 and carry their two-letter code in Type for WA.exe 3.8.1.
+constexpr std::array<CountryFlag, 50> CLASSIC_COUNTRY_FLAGS{{
+    {packed_country('G', 'B'), 0},  {packed_country('U', 'K'), 0},  {packed_country('A', 'R'), 1},
+    {packed_country('A', 'U'), 2},  {packed_country('A', 'T'), 3},  {packed_country('B', 'E'), 4},
+    {packed_country('B', 'R'), 5},  {packed_country('C', 'A'), 6},  {packed_country('H', 'R'), 7},
+    {packed_country('B', 'A'), 8},  {packed_country('C', 'Y'), 9},  {packed_country('C', 'Z'), 10},
+    {packed_country('D', 'K'), 11}, {packed_country('F', 'I'), 12}, {packed_country('F', 'R'), 13},
+    {packed_country('G', 'E'), 14}, {packed_country('D', 'E'), 15}, {packed_country('G', 'R'), 16},
+    {packed_country('H', 'K'), 17}, {packed_country('H', 'U'), 18}, {packed_country('I', 'S'), 19},
+    {packed_country('I', 'N'), 20}, {packed_country('I', 'D'), 21}, {packed_country('I', 'R'), 22},
+    {packed_country('I', 'Q'), 23}, {packed_country('I', 'E'), 24}, {packed_country('I', 'L'), 25},
+    {packed_country('I', 'T'), 26}, {packed_country('J', 'P'), 27}, {packed_country('L', 'I'), 28},
+    {packed_country('L', 'U'), 29}, {packed_country('M', 'Y'), 30}, {packed_country('M', 'T'), 31},
+    {packed_country('M', 'X'), 32}, {packed_country('M', 'A'), 33}, {packed_country('N', 'L'), 34},
+    {packed_country('N', 'Z'), 35}, {packed_country('N', 'O'), 36}, {packed_country('P', 'L'), 37},
+    {packed_country('P', 'T'), 38}, {packed_country('P', 'R'), 39}, {packed_country('R', 'O'), 40},
+    {packed_country('R', 'U'), 41}, {packed_country('S', 'G'), 42}, {packed_country('Z', 'A'), 43},
+    {packed_country('E', 'S'), 44}, {packed_country('S', 'E'), 45}, {packed_country('C', 'H'), 46},
+    {packed_country('T', 'R'), 47}, {packed_country('U', 'S'), 48},
+}};
 
 using text::is_digit;
 using text::skip_spaces;
@@ -264,6 +302,21 @@ std::string failed_game_path(std::string_view game_id, std::string_view user_id)
 }
 
 std::int32_t game_type_value(std::uint16_t country) { return GAME_TYPE_BASE + country; }
+
+std::uint16_t country_word(std::string_view code) {
+    if (code.size() != 2 || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
+        return 0;
+    }
+
+    const auto upper = [](char letter) { return letter >= 'a' ? static_cast<char>(letter - 'a' + 'A') : letter; };
+    return packed_country(upper(code[0]), upper(code[1]));
+}
+
+std::int32_t country_flag_index(std::string_view code) {
+    const std::uint16_t word = country_word(code);
+    const auto found = std::ranges::find(CLASSIC_COUNTRY_FLAGS, word, &CountryFlag::word);
+    return found != CLASSIC_COUNTRY_FLAGS.end() ? found->index : LAST_LISTED_FLAG;
+}
 
 std::int32_t flag_index(std::int32_t flag) {
     if (flag >= FIRST_UNLISTED_FLAG || flag == 0) {

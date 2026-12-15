@@ -97,7 +97,8 @@ struct Hosting {
             .port = wormnet.port(),
             .proxy = wh::wormnet::WormnatProxy{.host = std::string(THIS_MACHINE), .port = proxy.port()},
             .address = {},
-            .channel = "#AnythingGoes"};
+            .channel = "#AnythingGoes",
+            .country = {}};
         return options;
     }
 
@@ -617,7 +618,8 @@ TEST_CASE("a proxy lost while the game is being listed opens no game, and takes 
 
     REQUIRE(hosting.run(game, [&] { return !game.telling_wormnet(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+    CHECK(hosting.wormnet.game_asked.back() ==
+          std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
     CHECK_FALSE(hosting.announced.receive().has_value());
 }
 
@@ -800,7 +802,8 @@ TEST_CASE("a game its host leaves closes its ports, and WormNET takes it off the
     CHECK(game.telling_wormnet());
     REQUIRE(hosting.run(game, [&] { return !game.telling_wormnet(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+    CHECK(hosting.wormnet.game_asked.back() ==
+          std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
 
     CHECK(refused(hosting.game_port));
     // Its ports are free for the next game.
@@ -840,7 +843,8 @@ TEST_CASE("a game left before it opened is listed nowhere", "[wormnet]") {
         game.close();
         CHECK(game.status() == HostedStatus::CLOSED);
         REQUIRE(hosting.run(game, [&] { return hosting.wormnet.game_asked.size() == 2; }));
-        CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+        CHECK(hosting.wormnet.game_asked.back() ==
+              std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
     }
 
     CHECK_FALSE(hosting.announced.receive().has_value());
@@ -877,4 +881,48 @@ TEST_CASE("a WormNET game still lists when IRC hangs up, and reports it did not 
     CHECK_FALSE(game.wormnet_joined_channel());
     CHECK(game.game_id() == GAME_ID);
     CHECK(hosting.wormnet.game_asked.size() == 1);
+}
+
+TEST_CASE("a hosted WormNET game carries the host's country flag and code", "[wormnet]") {
+    SECTION("classic flag country") {
+        Hosting hosting;
+        std::string user_line;
+        hosting.wormnet.chat = [&](std::string_view line) -> std::string {
+            if (line.starts_with("USER ")) {
+                user_line = std::string(line);
+                return ":s 001 Ola :Welcome\r\n";
+            }
+            if (line.starts_with("JOIN ")) {
+                return std::format(":Ola!Username@127.0.0.1 JOIN :{}\r\n", line.substr(5));
+            }
+            return {};
+        };
+        HostedGameOptions options = hosting.wormnet_game();
+        options.wormnet.value().country = "pl";
+        HostedGame game(options, hosting.now);
+        REQUIRE(hosting.open(game));
+        CHECK(hosting.wormnet.game_asked.front().ends_with("&Loc=37&Type=1686588496"));
+        CHECK(user_line == "USER Username hostname servername :37 0 PL 3.8.1 (Steam)");
+    }
+
+    SECTION("extended flag country") {
+        Hosting hosting;
+        std::string user_line;
+        hosting.wormnet.chat = [&](std::string_view line) -> std::string {
+            if (line.starts_with("USER ")) {
+                user_line = std::string(line);
+                return ":s 001 Ola :Welcome\r\n";
+            }
+            if (line.starts_with("JOIN ")) {
+                return std::format(":Ola!Username@127.0.0.1 JOIN :{}\r\n", line.substr(5));
+            }
+            return {};
+        };
+        HostedGameOptions options = hosting.wormnet_game();
+        options.wormnet.value().country = "SK";
+        HostedGame game(options, hosting.now);
+        REQUIRE(hosting.open(game));
+        CHECK(hosting.wormnet.game_asked.front().ends_with("&Loc=49&Type=1686588243"));
+        CHECK(user_line == "USER Username hostname servername :49 0 SK 3.8.1 (Steam)");
+    }
 }

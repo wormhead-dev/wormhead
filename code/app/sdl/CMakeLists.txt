@@ -4,6 +4,7 @@ add_library(wh-app-sdl STATIC
     include/wh/sdl/audio.hh
     include/wh/sdl/audio_stream.hh
     include/wh/sdl/clock.hh
+    include/wh/sdl/country.hh
     include/wh/sdl/files/folder_dialog.hh
     include/wh/sdl/files/folders.hh
     include/wh/sdl/files/picture_file.hh
@@ -28,6 +29,8 @@ add_library(wh-app-sdl STATIC
     src/audio.cc
     src/audio_stream.cc
     src/clock.cc
+    src/country.cc
+    src/country_platform.hh
     src/files/folder_answers.hh
     src/files/folder_dialog.cc
     src/files/folders.cc
@@ -61,10 +64,10 @@ target_link_libraries(wh-app-sdl PUBLIC SDL3::SDL3-static PRIVATE SDL3_image::SD
 # A screen's monitor keeps an id of its own from one run to the next on
 # Windows alone.
 if(WIN32)
-    target_sources(wh-app-sdl PRIVATE src/screens/screen_ids_windows.cc)
+    target_sources(wh-app-sdl PRIVATE src/country_windows.cc src/screens/screen_ids_windows.cc)
     target_link_libraries(wh-app-sdl PRIVATE wh-app-windows)
 else()
-    target_sources(wh-app-sdl PRIVATE src/screens/screen_ids_other.cc)
+    target_sources(wh-app-sdl PRIVATE src/country_other.cc src/screens/screen_ids_other.cc)
 endif()
 wh_warnings(wh-app-sdl)
 wh_source_groups(wh-app-sdl)

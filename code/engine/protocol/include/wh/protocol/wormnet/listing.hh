@@ -16,11 +16,10 @@
 //      header refuses the game; one with a SetGameId lists it under that id
 //      and leaves IRC with "QUIT :Hosting a game: <name>"; anything else
 //      waits out the 30 s from the Create, after which the game is not listed.
-//   5. The game listed: its host starts the match, and Game.asp's Close
-//      takes it off (an unranked game's fields); or its host leaves the
-//      lobby, and Game.asp's Failed does.
+//   5. The game listed: when its host starts the match or leaves the lobby,
+//      Game.asp's Close takes it off (an unranked game's fields).
 // Not done: /open and /reopen, a ranked game's ids, the game result. A game
-// left before its Create was answered is taken off with Failed once the
+// left before its Create was answered is taken off with Close once the
 // answer gives its id.
 //
 // Sans I/O, as Browser: the listing asks for HTTP and IRC operations
@@ -93,7 +92,7 @@ public:
 
     // The match starts: the game is taken off with Close.
     void close_game();
-    // The host leaves the lobby: the game is taken off with Failed.
+    // The host leaves the lobby: the game is taken off with Close.
     void leave();
 
     // What to do, in order, since the last call.
@@ -137,6 +136,7 @@ private:
     void leave_irc(std::string_view quit);
     void create(std::int64_t now);
     void created(const http::Response& answer);
+    void send_close(std::string_view game_id);
     void end(ListingError error);
 
     ListingOptions options_;

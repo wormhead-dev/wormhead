@@ -6075,7 +6075,8 @@ App hosting_app(const wh::test::FakeWormnet& wormnet, const wh::test::FakeLanHos
                                  .own_addresses = wh::test::looked_up("192.0.2.7"),
                                  .local_answer_at = {.address = wh::network::LOOPBACK, .port = answer_port},
                                  .local_announce_at = std::nullopt,
-                                 .game_at = {.address = wh::network::LOOPBACK, .port = game_port}}});
+                                 .game_at = {.address = wh::network::LOOPBACK, .port = game_port},
+                                 .country = {}}});
     REQUIRE(made.has_value());
     return std::move(made).value();
 }
@@ -6247,7 +6248,8 @@ struct OthersGame {
                                                             .port = hosting.wormnet.port(),
                                                             .proxy = std::nullopt,
                                                             .address = "192.0.2.7",
-                                                            .channel = "#AnythingGoes"};
+                                                            .channel = "#AnythingGoes",
+                                                            .country = {}};
         options.lobby.scheme = {.builtin = 5, .modified = false, .body = {}};
         return options;
     }
@@ -6302,7 +6304,7 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
     CHECK(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone() && hosting.wormnet.game_asked.size() == 2; }));
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
     CHECK(hosting.logs.warnings().empty());
 }
@@ -7995,7 +7997,7 @@ TEST_CASE("a quit while hosting closes the game, and the app runs until WormNET 
     CHECK(hosting.page() == MenuPage::LOBBY);
     REQUIRE(hosting.run([&] { return !hosting.app.running(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
 }
 
 TEST_CASE("a quit while hosting takes the window off the screen and stops the music, and the app paces its frames",

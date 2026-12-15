@@ -4,6 +4,7 @@
 
 #include <wh/sdl/app_metadata.hh>
 #include <wh/sdl/clock.hh>
+#include <wh/sdl/country.hh>
 #include <wh/sdl/files/folders.hh>
 #include <wh/sdl/gpu/frame.hh>
 #include <wh/sdl/gpu/gpu.hh>
@@ -979,4 +980,10 @@ TEST_CASE("mouse events poll in pixels, with the modifiers held when polled", "[
     CHECK(std::holds_alternative<MouseLeft>(poll_event().value()));
     CHECK_FALSE(poll_event().has_value());
     SDL_SetModState(SDL_KMOD_NONE);
+}
+
+TEST_CASE("preferred_country returns empty or a two-letter country code", "[app]") {
+    const std::string country = wh::sdl::preferred_country();
+    CHECK((country.empty() || country.size() == 2));
+    CHECK(wh::sdl::preferred_country() == country);
 }
