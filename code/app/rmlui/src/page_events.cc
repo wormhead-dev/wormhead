@@ -36,6 +36,7 @@ constexpr const char* FOCUS_SHOWS = "focus-shows";
 constexpr const char* BLUR_SHOWS = "blur-shows";
 constexpr const char* FOCUS_LIGHTS = "focus-lights";
 constexpr const char* LIT = "lit";
+constexpr const char* ON_STEPPER = "on-stepper";
 constexpr const char* STEP_LEFT = "step-left";
 constexpr const char* STEP_RIGHT = "step-right";
 // The elements, foot hints, that F5 or a gamepad's Y presses, F6 or X, and
@@ -132,6 +133,10 @@ const Rml::String* text_of(const Rml::Element& element, const char* attribute) {
 
     const Rml::String& named = text->GetReference<Rml::String>();
     return named.empty() ? nullptr : &named;
+}
+
+bool steps(const Rml::Element& element) {
+    return text_of(element, STEP_LEFT) != nullptr || text_of(element, STEP_RIGHT) != nullptr;
 }
 
 }  // namespace
@@ -343,6 +348,29 @@ void PageEvents::light_around(Rml::Element* focused) {
     }
 
     lit_ = std::move(lit);
+    static_cast<void>(light_stepper(focused));
+}
+
+bool PageEvents::light_stepper(Rml::Element* focused) {
+    Rml::Element* page =
+        focused != nullptr && focusable(focused) == focused && steps(*focused) ? focused->GetOwnerDocument() : nullptr;
+    Rml::Element* was = stepper_page_.get();
+    if (was == page) {
+        return false;
+    }
+
+    if (was != nullptr) {
+        was->SetClass(ON_STEPPER, false);
+    }
+
+    if (page != nullptr) {
+        page->SetClass(ON_STEPPER, true);
+        stepper_page_ = page->GetObserverPtr();
+    } else {
+        stepper_page_.reset();
+    }
+
+    return true;
 }
 
 void PageEvents::press(Rml::Element& element) {

@@ -280,8 +280,14 @@ void show_focused(UI& ui, PageEvents& events, Rml::Element* focused, std::vector
 // values its page was just given changed it, and the page takes the text it
 // sets.
 void show_changed(UI& ui, PageEvents& events, Rml::Context& context, std::vector<ShownText>& shown) {
-    if (events.ask_changed_shows(context.GetFocusElement())) {
-        show_focused(ui, events, context.GetFocusElement(), shown);
+    Rml::Element* focused = context.GetFocusElement();
+    const bool shows = events.ask_changed_shows(focused);
+    const bool stepped = events.light_stepper(focused);
+    if (shows) {
+        show_focused(ui, events, focused, shown);
+    }
+
+    if (shows || stepped) {
         context.Update();
     }
 }

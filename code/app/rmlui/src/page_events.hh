@@ -80,7 +80,8 @@ namespace wh::rmlui {
 // so does one that gains one. An empty one, as a bound one can be, names
 // none.
 // While it has the focus, each element around it marked `focus-lights` has
-// the class "lit", so a row can light with the control in it.
+// the class "lit", so a row can light with the control in it, and its page has
+// the class "on-stepper" while the focused control can step.
 class PageEvents final : public Rml::EventListener {
 public:
     void ProcessEvent(Rml::Event& event) override;
@@ -110,8 +111,13 @@ public:
     // next place_caret.
     void caret_after_text(Rml::Element* field);
     // Lights each element marked `focus-lights` around `focused`, and puts
-    // out the ones lit before that aren't.
+    // out the ones lit before that aren't; also updates the page's
+    // "on-stepper" class for `focused`.
     void light_around(Rml::Element* focused);
+    // Updates the page's "on-stepper" class for `focused`, returning whether
+    // it changed (for example when bound step attributes change while focus
+    // stays on the control).
+    [[nodiscard]] bool light_stepper(Rml::Element* focused);
     // Whether `focused` has another `focus-shows` than the one it asked for
     // as it took the focus, or since, which it asks for now. One it gains
     // counts too.
@@ -154,8 +160,9 @@ private:
     // changed, and the `focus-shows` it asked for: none when it named none.
     Rml::ObserverPtr<Rml::Element> shown_by_;
     Rml::String focus_shown_;
-    // The elements `light_around` lit last.
+    // The elements `light_around` lit last, and the page with "on-stepper".
     std::vector<Rml::ObserverPtr<Rml::Element>> lit_;
+    Rml::ObserverPtr<Rml::Element> stepper_page_;
     // The element the mouse last took the focus from as it left it.
     Rml::ObserverPtr<Rml::Element> left_;
     // The focus as the event the interface is given started, which the

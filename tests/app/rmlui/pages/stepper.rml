@@ -18,6 +18,8 @@ body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 
 #beside { position: absolute; left: 120px; top: 0; width: 90px; height: 40px; tab-index: auto; nav: auto; }
 #inert { position: absolute; left: 0; top: 60px; width: 90px; height: 40px; tab-index: auto; nav: auto; }
 #inert-beside { position: absolute; left: 120px; top: 60px; width: 90px; height: 40px; tab-index: auto; nav: auto; }
+#hint { display: none; position: absolute; left: 0; top: 120px; width: 40px; height: 20px; }
+body.on-stepper #hint { display: block; }
 </style>
 </head>
 <body>
@@ -28,5 +30,6 @@ body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 
 <div id="beside" action="beside"/>
 <div id="inert" step-left="" step-right="" action="inert"/>
 <div id="inert-beside" action="inert-beside"/>
+<div id="hint"/>
 </body>
 </rml>
