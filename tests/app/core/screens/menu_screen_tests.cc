@@ -5964,7 +5964,10 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     // goes straight back to Teams, then Players, and with no teams straight
     // to Players.
     wh::app::LobbyShown joined = shown;
-    joined.side = wh::app::LobbyJoin{.step = wh::protocol::lobby::Step::LOBBY, .nick = "Ewa"};
+    wh::app::LobbyJoin join;
+    join.step = wh::protocol::lobby::Step::LOBBY;
+    join.nick = "Ewa";
+    joined.side = join;
     wh::app::show_lobby(ui, joined, values);
     ui.update({.width = width, .height = height});
     CHECK_FALSE(shows(ui, "match-weapons"));
@@ -8093,6 +8096,8 @@ TEST_CASE(
     // Show an open host lobby so #match-weapons and #match-rules exist on back.
     const std::vector<wh::wormnet::LobbyPlayer> players{{.nick = "Ola", .host = true, .ready = false}};
     wh::rmlui::PageValues values;
+    wh::app::LobbyHosting hosting;
+    hosting.status = wh::wormnet::HostedStatus::OPEN;
     wh::app::LobbyShown shown{.name = "Ola's game",
                               .room = "#AnythingGoes",
                               .host = "Ola",
@@ -8102,7 +8107,7 @@ TEST_CASE(
                               .chat = {},
                               .scheme = wh::protocol::lobby::HostedScheme{},
                               .map = "Junk",
-                              .side = wh::app::LobbyHosting{.status = wh::wormnet::HostedStatus::OPEN}};
+                              .side = hosting};
     wh::app::show_lobby(ui, shown, values);
     ui.update({.width = WIDE, .height = TALL});
 

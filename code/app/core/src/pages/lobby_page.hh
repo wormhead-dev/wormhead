@@ -89,7 +89,7 @@ struct LobbyHosting {
     protocol::lobby::HostStage stage = protocol::lobby::HostStage::LOBBY;
     // The name of the scheme the host picked, including a user scheme file's
     // name; empty falls back to the wire scheme's name.
-    std::string_view scheme_name;
+    std::string_view scheme_name = {};
 };
 
 // How the join of a game the player joined stands, the player's own nick,
