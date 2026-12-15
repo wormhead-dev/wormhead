@@ -232,7 +232,9 @@ public:
     // The scheme of the game the player hosts, kept in sync for the scheme's
     // rules and weapons pages opened over the lobby.
     void follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
+
     [[nodiscard]] const game::MatchScheme& lobby_scheme() const { return lobby_scheme_; }
+
     // The saved team chosen on Add a team over the lobby went in, and took
     // place `place` on its Teams panel: the lobby shows again, the team lit.
     // With no place it can't go now, as one is on its way: Add a team stays,
@@ -563,6 +565,7 @@ private:
     // The scheme edited on the rules and weapons pages: the lobby's over the
     // lobby, else Match setup's.
     [[nodiscard]] game::MatchScheme& active_scheme() { return menu_.holds_lobby() ? lobby_scheme_ : choices_.scheme; }
+
     [[nodiscard]] const game::MatchScheme& active_scheme() const {
         return menu_.holds_lobby() ? lobby_scheme_ : choices_.scheme;
     }

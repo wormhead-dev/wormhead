@@ -75,8 +75,8 @@ void show_weapon_icons(rmlui::UI& ui, std::span<const std::uint8_t> program);
 using SchemeWeaponTile = std::variant<assets::SchemeWeapon, assets::SchemeSuperWeapon>;
 
 struct WeaponStep {
-    SchemeWeaponTile tile;
-    match_setup::StepWay way;
+    SchemeWeaponTile tile{};
+    match_setup::StepWay way{};
 
     bool operator==(const WeaponStep&) const = default;
 };

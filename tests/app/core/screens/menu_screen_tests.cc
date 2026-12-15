@@ -5958,8 +5958,8 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     // On an open host lobby, Left and Right on Scheme step the scheme instead
     // of leaving it, Enter on Scheme is refused so edits aren't wiped by
     // mistake, and the stepper footer hint follows active steppers; Weapons
-    // and All rules sit side by side, and Left from Weapons leaves the Match
-    // panel.
+    // and All rules stack over Map (or sit side by side on a short window),
+    // and Left from Weapons leaves the Match panel.
     CHECK(shows(ui, "lobby-step-hint"));
     std::ignore = ui.take_actions();
     std::ignore = ui.take_sounds();
@@ -5973,17 +5973,38 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     REQUIRE(MenuScreen::focus(ui, "match-weapons"));
     ui.update({.width = width, .height = height});
     CHECK_FALSE(shows(ui, "lobby-step-hint"));
+    CHECK(press(Key::UP) == "match-placing-worms");
+    REQUIRE(MenuScreen::focus(ui, "match-weapons"));
     if (height <= 520) {
+        CHECK(press(Key::DOWN) == "match-map");
+        REQUIRE(MenuScreen::focus(ui, "match-weapons"));
         CHECK(press(Key::RIGHT) == "match-rules");
+        CHECK(press(Key::UP) == "match-placing-worms");
+        REQUIRE(MenuScreen::focus(ui, "match-rules"));
+        CHECK(press(Key::DOWN) == "match-map");
+        REQUIRE(MenuScreen::focus(ui, "match-rules"));
         CHECK(press(Key::RIGHT) == "match-rules");
         CHECK(press(Key::LEFT) == "match-weapons");
     } else {
         CHECK(press(Key::RIGHT) == "match-weapons");
         CHECK(press(Key::DOWN) == "match-rules");
+        CHECK(press(Key::DOWN) == "match-map");
+        REQUIRE(MenuScreen::focus(ui, "match-rules"));
         CHECK(press(Key::RIGHT) == "match-rules");
         CHECK(press(Key::UP) == "match-weapons");
     }
     CHECK(press(Key::LEFT) != "match-weapons");
+
+    // With no teams on an open host lobby, Left from All rules goes to
+    // Players when stacked (or to Weapons when folded side by side).
+    wh::app::LobbyShown host_no_teams = shown;
+    host_no_teams.teams = {};
+    wh::app::show_lobby(ui, host_no_teams, values);
+    ui.update({.width = width, .height = height});
+    REQUIRE(MenuScreen::focus(ui, "match-rules"));
+    CHECK(press(Key::LEFT) == (height <= 520 ? "match-weapons" : "player-0"));
+    wh::app::show_lobby(ui, shown, values);
+    ui.update({.width = width, .height = height});
     REQUIRE(MenuScreen::focus(ui, "team-3"));
     CHECK(press(Key::UP) == "tab-game");
     REQUIRE(MenuScreen::focus(ui, "match-scheme"));

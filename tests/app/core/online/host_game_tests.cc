@@ -1686,8 +1686,8 @@ TEST_CASE("the host changes the lobby's scheme, quick options and edited scheme,
     // the host side (as WA.exe's host does without sending READY back).
     game.press_ready(hosting.ui);
     REQUIRE(ewa.client().press_ready());
-    REQUIRE(hosting.run(
-        game, [&] { return ewa.client().own_ready() && ewa.client().rows()[0][lobby::row::READY] != 0; }));
+    REQUIRE(
+        hosting.run(game, [&] { return ewa.client().own_ready() && ewa.client().rows()[0][lobby::row::READY] != 0; }));
 
     // 1. Stepping to the next built-in scheme sends BUILTIN_SCHEME and clears
     // ready flags on the host side.
@@ -1715,9 +1715,8 @@ TEST_CASE("the host changes the lobby's scheme, quick options and edited scheme,
     }));
 
     // Step each of the remaining five quick options and check the joined player sees all of them.
-    for (const QuickOption option :
-         {QuickOption::ROUND_TIME, QuickOption::WINS, QuickOption::WORM_SELECT, QuickOption::WORM_ENERGY,
-          QuickOption::PLACING_WORMS}) {
+    for (const QuickOption option : {QuickOption::ROUND_TIME, QuickOption::WINS, QuickOption::WORM_SELECT,
+                                     QuickOption::WORM_ENERGY, QuickOption::PLACING_WORMS}) {
         const std::uint8_t before = game.scheme().quick_option(option);
         game.step_quick_option(option, StepWay::UP, hosting.ui);
         const std::uint8_t after = game.scheme().quick_option(option);

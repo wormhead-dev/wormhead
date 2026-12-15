@@ -108,15 +108,16 @@ public:
     // The lobby's I am ready switch: the host's ready flag turns over, once a
     // team is in the game.
     void press_ready(rmlui::UI& ui) override;
+
     // The scheme the lobby plays by: WA's built-in Intermediate at first, then
     // whatever built-in, scheme file or edited scheme the host chooses.
     [[nodiscard]] const game::MatchScheme& scheme() const { return scheme_; }
+
     // The lobby's scheme stepped through the built-ins `builtins` and `files`,
     // the player's scheme files: every player is sent the scheme and every
     // ready flag clears. The names of the files that couldn't be read, passed
     // over; nothing outside the lobby.
-    [[nodiscard]] std::vector<std::string> step_scheme(const assets::BuiltinSchemes& builtins,
-                                                       match_setup::StepWay way,
+    [[nodiscard]] std::vector<std::string> step_scheme(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
                                                        std::span<const game::UserScheme> files, rmlui::UI& ui);
     // One of the scheme's six quick options stepped in the lobby, going round
     // at the ends: every player is sent the option and every ready flag clears.

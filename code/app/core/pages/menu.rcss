@@ -4406,6 +4406,10 @@ body {
     flex: 1 0 auto;
 }
 
+#match-weapons {
+    nav-up: #match-placing-worms;
+}
+
 #match-rules.to-player {
     nav-left: #player-0;
 }

@@ -6951,7 +6951,8 @@ TEST_CASE("the lobby's New random map and the Map editor's USE THIS MAP go to th
     const auto click_map_row = [&hosting, &click] {
         const std::optional<wh::rmlui::PageBox> box = AppAccess::ui(hosting.app).box("menu", "match-map");
         REQUIRE(box.has_value());
-        click(static_cast<float>(box->left + (box->width / 2)), static_cast<float>(box->top + (box->height / 2)));
+        click(static_cast<float>(box->left) + (static_cast<float>(box->width) * 0.5F),
+              static_cast<float>(box->top) + (static_cast<float>(box->height) * 0.5F));
     };
 
     // New random map: Ewa gets a map file, which is a generated map's, and

@@ -646,10 +646,9 @@ TEST_CASE("Add a team opens from the lobby too, back goes to the lobby, and the 
 }
 
 TEST_CASE("the Game tab holds the lobby while it is on the lobby, or on a page opened there", "[menu]") {
-    const MenuPage page =
-        GENERATE(MenuPage::GAME, MenuPage::MATCH_SETUP, MenuPage::ADD_TEAM, MenuPage::SCHEME_RULES,
-                 MenuPage::SCHEME_WEAPONS, MenuPage::MAP_LIBRARY, MenuPage::JOIN_GAME, MenuPage::HOST_GAME,
-                 MenuPage::REPLAYS, MenuPage::WELCOME);
+    const MenuPage page = GENERATE(MenuPage::GAME, MenuPage::MATCH_SETUP, MenuPage::ADD_TEAM, MenuPage::SCHEME_RULES,
+                                   MenuPage::SCHEME_WEAPONS, MenuPage::MAP_LIBRARY, MenuPage::JOIN_GAME,
+                                   MenuPage::HOST_GAME, MenuPage::REPLAYS, MenuPage::WELCOME);
     CAPTURE(page);
     CHECK_FALSE(Menu(page).holds_lobby());
     CHECK(Menu(MenuPage::LOBBY).holds_lobby());
