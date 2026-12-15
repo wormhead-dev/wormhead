@@ -209,19 +209,38 @@ TEST_CASE("a failed channel scheme request still proceeds to IRC join", "[wormne
 }
 
 TEST_CASE("IRC nick collisions and erroneous nicks retry and update the listed nick", "[wormnet-listing]") {
-    Listing listing(options());
-    connect_irc(listing);
+    wormnet::ListingOptions custom = options();
+    custom.game.nick = "Ola";
+    custom.game.channel = "AnythingGoes";
+    Listing listing(custom);
+    log_in(listing);
+    REQUIRE(listing.take_requests() == Requests{get(SCHEME_PATH)});
+    listing.http_answered(bytes(EMPTY_OK), LOCAL_ADDRESS, 120);
+    REQUIRE(listing.take_requests() == Requests{IrcConnect{std::string(IRC_HOST), wormnet::page::DEFAULT_IRC_PORT}});
+    listing.irc_connected();
+    REQUIRE(listing.take_requests() == Requests{IrcSend{irc::registration("ELSILRACLIHP", "Ola", {})}});
 
-    // Blank lines, unknown numerics, PING, and another player's JOIN.
-    listing.irc_received(bytes("\r\n:s 375 Worm :MOTD\r\nPING :wormnet\r\n:Other!u@h JOIN :#AnythingGoes\r\n"), 125);
+    // Duplicate irc_connected() while already open does nothing.
+    listing.irc_connected();
+    CHECK(listing.take_requests().empty());
+
+    // Blank lines, unknown numerics, PING, another player's JOIN, a wrong-channel
+    // JOIN, and a malformed JOIN without a channel parameter are all ignored.
+    listing.irc_received(bytes("\r\n:s 375 Ola :MOTD\r\nPING :wormnet\r\n"
+                               ":Other!u@h JOIN :#AnythingGoes\r\n"
+                               ":Ola!u@h JOIN :#Lobby\r\n"
+                               ":Ola!u@h JOIN\r\n"),
+                         125);
+    CHECK(listing.step() == ListingStep::JOINING);
+    CHECK_FALSE(listing.joined());
     CHECK(listing.take_requests() == Requests{IrcSend{"PONG wormnet \r\n"}});
 
-    // 433 -> Worm1, 436 -> Worm2, 432 -> Worm3.
-    listing.irc_received(bytes(":s 433 * Worm :taken\r\n"), 130);
-    CHECK(listing.take_requests() == Requests{IrcSend{"NICK Worm1 \r\n"}});
-    listing.irc_received(bytes(":s 436 * Worm1 :collision\r\n"), 135);
-    CHECK(listing.take_requests() == Requests{IrcSend{"NICK Worm2 \r\n"}});
-    listing.irc_received(bytes(":s 432 * Worm2 :bad\r\n"), 140);
+    // 433 -> Ola1, 436 -> Ola2, 432 -> resets base to Worm -> Worm3.
+    listing.irc_received(bytes(":s 433 * Ola :taken\r\n"), 130);
+    CHECK(listing.take_requests() == Requests{IrcSend{"NICK Ola1 \r\n"}});
+    listing.irc_received(bytes(":s 436 * Ola1 :collision\r\n"), 135);
+    CHECK(listing.take_requests() == Requests{IrcSend{"NICK Ola2 \r\n"}});
+    listing.irc_received(bytes(":s 432 * Ola2 :bad\r\n"), 140);
     CHECK(listing.take_requests() == Requests{IrcSend{"NICK Worm3 \r\n"}});
 
     listing.irc_received(bytes(":s 001 Worm3 :Welcome\r\n:Worm3!u@h JOIN :#AnythingGoes\r\n"), 150);
@@ -232,6 +251,26 @@ TEST_CASE("IRC nick collisions and erroneous nicks retry and update the listed n
           Requests{IrcSend{"JOIN #AnythingGoes\r\n"},
                    get("Game.asp?Cmd=Create&Name=Rope%20race&HostIP=192.168.1.10&Nick=Worm3&Pwd=1&Chan=AnythingGoes&"
                        "Loc=-1&Type=1686568960")});
+}
+
+TEST_CASE("oversized or control-byte PlayerLevel and SetUserId are bounded and sanitized", "[wormnet-listing]") {
+    const std::string dirty_login =
+        "HTTP/1.1 200 OK\r\n"
+        "SetUserId: : 2\rX\r\n"
+        "PlayerLevel: : " +
+        std::string(40, '9') +
+        "\r\n"
+        "Set-Cookie: snooper=true\r\n"
+        "\r\n";
+    Listing listing(options());
+    log_in(listing, LOCAL_ADDRESS, dirty_login);
+    CHECK(listing.step() == ListingStep::CREATING);
+    const std::vector<http::Cookie> jar{{"snooper", "true"}};
+    const http::SessionHeaders expected_headers{.user_level = "", .user_server_ident = "2X"};
+    CHECK(listing.take_requests() ==
+          Requests{HttpGet{
+              std::string(HOST), http::DEFAULT_PORT,
+              http::request_text(HOST, http::DEFAULT_PORT, CREATE_PATH, http::Edition::STEAM, jar, expected_headers)}});
 }
 
 TEST_CASE("IRC failures, refusals, and timeouts fall back to Create", "[wormnet-listing]") {

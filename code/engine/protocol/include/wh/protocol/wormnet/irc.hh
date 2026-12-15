@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// wh::protocol::wormnet::irc -- the IRC half of WormNET as the browse list uses
-// it: WA.exe 3.8.1's registration lines, PONG and LIST, the line framing and
-// the channel list's replies.
+// wh::protocol::wormnet::irc -- the IRC half of WormNET as the browse list and
+// a hosted game use it: WA.exe 3.8.1's registration lines, PONG, LIST, JOIN,
+// QUIT (including "Hosting a game: <name>"), line framing, and the replies
+// they read.
 //
 // The lines sent are WA.exe's bytes (a space before every CR LF of PASS, NICK,
-// USER and PONG; "list" and "QUIT" through without one). Lines received are
-// split and parsed as RFC 1459 says, which WA.exe's parser agrees with for
+// USER and PONG; "list", "JOIN" and "QUIT" through without one). Lines received
+// are split and parsed as RFC 1459 says, which WA.exe's parser agrees with for
 // every line a server sends the list; WA.exe's quirks for broken lines are not
 // kept: a line ends at LF (a CR before it is cut) and a line longer than
 // the game's 510 bytes is dropped, where the game stops reading the

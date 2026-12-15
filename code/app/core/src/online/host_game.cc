@@ -423,6 +423,9 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
             spdlog::warn(
                 "the game {} was listed in {} without joining its IRC channel; other players may not see it on WormNET",
                 name_, *place_.room);
+            said = Toast::Words{.heading = "Your game may not be listed",
+                                .name = name_,
+                                .reason = "Couldn't join the WormNET channel before listing it."};
         }
     }
 

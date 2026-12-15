@@ -49,8 +49,7 @@ inline constexpr std::int64_t CREATE_TIME_LIMIT = 30'000;
 struct ListingOptions {
     std::string host{TEAM17_HOST};
     std::uint16_t port = http::DEFAULT_PORT;
-    http::Edition edition = http::Edition::STEAM;
-    // The IRC realname identity sent when joining the channel.
+    // The IRC identity (and HTTP User-Agent edition) sent when listing.
     irc::Identity identity;
     // The game Create lists; an empty address is the local address of the
     // login's connection.

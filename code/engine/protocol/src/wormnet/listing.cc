@@ -16,6 +16,14 @@ constexpr std::string_view JOIN_COMMAND = "JOIN";
 constexpr std::string_view PING_COMMAND = "PING";
 constexpr int LAST_NICK_ATTEMPT = 9;
 
+std::string_view channel_name(std::string_view channel) {
+    if (channel.starts_with('#')) {
+        channel.remove_prefix(1);
+    }
+
+    return channel;
+}
+
 }  // namespace
 
 void Listing::start(std::int64_t /*now*/) {
@@ -54,11 +62,11 @@ void Listing::http_answered(std::span<const std::uint8_t> response, std::string_
 
     if (answer.user_id) {
         user_id_ = http::kept_id(*answer.user_id);
-        headers_.user_server_ident = user_id_;
+        headers_.user_server_ident = http::kept_header_value(user_id_);
     }
 
     if (answer.player_level) {
-        headers_.user_level = *answer.player_level;
+        headers_.user_level = http::kept_header_value(*answer.player_level);
     }
 
     if (waited == Waiting::LOGIN && step_ == ListingStep::LOGGING_IN) {
@@ -131,14 +139,12 @@ void Listing::http_failed(std::int64_t now) {
 }
 
 void Listing::irc_connected() {
-    if (!on_irc_ || step_ != ListingStep::JOINING) {
+    if (!on_irc_ || step_ != ListingStep::JOINING || irc_open_) {
         return;
     }
 
     irc_open_ = true;
-    irc::Identity identity = options_.identity;
-    identity.edition = options_.edition;
-    requests_.emplace_back(IrcSend{irc::registration(irc_server_.value().password, nick_, identity)});
+    requests_.emplace_back(IrcSend{irc::registration(irc_server_.value().password, nick_, options_.identity)});
 }
 
 void Listing::irc_received(std::span<const std::uint8_t> bytes, std::int64_t now) {
@@ -206,7 +212,7 @@ std::vector<BrowseRequest> Listing::take_requests() { return std::exchange(reque
 void Listing::get(std::string_view path) {
     requests_.emplace_back(
         HttpGet{options_.host, options_.port,
-                http::request_text(options_.host, options_.port, path, options_.edition, cookies_, headers_)});
+                http::request_text(options_.host, options_.port, path, options_.identity.edition, cookies_, headers_)});
 }
 
 void Listing::connect_irc(std::int64_t now) {
@@ -241,7 +247,9 @@ void Listing::handle_irc(const irc::Message& message, std::int64_t now) {
         return;
     }
 
-    if (text::equal_folded(message.command, JOIN_COMMAND) && text::equal_folded(message.source, nick_)) {
+    const std::string_view joined_channel = channel_name(message.parameter(0));
+    if (text::equal_folded(message.command, JOIN_COMMAND) && text::equal_folded(message.source, nick_) &&
+        !joined_channel.empty() && text::equal_folded(joined_channel, channel_name(options_.game.channel))) {
         joined_ = true;
         options_.game.nick = nick_;
         create(now);

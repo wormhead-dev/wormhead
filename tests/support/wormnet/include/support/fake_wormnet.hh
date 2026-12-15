@@ -45,9 +45,7 @@ class FakeWormnet {
     network::TcpListener chat_ = listening();
 
 public:
-    FakeWormnet()
-        : login(std::format("HTTP/1.1 200 OK\r\n\r\n<CONNECT 127.0.0.1:{}>", port_of(chat_)))
-        , chat([this](std::string_view line) { return chat_answer(line); }) {}
+    FakeWormnet() : login(std::format("HTTP/1.1 200 OK\r\n\r\n<CONNECT 127.0.0.1:{}>", port_of(chat_))) {}
 
     FakeWormnet(const FakeWormnet&) = delete;
     FakeWormnet(FakeWormnet&&) = delete;
@@ -113,7 +111,7 @@ public:
                 line.erase(line.find_last_not_of(" \r") + 1);
                 chat_lines.push_back(line);
                 if (line.starts_with("NICK ")) {
-                    chat_nick_ = line.substr(5);
+                    visitor.nick = line.substr(5);
                 }
                 if (silent) {
                     continue;
@@ -121,7 +119,7 @@ public:
                 if (chat_hangs_up || line.starts_with("QUIT")) {
                     visitor.stream.close();
                 } else {
-                    say(visitor, chat(line));
+                    say(visitor, chat ? chat(line) : chat_answer(visitor.nick, line));
                 }
             }
         }
@@ -134,6 +132,7 @@ private:
         network::TcpStream stream;
         std::string heard;
         bool answered = false;
+        std::string nick{"Worm"};
     };
 
     static void hear(Visitor& visitor) {
@@ -182,20 +181,19 @@ private:
         return listed == game_lists.end() ? std::string(EMPTY_GAME_LIST) : listed->second;
     }
 
-    [[nodiscard]] std::string chat_answer(std::string_view line) const {
+    [[nodiscard]] std::string chat_answer(std::string_view nick, std::string_view line) const {
         if (line.starts_with("USER")) {
-            return std::format(":s 001 {} :Welcome\r\n", chat_nick_);
+            return std::format(":s 001 {} :Welcome\r\n", nick);
         }
         if (line == "list") {
-            return channels + std::format(":s 323 {} :End of /LIST\r\n", chat_nick_);
+            return channels + std::format(":s 323 {} :End of /LIST\r\n", nick);
         }
         if (line.starts_with("JOIN ")) {
-            return std::format(":{}!Username@127.0.0.1 JOIN :{}\r\n", chat_nick_, line.substr(5));
+            return std::format(":{}!Username@127.0.0.1 JOIN :{}\r\n", nick, line.substr(5));
         }
         return {};
     }
 
-    std::string chat_nick_{"Worm"};
     std::vector<Visitor> asking_;
     std::vector<Visitor> chatting_;
 };

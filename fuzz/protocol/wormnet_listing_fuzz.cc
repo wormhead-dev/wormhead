@@ -38,6 +38,17 @@ State check(wormnet::Listing& listing, State state) {
         if (const auto* get = std::get_if<wormnet::HttpGet>(&request)) {
             require(get->request.starts_with("GET Http://"));
             require(get->request.ends_with("\r\n\r\n"));
+            for (const std::string_view prefix : {"UserLevel: ", "UserServerIdent: "}) {
+                if (const std::size_t at = get->request.find(prefix); at != std::string::npos) {
+                    const std::size_t start = at + prefix.size();
+                    const std::size_t end = get->request.find("\r\n", start);
+                    require(end != std::string::npos);
+                    require(end - start < http::ID_CAPACITY);
+                    for (std::size_t pos = start; pos < end; ++pos) {
+                        require(static_cast<std::uint8_t>(get->request[pos]) >= 0x20);
+                    }
+                }
+            }
             require(get->request.contains("/wormageddonweb/Login.asp?") ||
                     get->request.contains("/wormageddonweb/RequestChannelScheme.asp?") ||
                     get->request.contains("/wormageddonweb/Game.asp?Cmd="));

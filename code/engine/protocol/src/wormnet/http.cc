@@ -34,6 +34,7 @@ constexpr unsigned NIBBLE_MASK = 0xF;
 constexpr std::int32_t NO_STATUS = 1000;
 constexpr int DECIMAL_BASE = 10;
 constexpr std::size_t STATUS_DIGITS = 3;
+constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
 // By Edition.
 constexpr std::array<std::string_view, 3> EDITION_SUFFIXES{" (CD)", " (Steam)", ""};
 
@@ -177,12 +178,14 @@ std::string request_text(std::string_view host, std::uint16_t port, std::string_
         request += "\r\n";
     }
 
-    if (!headers.user_level.empty()) {
-        request += std::format("UserLevel: {}\r\n", headers.user_level);
+    const std::string user_level = kept_header_value(headers.user_level);
+    if (!user_level.empty()) {
+        request += std::format("UserLevel: {}\r\n", user_level);
     }
 
-    if (!headers.user_server_ident.empty()) {
-        request += std::format("UserServerIdent: {}\r\n", headers.user_server_ident);
+    const std::string user_server_ident = kept_header_value(headers.user_server_ident);
+    if (!user_server_ident.empty()) {
+        request += std::format("UserServerIdent: {}\r\n", user_server_ident);
     }
 
     request += "\r\n";
@@ -281,6 +284,24 @@ bool listable_address(std::string_view address) {
 std::string kept_id(std::string_view id) {
     id = id.substr(0, id.find('\0'));
     return id.size() >= ID_CAPACITY ? std::string() : std::string(id);
+}
+
+std::string kept_header_value(std::string_view value) {
+    value = value.substr(0, value.find('\0'));
+    if (value.size() >= ID_CAPACITY) {
+        return {};
+    }
+
+    std::string safe;
+    safe.reserve(value.size());
+
+    for (const char byte : value) {
+        if (static_cast<std::uint8_t>(byte) >= FIRST_PRINTABLE) {
+            safe.push_back(byte);
+        }
+    }
+
+    return safe;
 }
 
 Response parse_response(std::span<const std::uint8_t> bytes) {

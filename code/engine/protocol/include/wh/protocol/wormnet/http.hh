@@ -165,6 +165,11 @@ bool listable_address(std::string_view address);
 // ID_CAPACITY bytes or more.
 std::string kept_id(std::string_view id);
 
+// A session header value kept for subsequent HTTP requests: the text up to its
+// first NUL, with control bytes below 0x20 removed, or empty when ID_CAPACITY
+// bytes or more.
+std::string kept_header_value(std::string_view value);
+
 struct Response {
     // The status code of the first line, 1000 when it is not "HTTP/" and a
     // number (WA.exe starts from 1000).

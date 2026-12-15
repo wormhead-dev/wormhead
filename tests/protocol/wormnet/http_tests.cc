@@ -58,6 +58,15 @@ TEST_CASE("the request is WA.exe's bytes", "[wormnet-http]") {
           "UserLevel: 0\r\n"
           "UserServerIdent: 2\r\n"
           "\r\n");
+
+    // Control bytes are stripped and values of ID_CAPACITY or more are dropped.
+    const http::SessionHeaders dirty{.user_level = "1\r\nInjected: yes", .user_server_ident = std::string(40, '9')};
+    CHECK(http::request_text("h", 80, "x", http::Edition::STEAM, {}, dirty) ==
+          "GET Http://h:80/wormageddonweb/x HTTP/1.0\r\n"
+          "User-Agent: T17Client/3.8.1 (Steam)\r\n"
+          "Pragma: No-Cache\r\n"
+          "UserLevel: 1Injected: yes\r\n"
+          "\r\n");
 }
 
 TEST_CASE("the edition suffixes", "[wormnet-http]") {
@@ -233,6 +242,11 @@ TEST_CASE("ids of 40 bytes or more are kept as none", "[wormnet-http]") {
     CHECK(http::kept_id(std::string(39, '9')) == std::string(39, '9'));
     CHECK(http::kept_id(std::string(40, '9')).empty());
     CHECK(http::kept_id(std::string{'1', '2', '\0', '3'}) == "12");
+
+    CHECK(http::kept_header_value("0") == "0");
+    CHECK(http::kept_header_value(std::string(39, '9')) == std::string(39, '9'));
+    CHECK(http::kept_header_value(std::string(40, '9')).empty());
+    CHECK(http::kept_header_value(std::string_view("a\r\nb\x1F\0c", 7)) == "ab");
 }
 
 TEST_CASE("an answer's server information and ids", "[wormnet-http]") {

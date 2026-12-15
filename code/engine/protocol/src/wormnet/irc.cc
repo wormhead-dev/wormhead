@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The WormNET IRC lines the browse list sends and reads.
+// The WormNET IRC lines the browse list and hosted games send and read.
 #include <wh/protocol/wormnet/irc.hh>
 
 #include <wormnet/text.hh>
