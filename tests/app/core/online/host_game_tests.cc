@@ -1646,3 +1646,138 @@ TEST_CASE("the lobby says where players find a game on the local network, and a 
 
     CHECK(hosting.logs.warnings().empty());
 }
+
+TEST_CASE("the host changes the lobby's scheme, quick options and edited scheme, sending each to joined players",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::game::MatchScheme;
+    using wh::game::UserScheme;
+    using wh::match_setup::QuickOption;
+    using wh::match_setup::SchemeRule;
+    using wh::match_setup::StepEnds;
+    using wh::match_setup::StepWay;
+
+    Hosting hosting;
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game{wh::app::HostingOptions(options), THROUGH_WORMNAT2};
+
+    // With no game open, stepping or setting does nothing.
+    CHECK(game.step_scheme(hosting.builtins, StepWay::UP, {}, hosting.ui).empty());
+    game.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, hosting.ui);
+    game.set_scheme(MatchScheme(hosting.builtins), hosting.ui);
+
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    const wh::app::MenuScreen menu = hosting.lobby_page();
+    LobbyPlayer& ewa = hosting.join_locally("Ewa", options.game_at.port, std::nullopt);
+    REQUIRE(hosting.settle(game, ewa));
+    REQUIRE(ewa.client().step() == lobby::Step::LOBBY);
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK(hosting.shows("match-weapons"));
+    CHECK(hosting.shows("match-rules"));
+
+    REQUIRE(ewa.client().bring_team(0, stored_team("Robaki")));
+    REQUIRE(hosting.run(game, [&] { return ewa.client().can_press_ready(); }));
+
+    // Ready both sides so we can verify scheme changes clear ready flags on
+    // the host side (as WA.exe's host does without sending READY back).
+    game.press_ready(hosting.ui);
+    REQUIRE(ewa.client().press_ready());
+    REQUIRE(
+        hosting.run(game, [&] { return ewa.client().own_ready() && ewa.client().rows()[0][lobby::row::READY] != 0; }));
+
+    // 1. Stepping to the next built-in scheme sends BUILTIN_SCHEME and clears
+    // ready flags on the host side.
+    const std::int32_t initial_builtin = game.scheme().builtin();
+    CHECK(game.step_scheme(hosting.builtins, StepWay::UP, {}, hosting.ui).empty());
+    CHECK(game.scheme().builtin() != initial_builtin);
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme_builtin() == game.scheme().builtin() && !ewa.client().scheme_modified();
+    }));
+
+    // START refuses because the scheme change cleared both ready flags on the
+    // host side (and pressing ready toggles the host back ON, not off).
+    game.start({}, ANY_RANDOM, hosting.ui);
+    hosting.run_on(game);
+    CHECK(ewa.client().end() == lobby::End::NONE);
+
+    // 2. Stepping a quick option sends the option byte and marks modified.
+    const std::uint8_t turn_before = game.scheme().quick_option(QuickOption::TURN_TIME);
+    game.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, hosting.ui);
+    const std::uint8_t turn_after = game.scheme().quick_option(QuickOption::TURN_TIME);
+    CHECK(turn_after != turn_before);
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme_modified() &&
+               ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::TURN_TIME)) == turn_after;
+    }));
+
+    // Step each of the remaining five quick options and check the joined player sees all of them.
+    for (const QuickOption option : {QuickOption::ROUND_TIME, QuickOption::WINS, QuickOption::WORM_SELECT,
+                                     QuickOption::WORM_ENERGY, QuickOption::PLACING_WORMS}) {
+        const std::uint8_t before = game.scheme().quick_option(option);
+        game.step_quick_option(option, StepWay::UP, hosting.ui);
+        const std::uint8_t after = game.scheme().quick_option(option);
+        CHECK(after != before);
+        const auto offset = static_cast<std::size_t>(wh::match_setup::scheme_option(option));
+        REQUIRE(hosting.run(game, [&] { return ewa.client().scheme().at(offset) == after; }));
+    }
+
+    // 3. Stepping into a user scheme file (skipping an unreadable one) sends SCHEME,
+    // keeps the file's name on the host and reports the skipped file.
+    MatchScheme custom_file(hosting.builtins);
+    custom_file.step_rule(SchemeRule::RETREAT_TIME, StepWay::UP, StepEnds::WRAP);
+    const std::vector<UserScheme> files{
+        {.file = "Broken", .scheme = std::unexpected(std::string("bad scheme"))},
+        {.file = "MyLeague", .scheme = MatchScheme::from_file("MyLeague", custom_file.bytes())},
+    };
+    std::vector<std::string> passed;
+    for (std::size_t tries = 0; tries < 20 && game.scheme().name() != "MyLeague"; ++tries) {
+        for (std::string& skipped : game.step_scheme(hosting.builtins, StepWay::UP, files, hosting.ui)) {
+            passed.push_back(std::move(skipped));
+        }
+    }
+    CHECK(game.scheme().name() == "MyLeague");
+    CHECK(passed == std::vector<std::string>{"Broken"});
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme_builtin() == MatchScheme::CUSTOM &&
+               std::ranges::equal(ewa.client().scheme(), custom_file.bytes());
+    }));
+
+    // Stepping a quick option on a user scheme file drops the file's name to
+    // "[ User defined ]" on the host and sends the updated option byte.
+    const std::uint8_t file_turn_before = game.scheme().quick_option(QuickOption::TURN_TIME);
+    game.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, hosting.ui);
+    const std::uint8_t file_turn_after = game.scheme().quick_option(QuickOption::TURN_TIME);
+    CHECK(file_turn_after != file_turn_before);
+    CHECK(game.scheme().name() == "[ User defined ]");
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::TURN_TIME)) ==
+               file_turn_after;
+    }));
+
+    // 4. Editing via set_scheme (Weapons / All rules) sends the full scheme.
+    MatchScheme edited = game.scheme();
+    edited.step_rule(SchemeRule::HEALTH_CRATE_ENERGY, StepWay::UP, StepEnds::WRAP);
+    game.set_scheme(edited, hosting.ui);
+    CHECK(game.scheme() == edited);
+    REQUIRE(hosting.run(game, [&] { return std::ranges::equal(ewa.client().scheme(), edited.bytes()); }));
+
+    // 5. Once both ready again and the game starts, stepping or setting changes nothing.
+    game.press_ready(hosting.ui);
+    REQUIRE(ewa.client().press_ready());
+    REQUIRE(hosting.run(game, [&] { return !ewa.client().own_ready(); }));
+    REQUIRE(ewa.client().press_ready());
+    REQUIRE(hosting.run(game, [&] { return ewa.client().own_ready(); }));
+    hosting.run_on(game);
+    game.start({}, ANY_RANDOM, hosting.ui);
+    REQUIRE(hosting.run(game, [&] { return ewa.client().end() == lobby::End::STARTED; }));
+    CHECK(game.step_scheme(hosting.builtins, StepWay::UP, files, hosting.ui).empty());
+    game.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, hosting.ui);
+    game.set_scheme(MatchScheme(hosting.builtins), hosting.ui);
+    CHECK(game.scheme() == edited);
+
+    CHECK(hosting.logs.warnings().empty());
+}

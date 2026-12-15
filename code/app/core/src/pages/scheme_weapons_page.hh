@@ -30,24 +30,24 @@ inline constexpr std::string_view SCHEME_WEAPONS_MODEL = "weapons";
 // control `lit`: `shown` ("ammo", "power", "delay" or "crates"), `about`,
 // the lit tile's or switch's id ("weapon-3", "super-5", "team-weapons"), the
 // value's control's ("weapon-show"), or empty, so the card and the footer
-// tell about it, `lit_off`, whether the lit tile is off, `scheme_name`, the
-// two switches' `team_weapons` and `super_weapons` ("On" or "Off"), and the
-// tiles, `weapons` and `super_weapons_tiles`, a row each with its `id`,
-// `name`, its `icon`'s source ("picture:" and its id), all four values in
-// words (`ammo`, `power`, `delay`, `crates`) and as the tile shows them
-// (`ammo_tile`, ...), whether its bar is `on`, and the `action` a press of
-// it asks for and the `less_action` a right click does, both empty while it
-// is off.
+// tell about it, `lit_off`, whether the lit tile is off, `scheme_name`,
+// `back_hint`, the two switches' `team_weapons` and `super_weapons` ("On"
+// or "Off"), and the tiles, `weapons` and `super_weapons_tiles`, a row each
+// with its `id`, `name`, its `icon`'s source ("picture:" and its id), all
+// four values in words (`ammo`, `power`, `delay`, `crates`) and as the tile
+// shows them (`ammo_tile`, ...), whether its bar is `on`, and the `action` a
+// press of it asks for and the `less_action` a right click does, both empty
+// while it is off.
 [[nodiscard]] rmlui::PageValues scheme_weapons_values(const game::MatchScheme& scheme, match_setup::WeaponValue shown,
-                                                      std::string_view lit);
+                                                      std::string_view lit, bool over_lobby = false);
 
 // The page's model, `icons` false. Made once, before the page shows.
 [[nodiscard]] std::expected<void, std::string> add_scheme_weapons_model(rmlui::UI& ui);
 
 // The page shows `scheme`'s weapons with the value `shown` chosen, `lit`
-// lit.
+// lit, opened over the lobby when `over_lobby` is true.
 void show_scheme_weapons(rmlui::UI& ui, const game::MatchScheme& scheme, match_setup::WeaponValue shown,
-                         std::string_view lit);
+                         std::string_view lit, bool over_lobby = false);
 // The page's card and footer tell about `lit`, as `about` and `lit_off`.
 void show_lit_weapon(rmlui::UI& ui, const game::MatchScheme& scheme, std::string_view lit);
 
@@ -75,8 +75,8 @@ void show_weapon_icons(rmlui::UI& ui, std::span<const std::uint8_t> program);
 using SchemeWeaponTile = std::variant<assets::SchemeWeapon, assets::SchemeSuperWeapon>;
 
 struct WeaponStep {
-    SchemeWeaponTile tile;
-    match_setup::StepWay way;
+    SchemeWeaponTile tile{};
+    match_setup::StepWay way{};
 
     bool operator==(const WeaponStep&) const = default;
 };

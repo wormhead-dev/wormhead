@@ -12,6 +12,8 @@
 #include <wh/assets/maps/map.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/rounds/online_round.hh>
+#include <wh/game/schemes/match_scheme.hh>
+#include <wh/match_setup/quick_options.hh>
 #include <wh/network/endpoint.hh>
 #include <wh/network/name_lookup.hh>
 #include <wh/protocol/wormnat/control.hh>
@@ -26,6 +28,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -105,6 +108,25 @@ public:
     // The lobby's I am ready switch: the host's ready flag turns over, once a
     // team is in the game.
     void press_ready(rmlui::UI& ui) override;
+
+    // The scheme the lobby plays by: WA's built-in Intermediate at first, then
+    // whatever built-in, scheme file or edited scheme the host chooses.
+    [[nodiscard]] const game::MatchScheme& scheme() const { return scheme_; }
+
+    // The lobby's scheme stepped through the built-ins `builtins` and `files`,
+    // the player's scheme files: every player is sent the scheme and every
+    // ready flag clears. The names of the files that couldn't be read, passed
+    // over; nothing outside the lobby.
+    [[nodiscard]] std::vector<std::string> step_scheme(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
+                                                       std::span<const game::UserScheme> files, rmlui::UI& ui);
+    // One of the scheme's six quick options stepped in the lobby, going round
+    // at the ends: every player is sent the option and every ready flag clears.
+    // Nothing outside the lobby.
+    void step_quick_option(match_setup::QuickOption option, match_setup::StepWay way, rmlui::UI& ui);
+    // The lobby's scheme set to `scheme`, as after editing its rules or
+    // weapons: every player is sent the scheme and every ready flag clears.
+    // Nothing outside the lobby.
+    void set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
     // The host chose `map` from the Map library, in the lobby: every player is
     // sent its name and every ready flag clears, as WA.exe's host does as a map
     // is picked from its list, and START gives it the seed picked for it.
@@ -215,6 +237,9 @@ private:
     // The game hosted, by its name, and how many players its lobby takes.
     std::unique_ptr<wormnet::HostedLobby> lobby_;
     std::string name_;
+    // The lobby's scheme, kept here too so a user scheme file's name stays on
+    // the host's screen and stepping through User\Schemes continues from it.
+    game::MatchScheme scheme_;
     // The seed picked for the lobby's map as the host chose it.
     std::optional<std::uint32_t> map_seed_;
     // The last map file the host made in this game, as it made it.

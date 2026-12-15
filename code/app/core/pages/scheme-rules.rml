@@ -4,9 +4,9 @@
 <link type="text/template" href="menu-frame.rml"/>
 </head>
 <!--
-Every rule of Match setup's scheme, a group at a time, from the data model
-"rules" (made by the app, pages/scheme_rules_page.cc). The title line's
-sections are the scheme's tabs: the groups (Game, Time, Crates, Objects,
+Every rule of Match setup's or the lobby's scheme, a group at a time, from the
+data model "rules" (made by the app, pages/scheme_rules_page.cc). The title
+line's sections are the scheme's tabs: the groups (Game, Time, Crates, Objects,
 Sudden death and General), then Weapons, the scheme's weapons
 (pages/scheme-weapons.rml), which Q and E and the triggers go through, going
 round, as does a click on one; `group` names the group shown. Each rule is a
@@ -267,7 +267,7 @@ weapons, on the group chosen.
 <div class="help rule-help" data-if="about == ''">Left and right change the lit rule.</div>
 <div class="hint step-hint"><div class="glyph">‹ ›</div><div>Change</div></div>
 <div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Match setup</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ back_hint }}</div></div>
 </div>
 </body>
 </rml>

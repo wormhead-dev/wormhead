@@ -630,6 +630,7 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
             shown.rounds ? std::format("{} here", here) : std::format("{} here, up to {}", here, hosting.most_players);
     }
 
+    const bool changes = takes_changes(hosting) && !shown.rounds;
     rmlui::PageValues values{
         {"count_note", std::move(count_note)},
         {"dot", dot(hosting)},
@@ -640,7 +641,8 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
         {"listed_privately", listed_privately(hosting)},
         {"back_hint", std::string(failed(hosting) ? "Back to Host a game" : "Close the game")},
         {"hosting", true},
-        {"map_action", std::string(takes_changes(hosting) && !shown.rounds ? MAP_WINDOW_ACTION : "")},
+        {"scheme_changes", changes},
+        {"map_action", std::string(changes ? MAP_WINDOW_ACTION : "")},
         {"start_shows", start_shows(shown.rounds)},
         {"typed", std::string(hosting.typed)},
         {"ready_on", !players.empty() && players.front().host && players.front().ready},
@@ -697,6 +699,7 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyJoin& join,
         {"listed_privately", false},
         {"back_hint", std::string(join_back_hint(join))},
         {"hosting", false},
+        {"scheme_changes", false},
         {"map_action", std::string()},
         {"start_shows", false},
         {"typed", std::string(join.typed)},
@@ -783,6 +786,11 @@ rmlui::PageValues lobby_values(const LobbyShown& shown) {
     values.merge(shown.scheme ? scheme_values(game::MatchScheme(shown.scheme->builtin, shown.scheme->modified,
                                                                 shown.scheme->body))
                               : no_scheme_values());
+    if (const LobbyHosting* hosting = host_side(shown);
+        shown.scheme && hosting != nullptr && !hosting->scheme_name.empty()) {
+        values["scheme_name"] = std::string(hosting->scheme_name);
+    }
+
     return values;
 }
 
@@ -890,6 +898,14 @@ std::optional<TeamStep> lobby_team_step(std::string_view action) {
     }
 
     return team_step(action.substr(LOBBY_ACTION.size()));
+}
+
+std::optional<SchemeStep> lobby_scheme_step(std::string_view action) {
+    if (!action.starts_with(LOBBY_ACTION)) {
+        return std::nullopt;
+    }
+
+    return scheme_step(action.substr(LOBBY_ACTION.size()));
 }
 
 }  // namespace wh::app

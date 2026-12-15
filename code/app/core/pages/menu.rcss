@@ -4361,10 +4361,12 @@ body {
     color: #8A7DAA;
 }
 
-/* Match: the scheme over its quick options, then the map, as values in the
-   game's numbers' face, without arrows: a name keeps its room, and a value,
-   as wide as its text and centred, ends in an ellipsis if too long for the
-   rest. An empty value keeps its line, so the rows don't move as the
+/* Match: the scheme over its quick options, then Weapons and All rules
+   while the host's lobby takes changes, then the map, as values in the
+   game's numbers' face: every row's name takes one width so the values and
+   arrows line up in a column; an active stepper puts its arrows at its two
+   ends and its value centred between them, ending in an ellipsis if too long
+   for the rest. An empty value keeps its line, so the rows don't move as the
    values come. */
 .on-lobby .stepper {
     flex: 1 1 0;
@@ -4372,6 +4374,15 @@ body {
     width: auto;
     min-width: 0;
     padding: 2dp 0;
+}
+
+.on-lobby .stepper.stepping {
+    justify-content: space-between;
+}
+
+.on-lobby .step-arrow {
+    flex: 0 0 auto;
+    width: 18dp;
 }
 
 .on-lobby .step-value {
@@ -4384,14 +4395,45 @@ body {
     font-family: "JetBrains Mono";
 }
 
+/* Weapons and All rules match Match setup's stacked rows with their notes,
+   and fold side by side without their notes on a short window so Map stays
+   in sight. */
+.lobby-scheme-pages .team-row {
+    padding: 4dp 10dp;
+}
+
+.lobby-scheme-pages .team-text {
+    flex: 1 0 auto;
+}
+
+#match-weapons {
+    nav-up: #match-placing-worms;
+}
+
+#match-rules.to-player {
+    nav-left: #player-0;
+}
+
+#match-rules.no-left {
+    nav-left: none;
+}
+
 .lobby-match-drop .setting {
     padding: 4dp 10dp;
 }
 
 .lobby-match-drop .setting-text {
-    flex: 0 0 auto;
+    flex: 0 0 112dp;
     min-width: 0;
     white-space: nowrap;
+}
+
+.on-lobby .step-hint {
+    display: none;
+}
+
+.on-lobby.on-stepper .step-hint {
+    display: flex;
 }
 
 /* A panel's name keeps its room, and the note beside it gives way. */
@@ -4473,6 +4515,30 @@ body {
         font-size: 13dp;
     }
 
+    .lobby-match-drop .setting-text {
+        flex: 0 0 88dp;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .on-lobby .step-arrow {
+        width: 13dp;
+        font-size: 15dp;
+        line-height: 16dp;
+    }
+
+    .lobby-scheme-pages .team-row {
+        padding: 3dp 6dp;
+    }
+
+    .lobby-scheme-pages .team-name {
+        font-size: 13dp;
+    }
+
+    .lobby-scheme-pages .row-note {
+        display: none;
+    }
+
     /* An open team's names give its values their room. */
     .lobby-team-controls .setting {
         gap: 6dp;
@@ -4536,6 +4602,10 @@ body {
     .on-lobby .page-foot .hint {
         white-space: nowrap;
     }
+
+    .lobby-match-drop .setting-text {
+        flex: 0 0 64dp;
+    }
 }
 
 /* On a window both narrow and short, the Players panel's switch, START and
@@ -4585,6 +4655,12 @@ body {
         padding-bottom: 1dp;
     }
 
+    .lobby-scheme-pages .team-row {
+        margin: 0;
+        padding-top: 2dp;
+        padding-bottom: 2dp;
+    }
+
     .chat-field {
         height: 28dp;
         padding: 3dp 8dp;
@@ -4614,5 +4690,49 @@ body {
 
     .lobby-middle.team-open .chat-well {
         display: none;
+    }
+
+    .lobby-scheme-pages {
+        flex-direction: row;
+        gap: 4dp;
+        padding: 2dp 4dp;
+    }
+
+    .lobby-scheme-pages .team-row {
+        flex: 1 1 0;
+        min-width: 0;
+        gap: 2dp;
+        margin: 0;
+        padding: 2dp 4dp;
+    }
+
+    .lobby-scheme-pages .team-text {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .lobby-scheme-pages .team-name {
+        font-size: 11dp;
+    }
+
+    .lobby-scheme-pages .team-arrow {
+        font-size: 14dp;
+    }
+
+    .lobby-scheme-pages .row-note {
+        display: none;
+    }
+
+    #match-weapons {
+        nav-right: #match-rules;
+        nav-down: #match-map;
+    }
+
+    #match-rules,
+    #match-rules.to-player,
+    #match-rules.no-left {
+        nav-up: #match-placing-worms;
+        nav-left: #match-weapons;
+        nav-down: #match-map;
     }
 }

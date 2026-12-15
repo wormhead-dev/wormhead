@@ -6918,10 +6918,7 @@ TEST_CASE("a click on another player's row in the host's lobby and REMOVE send t
 
 namespace {
 
-// On the 1280 by 720 window, the lobby's Map row, and the Map window's New
-// random map and Map editor.
-constexpr float LOBBY_MAP_ROW_X = 1072.0F;
-constexpr float LOBBY_MAP_ROW_Y = 425.0F;
+// On the 1280 by 720 window, the Map window's New random map and Map editor.
 constexpr float MAP_WINDOW_ROW_X = 640.0F;
 constexpr float NEW_RANDOM_MAP_Y = 311.0F;
 constexpr float MAP_EDITOR_Y = 395.0F;
@@ -6951,10 +6948,16 @@ TEST_CASE("the lobby's New random map and the Map editor's USE THIS MAP go to th
         push_click(x, y);
         hosting.frame();
     };
+    const auto click_map_row = [&hosting, &click] {
+        const std::optional<wh::rmlui::PageBox> box = AppAccess::ui(hosting.app).box("menu", "match-map");
+        REQUIRE(box.has_value());
+        click(static_cast<float>(box->left) + (static_cast<float>(box->width) * 0.5F),
+              static_cast<float>(box->top) + (static_cast<float>(box->height) * 0.5F));
+    };
 
     // New random map: Ewa gets a map file, which is a generated map's, and
     // Match setup's map stays.
-    click(LOBBY_MAP_ROW_X, LOBBY_MAP_ROW_Y);
+    click_map_row();
     click(MAP_WINDOW_ROW_X, NEW_RANDOM_MAP_Y);
     REQUIRE(hosting.run([&] { return ewa.client().map().name.empty() && !ewa.client().map().file.empty(); }));
     const auto made = wh::assets::read_thm(ewa.client().map().file);
@@ -6965,7 +6968,7 @@ TEST_CASE("the lobby's New random map and the Map editor's USE THIS MAP go to th
 
     // The Map editor opens on it; a step of its objects and USE THIS MAP
     // send Ewa the map changed.
-    click(LOBBY_MAP_ROW_X, LOBBY_MAP_ROW_Y);
+    click_map_row();
     click(MAP_WINDOW_ROW_X, MAP_EDITOR_Y);
     REQUIRE(hosting.page() == MenuPage::MAP_EDITOR);
     REQUIRE(menu().map_edit().has_value());
@@ -6988,6 +6991,69 @@ TEST_CASE("the lobby's New random map and the Map editor's USE THIS MAP go to th
     CHECK(std::ranges::all_of(hosting.logs.warnings(), [](const wh::testing::Logged& warning) {
         return warning.text.starts_with("the match's map isn't built");
     }));
+}
+
+TEST_CASE("the lobby's scheme, quick options and All rules change the hosted game's scheme, not Match setup's",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    HostingApp hosting;
+    hosting.light_the_game();
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    LobbyPlayer& ewa = hosting.join_locally("Ewa");
+    REQUIRE(hosting.run([&] { return ewa.client().step() == lobby::Step::LOBBY; }));
+    const auto menu = [&hosting]() -> const MenuScreen& {
+        return std::get<MenuScreen>(AppAccess::screen(hosting.app));
+    };
+    const wh::game::MatchScheme offline_scheme = menu().choices().scheme;
+    const std::int32_t initial_builtin = ewa.client().scheme_builtin();
+
+    // Tab -> Players -> Teams (Add your team) -> Match Scheme, then step right.
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_RIGHT, SDLK_RIGHT},
+                  {SDL_SCANCODE_RIGHT, SDLK_RIGHT},
+                  {SDL_SCANCODE_RIGHT, SDLK_RIGHT}});
+    REQUIRE(hosting.run(
+        [&] { return ewa.client().scheme_builtin() != initial_builtin && !ewa.client().scheme_modified(); }));
+    CHECK(menu().choices().scheme == offline_scheme);
+
+    // Down to Turn time, step right.
+    const std::uint8_t turn_before =
+        ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::TURN_TIME));
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}});
+    REQUIRE(hosting.run([&] {
+        return ewa.client().scheme_modified() &&
+               ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::TURN_TIME)) != turn_before;
+    }));
+    CHECK(menu().choices().scheme == offline_scheme);
+
+    // Down to Weapons, down to All rules, Enter to open All rules, step Worm
+    // energy, Esc back to the lobby.
+    const std::uint8_t energy_before =
+        ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::INITIAL_WORM_ENERGY));
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::SCHEME_RULES);
+    hosting.keys({{SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] {
+        return ewa.client().scheme_builtin() == wh::game::MatchScheme::CUSTOM &&
+               ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::INITIAL_WORM_ENERGY)) !=
+                   energy_before;
+    }));
+    CHECK(menu().choices().scheme == offline_scheme);
+    CHECK(hosting.logs.warnings().empty());
 }
 
 namespace {

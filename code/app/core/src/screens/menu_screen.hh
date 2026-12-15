@@ -229,6 +229,12 @@ public:
     // the Game tab holds the lobby: Add a team over the lobby shows which
     // saved teams can go in, and back from it lights Add your team.
     void follow_lobby_teams(std::vector<wormnet::LobbyTeamRow>&& teams, rmlui::UI& ui);
+    // The scheme of the game the player hosts, kept in sync for the scheme's
+    // rules and weapons pages opened over the lobby.
+    void follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
+
+    [[nodiscard]] const game::MatchScheme& lobby_scheme() const { return lobby_scheme_; }
+
     // The saved team chosen on Add a team over the lobby went in, and took
     // place `place` on its Teams panel: the lobby shows again, the team lit.
     // With no place it can't go now, as one is on its way: Add a team stays,
@@ -556,6 +562,14 @@ private:
     // The place on the Map library of the map chosen, or the first.
     [[nodiscard]] std::size_t library_place() const;
 
+    // The scheme edited on the rules and weapons pages: the lobby's over the
+    // lobby, else Match setup's.
+    [[nodiscard]] game::MatchScheme& active_scheme() { return menu_.holds_lobby() ? lobby_scheme_ : choices_.scheme; }
+
+    [[nodiscard]] const game::MatchScheme& active_scheme() const {
+        return menu_.holds_lobby() ? lobby_scheme_ : choices_.scheme;
+    }
+
     std::filesystem::path folder_;
     menu::Menu menu_;
     // The control lit on each tab's page as it was left, by tab_index.
@@ -627,6 +641,9 @@ private:
     // The lobby's map, as follow_lobby_map() was told, whether the host's
     // Map window shows, and the map the Map editor over it last used.
     LobbyMap lobby_map_;
+    // The lobby's scheme, as follow_lobby_scheme() was told or edited on the
+    // rules and weapons pages over the lobby.
+    game::MatchScheme lobby_scheme_;
     bool map_window_ = false;
     // The players the host may send away, the player the window asks about
     // while it shows, the control lit before it, and the player REMOVE sent

@@ -2194,6 +2194,8 @@ TEST_CASE("Left and Right step a stepper with a click, or at its end do nothing,
     must(ui.load_font(font_file()));
     must(ui.show("stepper", page_file("stepper.rml"), PageLayer::MENU));
     lay_out(ui);
+    // The page has the class "on-stepper" while an active stepper has focus.
+    CHECK(ui.box("stepper", "hint").has_value());
 
     CHECK(ui.apply(LEFT_DOWN));
     CHECK(ui.take_actions() == std::vector<std::string>{"less"});
@@ -2207,6 +2209,22 @@ TEST_CASE("Left and Right step a stepper with a click, or at its end do nothing,
     CHECK(ui.take_sounds().empty());
     press_enter(ui);
     CHECK(ui.take_actions() == std::vector<std::string>{"stepper"});
+
+    // A control whose bound step attributes are both empty leaves Left and
+    // Right to move the focus to the control beside it, and drops "on-stepper".
+    REQUIRE(ui.focus("stepper", "inert"));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("stepper", "hint").has_value());
+    std::ignore = ui.take_sounds();
+    CHECK(ui.apply(RIGHT_DOWN));
+    lay_out(ui);
+    CHECK(ui.focused("stepper") == "inert-beside");
+    CHECK_FALSE(ui.box("stepper", "hint").has_value());
+    CHECK(ui.take_actions().empty());
+    CHECK(ui.take_sounds() == Sounds{Sound::HOVER});
+    REQUIRE(ui.focus("stepper", "stepper"));
+    lay_out(ui);
+    CHECK(ui.box("stepper", "hint").has_value());
 }
 
 TEST_CASE("a click on a stepper's arrow asks for its step, and at its end is refused and asks for nothing", "[ui]") {

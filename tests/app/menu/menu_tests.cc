@@ -512,6 +512,46 @@ TEST_CASE("the scheme's weapons open from Match setup or its rules, and back goe
     CHECK(elsewhere.page() == other);
 }
 
+TEST_CASE("the scheme's rules and weapons open over the lobby too, switch between each other and go back to the lobby",
+          "[menu]") {
+    const bool start_with_weapons = GENERATE(false, true);
+    CAPTURE(start_with_weapons);
+    Menu menu(MenuPage::HOST_GAME);
+    CHECK(menu.apply(OpenLobby{}) == MenuRequest::NONE);
+    if (start_with_weapons) {
+        CHECK(menu.apply(OpenSchemeWeapons{}) == MenuRequest::NONE);
+        CHECK(menu.page() == MenuPage::SCHEME_WEAPONS);
+        CHECK(menu.holds_lobby());
+        CHECK(menu.apply(OpenSchemeRules{}) == MenuRequest::NONE);
+        CHECK(menu.page() == MenuPage::SCHEME_RULES);
+        CHECK(menu.holds_lobby());
+    } else {
+        CHECK(menu.apply(OpenSchemeRules{}) == MenuRequest::NONE);
+        CHECK(menu.page() == MenuPage::SCHEME_RULES);
+        CHECK(menu.holds_lobby());
+        CHECK(menu.apply(OpenSchemeWeapons{}) == MenuRequest::NONE);
+        CHECK(menu.page() == MenuPage::SCHEME_WEAPONS);
+        CHECK(menu.holds_lobby());
+    }
+
+    // Another tab keeps the lobby for the Game tab.
+    CHECK(menu.apply(ChooseTab{.tab = MenuTab::SETTINGS}) == MenuRequest::NONE);
+    CHECK(menu.holds_lobby());
+    CHECK(menu.apply(ChooseTab{.tab = MenuTab::GAME}) == MenuRequest::NONE);
+    CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
+    CHECK(menu.page() == MenuPage::LOBBY);
+    CHECK(menu.holds_lobby());
+
+    // Opened from Match setup, they hold no lobby and go back there.
+    Menu setup(MenuPage::MATCH_SETUP);
+    CHECK(setup.apply(OpenSchemeRules{}) == MenuRequest::NONE);
+    CHECK_FALSE(setup.holds_lobby());
+    CHECK(setup.apply(OpenSchemeWeapons{}) == MenuRequest::NONE);
+    CHECK_FALSE(setup.holds_lobby());
+    CHECK(setup.apply(GoBack{}) == MenuRequest::NONE);
+    CHECK(setup.page() == MenuPage::MATCH_SETUP);
+}
+
 TEST_CASE("Add a team does nothing from a page other than Match setup and the lobby", "[menu]") {
     const MenuPage page =
         GENERATE(MenuPage::GAME, MenuPage::REPLAYS, MenuPage::ADD_TEAM, MenuPage::HOST_GAME, MenuPage::WELCOME);
@@ -606,8 +646,9 @@ TEST_CASE("Add a team opens from the lobby too, back goes to the lobby, and the 
 }
 
 TEST_CASE("the Game tab holds the lobby while it is on the lobby, or on a page opened there", "[menu]") {
-    const MenuPage page = GENERATE(MenuPage::GAME, MenuPage::MATCH_SETUP, MenuPage::ADD_TEAM, MenuPage::MAP_LIBRARY,
-                                   MenuPage::JOIN_GAME, MenuPage::HOST_GAME, MenuPage::REPLAYS, MenuPage::WELCOME);
+    const MenuPage page = GENERATE(MenuPage::GAME, MenuPage::MATCH_SETUP, MenuPage::ADD_TEAM, MenuPage::SCHEME_RULES,
+                                   MenuPage::SCHEME_WEAPONS, MenuPage::MAP_LIBRARY, MenuPage::JOIN_GAME,
+                                   MenuPage::HOST_GAME, MenuPage::REPLAYS, MenuPage::WELCOME);
     CAPTURE(page);
     CHECK_FALSE(Menu(page).holds_lobby());
     CHECK(Menu(MenuPage::LOBBY).holds_lobby());

@@ -30,6 +30,7 @@ using wh::match_setup::StepWay;
 TEST_CASE("the match scheme starts as WA's Intermediate, with its bytes", "[match-scheme]") {
     const MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     CHECK(scheme.builtin() == 2);
+    CHECK_FALSE(scheme.quick_options_stepped());
     CHECK(scheme.name() == "Intermediate");
     CHECK(std::ranges::equal(scheme.bytes(), wh::assets::test::made_builtin_schemes().load(2).bytes));
     CHECK(scheme.quick_option(QuickOption::TURN_TIME) == wh::assets::test::MADE_TURN_TIME);
@@ -72,10 +73,12 @@ TEST_CASE("a lobby's scheme keeps its built-in, its bytes and whether its quick 
 
     const MatchScheme stepped(3, true, bytes);
     CHECK(stepped.builtin() == 3);
+    CHECK(stepped.quick_options_stepped());
     CHECK(stepped.name() == "Pro *");
     CHECK(std::ranges::equal(stepped.bytes(), bytes));
     CHECK(stepped.quick_option(QuickOption::TURN_TIME) == 20);
 
+    CHECK_FALSE(MatchScheme(3, false, bytes).quick_options_stepped());
     CHECK(MatchScheme(3, false, bytes).name() == "Pro");
     CHECK(MatchScheme(MatchScheme::CUSTOM, false, bytes).name() == "[ User defined ]");
     CHECK(MatchScheme(2, false, wh::assets::test::made_builtin_schemes().load(2).bytes) ==
@@ -123,6 +126,7 @@ TEST_CASE("a quick option steps its own byte alone, and a built-in chosen after 
     MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     const MatchScheme before(wh::assets::test::made_builtin_schemes());
     scheme.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, StepEnds::WRAP);
+    CHECK(scheme.quick_options_stepped());
     CHECK(scheme.quick_option(QuickOption::TURN_TIME) == 60);
     const auto changed = std::ranges::mismatch(scheme.bytes(), before.bytes());
     CHECK(static_cast<std::size_t>(changed.in1 - scheme.bytes().begin()) ==

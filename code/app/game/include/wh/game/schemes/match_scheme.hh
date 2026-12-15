@@ -53,6 +53,9 @@ public:
     // The built-in scheme's number, 1 to 17, as WA counts them, or CUSTOM.
     [[nodiscard]] std::int32_t builtin() const { return builtin_; }
 
+    // Whether any quick option was stepped since the scheme was picked.
+    [[nodiscard]] bool quick_options_stepped() const { return quick_options_stepped_; }
+
     // The player's file the scheme is, until a step or an edit changes it.
     [[nodiscard]] const std::optional<std::string>& file() const { return file_; }
 

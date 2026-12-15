@@ -67,6 +67,8 @@ TEST_CASE("the scheme's weapons show a tile each, with its icon and all four val
     const PageValues values = scheme_weapons_values(scheme, WeaponValue::AMMO, "");
     CHECK(values.at("shown") == text("ammo"));
     CHECK(values.at("scheme_name") == text("Intermediate"));
+    CHECK(values.at("back_hint") == text("Back to Match setup"));
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "", true).at("back_hint") == text("Back to the lobby"));
     CHECK(std::get<PageRows>(values.at("weapons")).size() == wh::match_setup::WINDOW_WEAPON_COUNT);
     CHECK(std::get<PageRows>(values.at("super_weapons_tiles")).size() == wh::assets::SCHEME_SUPER_WEAPON_COUNT);
 

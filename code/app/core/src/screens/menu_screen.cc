@@ -706,9 +706,11 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
 
     if (const auto step = rule_step(action)) {
         // As the game options window's clicks, going round at the ends.
-        choices_.scheme.step_rule(step->rule, step->way, match_setup::StepEnds::WRAP);
-        show_scheme_rules(ui, choices_.scheme, rules_group_);
-        return ScreenRequest::NONE;
+        game::MatchScheme& scheme = active_scheme();
+        scheme.step_rule(step->rule, step->way, match_setup::StepEnds::WRAP);
+        const bool over_lobby = menu_.holds_lobby();
+        show_scheme_rules(ui, scheme, rules_group_, over_lobby);
+        return over_lobby ? ScreenRequest::CHANGE_LOBBY_SCHEME : ScreenRequest::NONE;
     }
 
     if (action == START_MATCH_ACTION) {
@@ -872,8 +874,11 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
         if (const auto change = weapon_change(action, weapon_lit_)) {
             // As the weapon window's clicks. A tile that's off takes none,
             // and its press and X's hint say so as they sound.
-            if (change_weapons(choices_.scheme, *change, weapon_value_)) {
-                show_scheme_weapons(ui, choices_.scheme, weapon_value_, weapon_lit_);
+            game::MatchScheme& scheme = active_scheme();
+            if (change_weapons(scheme, *change, weapon_value_)) {
+                const bool over_lobby = menu_.holds_lobby();
+                show_scheme_weapons(ui, scheme, weapon_value_, weapon_lit_, over_lobby);
+                return over_lobby ? ScreenRequest::CHANGE_LOBBY_SCHEME : ScreenRequest::NONE;
             }
 
             return ScreenRequest::NONE;
@@ -993,6 +998,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     menu::Menu next = menu_;
     const menu::MenuRequest request = next.apply(action);
     const bool from_setup = menu_.page() == menu::MenuPage::MATCH_SETUP;
+    const bool from_lobby = menu_.page() == menu::MenuPage::LOBBY;
     // Between an offline match's rounds Match setup is left only by its own
     // buttons, as WA's offline screen is: another tab or page is refused.
     if (rounds_ && from_setup && next.page() != menu::MenuPage::MATCH_SETUP) {
@@ -1000,14 +1006,14 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         return menu::MenuRequest::NONE;
     }
 
-    // From Match setup the scheme's rules open on their first group, its
-    // weapons on their ammo, and the Map editor on the match's map. Back on
-    // the Game tab, they are as they were left.
-    if (from_setup && next.page() == menu::MenuPage::SCHEME_RULES) {
+    // From Match setup or the lobby the scheme's rules open on their first
+    // group, its weapons on their ammo, and from Match setup the Map editor on
+    // the match's map. Back on the Game tab, they are as they were left.
+    if ((from_setup || from_lobby) && next.page() == menu::MenuPage::SCHEME_RULES) {
         rules_group_ = match_setup::RuleGroup::GAME;
     }
 
-    if (from_setup && next.page() == menu::MenuPage::SCHEME_WEAPONS) {
+    if ((from_setup || from_lobby) && next.page() == menu::MenuPage::SCHEME_WEAPONS) {
         weapon_value_ = match_setup::WeaponValue::AMMO;
         weapon_lit_.clear();
     }
@@ -1019,7 +1025,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     // Over the lobby, the Map editor opens on the last map file the host
     // made, even under a map of the library, or as from Match setup with
     // none.
-    if (menu_.page() == menu::MenuPage::LOBBY && next.page() == menu::MenuPage::MAP_EDITOR) {
+    if (from_lobby && next.page() == menu::MenuPage::MAP_EDITOR) {
         map_edit_.emplace(lobby_map_.own ? game::MatchMapSource(*lobby_map_.own) : game::seeded_map(0));
     }
 
@@ -1034,7 +1040,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     }
 
     if (next.page() == menu::MenuPage::MAP_LIBRARY && menu_.page() != menu::MenuPage::MAP_LIBRARY &&
-        (from_setup || menu_.page() == menu::MenuPage::LOBBY)) {
+        (from_setup || from_lobby)) {
         library_maps_ = game::library_maps();
     }
 
@@ -1125,6 +1131,22 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         ui.refresh();
         if (!focus(ui, LOBBY_MAP_ID)) {
             spdlog::warn("the lobby's Map takes no focus");
+        }
+    }
+
+    // Back from the scheme's rules or weapons over the lobby is back on All
+    // rules or Weapons.
+    if (before == menu::MenuPage::SCHEME_RULES && menu_.page() == menu::MenuPage::LOBBY) {
+        ui.refresh();
+        if (!focus(ui, LOBBY_RULES_ID)) {
+            spdlog::warn("the lobby's All rules takes no focus");
+        }
+    }
+
+    if (before == menu::MenuPage::SCHEME_WEAPONS && menu_.page() == menu::MenuPage::LOBBY) {
+        ui.refresh();
+        if (!focus(ui, LOBBY_WEAPONS_ID)) {
+            spdlog::warn("the lobby's Weapons takes no focus");
         }
     }
 
@@ -1816,6 +1838,23 @@ void MenuScreen::light_library_map(std::size_t place, std::optional<std::uint32_
 
 void MenuScreen::follow_lobby_map(LobbyMap&& map) { lobby_map_ = std::move(map); }
 
+void MenuScreen::follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
+    if (lobby_scheme_ == scheme) {
+        return;
+    }
+
+    lobby_scheme_ = scheme;
+    if (!menu_.holds_lobby()) {
+        return;
+    }
+
+    if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
+        show_scheme_rules(ui, lobby_scheme_, rules_group_, true);
+    } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
+        show_scheme_weapons(ui, lobby_scheme_, weapon_value_, weapon_lit_, true);
+    }
+}
+
 bool MenuScreen::takes_lit_card(std::string_view name) const {
     return name != chosen_library_name() && library_lit_ && library_lit_->name == name;
 }
@@ -1888,7 +1927,7 @@ void MenuScreen::roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::
 
 void MenuScreen::show_rule_group(match_setup::RuleGroup group, rmlui::UI& ui) {
     rules_group_ = group;
-    show_scheme_rules(ui, choices_.scheme, rules_group_);
+    show_scheme_rules(ui, active_scheme(), rules_group_, menu_.holds_lobby());
     show_scheme_tabs(ui, rules_group_);
     // The group's rows are there from the next update.
     ui.refresh();
@@ -1899,7 +1938,7 @@ void MenuScreen::show_rule_group(match_setup::RuleGroup group, rmlui::UI& ui) {
 
 void MenuScreen::show_weapon_value(match_setup::WeaponValue value, rmlui::UI& ui) {
     weapon_value_ = value;
-    show_scheme_weapons(ui, choices_.scheme, weapon_value_, weapon_lit_);
+    show_scheme_weapons(ui, active_scheme(), weapon_value_, weapon_lit_, menu_.holds_lobby());
 }
 
 void MenuScreen::follow_focus(const rmlui::UI& ui) {
@@ -1927,7 +1966,7 @@ void MenuScreen::follow_lit_weapon(rmlui::UI& ui) {
     }
 
     weapon_lit_ = std::move(lit);
-    show_lit_weapon(ui, choices_.scheme, weapon_lit_);
+    show_lit_weapon(ui, active_scheme(), weapon_lit_);
 }
 
 void MenuScreen::follow_typing(rmlui::UI& ui) {
@@ -2190,7 +2229,7 @@ std::expected<void, std::string> MenuScreen::show(rmlui::UI& ui, menu::MenuPage 
     }
 
     if (page == menu::MenuPage::SCHEME_RULES) {
-        show_scheme_rules(ui, choices_.scheme, rules_group_);
+        show_scheme_rules(ui, active_scheme(), rules_group_, menu_.holds_lobby());
     }
 
     if (page == menu::MenuPage::MAP_EDITOR && map_edit_) {
@@ -2203,7 +2242,7 @@ std::expected<void, std::string> MenuScreen::show(rmlui::UI& ui, menu::MenuPage 
     }
 
     if (page == menu::MenuPage::SCHEME_WEAPONS) {
-        show_scheme_weapons(ui, choices_.scheme, weapon_value_, weapon_lit_);
+        show_scheme_weapons(ui, active_scheme(), weapon_value_, weapon_lit_, menu_.holds_lobby());
     }
 
     // The page opens on the scheme.

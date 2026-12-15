@@ -11,7 +11,9 @@
 #include <wh/assets/maps/map.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/game/rounds/online_round.hh>
+#include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/live_request.hh>
+#include <wh/match_setup/quick_options.hh>
 #include <wh/network/endpoint.hh>
 #include <wh/protocol/lobby/host.hh>
 #include <wh/protocol/lobby/messages.hh>
@@ -28,6 +30,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,6 +81,37 @@ std::optional<std::uint32_t> picked_seed(const protocol::lobby::HostedMap& map,
 std::string offered_name(std::string_view player) {
     const std::string_view name = trimmed(player);
     return std::format("{}'s game", name.empty() ? NAMELESS_PLAYER : name);
+}
+
+// The lobby option opcode for each of the six quick options.
+protocol::lobby::Opcode option_opcode(match_setup::QuickOption option) {
+    switch (option) {
+    case match_setup::QuickOption::TURN_TIME:
+        return protocol::lobby::Opcode::TURN_TIME;
+    case match_setup::QuickOption::ROUND_TIME:
+        return protocol::lobby::Opcode::ROUND_TIME;
+    case match_setup::QuickOption::WINS:
+        return protocol::lobby::Opcode::NUMBER_OF_WINS;
+    case match_setup::QuickOption::WORM_SELECT:
+        return protocol::lobby::Opcode::WORM_SELECT;
+    case match_setup::QuickOption::WORM_ENERGY:
+        return protocol::lobby::Opcode::WORM_ENERGY;
+    default:  // match_setup::QuickOption::PLACING_WORMS
+        return protocol::lobby::Opcode::WORM_PLACEMENT;
+    }
+}
+
+// `scheme` packed for the lobby protocol. `oldest_version` stays at its
+// default (-7) until wh-assets computes the oldest logic version a scheme
+// needs, matching how HostGame::open() has sent the initial scheme.
+protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
+    protocol::lobby::HostedScheme hosted{
+        .builtin = scheme.builtin(),
+        .modified = scheme.builtin() >= 0 && scheme.quick_options_stepped(),
+        .body = {},
+    };
+    std::ranges::copy(scheme.bytes(), hosted.body.begin());
+    return hosted;
 }
 
 }  // namespace
@@ -135,6 +169,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     }
     schemes_->use(builtins);
     options.lobby = lobby_start(*schemes_, sdl::random_bits());
+    scheme_ = game::MatchScheme(options.lobby.scheme.builtin, options.lobby.scheme.modified, options.lobby.scheme.body);
     map_seed_ = picked_seed(options.lobby.map, game_folder, random);
     // A new game has no map file made yet: WORMHEAD keeps no
     // data\current.thm from one game to the next.
@@ -272,6 +307,53 @@ void HostGame::press_ready(rmlui::UI& ui) {
     if (lobby_ && lobby_->press_ready()) {
         show(ui);
     }
+}
+
+std::vector<std::string> HostGame::step_scheme(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
+                                               std::span<const game::UserScheme> files, rmlui::UI& ui) {
+    protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
+    if (host == nullptr) {
+        return {};
+    }
+
+    game::MatchScheme next = scheme_;
+    std::vector<std::string> passed = next.step(builtins, way, files);
+    if (!host->set_scheme(hosted_scheme(next))) {
+        return {};
+    }
+
+    scheme_ = std::move(next);
+    spdlog::info("the game {} plays by the scheme {}", name_, scheme_.name());
+    show(ui);
+    return passed;
+}
+
+void HostGame::step_quick_option(match_setup::QuickOption option, match_setup::StepWay way, rmlui::UI& ui) {
+    protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
+    if (host == nullptr) {
+        return;
+    }
+
+    game::MatchScheme next = scheme_;
+    next.step_quick_option(option, way, match_setup::StepEnds::WRAP);
+    // `oldest_version` is left unchanged until wh-assets computes the oldest
+    // logic version a scheme needs (see hosted_scheme()).
+    if (!host->set_option(option_opcode(option), next.quick_option(option))) {
+        return;
+    }
+
+    scheme_ = std::move(next);
+    show(ui);
+}
+
+void HostGame::set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
+    protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
+    if (host == nullptr || !host->set_scheme(hosted_scheme(scheme))) {
+        return;
+    }
+
+    scheme_ = scheme;
+    show(ui);
 }
 
 void HostGame::choose_library_map(const game::LibraryMap& map, rmlui::UI& ui) {
@@ -519,6 +601,7 @@ void HostGame::show(rmlui::UI& ui) {
                              .next_round_shows = lobby_->next_round_shows()};
     }
 
+    const std::string scheme_name = scheme_.name();
     const LobbyShown shown{.name = name_,
                            .room = room_of(place_),
                            .host = game.nick(),
@@ -537,7 +620,8 @@ void HostGame::show(rmlui::UI& ui) {
                                                 .open_team = open ? std::optional(open->place) : std::nullopt,
                                                 .typed = line_,
                                                 .start = lobby_->start_state(),
-                                                .stage = stage},
+                                                .stage = stage,
+                                                .scheme_name = scheme_name},
                            .rounds = rounds};
     show_lobby(ui, shown, shown_);
     // On an end screen with too few sides left for the next round, the

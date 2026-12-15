@@ -24,12 +24,13 @@ inline constexpr std::string_view SCHEME_RULES_MODEL = "rules";
 
 // What the page shows of `scheme` with the `group` lit: `group` ("game",
 // "time", "crates", "objects", "sudden-death" or "general"),
-// `scheme_name`, and each rule's text by its name (`worm_energy`,
+// `scheme_name`, `back_hint`, and each rule's text by its name (`worm_energy`,
 // `no_crate_chance`...), with `<name>_shown`, whether its control shows.
 // `cards` tells about each rule, for the card and the footer: its `key`
 // (as `about` names it), its `group`'s name, its `title`, `help`, what it
 // does, and its `value`, its text.
-[[nodiscard]] rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, match_setup::RuleGroup group);
+[[nodiscard]] rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, match_setup::RuleGroup group,
+                                                    bool over_lobby = false);
 
 // The scheme's tab that shows: one of its rules' groups, or WEAPONS_TAB.
 using SchemeTab = std::optional<match_setup::RuleGroup>;
@@ -46,8 +47,10 @@ inline constexpr SchemeTab WEAPONS_TAB = std::nullopt;
 // before the page shows.
 [[nodiscard]] std::expected<void, std::string> add_scheme_rules_model(rmlui::UI& ui);
 
-// The page shows `scheme`'s rules of `group`.
-void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, match_setup::RuleGroup group);
+// The page shows `scheme`'s rules of `group`, opened over the lobby when
+// `over_lobby` is true.
+void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, match_setup::RuleGroup group,
+                       bool over_lobby = false);
 // The title line shows the scheme's tabs, `shown` lit.
 void show_scheme_tabs(rmlui::UI& ui, SchemeTab shown);
 

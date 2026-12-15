@@ -48,6 +48,7 @@
 #include <wh/game/teams/team_store.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/gpu/lens.hh>
+#include <wh/match_setup/quick_options.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/files/folder_dialog.hh>
 #include <wh/sdl/gpu/gpu.hh>
@@ -335,6 +336,10 @@ private:
     // The Match setup's scheme stepped (ScreenRequest::STEP_SCHEME), through
     // the scheme files read now; a toast says which one couldn't be.
     void step_scheme();
+    // The lobby's scheme stepped through the scheme files read now; a toast
+    // says which one couldn't be.
+    void step_lobby_scheme(match_setup::StepWay way);
+    void tell_passed_schemes(std::span<const game::UserScheme> files, std::span<const std::string> passed);
     // The game's built-in schemes, read from game_folder_'s WA.exe once a
     // folder, or why they don't read.
     [[nodiscard]] const std::expected<assets::BuiltinSchemes, assets::BuiltinSchemesFailure>& game_builtins();

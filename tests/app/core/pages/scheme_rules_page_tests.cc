@@ -59,11 +59,13 @@ std::string field_text(const PageField& field) { return std::get<std::string>(fi
 }  // namespace
 
 TEST_CASE("the scheme's rules show a built-in as WA's game options window shows it", "[app]") {
-    const PageValues values =
-        scheme_rules_values(MatchScheme(wh::assets::test::made_builtin_schemes()), RuleGroup::GAME);
-    CHECK(values.size() == 3 + (2 * wh::match_setup::SCHEME_RULES.size()));
+    const MatchScheme scheme(wh::assets::test::made_builtin_schemes());
+    const PageValues values = scheme_rules_values(scheme, RuleGroup::GAME);
+    CHECK(values.size() == 4 + (2 * wh::match_setup::SCHEME_RULES.size()));
     CHECK(values.at("group") == text("game"));
     CHECK(values.at("scheme_name") == text("Intermediate"));
+    CHECK(values.at("back_hint") == text("Back to Match setup"));
+    CHECK(scheme_rules_values(scheme, RuleGroup::GAME, true).at("back_hint") == text("Back to the lobby"));
     CHECK(values.at("worm_energy") == text("100"));
     CHECK(values.at("wins") == text("2"));
     CHECK(values.at("worm_select") == text("On"));

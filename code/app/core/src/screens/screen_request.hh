@@ -50,6 +50,9 @@ enum class ScreenRequest : std::uint8_t {
     // The Map editor's map over the lobby, for the game hosted
     // (MenuScreen::used_map, then HostGame::choose_own_map).
     USE_LOBBY_MAP,
+    // The lobby's scheme edited on the scheme's rules or weapons page
+    // (MenuScreen::lobby_scheme, then HostGame::set_scheme).
+    CHANGE_LOBBY_SCHEME,
     // The rows of the folder the Map editor's saved maps window shows
     // (MenuScreen::map_files, then show_saved_maps).
     LIST_SAVED_MAPS,
