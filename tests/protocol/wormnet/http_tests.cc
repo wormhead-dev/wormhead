@@ -48,6 +48,16 @@ TEST_CASE("the request is WA.exe's bytes", "[wormnet-http]") {
           "Pragma: No-Cache\r\n"
           "Cookie: snooper=true; User=abc\r\n"
           "\r\n");
+
+    const http::SessionHeaders session{.user_level = "0", .user_server_ident = "2"};
+    CHECK(http::request_text("h", 80, "x", http::Edition::STEAM, cookies, session) ==
+          "GET Http://h:80/wormageddonweb/x HTTP/1.0\r\n"
+          "User-Agent: T17Client/3.8.1 (Steam)\r\n"
+          "Pragma: No-Cache\r\n"
+          "Cookie: snooper=true; User=abc\r\n"
+          "UserLevel: 0\r\n"
+          "UserServerIdent: 2\r\n"
+          "\r\n");
 }
 
 TEST_CASE("the edition suffixes", "[wormnet-http]") {
@@ -56,10 +66,14 @@ TEST_CASE("the edition suffixes", "[wormnet-http]") {
     CHECK(http::edition_suffix(http::Edition::NONE).empty());
 }
 
-TEST_CASE("a game list path drops one '#'", "[wormnet-http]") {
+TEST_CASE("a game list path and channel scheme path drop one '#'", "[wormnet-http]") {
     CHECK(http::game_list_path("#Help") == "GameList.asp?Channel=Help");
     CHECK(http::game_list_path("Help") == "GameList.asp?Channel=Help");
     CHECK(http::game_list_path("##x") == "GameList.asp?Channel=#x");
+
+    CHECK(http::request_channel_scheme_path("#AnythingGoes") == "RequestChannelScheme.asp?Channel=AnythingGoes");
+    CHECK(http::request_channel_scheme_path("AnythingGoes") == "RequestChannelScheme.asp?Channel=AnythingGoes");
+    CHECK(http::request_channel_scheme_path("##x") == "RequestChannelScheme.asp?Channel=#x");
 }
 
 TEST_CASE("an answer's status, cookies, error and body", "[wormnet-http]") {
@@ -201,7 +215,7 @@ TEST_CASE("Create's numbers and the address it refuses", "[wormnet-http]") {
     CHECK(http::flag_index(0) == -1);
     CHECK(http::flag_index(1) == 0);
     CHECK(http::flag_index(49) == 48);
-    CHECK(http::flag_index(50) == 49);
+    CHECK(http::flag_index(http::UNKNOWN_FLAG) == 49);
     CHECK(http::flag_index(51) == -1);
     CHECK(http::flag_index(-1) == 49);
 
@@ -226,9 +240,11 @@ TEST_CASE("an answer's server information and ids", "[wormnet-http]") {
         "HTTP/1.1 200 OK\r\n"
         "SetGameId: : 1234\r\n"
         "setuserid: : 2\r\n"
+        "PlayerLevel: : 0\r\n"
         "\r\n");
     CHECK(created.game_id == "1234");
     CHECK(created.user_id == "2");
+    CHECK(created.player_level == "0");
     CHECK_FALSE(created.information);
     CHECK_FALSE(created.error);
 

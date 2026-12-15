@@ -22,6 +22,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -323,15 +324,24 @@ TEST_CASE("a game on WormNET gets its port at the proxy, is listed at it, and op
     CHECK(game.take_player().has_value());
     CHECK(game.error() == HostedError::NONE);
     CHECK(game.game_id() == GAME_ID);
+    CHECK(game.proxy_port() == hosting.proxy.game_port());
+    CHECK(game.wormnet_joined_channel());
     CHECK_FALSE(game.proxy_lost());
     CHECK_FALSE(game.telling_wormnet());
     CHECK(hosting.wormnet.logins == 1);
+    CHECK(hosting.wormnet.channel_schemes_asked == 1);
+    CHECK(hosting.wormnet.chat_connections == 1);
+    // Flush the closing IRC QUIT line.
+    REQUIRE(hosting.run(game, [&] {
+        return std::ranges::contains(hosting.wormnet.chat_lines, "QUIT :Hosting a game: Caf\xE9 & roll");
+    }));
+    CHECK(std::ranges::contains(hosting.wormnet.chat_lines, "JOIN #AnythingGoes"));
     // The address is the proxy's, with the game's port there, and none of
     // this machine's is.
     CHECK(game.listed_address().empty());
     CHECK(hosting.wormnet.game_asked ==
           std::vector<std::string>{std::format("Cmd=Create&Name=Caf\xE9%20%11%20roll&HostIP=127.0.0.1:{}&Nick=Ola&Pwd=1"
-                                               "&Chan=AnythingGoes&Loc=-1&Type=1686568960",
+                                               "&Chan=AnythingGoes&Loc=49&Type=1686568960",
                                                hosting.proxy.game_port())});
     // The local network is told once the game is open, not before.
     CHECK(hosting.next_announced().joinable);
@@ -352,8 +362,10 @@ TEST_CASE("a game on WormNET hosted directly asks no proxy, is listed at its add
     CHECK_FALSE(game.proxy_lost());
     CHECK(hosting.wormnet.game_asked ==
           std::vector<std::string>{std::format("Cmd=Create&Name=Garden&HostIP=192.0.2.7:{}&Nick=Ola"
-                                               "&Chan=AnythingGoes&Loc=-1&Type=1686568960",
+                                               "&Chan=AnythingGoes&Loc=49&Type=1686568960",
                                                hosting.game_port)});
+    CHECK_FALSE(game.proxy_port().has_value());
+    CHECK(game.wormnet_joined_channel());
 
     // A player comes straight to the game's port.
     TcpStream player(std::string(THIS_MACHINE), hosting.game_port);
@@ -832,4 +844,37 @@ TEST_CASE("a game left before it opened is listed nowhere", "[wormnet]") {
     }
 
     CHECK_FALSE(hosting.announced.receive().has_value());
+}
+
+TEST_CASE("a taken IRC nick is retried and reflected in the hosted game", "[wormnet]") {
+    Hosting hosting;
+    bool refused_once = false;
+    hosting.wormnet.chat = [&](std::string_view line) -> std::string {
+        if (line == "NICK Ola" && !refused_once) {
+            refused_once = true;
+            return ":s 433 * Ola :Nickname is already in use\r\n";
+        }
+        if (line == "NICK Ola1") {
+            return ":s 001 Ola1 :Welcome\r\n";
+        }
+        if (line.starts_with("JOIN ")) {
+            return std::format(":Ola1!Username@127.0.0.1 JOIN :{}\r\n", line.substr(5));
+        }
+        return {};
+    };
+    HostedGame game(hosting.wormnet_game(), hosting.now);
+    REQUIRE(hosting.open(game));
+    CHECK(game.nick() == "Ola1");
+    CHECK(game.wormnet_joined_channel());
+    CHECK(hosting.wormnet.game_asked.front().contains("&Nick=Ola1&"));
+}
+
+TEST_CASE("a WormNET game still lists when IRC hangs up, and reports it did not join the channel", "[wormnet]") {
+    Hosting hosting;
+    hosting.wormnet.chat_hangs_up = true;
+    HostedGame game(hosting.wormnet_game(), hosting.now);
+    REQUIRE(hosting.open(game));
+    CHECK_FALSE(game.wormnet_joined_channel());
+    CHECK(game.game_id() == GAME_ID);
+    CHECK(hosting.wormnet.game_asked.size() == 1);
 }

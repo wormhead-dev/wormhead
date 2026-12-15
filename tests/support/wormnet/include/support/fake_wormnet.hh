@@ -76,6 +76,7 @@ public:
     bool chat_hangs_up = false;
 
     int logins = 0;
+    int channel_schemes_asked = 0;
     int game_lists_asked = 0;
     int chat_connections = 0;
     // What Game.asp was asked, each from its "Cmd=" on.
@@ -111,6 +112,9 @@ public:
                 visitor.heard.erase(0, end + 1);
                 line.erase(line.find_last_not_of(" \r") + 1);
                 chat_lines.push_back(line);
+                if (line.starts_with("NICK ")) {
+                    chat_nick_ = line.substr(5);
+                }
                 if (silent) {
                     continue;
                 }
@@ -152,11 +156,16 @@ private:
 
     std::string page_for(std::string_view request) {
         static constexpr std::string_view GAME_LIST = "GameList.asp?Channel=";
+        static constexpr std::string_view SCHEME = "RequestChannelScheme.asp?Channel=";
         static constexpr std::string_view GAME = "Game.asp?";
         static constexpr std::string_view EMPTY_PAGE = "HTTP/1.1 200 OK\r\n\r\n";
         if (request.contains("Login.asp")) {
             ++logins;
             return login;
+        }
+        if (request.contains(SCHEME)) {
+            ++channel_schemes_asked;
+            return std::string(EMPTY_PAGE);
         }
         if (const std::size_t game = request.find(GAME); game != std::string_view::npos) {
             const std::string_view command = request.substr(game + GAME.size());
@@ -175,14 +184,18 @@ private:
 
     [[nodiscard]] std::string chat_answer(std::string_view line) const {
         if (line.starts_with("USER")) {
-            return ":s 001 Worm :Welcome\r\n";
+            return std::format(":s 001 {} :Welcome\r\n", chat_nick_);
         }
         if (line == "list") {
-            return channels + ":s 323 Worm :End of /LIST\r\n";
+            return channels + std::format(":s 323 {} :End of /LIST\r\n", chat_nick_);
+        }
+        if (line.starts_with("JOIN ")) {
+            return std::format(":{}!Username@127.0.0.1 JOIN :{}\r\n", chat_nick_, line.substr(5));
         }
         return {};
     }
 
+    std::string chat_nick_{"Worm"};
     std::vector<Visitor> asking_;
     std::vector<Visitor> chatting_;
 };

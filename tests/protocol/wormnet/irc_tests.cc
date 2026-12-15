@@ -127,7 +127,22 @@ TEST_CASE("the other lines sent", "[wormnet-irc]") {
     CHECK(irc::pong_line(parsed("PING :wormnet1.team17.com")) == "PONG wormnet1.team17.com \r\n");
     CHECK(irc::pong_line(parsed("PING")) == "PONG  \r\n");
     CHECK(irc::list_line() == "list\r\n");
+    CHECK(irc::join_line("#AnythingGoes") == "JOIN #AnythingGoes\r\n");
+    CHECK(irc::join_line("AnythingGoes") == "JOIN #AnythingGoes\r\n");
     CHECK(irc::quit_line() == "QUIT\r\n");
+    CHECK(irc::hosting_quit_line("Rope race") == "QUIT :Hosting a game: Rope race\r\n");
+    CHECK(irc::hosting_quit_line(std::string_view("A\r\nB\0C\x1F!", 8)) == "QUIT :Hosting a game: ABC!\r\n");
+}
+
+TEST_CASE("join-refusal numerics", "[wormnet-irc]") {
+    for (const irc::Numeric refused :
+         {irc::Numeric::NO_SUCH_CHANNEL, irc::Numeric::TOO_MANY_CHANNELS, irc::Numeric::CHANNEL_FULL,
+          irc::Numeric::INVITE_ONLY_CHANNEL, irc::Numeric::BANNED_FROM_CHANNEL, irc::Numeric::BAD_CHANNEL_KEY}) {
+        CHECK(irc::join_refused(refused));
+    }
+
+    CHECK_FALSE(irc::join_refused(irc::Numeric::WELCOME));
+    CHECK_FALSE(irc::join_refused(irc::Numeric::BANNED));
 }
 
 TEST_CASE("a nick from a player's name", "[wormnet-irc]") {

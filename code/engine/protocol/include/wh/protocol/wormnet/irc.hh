@@ -44,18 +44,27 @@ private:
     bool overlong_ = false;
 };
 
-// The numeric replies the list reads. A server sends any three digits; the
-// others are kept as they are.
+// The numeric replies the list and hosted game read. A server sends any three
+// digits; the others are kept as they are.
 enum class Numeric : int {
     WELCOME = 1,
     LIST_START = 321,
     LIST = 322,
     LIST_END = 323,
+    NO_SUCH_CHANNEL = 403,
+    TOO_MANY_CHANNELS = 405,
     ERRONEOUS_NICK = 432,
     NICK_IN_USE = 433,
     NICK_COLLISION = 436,
     BANNED = 465,
+    CHANNEL_FULL = 471,
+    INVITE_ONLY_CHANNEL = 473,
+    BANNED_FROM_CHANNEL = 474,
+    BAD_CHANNEL_KEY = 475,
 };
+
+// Whether the numeric refuses a JOIN.
+[[nodiscard]] bool join_refused(Numeric numeric);
 
 struct Message {
     // The prefix's nick (or server name): the text after ':' up to '!', '@'
@@ -109,8 +118,12 @@ std::string nick_line(std::string_view nick);
 std::string pong_line(const Message& ping);
 // "list\r\n", as WA.exe's lobby asks for the channels.
 std::string list_line();
+// "JOIN #<channel>\r\n" (one leading '#' is kept if already present).
+std::string join_line(std::string_view channel);
 // "QUIT\r\n", as WA.exe leaves.
 std::string quit_line();
+// "QUIT :Hosting a game: <game_name>\r\n", stripping control bytes below 0x20.
+std::string hosting_quit_line(std::string_view game_name);
 
 // One channel of a LIST reply: "322 <me> <channel> <users> :<topic>".
 struct ListedChannel {

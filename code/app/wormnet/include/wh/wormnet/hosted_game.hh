@@ -146,6 +146,12 @@ public:
     // played: the players in the game stay, and no more come through it.
     [[nodiscard]] bool proxy_lost() const;
 
+    // The port assigned by the WormNAT2 proxy, once it gave one.
+    [[nodiscard]] std::optional<std::uint16_t> proxy_port() const;
+
+    // Whether the host joined the WormNET IRC channel before listing the game.
+    [[nodiscard]] bool wormnet_joined_channel() const;
+
     // Whether WormNET is still being told that the game started or ended;
     // update() carries the word on until it is not.
     [[nodiscard]] bool telling_wormnet() const;

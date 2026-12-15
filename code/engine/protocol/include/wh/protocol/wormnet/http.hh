@@ -33,6 +33,10 @@ inline constexpr std::uint16_t DEFAULT_PORT = 80;
 // 17011).
 inline constexpr std::int32_t DEFAULT_GAME_PORT = 17011;
 
+// The "?" flag value passed to flag_index() when the player has chosen no
+// country flag (maps to Loc=49 on the list).
+inline constexpr std::int32_t UNKNOWN_FLAG = 50;
+
 // The ids the server gives (SetGameId, SetUserId) are kept in 40-byte buffers:
 // an id of 40 bytes or more is kept as none.
 inline constexpr std::size_t ID_CAPACITY = 40;
@@ -61,19 +65,33 @@ struct Cookie {
     friend bool operator==(const Cookie&, const Cookie&) = default;
 };
 
+// Session headers a WormNET server sets in response headers (PlayerLevel and
+// SetUserId) and expects echoed back on subsequent requests.
+struct SessionHeaders {
+    std::string user_level;
+    std::string user_server_ident;
+
+    friend bool operator==(const SessionHeaders&, const SessionHeaders&) = default;
+};
+
 // The request bytes for `path` (relative to script_root, query included):
 //   GET Http://<host>:<port>/wormageddonweb/<path> HTTP/1.0\r\n
 //   User-Agent: T17Client/3.8.1<edition suffix>\r\n
 //   Pragma: No-Cache\r\n
 //   [Cookie: a=b; c=d\r\n]
+//   [UserLevel: <level>\r\n]
+//   [UserServerIdent: <user id>\r\n]
 //   \r\n
 std::string request_text(std::string_view host, std::uint16_t port, std::string_view path, Edition edition,
-                         std::span<const Cookie> cookies);
+                         std::span<const Cookie> cookies, const SessionHeaders& headers = {});
 
 // Login.asp with the empty name, password and address the server-list pages
 // link to (WA/graphics/ServerLobby/ServerList.htm). The answer names the IRC
 // server in a <CONNECT> tag (page.hh).
 std::string login_path();
+
+// RequestChannelScheme.asp for a channel; one leading '#' is left out.
+std::string request_channel_scheme_path(std::string_view channel);
 
 // GameList.asp for a channel; one leading '#' is left out (as WA.exe asks for
 // it). The name is appended raw, as WA.exe does; channel names hold no byte a
@@ -161,10 +179,10 @@ struct Response {
     // A ServerInformation header's text, which WA.exe keeps with Error's: a
     // hosted game's Create that gets either is refused.
     std::optional<std::string> information;
-    // SetGameId's and SetUserId's values: the hosted game's id, and the
-    // player's (the last of each).
+    // SetGameId's, SetUserId's and PlayerLevel's values (the last of each).
     std::optional<std::string> game_id;
     std::optional<std::string> user_id;
+    std::optional<std::string> player_level;
     // Everything after the blank line that ends the headers.
     std::string body;
 

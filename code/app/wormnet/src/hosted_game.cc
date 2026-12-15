@@ -130,6 +130,10 @@ std::string_view HostedGame::listed_address() const {
 
 bool HostedGame::proxy_lost() const { return proxy_ && proxy_->step() == ProxyStep::LOST; }
 
+std::optional<std::uint16_t> HostedGame::proxy_port() const { return proxy_ ? proxy_->game_port() : std::nullopt; }
+
+bool HostedGame::wormnet_joined_channel() const { return listing_ && listing_->listing().joined(); }
+
 bool HostedGame::telling_wormnet() const { return listing_ && listing_->busy(); }
 
 std::string_view HostedGame::game_id() const {
@@ -176,6 +180,7 @@ void HostedGame::follow_proxy(const HostedOnWormnet& wormnet, const WormnatProxy
 void HostedGame::follow_listing() {
     const protocol::wormnet::Listing& listing = listing_->listing();
     if (listing.step() == protocol::wormnet::ListingStep::LISTED) {
+        nick_ = listing.nick();
         open();
     } else if (listing.step() == protocol::wormnet::ListingStep::ENDED) {
         server_message_ = utf8_from_wire(listing.server_message());
@@ -187,13 +192,15 @@ void HostedGame::list(const HostedOnWormnet& wormnet, const std::string& address
     protocol::wormnet::ListingOptions options;
     options.host = wormnet.host;
     options.port = wormnet.port;
+    const std::int32_t flag = protocol::wormnet::http::flag_index(protocol::wormnet::http::UNKNOWN_FLAG);
+    options.identity.flag = flag;
     options.game = {.name = name_,
                     .address = address,
                     .port = port,
                     .nick = nick_,
                     .password = password_,
                     .channel = wormnet.channel,
-                    .loc = protocol::wormnet::http::flag_index(0),
+                    .loc = flag,
                     .country = 0};
     status_ = HostedStatus::LISTING;
     listing_ = std::make_unique<ServerListing>(std::move(options), now);
