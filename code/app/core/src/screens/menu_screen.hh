@@ -231,7 +231,7 @@ public:
     void follow_lobby_teams(std::vector<wormnet::LobbyTeamRow>&& teams, rmlui::UI& ui);
     // The scheme of the game the player hosts, kept in sync for the scheme's
     // rules and weapons pages opened over the lobby.
-    void follow_lobby_scheme(const game::MatchScheme& scheme);
+    void follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
     [[nodiscard]] const game::MatchScheme& lobby_scheme() const { return lobby_scheme_; }
     // The saved team chosen on Add a team over the lobby went in, and took
     // place `place` on its Teams panel: the lobby shows again, the team lit.

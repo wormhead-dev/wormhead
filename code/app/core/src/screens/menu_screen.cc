@@ -1025,7 +1025,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     // Over the lobby, the Map editor opens on the last map file the host
     // made, even under a map of the library, or as from Match setup with
     // none.
-    if (menu_.page() == menu::MenuPage::LOBBY && next.page() == menu::MenuPage::MAP_EDITOR) {
+    if (from_lobby && next.page() == menu::MenuPage::MAP_EDITOR) {
         map_edit_.emplace(lobby_map_.own ? game::MatchMapSource(*lobby_map_.own) : game::seeded_map(0));
     }
 
@@ -1040,7 +1040,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     }
 
     if (next.page() == menu::MenuPage::MAP_LIBRARY && menu_.page() != menu::MenuPage::MAP_LIBRARY &&
-        (from_setup || menu_.page() == menu::MenuPage::LOBBY)) {
+        (from_setup || from_lobby)) {
         library_maps_ = game::library_maps();
     }
 
@@ -1838,7 +1838,22 @@ void MenuScreen::light_library_map(std::size_t place, std::optional<std::uint32_
 
 void MenuScreen::follow_lobby_map(LobbyMap&& map) { lobby_map_ = std::move(map); }
 
-void MenuScreen::follow_lobby_scheme(const game::MatchScheme& scheme) { lobby_scheme_ = scheme; }
+void MenuScreen::follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
+    if (lobby_scheme_ == scheme) {
+        return;
+    }
+
+    lobby_scheme_ = scheme;
+    if (!menu_.holds_lobby()) {
+        return;
+    }
+
+    if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
+        show_scheme_rules(ui, lobby_scheme_, rules_group_, true);
+    } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
+        show_scheme_weapons(ui, lobby_scheme_, weapon_value_, weapon_lit_, true);
+    }
+}
 
 bool MenuScreen::takes_lit_card(std::string_view name) const {
     return name != chosen_library_name() && library_lit_ && library_lit_->name == name;

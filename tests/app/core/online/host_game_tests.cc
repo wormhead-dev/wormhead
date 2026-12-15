@@ -1747,6 +1747,18 @@ TEST_CASE("the host changes the lobby's scheme, quick options and edited scheme,
                std::ranges::equal(ewa.client().scheme(), custom_file.bytes());
     }));
 
+    // Stepping a quick option on a user scheme file drops the file's name to
+    // "[ User defined ]" on the host and sends the updated option byte.
+    const std::uint8_t file_turn_before = game.scheme().quick_option(QuickOption::TURN_TIME);
+    game.step_quick_option(QuickOption::TURN_TIME, StepWay::UP, hosting.ui);
+    const std::uint8_t file_turn_after = game.scheme().quick_option(QuickOption::TURN_TIME);
+    CHECK(file_turn_after != file_turn_before);
+    CHECK(game.scheme().name() == "[ User defined ]");
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme().at(static_cast<std::size_t>(wh::assets::SchemeOption::TURN_TIME)) ==
+               file_turn_after;
+    }));
+
     // 4. Editing via set_scheme (Weapons / All rules) sends the full scheme.
     MatchScheme edited = game.scheme();
     edited.step_rule(SchemeRule::HEALTH_CRATE_ENERGY, StepWay::UP, StepEnds::WRAP);

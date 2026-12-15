@@ -4363,15 +4363,21 @@ body {
 
 /* Match: the scheme over its quick options, then Weapons and All rules
    while the host's lobby takes changes, then the map, as values in the
-   game's numbers' face: a name keeps its room, and a value, as wide as its
-   text and centred, ends in an ellipsis if too long for the rest. An empty
-   value keeps its line, so the rows don't move as the values come. */
+   game's numbers' face: every row's name takes one width so the values and
+   arrows line up in a column; an active stepper puts its arrows at its two
+   ends and its value centred between them, ending in an ellipsis if too long
+   for the rest. An empty value keeps its line, so the rows don't move as the
+   values come. */
 .on-lobby .stepper {
     flex: 1 1 0;
     justify-content: center;
     width: auto;
     min-width: 0;
     padding: 2dp 0;
+}
+
+.on-lobby .stepper.stepping {
+    justify-content: space-between;
 }
 
 .on-lobby .step-arrow {
@@ -4391,8 +4397,8 @@ body {
 
 .lobby-scheme-pages {
     flex-direction: row;
-    gap: 4dp;
-    padding: 2dp 4dp;
+    gap: 6dp;
+    padding: 2dp 6dp;
 }
 
 .lobby-scheme-pages .team-row {
@@ -4400,7 +4406,11 @@ body {
     min-width: 0;
     gap: 4dp;
     margin: 0;
-    padding: 4dp 8dp;
+    padding: 4dp 10dp;
+}
+
+.lobby-scheme-pages .team-text {
+    min-width: 0;
 }
 
 .lobby-scheme-pages .team-name {
@@ -4422,9 +4432,17 @@ body {
 }
 
 .lobby-match-drop .setting-text {
-    flex: 0 0 auto;
+    flex: 0 0 112dp;
     min-width: 0;
     white-space: nowrap;
+}
+
+.on-lobby .step-hint {
+    display: none;
+}
+
+.on-lobby.on-stepper .step-hint {
+    display: flex;
 }
 
 /* A panel's name keeps its room, and the note beside it gives way. */
@@ -4506,18 +4524,34 @@ body {
         font-size: 13dp;
     }
 
+    .lobby-match-drop .setting-text {
+        flex: 0 0 88dp;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
     .on-lobby .step-arrow {
         width: 13dp;
         font-size: 15dp;
         line-height: 16dp;
     }
 
+    .lobby-scheme-pages {
+        gap: 4dp;
+        padding: 2dp 4dp;
+    }
+
     .lobby-scheme-pages .team-row {
-        padding: 3dp 5dp;
+        gap: 2dp;
+        padding: 3dp 4dp;
     }
 
     .lobby-scheme-pages .team-name {
-        font-size: 12dp;
+        font-size: 11dp;
+    }
+
+    .lobby-scheme-pages .team-arrow {
+        font-size: 14dp;
     }
 
     /* An open team's names give its values their room. */
@@ -4582,6 +4616,10 @@ body {
 
     .on-lobby .page-foot .hint {
         white-space: nowrap;
+    }
+
+    .lobby-match-drop .setting-text {
+        flex: 0 0 64dp;
     }
 }
 

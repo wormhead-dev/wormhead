@@ -183,7 +183,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="well team-controls lobby-team-controls" data-if="team_open">
 <div class="setting" focus-lights="">
 <div class="setting-text">Colour</div>
-<div id="lobby-team-colour" class="face stepper" data-style-nav-up="open_row" focus-shows="lobby.about=team-colour" blur-shows="lobby.about=" action="lobby:team:colour:up" step-left="lobby:team:colour:down" step-right="lobby:team:colour:up">
+<div id="lobby-team-colour" class="face stepper stepping" data-style-nav-up="open_row" focus-shows="lobby.about=team-colour" blur-shows="lobby.about=" action="lobby:team:colour:up" step-left="lobby:team:colour:down" step-right="lobby:team:colour:up">
 <div class="step-arrow" action="lobby:team:colour:down">‹</div>
 <div class="step-value">{{ open_colour }}</div>
 <div class="step-arrow" action="lobby:team:colour:up">›</div>
@@ -191,7 +191,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worms</div>
-<div id="lobby-team-worms" class="face stepper" focus-shows="lobby.about=team-worms" blur-shows="lobby.about=" data-attr-action="most_worms ? '' : 'lobby:team:worms:up'" data-attr-step-left="fewest_worms ? '' : 'lobby:team:worms:down'" data-attr-step-right="most_worms ? '' : 'lobby:team:worms:up'">
+<div id="lobby-team-worms" class="face stepper stepping" focus-shows="lobby.about=team-worms" blur-shows="lobby.about=" data-attr-action="most_worms ? '' : 'lobby:team:worms:up'" data-attr-step-left="fewest_worms ? '' : 'lobby:team:worms:down'" data-attr-step-right="most_worms ? '' : 'lobby:team:worms:up'">
 <div class="step-arrow" data-class-end="fewest_worms" data-attr-action="fewest_worms ? '' : 'lobby:team:worms:down'" data-attr-sound="fewest_worms ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ open_worms }}</div>
 <div class="step-arrow" data-class-end="most_worms" data-attr-action="most_worms ? '' : 'lobby:team:worms:up'" data-attr-sound="most_worms ? 'refused' : 'click'">›</div>
@@ -199,7 +199,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Handicap</div>
-<div id="lobby-team-handicap" class="face stepper" focus-shows="lobby.about=team-handicap" blur-shows="lobby.about=" action="lobby:team:handicap:up" step-left="lobby:team:handicap:down" step-right="lobby:team:handicap:up">
+<div id="lobby-team-handicap" class="face stepper stepping" focus-shows="lobby.about=team-handicap" blur-shows="lobby.about=" action="lobby:team:handicap:up" step-left="lobby:team:handicap:down" step-right="lobby:team:handicap:up">
 <div class="step-arrow" action="lobby:team:handicap:down">‹</div>
 <div class="step-value">{{ open_handicap }}</div>
 <div class="step-arrow" action="lobby:team:handicap:up">›</div>
@@ -231,17 +231,17 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="well">
 <div class="setting scheme-row" focus-lights="">
 <div class="setting-text">Scheme</div>
-<div id="match-scheme" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:pick:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:pick:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:pick:up' : ''" focus-shows="lobby.about=scheme" blur-shows="lobby.about=">
-<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:pick:down">‹</div>
+<div id="match-scheme" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" action="" sound="refused" data-attr-step-left="scheme_changes ? 'lobby:scheme:pick:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:pick:up' : ''" focus-shows="lobby.about=scheme" blur-shows="lobby.about=">
+<div class="step-arrow" data-if="scheme_changes" sound="click" action="lobby:scheme:pick:down">‹</div>
 <div id="match-scheme-name" class="step-value">{{ scheme_name }}</div>
-<div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:pick:up">›</div>
+<div class="step-arrow" data-if="scheme_changes" sound="click" action="lobby:scheme:pick:up">›</div>
 </div>
 </div>
 </div>
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Turn time</div>
-<div id="match-turn-time" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:turn-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" focus-shows="lobby.about=turn-time" blur-shows="lobby.about=">
+<div id="match-turn-time" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:turn-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:turn-time:up' : ''" focus-shows="lobby.about=turn-time" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:turn-time:down">‹</div>
 <div class="step-value">{{ turn_time }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:turn-time:up">›</div>
@@ -249,7 +249,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Round time</div>
-<div id="match-round-time" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:round-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:round-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:round-time:up' : ''" focus-shows="lobby.about=round-time" blur-shows="lobby.about=">
+<div id="match-round-time" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:round-time:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:round-time:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:round-time:up' : ''" focus-shows="lobby.about=round-time" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:round-time:down">‹</div>
 <div class="step-value">{{ round_time }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:round-time:up">›</div>
@@ -257,7 +257,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Wins needed</div>
-<div id="match-wins" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:wins:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:wins:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:wins:up' : ''" focus-shows="lobby.about=wins" blur-shows="lobby.about=">
+<div id="match-wins" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:wins:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:wins:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:wins:up' : ''" focus-shows="lobby.about=wins" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:wins:down">‹</div>
 <div class="step-value">{{ wins }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:wins:up">›</div>
@@ -265,7 +265,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm select</div>
-<div id="match-worm-select" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-select:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" focus-shows="lobby.about=worm-select" blur-shows="lobby.about=">
+<div id="match-worm-select" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-select:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-select:up' : ''" focus-shows="lobby.about=worm-select" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-select:down">‹</div>
 <div class="step-value">{{ worm_select }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-select:up">›</div>
@@ -273,7 +273,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm energy</div>
-<div id="match-worm-energy" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-energy:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" focus-shows="lobby.about=worm-energy" blur-shows="lobby.about=">
+<div id="match-worm-energy" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:worm-energy:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:worm-energy:up' : ''" focus-shows="lobby.about=worm-energy" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-energy:down">‹</div>
 <div class="step-value">{{ worm_energy }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:worm-energy:up">›</div>
@@ -281,7 +281,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Placing worms</div>
-<div id="match-placing-worms" class="face stepper" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:placing-worms:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" focus-shows="lobby.about=placing-worms" blur-shows="lobby.about=">
+<div id="match-placing-worms" class="face stepper" data-class-stepping="scheme_changes" data-style-nav-left="match_left" data-attr-action="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" data-attr-sound="scheme_changes ? 'click' : 'refused'" data-attr-step-left="scheme_changes ? 'lobby:scheme:placing-worms:down' : ''" data-attr-step-right="scheme_changes ? 'lobby:scheme:placing-worms:up' : ''" focus-shows="lobby.about=placing-worms" blur-shows="lobby.about=">
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:placing-worms:down">‹</div>
 <div class="step-value">{{ placing_worms }}</div>
 <div class="step-arrow" data-if="scheme_changes" action="lobby:scheme:placing-worms:up">›</div>
@@ -404,7 +404,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="hint" data-if="about == 'add-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose a team</div></div>
 <div class="hint" data-if="hosting &amp;&amp; about == 'team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Show or hide</div></div>
 <div id="lobby-own-team-hint" class="hint" data-if="about == 'own-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take it back</div></div>
-<div class="hint" data-if="about == 'team-colour' || about == 'team-worms' || about == 'team-handicap' || (scheme_changes &amp;&amp; (about == 'scheme' || about == 'turn-time' || about == 'round-time' || about == 'wins' || about == 'worm-select' || about == 'worm-energy' || about == 'placing-worms'))"><div class="glyph">‹ ›</div><div>Change</div></div>
+<div id="lobby-step-hint" class="hint step-hint"><div class="glyph">‹ ›</div><div>Change</div></div>
 <div id="lobby-scheme-pages-hint" class="hint" data-if="about == 'weapons' || about == 'all-rules'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
 <div id="lobby-map-hint" class="hint" data-if="about == 'map' &amp;&amp; map_action != ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change the map</div></div>
 <div id="lobby-map-window-hint" class="hint" data-if="map_window"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>

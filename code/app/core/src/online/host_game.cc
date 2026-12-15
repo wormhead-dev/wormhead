@@ -101,11 +101,13 @@ protocol::lobby::Opcode option_opcode(match_setup::QuickOption option) {
     }
 }
 
-// `scheme` packed for the lobby protocol.
+// `scheme` packed for the lobby protocol. `oldest_version` stays at its
+// default (-7) until wh-assets computes the oldest logic version a scheme
+// needs, matching how HostGame::open() has sent the initial scheme.
 protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
     protocol::lobby::HostedScheme hosted{
         .builtin = scheme.builtin(),
-        .modified = scheme.builtin() >= 0 && scheme.name().ends_with(" *"),
+        .modified = scheme.builtin() >= 0 && scheme.quick_options_stepped(),
         .body = {},
     };
     std::ranges::copy(scheme.bytes(), hosted.body.begin());
@@ -334,6 +336,8 @@ void HostGame::step_quick_option(match_setup::QuickOption option, match_setup::S
 
     game::MatchScheme next = scheme_;
     next.step_quick_option(option, way, match_setup::StepEnds::WRAP);
+    // `oldest_version` is left unchanged until wh-assets computes the oldest
+    // logic version a scheme needs (see hosted_scheme()).
     if (!host->set_option(option_opcode(option), next.quick_option(option))) {
         return;
     }

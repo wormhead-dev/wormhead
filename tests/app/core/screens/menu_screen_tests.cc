@@ -5916,6 +5916,14 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     CHECK(boxes[1].left + boxes[1].width <= boxes[2].left);
     CHECK(boxes[2].left + boxes[2].width <= boxes[3].left);
     CHECK(boxes[4].left + boxes[4].width <= boxes[5].left);
+    // Every Match row's stepper column lines up at the same left and width.
+    for (const std::string_view id : {"match-turn-time", "match-round-time", "match-wins", "match-worm-select",
+                                      "match-worm-energy", "match-placing-worms", "match-map"}) {
+        CAPTURE(id);
+        const wh::rmlui::PageBox row_box = ui.box("menu", id).value();
+        CHECK(row_box.left == boxes[3].left);
+        CHECK(row_box.width == boxes[3].width);
+    }
     // Under the ready switch and START, the players' list keeps its first
     // row whole in sight.
     const wh::rmlui::PageBox list = ui.box("menu", "lobby-player-list").value();
@@ -5943,14 +5951,23 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     CHECK(press(Key::DOWN) == "team-3");
     CHECK(press(Key::RIGHT) == "match-scheme");
     // On an open host lobby, Left and Right on Scheme step the scheme instead
-    // of leaving it; Weapons and All rules sit side by side, and Left from
-    // Weapons leaves the Match panel.
+    // of leaving it, Enter on Scheme is refused so edits aren't wiped by
+    // mistake, and the stepper footer hint follows active steppers; Weapons
+    // and All rules sit side by side, and Left from Weapons leaves the Match
+    // panel.
+    CHECK(shows(ui, "lobby-step-hint"));
     std::ignore = ui.take_actions();
+    std::ignore = ui.take_sounds();
+    CHECK(press(Key::RETURN) == "match-scheme");
+    CHECK(ui.take_actions().empty());
+    CHECK(ui.take_sounds() == std::vector<Sound>{Sound::REFUSED});
     CHECK(press(Key::RIGHT) == "match-scheme");
     CHECK(ui.take_actions() == std::vector<std::string>{"lobby:scheme:pick:up"});
     CHECK(press(Key::LEFT) == "match-scheme");
     CHECK(ui.take_actions() == std::vector<std::string>{"lobby:scheme:pick:down"});
     REQUIRE(MenuScreen::focus(ui, "match-weapons"));
+    ui.update({.width = width, .height = height});
+    CHECK_FALSE(shows(ui, "lobby-step-hint"));
     CHECK(press(Key::RIGHT) == "match-rules");
     CHECK(press(Key::RIGHT) == "match-rules");
     CHECK(press(Key::LEFT) == "match-weapons");
@@ -5959,10 +5976,14 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     CHECK(press(Key::UP) == "tab-game");
     REQUIRE(MenuScreen::focus(ui, "match-scheme"));
     CHECK(press(Key::UP) == "tab-game");
+    REQUIRE(MenuScreen::focus(ui, "match-scheme"));
+    ui.update({.width = width, .height = height});
+    CHECK(shows(ui, "lobby-step-hint"));
 
-    // On a joined player's lobby (read-only Match panel), Left from Scheme
-    // goes straight back to Teams, then Players, and with no teams straight
-    // to Players.
+    // On a joined player's lobby (read-only Match panel), the stepper hint
+    // drops even while focus stays on Scheme, and Left from Scheme goes
+    // straight back to Teams, then Players, and with no teams straight to
+    // Players.
     wh::app::LobbyShown joined = shown;
     wh::app::LobbyJoin join;
     join.step = wh::protocol::lobby::Step::LOBBY;
@@ -5972,6 +5993,7 @@ TEST_CASE("the lobby's four panels show at once on any window, and Left and Righ
     ui.update({.width = width, .height = height});
     CHECK_FALSE(shows(ui, "match-weapons"));
     CHECK_FALSE(shows(ui, "match-rules"));
+    CHECK_FALSE(shows(ui, "lobby-step-hint"));
     REQUIRE(MenuScreen::focus(ui, "match-scheme"));
     std::ignore = ui.take_actions();
     CHECK(press(Key::LEFT) == "team-3");
@@ -8115,16 +8137,26 @@ TEST_CASE(
     wh::game::MatchScheme lobby_scheme(wh::assets::test::made_builtin_schemes());
     lobby_scheme.step_quick_option(wh::match_setup::QuickOption::TURN_TIME, wh::match_setup::StepWay::UP,
                                    wh::match_setup::StepEnds::WRAP);
-    screen.follow_lobby_scheme(lobby_scheme);
+    screen.follow_lobby_scheme(lobby_scheme, ui);
 
     // Open All rules from the lobby, edit a rule, and return to the lobby.
     CHECK(screen.apply_action("match:rules", ui) == ScreenRequest::NONE);
     ui.update({.width = WIDE, .height = TALL});
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
     CHECK(screen.holds_lobby());
-    CHECK(screen.apply_action("rule:retreat-time:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);
+    const std::string artillery_before = shown_words(ui, "menu", "rule-artillery-mode").value();
+    CHECK(screen.apply_action("rule:artillery-mode:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);
+    ui.update({.width = WIDE, .height = TALL});
     CHECK(screen.lobby_scheme() != lobby_scheme);
+    CHECK(shown_words(ui, "menu", "rule-artillery-mode").value() != artillery_before);
     CHECK(screen.choices().scheme == offline_before);
+    // If the host refuses a change, following the host's scheme reverts the
+    // open rules page too.
+    screen.follow_lobby_scheme(lobby_scheme, ui);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.lobby_scheme() == lobby_scheme);
+    CHECK(shown_words(ui, "menu", "rule-artillery-mode").value() == artillery_before);
+    CHECK(screen.apply_action("rule:artillery-mode:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);
     CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
     ui.update({.width = WIDE, .height = TALL});
     CHECK(screen.page() == MenuPage::LOBBY);
