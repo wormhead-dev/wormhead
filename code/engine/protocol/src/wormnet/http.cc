@@ -21,6 +21,7 @@ constexpr std::array<std::string_view, 3> ERROR_HEADERS{"FatalError:", "RetryErr
 constexpr std::string_view INFORMATION_HEADER = "ServerInformation:";
 constexpr std::string_view GAME_ID_HEADER = "SetGameId:";
 constexpr std::string_view USER_ID_HEADER = "SetUserId:";
+constexpr std::string_view PLAYER_LEVEL_HEADER = "PlayerLevel:";
 constexpr std::int32_t GAME_TYPE_BASE = 0x6487'0000;
 // The last country flag a WormNET game's listing carries as itself, and the
 // first WA.exe lists as none.
@@ -33,6 +34,7 @@ constexpr unsigned NIBBLE_MASK = 0xF;
 constexpr std::int32_t NO_STATUS = 1000;
 constexpr int DECIMAL_BASE = 10;
 constexpr std::size_t STATUS_DIGITS = 3;
+constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
 // By Edition.
 constexpr std::array<std::string_view, 3> EDITION_SUFFIXES{" (CD)", " (Steam)", ""};
 
@@ -106,6 +108,8 @@ void read_header(Response& response, std::string_view line) {
         response.game_id = header_value(line.substr(GAME_ID_HEADER.size()));
     } else if (starts_with_folded(line, USER_ID_HEADER)) {
         response.user_id = header_value(line.substr(USER_ID_HEADER.size()));
+    } else if (starts_with_folded(line, PLAYER_LEVEL_HEADER)) {
+        response.player_level = header_value(line.substr(PLAYER_LEVEL_HEADER.size()));
     }
 }
 
@@ -155,7 +159,7 @@ std::optional<std::uint8_t> escaped(std::string_view name, std::size_t at) {
 std::string_view edition_suffix(Edition edition) { return EDITION_SUFFIXES.at(static_cast<std::size_t>(edition)); }
 
 std::string request_text(std::string_view host, std::uint16_t port, std::string_view path, Edition edition,
-                         std::span<const Cookie> cookies) {
+                         std::span<const Cookie> cookies, const SessionHeaders& headers) {
     std::string request = std::format("GET Http://{}:{}{}{} HTTP/1.0\r\n", host, port, SCRIPT_ROOT, path);
     request += std::format("User-Agent: {}{}\r\n", USER_AGENT, edition_suffix(edition));
     request += "Pragma: No-Cache\r\n";
@@ -174,11 +178,29 @@ std::string request_text(std::string_view host, std::uint16_t port, std::string_
         request += "\r\n";
     }
 
+    const std::string user_level = kept_header_value(headers.user_level);
+    if (!user_level.empty()) {
+        request += std::format("UserLevel: {}\r\n", user_level);
+    }
+
+    const std::string user_server_ident = kept_header_value(headers.user_server_ident);
+    if (!user_server_ident.empty()) {
+        request += std::format("UserServerIdent: {}\r\n", user_server_ident);
+    }
+
     request += "\r\n";
     return request;
 }
 
 std::string login_path() { return "Login.asp?UserName=&Password=&IPAddress="; }
+
+std::string request_channel_scheme_path(std::string_view channel) {
+    if (channel.starts_with('#')) {
+        channel.remove_prefix(1);
+    }
+
+    return std::format("RequestChannelScheme.asp?Channel={}", channel);
+}
 
 std::string game_list_path(std::string_view channel) {
     if (channel.starts_with('#')) {
@@ -262,6 +284,24 @@ bool listable_address(std::string_view address) {
 std::string kept_id(std::string_view id) {
     id = id.substr(0, id.find('\0'));
     return id.size() >= ID_CAPACITY ? std::string() : std::string(id);
+}
+
+std::string kept_header_value(std::string_view value) {
+    value = value.substr(0, value.find('\0'));
+    if (value.size() >= ID_CAPACITY) {
+        return {};
+    }
+
+    std::string safe;
+    safe.reserve(value.size());
+
+    for (const char byte : value) {
+        if (static_cast<std::uint8_t>(byte) >= FIRST_PRINTABLE) {
+            safe.push_back(byte);
+        }
+    }
+
+    return safe;
 }
 
 Response parse_response(std::span<const std::uint8_t> bytes) {

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// wh::protocol::wormnet::irc -- the IRC half of WormNET as the browse list uses
-// it: WA.exe 3.8.1's registration lines, PONG and LIST, the line framing and
-// the channel list's replies.
+// wh::protocol::wormnet::irc -- the IRC half of WormNET as the browse list and
+// a hosted game use it: WA.exe 3.8.1's registration lines, PONG, LIST, JOIN,
+// QUIT (including "Hosting a game: <name>"), line framing, and the replies
+// they read.
 //
 // The lines sent are WA.exe's bytes (a space before every CR LF of PASS, NICK,
-// USER and PONG; "list" and "QUIT" through without one). Lines received are
-// split and parsed as RFC 1459 says, which WA.exe's parser agrees with for
+// USER and PONG; "list", "JOIN" and "QUIT" through without one). Lines received
+// are split and parsed as RFC 1459 says, which WA.exe's parser agrees with for
 // every line a server sends the list; WA.exe's quirks for broken lines are not
 // kept: a line ends at LF (a CR before it is cut) and a line longer than
 // the game's 510 bytes is dropped, where the game stops reading the
@@ -44,18 +45,27 @@ private:
     bool overlong_ = false;
 };
 
-// The numeric replies the list reads. A server sends any three digits; the
-// others are kept as they are.
+// The numeric replies the list and hosted game read. A server sends any three
+// digits; the others are kept as they are.
 enum class Numeric : int {
     WELCOME = 1,
     LIST_START = 321,
     LIST = 322,
     LIST_END = 323,
+    NO_SUCH_CHANNEL = 403,
+    TOO_MANY_CHANNELS = 405,
     ERRONEOUS_NICK = 432,
     NICK_IN_USE = 433,
     NICK_COLLISION = 436,
     BANNED = 465,
+    CHANNEL_FULL = 471,
+    INVITE_ONLY_CHANNEL = 473,
+    BANNED_FROM_CHANNEL = 474,
+    BAD_CHANNEL_KEY = 475,
 };
+
+// Whether the numeric refuses a JOIN.
+[[nodiscard]] bool join_refused(Numeric numeric);
 
 struct Message {
     // The prefix's nick (or server name): the text after ':' up to '!', '@'
@@ -109,8 +119,12 @@ std::string nick_line(std::string_view nick);
 std::string pong_line(const Message& ping);
 // "list\r\n", as WA.exe's lobby asks for the channels.
 std::string list_line();
+// "JOIN #<channel>\r\n" (one leading '#' is kept if already present).
+std::string join_line(std::string_view channel);
 // "QUIT\r\n", as WA.exe leaves.
 std::string quit_line();
+// "QUIT :Hosting a game: <game_name>\r\n", stripping control bytes below 0x20.
+std::string hosting_quit_line(std::string_view game_name);
 
 // One channel of a LIST reply: "322 <me> <channel> <users> :<topic>".
 struct ListedChannel {

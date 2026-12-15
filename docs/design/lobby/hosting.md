@@ -85,14 +85,18 @@ takes it off with Game.asp's Failed instead:
 Back in the lobby after a round the game is not listed again (`/open` and
 `/reopen` would).
 
-wh-protocol's `wormnet::Listing` (`wh/protocol/wormnet/listing.hh`) is the
-listing without the lobby's IRC side, sans I/O: Login.asp with an empty
-name, as the browse list logs in (the server's cookies, and the local
-address of the connection when the game names none), the address check,
-the Create, the 30 s counted from the Create, then Close at the start or
-Failed on leaving. A game left, or timed out, before its Create came back
-is taken off with Failed once the answer gives its id (WA.exe has no such
-case). Its tests answer every request from a script; it is fuzzed.
+wh-protocol's `wormnet::Listing` (`wh/protocol/wormnet/listing.hh`) implements
+the listing sans I/O: Login.asp with an empty name, as the browse list logs in
+(keeping the server's cookies, `PlayerLevel` echoed as `UserLevel`, `SetUserId`
+echoed as `UserServerIdent`, the `<CONNECT>` IRC server, and the local address
+of the connection when the game names none), the address check,
+`RequestChannelScheme.asp` for the channel, IRC registration and `JOIN
+#<channel>` (retrying taken nicks and falling back to Create if IRC fails), the
+Create, `QUIT :Hosting a game: <name>` once listed, the 30 s counted from the
+Create, then Close at the start or Failed on leaving. A game left, or timed
+out, before its Create came back is taken off with Failed once the answer gives
+its id (WA.exe has no such case). Its tests answer every request from a script;
+it is fuzzed.
 
 The app lists a hosted game through it (`code/app/wormnet`). Nothing
 automated contacts a real WormNET server ([../../rules.md](../../rules.md),

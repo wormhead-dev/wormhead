@@ -384,7 +384,32 @@ TEST_CASE("a game hosted in a room is listed there by the player's name, and its
     CHECK(ewa.client().map().flag == wh::assets::named_map_cavern(map));
     CHECK(ewa.client().player_count() == 2);
     CHECK(logged(hosting.logs, "the game Ola's game is open in #AnythingGoes") == 1);
+    CHECK(logged(hosting.logs, std::format("the game Ola's game uses WormNAT2 port {} (id {})",
+                                           hosting.proxy.game_port(), GAME_ID)) == 1);
     CHECK(hosting.logs.warnings().empty());
+}
+
+TEST_CASE("a WormNET game listed without joining its IRC channel warns in logs and on a toast", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    hosting.wormnet.chat_hangs_up = true;
+    HostGame game(hosting.options(), THROUGH_WORMNAT2);
+    game.choose_place(IN_ROOM, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    std::optional<Toast::Words> said;
+    REQUIRE(wh::test::until([&] {
+        said = hosting.frame(game);
+        return said.has_value();
+    }));
+    CHECK(said == Toast::Words{.heading = "Your game may not be listed",
+                               .name = "Ola's game",
+                               .reason = "Couldn't join the WormNET channel before listing it."});
+    CHECK(logged(hosting.logs, spdlog::level::warn,
+                 "the game Ola's game was listed in #AnythingGoes without joining its IRC channel; other players may "
+                 "not see it on WormNET") == 1);
 }
 
 TEST_CASE("the name and the password typed are the game's, and an emptied name offers the player's again", "[app]") {

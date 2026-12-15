@@ -3,18 +3,21 @@
 
 #include <server/http_fetch.hh>
 
+#include <wh/network/tcp_stream.hh>
 #include <wh/protocol/wormnet/browse.hh>
 #include <wh/protocol/wormnet/listing.hh>
 
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <vector>
 
 namespace wh::wormnet {
 
 // A hosted game's place on WormNET's list, kept as
-// protocol::wormnet::Listing keeps it, over the app's sockets: one request
-// to the server at a time.
+// protocol::wormnet::Listing keeps it, over the app's sockets: one HTTP
+// request to the server at a time, and the IRC connection while joining the
+// channel and creating the game.
 class ServerListing {
 public:
     // Asks the server to list the game.
@@ -28,15 +31,26 @@ public:
 
     [[nodiscard]] const protocol::wormnet::Listing& listing() const { return listing_; }
 
-    // Whether a request runs or waits its turn.
-    [[nodiscard]] bool busy() const { return request_.has_value() || !waiting_.empty(); }
+    // Whether an HTTP request runs or waits its turn, or a closing IRC
+    // connection is still flushing after the listing ended.
+    [[nodiscard]] bool busy() const {
+        return request_.has_value() || !waiting_.empty() ||
+               (listing_.step() == protocol::wormnet::ListingStep::ENDED && !leaving_.empty());
+    }
 
 private:
-    void queue();
+    void carry_out();
+    void move_request(std::int64_t now);
+    void move_chat(std::int64_t now);
+    void move_leaving();
 
     protocol::wormnet::Listing listing_;
     std::deque<protocol::wormnet::HttpGet> waiting_;
     std::optional<HttpFetch> request_;
+    std::optional<network::TcpStream> chat_;
+    bool chat_open_ = false;
+    // IRC connections flushing their QUIT line before closing.
+    std::vector<network::TcpStream> leaving_;
 };
 
 }  // namespace wh::wormnet

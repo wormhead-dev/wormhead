@@ -20,6 +20,12 @@ constexpr bool starts_with_folded(std::string_view text, std::string_view prefix
                               [](char left, char right) { return ascii_lower(left) == ascii_lower(right); });
 }
 
+constexpr bool equal_folded(std::string_view left, std::string_view right) {
+    return left.size() == right.size() && std::ranges::equal(left, right, [](char first, char second) {
+               return ascii_lower(first) == ascii_lower(second);
+           });
+}
+
 constexpr bool is_digit(char letter) { return letter >= '0' && letter <= '9'; }
 
 // A connection's bytes as the characters they are.

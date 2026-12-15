@@ -45,9 +45,7 @@ class FakeWormnet {
     network::TcpListener chat_ = listening();
 
 public:
-    FakeWormnet()
-        : login(std::format("HTTP/1.1 200 OK\r\n\r\n<CONNECT 127.0.0.1:{}>", port_of(chat_)))
-        , chat([this](std::string_view line) { return chat_answer(line); }) {}
+    FakeWormnet() : login(std::format("HTTP/1.1 200 OK\r\n\r\n<CONNECT 127.0.0.1:{}>", port_of(chat_))) {}
 
     FakeWormnet(const FakeWormnet&) = delete;
     FakeWormnet(FakeWormnet&&) = delete;
@@ -76,6 +74,7 @@ public:
     bool chat_hangs_up = false;
 
     int logins = 0;
+    int channel_schemes_asked = 0;
     int game_lists_asked = 0;
     int chat_connections = 0;
     // What Game.asp was asked, each from its "Cmd=" on.
@@ -111,13 +110,16 @@ public:
                 visitor.heard.erase(0, end + 1);
                 line.erase(line.find_last_not_of(" \r") + 1);
                 chat_lines.push_back(line);
+                if (line.starts_with("NICK ")) {
+                    visitor.nick = line.substr(5);
+                }
                 if (silent) {
                     continue;
                 }
                 if (chat_hangs_up || line.starts_with("QUIT")) {
                     visitor.stream.close();
                 } else {
-                    say(visitor, chat(line));
+                    say(visitor, chat ? chat(line) : chat_answer(visitor.nick, line));
                 }
             }
         }
@@ -130,6 +132,7 @@ private:
         network::TcpStream stream;
         std::string heard;
         bool answered = false;
+        std::string nick{"Worm"};
     };
 
     static void hear(Visitor& visitor) {
@@ -152,11 +155,16 @@ private:
 
     std::string page_for(std::string_view request) {
         static constexpr std::string_view GAME_LIST = "GameList.asp?Channel=";
+        static constexpr std::string_view SCHEME = "RequestChannelScheme.asp?Channel=";
         static constexpr std::string_view GAME = "Game.asp?";
         static constexpr std::string_view EMPTY_PAGE = "HTTP/1.1 200 OK\r\n\r\n";
         if (request.contains("Login.asp")) {
             ++logins;
             return login;
+        }
+        if (request.contains(SCHEME)) {
+            ++channel_schemes_asked;
+            return std::string(EMPTY_PAGE);
         }
         if (const std::size_t game = request.find(GAME); game != std::string_view::npos) {
             const std::string_view command = request.substr(game + GAME.size());
@@ -173,12 +181,15 @@ private:
         return listed == game_lists.end() ? std::string(EMPTY_GAME_LIST) : listed->second;
     }
 
-    [[nodiscard]] std::string chat_answer(std::string_view line) const {
+    [[nodiscard]] std::string chat_answer(std::string_view nick, std::string_view line) const {
         if (line.starts_with("USER")) {
-            return ":s 001 Worm :Welcome\r\n";
+            return std::format(":s 001 {} :Welcome\r\n", nick);
         }
         if (line == "list") {
-            return channels + ":s 323 Worm :End of /LIST\r\n";
+            return channels + std::format(":s 323 {} :End of /LIST\r\n", nick);
+        }
+        if (line.starts_with("JOIN ")) {
+            return std::format(":{}!Username@127.0.0.1 JOIN :{}\r\n", nick, line.substr(5));
         }
         return {};
     }

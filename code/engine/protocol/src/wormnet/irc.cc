@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The WormNET IRC lines the browse list sends and reads.
+// The WormNET IRC lines the browse list and hosted games send and read.
 #include <wh/protocol/wormnet/irc.hh>
 
 #include <wormnet/text.hh>
@@ -22,6 +22,7 @@ constexpr std::size_t TOPIC_SKIP = 3;
 constexpr std::size_t MAX_NUMBER_DIGITS = 9;
 constexpr int DECIMAL_BASE = 10;
 constexpr int LAST_ATTEMPT = 9;
+constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
 
 bool nick_letter(char letter) {
     const bool alphabetic = (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
@@ -49,6 +50,20 @@ std::string_view next_word(std::string_view& rest) {
 }
 
 }  // namespace
+
+bool join_refused(Numeric numeric) {
+    switch (numeric) {
+    case Numeric::NO_SUCH_CHANNEL:
+    case Numeric::TOO_MANY_CHANNELS:
+    case Numeric::CHANNEL_FULL:
+    case Numeric::INVITE_ONLY_CHANNEL:
+    case Numeric::BANNED_FROM_CHANNEL:
+    case Numeric::BAD_CHANNEL_KEY:
+        return true;
+    default:
+        return false;
+    }
+}
 
 void LineReader::push(std::span<const std::uint8_t> bytes) { pending_.append(text::as_text(bytes)); }
 
@@ -162,7 +177,24 @@ std::string pong_line(const Message& ping) { return std::format("PONG {} \r\n", 
 
 std::string list_line() { return "list\r\n"; }
 
+std::string join_line(std::string_view channel) {
+    return channel.starts_with('#') ? std::format("JOIN {}\r\n", channel) : std::format("JOIN #{}\r\n", channel);
+}
+
 std::string quit_line() { return "QUIT\r\n"; }
+
+std::string hosting_quit_line(std::string_view game_name) {
+    std::string safe;
+    safe.reserve(game_name.size());
+
+    for (const char byte : game_name) {
+        if (static_cast<std::uint8_t>(byte) >= FIRST_PRINTABLE) {
+            safe.push_back(byte);
+        }
+    }
+
+    return std::format("QUIT :Hosting a game: {}\r\n", safe);
+}
 
 std::optional<ListedChannel> listed_channel(const Message& message) {
     if (message.numeric() != Numeric::LIST || message.parameter(1).empty()) {

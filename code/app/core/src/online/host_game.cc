@@ -416,6 +416,17 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     if (game.status() == wormnet::HostedStatus::OPEN && !std::exchange(open_told_, true)) {
         const std::string_view address = game.listed_address();
         spdlog::info("the game {} is open {}{}{}", name_, where(), address.empty() ? "" : " at ", address);
+        if (const std::optional<std::uint16_t> proxy_port = game.proxy_port()) {
+            spdlog::info("the game {} uses WormNAT2 port {} (id {})", name_, *proxy_port, game.game_id());
+        }
+        if (place_.room && !game.wormnet_joined_channel()) {
+            spdlog::warn(
+                "the game {} was listed in {} without joining its IRC channel; other players may not see it on WormNET",
+                name_, *place_.room);
+            said = Toast::Words{.heading = "Your game may not be listed",
+                                .name = name_,
+                                .reason = "Couldn't join the WormNET channel before listing it."};
+        }
     }
 
     if (game.status() != wormnet::HostedStatus::FAILED || std::exchange(failure_told_, true)) {
