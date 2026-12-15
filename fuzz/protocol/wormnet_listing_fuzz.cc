@@ -38,7 +38,7 @@ State check(wormnet::Listing& listing, State state) {
         if (const auto* get = std::get_if<wormnet::HttpGet>(&request)) {
             require(get->request.starts_with("GET Http://"));
             require(get->request.ends_with("\r\n\r\n"));
-            for (const std::string_view prefix : {"UserLevel: ", "UserServerIdent: "}) {
+            for (const std::string_view prefix : {"\r\nUserLevel: ", "\r\nUserServerIdent: "}) {
                 if (const std::size_t at = get->request.find(prefix); at != std::string::npos) {
                     const std::size_t start = at + prefix.size();
                     const std::size_t end = get->request.find("\r\n", start);
