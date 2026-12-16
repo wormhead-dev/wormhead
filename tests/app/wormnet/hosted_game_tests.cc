@@ -340,10 +340,10 @@ TEST_CASE("a game on WormNET gets its port at the proxy, is listed at it, and op
     // The address is the proxy's, with the game's port there, and none of
     // this machine's is.
     CHECK(game.listed_address().empty());
-    CHECK(hosting.wormnet.game_asked ==
-          std::vector<std::string>{std::format("Cmd=Create&Name=Caf\xE9%20%11%20roll&HostIP=127.0.0.1:{}&Nick=Ola&Pwd=1"
-                                               "&Chan=AnythingGoes&Loc=49&Type=1686568960",
-                                               hosting.proxy.game_port())});
+    CHECK(hosting.wormnet.game_asked == std::vector<std::string>{std::format(
+                                            "Cmd=Create&Name=Caf\xE9\xA0%11\xA0roll&HostIP=127.0.0.1:{}&Nick=Ola&Pwd=1"
+                                            "&Chan=AnythingGoes&Loc=49&Type=1686568960",
+                                            hosting.proxy.game_port())});
     // The local network is told once the game is open, not before.
     CHECK(hosting.next_announced().joinable);
     CHECK_FALSE(hosting.announced.receive().has_value());

@@ -147,7 +147,8 @@ TEST_CASE("a cookie of a stored name replaces it", "[wormnet-http]") {
 }
 
 TEST_CASE("a game's name as Game.asp takes it", "[wormnet-http]") {
-    CHECK(http::encode_game_name("My Game") == "My%20Game");
+    CHECK(http::encode_game_name("My Game") == "My\xA0Game");
+    CHECK(http::encode_game_name("piotrke's game") == "piotrke%12s\xA0game");
     CHECK(http::encode_game_name("").empty());
     // The six bytes that stand for others, and the four escaped as themselves.
     CHECK(http::encode_game_name("\"&'<>\\") == "%10%11%12%13%14%15");
@@ -164,20 +165,22 @@ TEST_CASE("a game's name as Game.asp takes it", "[wormnet-http]") {
     const std::string high{'%', '\xB1', '1'};
     CHECK(http::encode_game_name(high) == high);
     // The name ends at its first NUL.
-    CHECK(http::encode_game_name(std::string_view("a b\0c", 5)) == "a%20b");
+    CHECK(http::encode_game_name(std::string_view("a b\0c", 5)) ==
+          "a\xA0"
+          "b");
 }
 
 TEST_CASE("every byte through the game-name encoder", "[wormnet-http]") {
     for (int value = 1; value <= 0xFF; ++value) {
         const auto byte = static_cast<char>(value);
         const std::string encoded = http::encode_game_name(std::string(1, byte));
-        const bool escaped = value <= 0x20 || byte == '"' || byte == '#' || byte == '&' || byte == '\'' ||
-                             byte == '+' || byte == '<' || byte == '>' || byte == '\\';
+        const bool escaped = value < 0x20 || byte == '"' || byte == '#' || byte == '&' || byte == '\'' || byte == '+' ||
+                             byte == '<' || byte == '>' || byte == '\\';
         CAPTURE(value);
         CHECK(encoded.size() == (escaped ? 3U : 1U));
 
         if (!escaped) {
-            CHECK(encoded[0] == byte);
+            CHECK(encoded[0] == (value == 0x20 ? static_cast<char>(0xA0) : byte));
         }
     }
 }
@@ -192,17 +195,18 @@ TEST_CASE("Game.asp's Create", "[wormnet-http]") {
                           .channel = "#AnythingGoes",
                           .loc = 48,
                           .country = 0x4C50};
-    CHECK(http::create_game_path(game) ==
-          "Game.asp?Cmd=Create&Name=My%20Game&HostIP=192.168.1.10&Nick=Wormy&Chan=AnythingGoes&Loc=48&Type=1686588496");
+    CHECK(
+        http::create_game_path(game) ==
+        "Game.asp?Cmd=Create&Name=My\xA0Game&HostIP=192.168.1.10&Nick=Wormy&Chan=AnythingGoes&Loc=48&Type=1686588496");
 
     game.port = 17012;
     game.password = true;
     game.channel = "##x";
     game.loc = -1;
     game.country = 0;
-    CHECK(
-        http::create_game_path(game) ==
-        "Game.asp?Cmd=Create&Name=My%20Game&HostIP=192.168.1.10:17012&Nick=Wormy&Pwd=1&Chan=#x&Loc=-1&Type=1686568960");
+    CHECK(http::create_game_path(game) ==
+          "Game.asp?Cmd=Create&Name=My\xA0Game&HostIP=192.168.1.10:17012&Nick=Wormy&Pwd=1&Chan=#x&Loc=-1&Type="
+          "1686568960");
 
     game.port = -1;
     game.channel = "Help";
@@ -213,6 +217,9 @@ TEST_CASE("Game.asp's Create", "[wormnet-http]") {
 TEST_CASE("Game.asp's Close and Failed", "[wormnet-http]") {
     CHECK(http::close_game_path({.game_id = "1234", .name = "a&b", .host_id = "", .guest_id = "", .game_type = "0"}) ==
           "Game.asp?Cmd=Close&GameID=1234&Name=a%11b&HostID=&GuestID=&GameType=0");
+    CHECK(http::close_game_path(
+              {.game_id = "1234", .name = "Ola's game", .host_id = "", .guest_id = "", .game_type = "0"}) ==
+          "Game.asp?Cmd=Close&GameID=1234&Name=Ola%12s\xA0game&HostID=&GuestID=&GameType=0");
     CHECK(http::close_game_path({.game_id = "", .name = "", .host_id = "7", .guest_id = "9", .game_type = "2"}) ==
           "Game.asp?Cmd=Close&GameID=&Name=&HostID=7&GuestID=9&GameType=2");
     CHECK(http::failed_game_path("1234", "2") == "Game.asp?Cmd=Failed&GameID=1234&UserID=2");

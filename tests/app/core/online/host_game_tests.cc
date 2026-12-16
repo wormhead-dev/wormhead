@@ -367,7 +367,7 @@ TEST_CASE("a game hosted in a room is listed there by the player's name, and its
 
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
-    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Ola%12s%20game&"));
+    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Ola%12s\xA0game&"));
     CHECK(hosting.wormnet.game_asked.front().contains("&Nick=Ola&"));
     CHECK(hosting.wormnet.game_asked.front().contains("&Chan=AnythingGoes&"));
     CHECK_FALSE(hosting.wormnet.game_asked.front().contains("&Pwd="));
@@ -425,7 +425,7 @@ TEST_CASE("the name and the password typed are the game's, and an emptied name o
     game.type_password("secret");
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
-    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Rope%20race&"));
+    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Rope\xA0race&"));
     CHECK(hosting.wormnet.game_asked.front().contains("&Pwd=1&"));
 
     LobbyPlayer& guessing = hosting.join("Guess", "open sesame");
@@ -445,7 +445,7 @@ TEST_CASE("the name and the password typed are the game's, and an emptied name o
     // The two ride their own connections, so either can reach WormNET first.
     CHECK(hosting.asked("Cmd=Close").starts_with("Cmd=Close&GameID=3410&"));
     const std::string again = hosting.asked("Cmd=Create&Name=Worm");
-    CHECK(again.starts_with("Cmd=Create&Name=Worm%12s%20game&"));
+    CHECK(again.starts_with("Cmd=Create&Name=Worm%12s\xA0game&"));
     CHECK_FALSE(again.contains("&Pwd="));
 }
 
@@ -460,12 +460,12 @@ TEST_CASE("names go to WormNET without the spaces at their ends, and a blank one
     game.type_name("   ");
     game.open("  Ola ", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
-    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Ola%12s%20game&"));
+    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&Name=Ola%12s\xA0game&"));
 
     game.type_name("  Rope race ");
     game.open("  Ola ", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return !hosting.asked("Cmd=Create&Name=Rope").empty(); }));
-    CHECK(hosting.asked("Cmd=Create&Name=Rope").starts_with("Cmd=Create&Name=Rope%20race&"));
+    CHECK(hosting.asked("Cmd=Create&Name=Rope").starts_with("Cmd=Create&Name=Rope\xA0race&"));
 }
 
 TEST_CASE("the game closes once the menu leaves its lobby, and WormNET takes it off its list", "[app]") {
