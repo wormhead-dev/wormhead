@@ -31,7 +31,7 @@ folder's button.
 <div class="warning" data-if="game_missing">Worms Armageddon's files aren't in it</div>
 <div id="unread-schemes" class="warning" data-if="!game_missing &amp;&amp; unread_schemes != ''">{{ unread_schemes }}</div>
 </div>
-<div class="small-drop"><div id="change-folder" class="face small-face" action="settings:game-folder" focus-shows="settings.about=game-folder">CHANGE</div></div>
+<div class="small-drop"><div id="change-folder" class="face small-face" action="settings:game-folder" action-hint="Change" focus-shows="settings.about=game-folder">CHANGE</div></div>
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">
@@ -46,7 +46,7 @@ folder's button.
 <div id="reset-asked" class="warning" data-if="reset_step == 'asked'">Press again to reset them all</div>
 <div id="reset-done" class="note" data-if="reset_step == 'done'">Back as they were on the first run</div>
 </div>
-<div class="small-drop"><div id="reset-settings" class="face small-face" action="settings:reset" focus-shows="settings.about=reset">{{ reset_step == 'asked' ? 'SURE?' : 'RESET' }}</div></div>
+<div class="small-drop"><div id="reset-settings" class="face small-face" action="settings:reset" action-hint="Reset" focus-shows="settings.about=reset">{{ reset_step == 'asked' ? 'SURE?' : 'RESET' }}</div></div>
 </div>
 </div>
 <div class="note window-foot">Settings are kept for the next run.</div>
@@ -71,8 +71,7 @@ folder's button.
 <div class="help" data-if="about == 'game-folder'">Change opens the folder dialog.</div>
 <div class="help" data-if="about == 'player-name'">Type your name; it is kept as you type.</div>
 <div class="help" data-if="about == 'reset'">Press twice: once to ask, once to reset.</div>
-<div class="hint" data-if="about == 'game-folder'"><hint-glyph key="accept"/><div>Change</div></div>
-<div class="hint" data-if="about == 'reset'"><hint-glyph key="accept"/><div>Reset</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
 <div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>
 </body>

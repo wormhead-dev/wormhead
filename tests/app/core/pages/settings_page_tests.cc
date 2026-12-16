@@ -521,18 +521,17 @@ TEST_CASE("the General section's Change hint shows on the folder's button alone,
     REQUIRE(base.has_value());
     std::ifstream file(*base / "pages" / "settings-general.rml");
     REQUIRE(file);
-    // Each hint is a line of its own: the shown-when of each that says
-    // Change.
-    std::vector<std::string> shown_when;
-    const std::regex hint_when(R"re(<div class="hint" data-if="([^"]*)">)re");
-    for (std::string line; std::getline(file, line);) {
-        if (line.find("class=\"hint\"") == std::string::npos || line.find("<div>Change</div>") == std::string::npos) {
-            continue;
-        }
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-        std::smatch when;
-        shown_when.push_back(std::regex_search(line, when, hint_when) ? when[1].str() : std::string());
-    }
-
-    CHECK(shown_when == std::vector<std::string>{"about == 'game-folder'"});
+    CHECK(text.find("id=\"change-folder\"") != std::string::npos);
+    CHECK(text.find("action=\"settings:game-folder\" action-hint=\"Change\"") != std::string::npos);
+    CHECK(text.find("id=\"reset-settings\"") != std::string::npos);
+    CHECK(text.find("action=\"settings:reset\" action-hint=\"Reset\"") != std::string::npos);
+    CHECK(text.find("id=\"player-name\"") != std::string::npos);
+    const std::regex field_with_hint(R"re(id="player-name"[^>]*action-hint)re");
+    CHECK_FALSE(std::regex_search(text, field_with_hint));
+    CHECK(text.find("action-hint-target=\"\"") != std::string::npos);
+    CHECK(text.find("about == 'game-folder'\" ><hint-glyph") == std::string::npos);
+    CHECK(text.find("<div class=\"hint\" data-if=\"about == 'game-folder'\">") == std::string::npos);
+    CHECK(text.find("<div class=\"hint\" data-if=\"about == 'reset'\">") == std::string::npos);
 }

@@ -64,9 +64,9 @@ opens with the focus on the shape.
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Shape</div>
 <div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action-hint="New map" data-attr-action="colour ? '' : 'mapedit:roll'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:shape:down'" data-attr-step-right="colour ? '' : 'mapedit:shape:up'">
-<div class="step-arrow" action="mapedit:shape:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:shape:down'" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ shape }}</div>
-<div class="step-arrow" action="mapedit:shape:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:shape:up'" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="">
@@ -80,17 +80,17 @@ opens with the focus on the shape.
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Bridges</div>
 <div id="map-bridges" class="face stepper" focus-shows="mapedit.about=bridges" data-attr-action="colour ? '' : 'mapedit:bridges:up'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:bridges:down'" data-attr-step-right="colour ? '' : 'mapedit:bridges:up'">
-<div class="step-arrow" action="mapedit:bridges:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:bridges:down'" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ bridges }}</div>
-<div class="step-arrow" action="mapedit:bridges:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:bridges:up'" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Objects</div>
 <div id="map-objects" class="face stepper" focus-shows="mapedit.about=objects" data-attr-action="colour ? '' : 'mapedit:objects:up'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:objects:down'" data-attr-step-right="colour ? '' : 'mapedit:objects:up'">
-<div class="step-arrow" action="mapedit:objects:down" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:objects:down'" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ objects }}</div>
-<div class="step-arrow" action="mapedit:objects:up" data-attr-sound="colour ? 'refused' : 'click'">›</div>
+<div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:objects:up'" data-attr-sound="colour ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="">

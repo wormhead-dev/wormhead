@@ -4,7 +4,6 @@
 #include <wh/rmlui/hint_glyph.hh>
 
 #include <array>
-#include <utility>
 #include <variant>
 
 namespace wh::app {

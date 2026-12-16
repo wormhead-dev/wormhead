@@ -8685,4 +8685,73 @@ TEST_CASE("Map editor's footer hints drop stepper and New map when a picture map
     const std::string colour_words = foot_words(ui);
     CHECK_FALSE(colour_words.contains(std::format("{} Change", STEP_CAPS)));
     CHECK_FALSE(colour_words.contains("Enter New map"));
+
+    // Clicking a disabled stepper arrow emits a single Sound::REFUSED and no action.
+    const wh::rmlui::PageBox shape_box = ui.box("menu", "map-shape").value();
+    const float arrow_x = static_cast<float>(shape_box.left) + 8.0F;
+    const float arrow_y = static_cast<float>(shape_box.top) + (static_cast<float>(shape_box.height) * 0.5F);
+    CHECK(ui.apply(PointerMoved{.x = arrow_x, .y = arrow_y}));
+    (void)ui.take_sounds();
+    (void)ui.take_actions();
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = arrow_x, .y = arrow_y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = arrow_x, .y = arrow_y}));
+    CHECK(ui.take_actions().empty());
+    CHECK(ui.take_sounds() == std::vector<Sound>{Sound::REFUSED});
+}
+
+TEST_CASE("Weapons page hides RS Value when #weapon-show has focus in gamepad mode", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.apply_action("match:weapons", ui) == ScreenRequest::NONE);
+    wh::app::show_hints(ui, true);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto foot_words = [&ui] { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+    static constexpr std::string_view STEP_CAPS = "\xE2\x80\xB9 \xE2\x80\xBA";
+
+    // On a weapon tile, RS Value shows and ‹ › Value stays hidden.
+    REQUIRE(MenuScreen::focused(ui) == "weapon-0");
+    const std::string tile_words = foot_words();
+    CHECK(tile_words.contains("RS Value"));
+    CHECK_FALSE(tile_words.contains(std::format("{} Value", STEP_CAPS)));
+
+    // On #weapon-show, ‹ › Value replaces RS Value even in gamepad mode.
+    REQUIRE(MenuScreen::focus(ui, "weapon-show"));
+    ui.update({.width = WIDE, .height = TALL});
+    const std::string show_words = foot_words();
+    CHECK(show_words.contains(std::format("{} Value", STEP_CAPS)));
+    CHECK_FALSE(show_words.contains("RS Value"));
+}
+
+TEST_CASE("Settings General footer action hint tracks Change, Reset, and hides on name field", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto foot_words = [&ui] { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+    REQUIRE(MenuScreen::focused(ui) == "change-folder");
+    CHECK(foot_words().contains("Enter Change"));
+
+    REQUIRE(MenuScreen::focus(ui, "player-name"));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(foot_words().contains("Enter"));
+
+    REQUIRE(MenuScreen::focus(ui, "reset-settings"));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(foot_words().contains("Enter Reset"));
 }
