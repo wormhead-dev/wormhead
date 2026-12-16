@@ -103,7 +103,8 @@ std::expected<void, ObjectDrawError> draw_mine(const MineScene& mine, ObjectPict
                                        .image = drawn->image,
                                        .source_right = drawn->width,
                                        .source_bottom = drawn->height,
-                                       .blit_flags = 0}));
+                                       .blit_flags = 0},
+                  true));
     return {};
 }
 

@@ -9,9 +9,12 @@
 namespace wh::game {
 
 // Behind the landscape's key the sky and the scenery; the landscape's own
-// is the land; the water's body and the near water's two keys are the
+// is the land; the water's body, the waves and the band behind the land are
 // water; between the water and the HUD the things in the world, then what
-// is drawn in front of the water; the HUD's keys are 0x10 and under.
-[[nodiscard]] renderer::gpu::Layer layer_of(renderer::SortKey key);
+// is drawn in front of the water; the HUD's keys are 0x10 and under. A
+// readable draw (a label, a figure, the crosshair, the arrow, the word over
+// an explosion) is READABLE whatever its key, so it keeps casting the drop
+// shadow but never takes the effects.
+[[nodiscard]] renderer::gpu::Layer layer_of(renderer::SortKey key, bool readable = false);
 
 }  // namespace wh::game

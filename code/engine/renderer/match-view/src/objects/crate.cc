@@ -152,14 +152,14 @@ std::expected<void, ObjectDrawError> draw_crate(const CrateScene& crate, ObjectP
             return std::unexpected(object_error(drawn.error()));
         }
 
-        static_cast<void>(
-            list.push(renderer::WorldImage{.key = renderer::SortKey{wrapping_add(doubled, LABEL_KEY)},
-                                           .x = crate.x,
-                                           .y = raw(wrapping_sub(crate.y.raw(), NAME_LIFT)),
-                                           .image = drawn->image,
-                                           .source_right = drawn->width,
-                                           .source_bottom = drawn->height,
-                                           .blit_flags = crate.labels.tags_see_through ? SEE_THROUGH : 0}));
+        static_cast<void>(list.push(renderer::WorldImage{.key = renderer::SortKey{wrapping_add(doubled, LABEL_KEY)},
+                                                         .x = crate.x,
+                                                         .y = raw(wrapping_sub(crate.y.raw(), NAME_LIFT)),
+                                                         .image = drawn->image,
+                                                         .source_right = drawn->width,
+                                                         .source_bottom = drawn->height,
+                                                         .blit_flags = crate.labels.tags_see_through ? SEE_THROUGH : 0},
+                                    true));
     }
 
     const CrateSprite sprite = crate_sprite(crate);
@@ -198,7 +198,8 @@ std::expected<void, ObjectDrawError> draw_crate(const CrateScene& crate, ObjectP
                                                      .image = drawn->image,
                                                      .source_right = drawn->width,
                                                      .source_bottom = drawn->height,
-                                                     .blit_flags = 0}));
+                                                     .blit_flags = 0},
+                                true));
     return {};
 }
 
@@ -251,7 +252,8 @@ std::expected<void, ObjectDrawError> draw_crate_pointer(const CratePointerScene&
                                                       .x = back(edge_x, unit_x, MARKER_BACK),
                                                       .y = back(edge_y, unit_y, MARKER_BACK),
                                                       .sprite = MARKER,
-                                                      .phase = facing}));
+                                                      .phase = facing},
+                                true));
     const std::string distance = std::format("{}", length.whole() / TENS);
     const auto drawn = pictures.render(ObjectText::CRATE_DISTANCE, {.text = distance,
                                                                     .slot = DISTANCE_SLOT,
@@ -271,7 +273,8 @@ std::expected<void, ObjectDrawError> draw_crate_pointer(const CratePointerScene&
                                                      .image = drawn->image,
                                                      .source_right = drawn->width,
                                                      .source_bottom = drawn->height,
-                                                     .blit_flags = 0}));
+                                                     .blit_flags = 0},
+                                true));
     return {};
 }
 

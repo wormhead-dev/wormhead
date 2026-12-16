@@ -430,12 +430,14 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     // the world's picture.
     std::vector<renderer::SortKey> keys;
     std::vector<renderer::RecordType> types;
+    std::vector<std::uint8_t> readable;
     renderer::gpu::Layer layer = renderer::gpu::Layer::BACK;
-    if (const auto calls = renderer::drain(list, view_.drain_camera(input), &keys, &types)) {
+    if (const auto calls = renderer::drain(list, view_.drain_camera(input), &keys, &types, &readable)) {
         for (std::size_t at = 0; at < calls->size(); ++at) {
             // What WA places on the screen is the HUD; the rest, the camera moves.
             const bool on_hud = hud_apart_ && renderer::on_screen(types.at(at));
-            if (const renderer::gpu::Layer next = layer_of(keys.at(at)); !on_hud && next != layer) {
+            if (const renderer::gpu::Layer next = layer_of(keys.at(at), readable.at(at) != 0);
+                !on_hud && next != layer) {
                 layer = next;
                 // The CPU draws as WA.exe does: no layers, so no drop shadow.
                 if (const std::optional<std::size_t> first_op = raster_.start_op()) {

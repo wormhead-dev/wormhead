@@ -105,7 +105,8 @@ std::expected<void, renderer::BlitFault> draw_weapon_icon(const WeaponIconScene&
                              .image = worm.box_image,
                              .source_right = size->width,
                              .source_bottom = size->height,
-                             .blit_flags = 0}));
+                             .blit_flags = 0},
+        true));
     return {};
 }
 

@@ -164,7 +164,8 @@ void draw_power_trail(std::int32_t power, const Ray& base, std::int32_t reach_x,
                                             .x = Fixed::from_raw(rounded(wrapping_add(scaled(along, reach_x), base.x))),
                                             .y = Fixed::from_raw(rounded(wrapping_add(scaled(along, reach_y), base.y))),
                                             .sprite = SPRITE,
-                                            .phase = wrapping_mul(index, Fixed::ONE_RAW) / SIXTEENTHS}));
+                                            .phase = wrapping_mul(index, Fixed::ONE_RAW) / SIXTEENTHS},
+                      true));
     }
 }
 
@@ -264,13 +265,15 @@ void draw_crosshair(const CrosshairScene& worm, CrosshairLook& look, const LandP
     }
 
     const bool flipped = (worm.facing < 0) != mirrored;
-    static_cast<void>(list.push(renderer::WorldSprite{
-        .key = renderer::SortKey{KEY},
-        .x = Fixed::from_raw(rounded(wrapping_add(reach_x, base.x))),
-        .y = Fixed::from_raw(rounded(wrapping_add(reach_y, base.y))),
-        .sprite = static_cast<std::uint32_t>(wrapping_add(static_cast<std::int32_t>(CROSSHAIRS), worm.colour)) +
-                  (flipped ? 0U : UNFLIPPED),
-        .phase = static_cast<std::int32_t>(static_cast<std::uint32_t>(wrapping_mul(phase, 2)) & PHASE_BITS)}));
+    static_cast<void>(list.push(
+        renderer::WorldSprite{
+            .key = renderer::SortKey{KEY},
+            .x = Fixed::from_raw(rounded(wrapping_add(reach_x, base.x))),
+            .y = Fixed::from_raw(rounded(wrapping_add(reach_y, base.y))),
+            .sprite = static_cast<std::uint32_t>(wrapping_add(static_cast<std::int32_t>(CROSSHAIRS), worm.colour)) +
+                      (flipped ? 0U : UNFLIPPED),
+            .phase = static_cast<std::int32_t>(static_cast<std::uint32_t>(wrapping_mul(phase, 2)) & PHASE_BITS)},
+        true));
 }
 
 }  // namespace wh::renderer::match_view
