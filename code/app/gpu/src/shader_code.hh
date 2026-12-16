@@ -34,6 +34,11 @@ extern const ShaderCode BLIT_PS;
 // present.hlsl: a pixel of the index target shown in colour.
 extern const ShaderCode PRESENT_PS;
 
+// resolve.hlsl: the index target in the palette's colours with the drop
+// shadow, and that game image shown on the screen.
+extern const ShaderCode RESOLVE_PS;
+extern const ShaderCode PRESENT_IMAGE_PS;
+
 // lens.hlsl: a pixel of a colour picture shown through a lens.
 extern const ShaderCode LENS_PS;
 
