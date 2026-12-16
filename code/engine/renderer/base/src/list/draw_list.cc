@@ -60,7 +60,7 @@ Record rounded(const TiledBackground& record) { return record; }
 
 }  // namespace
 
-bool DrawList::push(const Record& record) {
+bool DrawList::push(const Record& record, bool readable) {
     if (records_.size() >= MAX_RECORDS) {
         return false;
     }
@@ -72,11 +72,13 @@ bool DrawList::push(const Record& record) {
 
     free_bytes_ = static_cast<std::int32_t>(remaining);
     records_.push_back(std::visit([](const auto& alternative) { return rounded(alternative); }, record));
+    readable_.push_back(readable ? std::uint8_t{1} : std::uint8_t{0});
     return true;
 }
 
 void DrawList::clear() {
     records_.clear();
+    readable_.clear();
     free_bytes_ = POOL_BYTES;
 }
 

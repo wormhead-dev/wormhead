@@ -106,8 +106,10 @@ std::vector<PoolSprite> flashes(const sim::SmokeThrown& thrown, bool topmost_wor
                                     still_sprite(FLASH_KEY, thrown, SECOND_FLASH + step, TENTH_A_STEP)};
 
     if (thrown.size >= WORDED && thrown.word != sim::SmokeThrown::NO_WORD) {
-        sprites.push_back(still_sprite(topmost_words ? TOPMOST_KEY : FLASH_KEY, thrown,
-                                       FIRST_WORD + static_cast<std::uint32_t>(thrown.word), WORD_STEP));
+        PoolSprite word = still_sprite(topmost_words ? TOPMOST_KEY : FLASH_KEY, thrown,
+                                       FIRST_WORD + static_cast<std::uint32_t>(thrown.word), WORD_STEP);
+        word.readable = true;
+        sprites.push_back(word);
     }
 
     return sprites;

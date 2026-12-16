@@ -29,6 +29,7 @@ struct PoolSprite {
     std::int32_t last_frame = 0;  // the sprite goes once its frame reaches this
     std::int32_t frame_step = 0;  // per step
     std::uint32_t sprite = 0;
+    bool readable = false;  // the word over an explosion, not a flash or dust
 
     friend constexpr bool operator==(const PoolSprite&, const PoolSprite&) = default;
 };

@@ -55,12 +55,14 @@ void SpritePool::draw(std::int32_t between_steps, renderer::DrawList& list) cons
             continue;
         }
 
-        list.push(renderer::WorldSprite{
-            .key = sprite.key,
-            .x = Fixed::from_raw(wrapping_add(scaled(sprite.speed_x.raw(), between_steps), sprite.x.raw())),
-            .y = Fixed::from_raw(wrapping_add(scaled(sprite.speed_y.raw(), between_steps), sprite.y.raw())),
-            .sprite = sprite.sprite,
-            .phase = frame});
+        list.push(
+            renderer::WorldSprite{
+                .key = sprite.key,
+                .x = Fixed::from_raw(wrapping_add(scaled(sprite.speed_x.raw(), between_steps), sprite.x.raw())),
+                .y = Fixed::from_raw(wrapping_add(scaled(sprite.speed_y.raw(), between_steps), sprite.y.raw())),
+                .sprite = sprite.sprite,
+                .phase = frame},
+            sprite.readable);
     }
 }
 

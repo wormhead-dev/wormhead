@@ -21,8 +21,10 @@ public:
     // The record pushers: appends the record with the positions its pusher
     // rounds down to whole pixels rounded, and returns true. Refused, with
     // nothing changed, when 2048 records are queued or fewer bytes are left in
-    // the pool than the record reserves (record_size).
-    bool push(const Record& record);
+    // the pool than the record reserves (record_size). `readable` marks a
+    // record that is there to be read (a label, a figure, the crosshair, the
+    // arrow or the word over an explosion), not part of the world.
+    bool push(const Record& record, bool readable = false);
 
     // The frame's reset before the objects draw: no records, the whole pool
     // free.
@@ -30,10 +32,14 @@ public:
 
     [[nodiscard]] std::span<const Record> records() const { return records_; }
 
+    // Whether each record is readable, in push order.
+    [[nodiscard]] std::span<const std::uint8_t> readable() const { return readable_; }
+
     [[nodiscard]] std::int32_t free_bytes() const { return free_bytes_; }
 
 private:
     std::vector<Record> records_;
+    std::vector<std::uint8_t> readable_;
     std::int32_t free_bytes_ = POOL_BYTES;
 };
 
