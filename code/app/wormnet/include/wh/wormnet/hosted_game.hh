@@ -92,6 +92,11 @@ enum class HostedStatus : std::uint8_t {
     CLOSED,
 };
 
+// Whether a hosted game is still reaching the proxy or listing on WormNET.
+[[nodiscard]] constexpr bool is_opening(HostedStatus status) {
+    return status == HostedStatus::REACHING_PROXY || status == HostedStatus::LISTING;
+}
+
 enum class HostedError : std::uint8_t {
     NONE,
     PORT_TAKEN,           // the game's port did not open
@@ -136,6 +141,8 @@ public:
     void close();
 
     [[nodiscard]] HostedStatus status() const { return status_; }
+
+    [[nodiscard]] bool opening() const { return is_opening(status_); }
 
     [[nodiscard]] HostedError error() const { return error_; }
 

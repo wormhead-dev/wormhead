@@ -165,9 +165,7 @@ std::optional<HostedPlayer> HostedGame::take_player() {
 void HostedGame::follow_proxy(const HostedOnWormnet& wormnet, const WormnatProxy& through, std::int64_t now) {
     proxy_->update(now, status_ == HostedStatus::OPEN);
     const ProxyStep step = proxy_->step();
-    const bool opening = status_ == HostedStatus::REACHING_PROXY || status_ == HostedStatus::LISTING;
-
-    if (opening && step != ProxyStep::REACHING && step != ProxyStep::OPEN) {
+    if (opening() && step != ProxyStep::REACHING && step != ProxyStep::OPEN) {
         // A game nobody reaches is not opened. Once it is open, the players
         // in it are worth more than the ones who can no longer come.
         fail(error_of(step));

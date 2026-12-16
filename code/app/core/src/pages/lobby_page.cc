@@ -99,9 +99,7 @@ bool failed(const LobbyHosting& hosting) {
     return hosting.status == wormnet::HostedStatus::FAILED || hosting.status == wormnet::HostedStatus::CLOSED;
 }
 
-bool opening(const LobbyHosting& hosting) {
-    return hosting.status == wormnet::HostedStatus::REACHING_PROXY || hosting.status == wormnet::HostedStatus::LISTING;
-}
+bool opening(const LobbyHosting& hosting) { return wormnet::is_opening(hosting.status); }
 
 // Whether the host's lobby takes changes and starts: open, or back from the
 // rounds of a match, off the lists.
