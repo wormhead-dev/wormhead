@@ -125,8 +125,8 @@ struct CreateGame {
     friend bool operator==(const CreateGame&, const CreateGame&) = default;
 };
 
-// Game.asp's Close, sent as the host starts the match. An unranked game has no
-// host or guest id and the game type "0".
+// Game.asp's Close, sent as the host starts the match or leaves the lobby.
+// An unranked game has no host or guest id and the game type "0".
 struct CloseGame {
     std::string game_id;
     // The game's name as typed (sent through encode_game_name).
@@ -144,7 +144,8 @@ struct CloseGame {
 // byte raw.
 std::string encode_game_name(std::string_view name);
 
-// The Create path, the Close path, and Game.asp's Failed (when hosting fails):
+// The Create path, the Close path, and Game.asp's Failed (when a client
+// reports a failed join):
 //   Game.asp?Cmd=Failed&GameID=<game id>&UserID=<user id>
 std::string create_game_path(const CreateGame& game);
 std::string close_game_path(const CloseGame& game);

@@ -158,7 +158,8 @@ TEST_CASE("a listed game left from its lobby", "[wormnet-listing]") {
     listed(listing);
     listing.leave();
     CHECK(listing.step() == ListingStep::ENDED);
-    CHECK(listing.take_requests() == Requests{get("Game.asp?Cmd=Failed&GameID=1234&UserID=2")});
+    CHECK(listing.take_requests() ==
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
 
     // Whether the server took it off is not looked at.
     listing.http_failed(300);
@@ -458,7 +459,8 @@ TEST_CASE("a game left or timed out before its Create came back is taken off", "
     CHECK(left.take_requests() == Requests{IrcSend{"QUIT\r\n"}, IrcClose{}});
     left.http_answered(bytes(CREATED), LOCAL_ADDRESS, 200);
     CHECK(left.step() == ListingStep::ENDED);
-    CHECK(left.take_requests() == Requests{get("Game.asp?Cmd=Failed&GameID=1234&UserID=2")});
+    CHECK(left.take_requests() ==
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
 
     Listing late(options());
     join_and_create(late);
@@ -467,7 +469,8 @@ TEST_CASE("a game left or timed out before its Create came back is taken off", "
     CHECK(late.error() == ListingError::TIMED_OUT);
     CHECK(late.take_requests() == Requests{IrcSend{"QUIT\r\n"}, IrcClose{}});
     late.http_answered(bytes(CREATED), LOCAL_ADDRESS, 40'000);
-    CHECK(late.take_requests() == Requests{get("Game.asp?Cmd=Failed&GameID=1234&UserID=2")});
+    CHECK(late.take_requests() ==
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
 
     // One whose Create got no id is not taken off.
     for (const std::string_view answer : {"HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\nSetGameId: : \r\n\r\n"}) {
