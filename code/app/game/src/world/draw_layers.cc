@@ -13,7 +13,6 @@ using renderer::gpu::Layer;
 constexpr std::int32_t LAND = 0x180000;
 constexpr std::int32_t WATER_BODY = 0x170000;
 constexpr std::int32_t NEAR_WATER_BACK = 0x20001;
-constexpr std::int32_t NEAR_WATER_FRONT = 0x20000;
 constexpr std::int32_t HUD = 0x10;
 
 }  // namespace
