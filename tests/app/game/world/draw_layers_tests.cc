@@ -43,9 +43,22 @@ TEST_CASE("a draw's depth key tells its layer", "[game]") {
     CHECK(layer_of(SortKey{key}) == layer);
 }
 
-TEST_CASE("a readable draw is its own layer whatever its depth key", "[game]") {
-    for (const std::int32_t key : {0x180000, 0x170000, 0x50000, 0xD0100, 0x10000, 0x2}) {
+TEST_CASE(
+    "a readable draw that would be an object becomes READABLE, while front and HUD readable draws keep their layer",
+    "[game]") {
+    // Object keys: the labels, figures and objects between the water and the
+    // land.
+    for (const std::int32_t key : {0x17FFFF, 0x170001, 0x16FFFF, 0x20002, 0xD0100, 0x50000}) {
         CAPTURE(key);
         CHECK(layer_of(SortKey{key}, true) == Layer::READABLE);
     }
+
+    // Front and HUD draws were not casters before and stay out of the shadow.
+    CHECK(layer_of(SortKey{0x10000}, true) == Layer::FRONT);  // crosshair
+    CHECK(layer_of(SortKey{0x18000}, true) == Layer::FRONT);  // team cursor
+    CHECK(layer_of(SortKey{0x100}, true) == Layer::FRONT);    // crate pointer
+    CHECK(layer_of(SortKey{0x2}, true) == Layer::HUD);
+    CHECK(layer_of(SortKey{0x180000}, true) == Layer::LAND);
+    CHECK(layer_of(SortKey{0x170000}, true) == Layer::WATER);
+    CHECK(layer_of(SortKey{0x1B0000}, true) == Layer::BACK);
 }

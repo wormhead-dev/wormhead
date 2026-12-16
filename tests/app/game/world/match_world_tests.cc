@@ -432,6 +432,9 @@ TEST_CASE("a match's frame marks the layer of its ops, the land's ops drawing th
     }
 
     CHECK(marks.back().layer == Layer::HUD);
+    // The match frame marks water behind the land and readable worm tags.
+    CHECK(std::ranges::any_of(marks, [](const LayerMark& mark) { return mark.layer == Layer::WATER_SHADOW; }));
+    CHECK(std::ranges::any_of(marks, [](const LayerMark& mark) { return mark.layer == Layer::READABLE; }));
 
     // The ops before the land's mark draw none of the land, and those up to
     // the next mark draw it.

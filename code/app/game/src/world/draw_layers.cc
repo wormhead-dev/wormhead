@@ -18,10 +18,6 @@ constexpr std::int32_t HUD = 0x10;
 }  // namespace
 
 Layer layer_of(renderer::SortKey key, bool readable) {
-    if (readable) {
-        return Layer::READABLE;
-    }
-
     const std::int32_t value = std::to_underlying(key);
     // The waves behind the land (rows 1 and 2) and the band of water behind
     // it draw above the landscape's key: they are water for the effects and
@@ -50,7 +46,10 @@ Layer layer_of(renderer::SortKey key, bool readable) {
     }
 
     if (value > NEAR_WATER_BACK) {
-        return Layer::OBJECT;
+        // Only a readable draw that already drew in the object layer changes
+        // layer; a readable draw in front of the water or in the HUD was not
+        // a caster before and must not become one.
+        return readable ? Layer::READABLE : Layer::OBJECT;
     }
 
     if (value > HUD) {
