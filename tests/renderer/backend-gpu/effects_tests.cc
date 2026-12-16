@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 
 using wh::renderer::IndexedSurface;
@@ -70,10 +71,36 @@ TEST_CASE("a layer plane remembers the last layer written and whether a caster w
     CHECK(planes.cast == std::vector<std::uint8_t>(8, 0));
     CHECK(planes.layer.at(1) == std::to_underlying(Layer::BACK));
 
-    // An empty plane of negative size has no pixels.
+    // Out-of-plane writes are ignored.
+    const std::vector<std::uint8_t> layers_before = planes.layer;
+    planes.wrote(-1, 0, Layer::LAND);
+    planes.wrote(0, -1, Layer::LAND);
+    planes.wrote(4, 0, Layer::LAND);
+    planes.wrote(0, 2, Layer::LAND);
+    CHECK(planes.layer == layers_before);
+    CHECK(planes.cast == std::vector<std::uint8_t>(8, 0));
+
+    // A plane of negative size is clamped to no pixels.
     LayerPlanes empty(-1, 3);
+    CHECK(empty.width == 0);
+    CHECK(empty.height == 3);
     CHECK(empty.layer.empty());
     CHECK(empty.cast.empty());
+}
+
+TEST_CASE("planes of another size than the target leave the palette colours unshaded", "[effects]") {
+    IndexedSurface target(3, 2);
+    target.fill_run(0, 0, 3, 1);
+    const Palette palette = make_palette();
+    const RgbaImage unchanged = to_rgba(target.view(), palette);
+
+    LayerPlanes narrow(2, 2);
+    narrow.wrote(0, 0, Layer::OBJECT);
+    CHECK(resolved(target, narrow, palette, {.drop_shadow = DropShadow{}}).pixels == unchanged.pixels);
+
+    LayerPlanes short_plane(3, 1);
+    short_plane.wrote(0, 0, Layer::OBJECT);
+    CHECK(resolved(target, short_plane, palette, {.drop_shadow = DropShadow{}}).pixels == unchanged.pixels);
 }
 
 TEST_CASE("with no effect on, the frame is the target in the palette's colours", "[effects]") {

@@ -12,8 +12,6 @@
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
 
-#include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -26,7 +24,8 @@ namespace wh::renderer::gpu {
 struct LayerPlanes {
     LayerPlanes(std::int32_t columns, std::int32_t rows);
 
-    // A pixel the ops wrote with the layer in force.
+    // A pixel the ops wrote with the layer in force. A coordinate outside
+    // the plane is ignored.
     void wrote(std::int32_t x, std::int32_t y, Layer layer);
     // A new frame: nothing cast yet.
     void new_frame();
@@ -45,7 +44,8 @@ struct Style {
 };
 
 // The target in the palette's colours (to_rgba's layout, alpha 255) with the
-// style's effects.
+// style's effects. The planes must be the target's size; with planes of
+// another size no effect is applied and the palette colours are returned.
 // - The drop shadow: a pixel the shadow falls on (shadow_falls_on()) keeps
 //   `kept` 256ths of each channel when a caster wrote the pixel `right` and
 //   `down` before it, at most 256.

@@ -7,6 +7,7 @@
 #include <wh/renderer/resolve/camera.hh>
 #include <wh/renderer/resolve/driver_call.hh>
 
+#include <cstdint>
 #include <expected>
 #include <vector>
 
