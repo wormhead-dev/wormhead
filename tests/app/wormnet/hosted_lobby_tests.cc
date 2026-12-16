@@ -968,7 +968,7 @@ TEST_CASE("the host leaves: every player's connection ends with nothing said, an
     REQUIRE(hosting.run(hosted, [&] { return !hosted.game().telling_wormnet(); }));
     CHECK(hosted.game().status() == HostedStatus::CLOSED);
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close"));
 
     // Nobody is taken in any more.
     Player& late = hosting.join("Late", GAME_ID, hosting.proxy.game_port());

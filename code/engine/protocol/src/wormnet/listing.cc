@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A hosted game's listing: Login, channel scheme and IRC JOIN, Create, the
-// wait for its answer, and Close / Failed.
+// wait for its answer, and Close.
 #include <wh/protocol/wormnet/listing.hh>
 
 #include <wormnet/text.hh>
@@ -110,8 +110,7 @@ void Listing::http_answered(std::span<const std::uint8_t> response, std::string_
         left_early_ = false;
 
         if (answer.game_id && !answer.game_id->empty()) {
-            waiting_ = Waiting::TAKE_OFF;
-            get(http::failed_game_path(http::kept_id(*answer.game_id), user_id_));
+            send_close(http::kept_id(*answer.game_id));
         }
 
         return;
@@ -185,19 +184,13 @@ void Listing::close_game() {
     }
 
     end(ListingError::NONE);
-    waiting_ = Waiting::TAKE_OFF;
-    // An unranked game: no host or guest id, the game type "0".
-    http::CloseGame closing;
-    closing.game_id = game_id_;
-    closing.name = options_.game.name;
-    get(http::close_game_path(closing));
+    send_close(game_id_);
 }
 
 void Listing::leave() {
     if (step_ == ListingStep::LISTED) {
         end(ListingError::NONE);
-        waiting_ = Waiting::TAKE_OFF;
-        get(http::failed_game_path(game_id_, user_id_));
+        send_close(game_id_);
         return;
     }
 
@@ -331,6 +324,15 @@ void Listing::created(const http::Response& answer) {
         step_ = ListingStep::LISTED;
         leave_irc(irc::hosting_quit_line(options_.game.name));
     }
+}
+
+void Listing::send_close(std::string_view game_id) {
+    waiting_ = Waiting::TAKE_OFF;
+    // An unranked game: no host or guest id, the game type "0".
+    http::CloseGame closing;
+    closing.game_id = std::string(game_id);
+    closing.name = options_.game.name;
+    get(http::close_game_path(closing));
 }
 
 void Listing::end(ListingError error) {

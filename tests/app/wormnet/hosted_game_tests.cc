@@ -617,7 +617,8 @@ TEST_CASE("a proxy lost while the game is being listed opens no game, and takes 
 
     REQUIRE(hosting.run(game, [&] { return !game.telling_wormnet(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+    CHECK(hosting.wormnet.game_asked.back() ==
+          std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
     CHECK_FALSE(hosting.announced.receive().has_value());
 }
 
@@ -800,7 +801,8 @@ TEST_CASE("a game its host leaves closes its ports, and WormNET takes it off the
     CHECK(game.telling_wormnet());
     REQUIRE(hosting.run(game, [&] { return !game.telling_wormnet(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+    CHECK(hosting.wormnet.game_asked.back() ==
+          std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
 
     CHECK(refused(hosting.game_port));
     // Its ports are free for the next game.
@@ -840,7 +842,8 @@ TEST_CASE("a game left before it opened is listed nowhere", "[wormnet]") {
         game.close();
         CHECK(game.status() == HostedStatus::CLOSED);
         REQUIRE(hosting.run(game, [&] { return hosting.wormnet.game_asked.size() == 2; }));
-        CHECK(hosting.wormnet.game_asked.back() == std::format("Cmd=Failed&GameID={}&UserID=", GAME_ID));
+        CHECK(hosting.wormnet.game_asked.back() ==
+              std::format("Cmd=Close&GameID={}&Name=Garden&HostID=&GuestID=&GameType=0", GAME_ID));
     }
 
     CHECK_FALSE(hosting.announced.receive().has_value());
