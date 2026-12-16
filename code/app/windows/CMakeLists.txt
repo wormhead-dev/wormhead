@@ -2,9 +2,11 @@
 # Windows' own APIs, built on Windows only; the other libraries keep
 # <windows.h> out of their sources.
 add_library(wh-app-windows STATIC
+    include/wh/windows/country.hh
     include/wh/windows/monitors.hh
     include/wh/windows/registry.hh
     include/wh/windows/sockets.hh
+    src/country.cc
     src/monitors.cc
     src/registry.cc
     src/sockets.cc

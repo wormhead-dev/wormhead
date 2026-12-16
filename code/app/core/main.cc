@@ -20,6 +20,7 @@
 #include <wh/protocol/wormnet/http.hh>
 #include <wh/sdl/app_metadata.hh>
 #include <wh/sdl/clock.hh>
+#include <wh/sdl/country.hh>
 #include <wh/sdl/files/folders.hh>
 #include <wh/sdl/log.hh>
 #include <wh/sdl/messages.hh>
@@ -217,7 +218,8 @@ int main(int argc, char* argv[]) {
         .local_answer_at = {.address = wh::network::ANY_ADDRESS, .port = wh::protocol::lan::DISCOVERY_PORT},
         .local_announce_at =
             wh::network::Endpoint{.address = wh::network::BROADCAST, .port = wh::protocol::lan::DISCOVERY_PORT},
-        .game_at = {.address = wh::network::ANY_ADDRESS, .port = wh::protocol::lan::DEFAULT_GAME_PORT}};
+        .game_at = {.address = wh::network::ANY_ADDRESS, .port = wh::protocol::lan::DEFAULT_GAME_PORT},
+        .country = wh::sdl::preferred_country()};
     auto app = wh::app::App::create({.settings = settings,
                                      .game_folder = game_folder,
                                      .match = load_match(command_line->replay, game_folder, settings.controls.bindings),

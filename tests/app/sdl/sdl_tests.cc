@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <country_platform.hh>
 #include <screens/screen_names.hh>
 #include <window/window_place.hh>
 
 #include <wh/sdl/app_metadata.hh>
 #include <wh/sdl/clock.hh>
+#include <wh/sdl/country.hh>
 #include <wh/sdl/files/folders.hh>
 #include <wh/sdl/gpu/frame.hh>
 #include <wh/sdl/gpu/gpu.hh>
@@ -28,6 +30,7 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_scancode.h>
@@ -979,4 +982,43 @@ TEST_CASE("mouse events poll in pixels, with the modifiers held when polled", "[
     CHECK(std::holds_alternative<MouseLeft>(poll_event().value()));
     CHECK_FALSE(poll_event().has_value());
     SDL_SetModState(SDL_KMOD_NONE);
+}
+
+TEST_CASE("preferred_country returns empty or two ASCII letters", "[app]") {
+    const std::string country = wh::sdl::preferred_country();
+    if (!country.empty()) {
+        REQUIRE(country.size() == 2);
+        const auto is_letter = [](char letter) {
+            return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
+        };
+        CHECK(is_letter(country[0]));
+        CHECK(is_letter(country[1]));
+    }
+
+    CHECK(wh::sdl::preferred_country() == country);
+}
+
+TEST_CASE("country_from_locales picks the first valid two-letter ASCII country", "[app]") {
+    CHECK(wh::sdl::country_from_locales(nullptr, 1).empty());
+
+    SDL_Locale empty_country{.language = "en", .country = nullptr};
+    SDL_Locale non_letter{.language = "en", .country = "00"};
+    SDL_Locale second_non_letter{.language = "en", .country = "A0"};
+    SDL_Locale wrong_length{.language = "en", .country = "USA"};
+    SDL_Locale valid{.language = "pl", .country = "pl"};
+    SDL_Locale later{.language = "en", .country = "GB"};
+
+    const std::array<const SDL_Locale*, 6> mixed{&empty_country, &non_letter, &second_non_letter,
+                                                 &wrong_length,  &valid,      &later};
+    CHECK(wh::sdl::country_from_locales(mixed.data(), 0).empty());
+    CHECK(wh::sdl::country_from_locales(mixed.data(), -1).empty());
+    CHECK(wh::sdl::country_from_locales(mixed.data(), static_cast<int>(mixed.size())) == "pl");
+
+    // Exhausted non-null-terminated list with no valid entry returns empty.
+    const std::array<const SDL_Locale*, 3> none_valid{&empty_country, &non_letter, &second_non_letter};
+    CHECK(wh::sdl::country_from_locales(none_valid.data(), static_cast<int>(none_valid.size())).empty());
+
+    // Stops at a null entry before `count`.
+    const std::array<const SDL_Locale*, 3> terminated{&empty_country, nullptr, &valid};
+    CHECK(wh::sdl::country_from_locales(terminated.data(), static_cast<int>(terminated.size())).empty());
 }

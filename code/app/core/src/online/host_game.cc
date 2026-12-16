@@ -162,7 +162,8 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
                                                         .port = hosting_.server_port,
                                                         .proxy = wormnat2_ ? std::optional(proxy) : std::nullopt,
                                                         .address = wormnat2_ ? std::string() : own_address(),
-                                                        .channel = *place_.room};
+                                                        .channel = *place_.room,
+                                                        .country = hosting_.country};
     } else {
         options.game.local =
             wormnet::HostedLocally{.answer_at = hosting_.local_answer_at, .announce_at = hosting_.local_announce_at};

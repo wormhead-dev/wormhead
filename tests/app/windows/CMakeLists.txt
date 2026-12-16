@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_executable(wh-app-windows-tests
+    country_tests.cc
     monitors_tests.cc
     registry_tests.cc
     sockets_tests.cc

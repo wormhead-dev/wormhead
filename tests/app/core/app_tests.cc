@@ -6075,7 +6075,8 @@ App hosting_app(const wh::test::FakeWormnet& wormnet, const wh::test::FakeLanHos
                                  .own_addresses = wh::test::looked_up("192.0.2.7"),
                                  .local_answer_at = {.address = wh::network::LOOPBACK, .port = answer_port},
                                  .local_announce_at = std::nullopt,
-                                 .game_at = {.address = wh::network::LOOPBACK, .port = game_port}}});
+                                 .game_at = {.address = wh::network::LOOPBACK, .port = game_port},
+                                 .country = {}}});
     REQUIRE(made.has_value());
     return std::move(made).value();
 }
@@ -6247,7 +6248,8 @@ struct OthersGame {
                                                             .port = hosting.wormnet.port(),
                                                             .proxy = std::nullopt,
                                                             .address = "192.0.2.7",
-                                                            .channel = "#AnythingGoes"};
+                                                            .channel = "#AnythingGoes",
+                                                            .country = {}};
         options.lobby.scheme = {.builtin = 5, .modified = false, .body = {}};
         return options;
     }

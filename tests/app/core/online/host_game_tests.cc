@@ -169,7 +169,8 @@ struct Hosting {
                 .own_addresses = own_addresses,
                 .local_answer_at = {.address = wh::network::LOOPBACK},
                 .local_announce_at = std::nullopt,
-                .game_at = {.address = wh::network::LOOPBACK, .port = wh::test::free_port()}};
+                .game_at = {.address = wh::network::LOOPBACK, .port = wh::test::free_port()},
+                .country = {}};
     }
 
     [[nodiscard]] wh::app::HostingOptions options() const { return options(proxy.port()); }
@@ -1634,11 +1635,14 @@ TEST_CASE("the lobby says where players find a game on the local network, and a 
     }
 
     SECTION("in a room") {
-        HostGame game(hosting.options(), THROUGH_WORMNAT2);
+        wh::app::HostingOptions options = hosting.options();
+        options.country = "PL";
+        HostGame game(std::move(options), THROUGH_WORMNAT2);
         game.choose_place(IN_ROOM, "Ola", hosting.ui);
         game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
         REQUIRE(hosting.run(game,
                             [&] { return logged(hosting.logs, "the game Ola's game is open in #AnythingGoes") == 1; }));
+        CHECK(hosting.wormnet.game_asked.front().ends_with("&Loc=37&Type=1686588496"));
         const wh::app::MenuScreen menu = hosting.lobby_page();
         CHECK(hosting.shows("lobby-wormnet-help"));
         CHECK_FALSE(hosting.shows("lobby-local-help"));

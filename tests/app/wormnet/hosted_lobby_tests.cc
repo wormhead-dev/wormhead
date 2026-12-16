@@ -117,7 +117,8 @@ struct Hosting {
             .port = wormnet.port(),
             .proxy = wh::wormnet::WormnatProxy{.host = std::string(THIS_MACHINE), .port = proxy.port()},
             .address = {},
-            .channel = "#AnythingGoes"};
+            .channel = "#AnythingGoes",
+            .country = {}};
         return options;
     }
 

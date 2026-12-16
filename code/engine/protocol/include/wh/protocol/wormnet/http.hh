@@ -153,6 +153,17 @@ std::string failed_game_path(std::string_view game_id, std::string_view user_id)
 // Create's Type: 0x64870000 plus the country word.
 std::int32_t game_type_value(std::uint16_t country);
 
+// A two-letter ISO 3166-1 country code (ASCII letters, case-insensitive) as
+// the little-endian word CreateGame::country carries ("PL" is 0x4C50); 0 when
+// the text is not two ASCII letters.
+[[nodiscard]] std::uint16_t country_word(std::string_view code);
+
+// Create's Loc for a two-letter ISO country code: its classic WormNET flag
+// index (0 to 48) when WA.exe lists one for it, or 49 (the "?" slot, from
+// which WA.exe 3.8.1 reads extended flags out of Type) for any other or empty
+// code.
+[[nodiscard]] std::int32_t country_flag_index(std::string_view code);
+
 // Create's Loc for one of WA.exe's flags: a flag of 51 or more, or none (0),
 // is -1; 1 to 49 are one less; any other is 49.
 std::int32_t flag_index(std::int32_t flag);
