@@ -82,8 +82,7 @@ private:
         const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
 
     // The game image texture is `width` by `height` pixels, made again when
-    // it was another size; false and the device's error when it can't be
-    // made.
+    // it was another size; an error when it can't be made.
     [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height) const;
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
