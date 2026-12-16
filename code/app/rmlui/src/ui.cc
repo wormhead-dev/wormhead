@@ -634,8 +634,8 @@ void UI::set_page_class(std::string_view name, bool on) {
     }
 }
 
-void UI::add_hint_glyph(std::string_view name, HintGlyph glyph) {
-    state_->hint_glyphs.insert_or_assign(std::string(name), std::move(glyph));
+void UI::add_hint_glyph(std::string_view name, const HintGlyph& glyph) {
+    state_->hint_glyphs.insert_or_assign(std::string(name), glyph);
 }
 
 bool UI::focus(std::string_view name, std::string_view id) {

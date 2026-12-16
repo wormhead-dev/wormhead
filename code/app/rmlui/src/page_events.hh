@@ -172,6 +172,7 @@ private:
     std::vector<Rml::ObserverPtr<Rml::Element>> lit_;
     Rml::ObserverPtr<Rml::Element> stepper_page_;
     Rml::ObserverPtr<Rml::Element> action_hint_page_;
+    Rml::ObserverPtr<Rml::Element> action_hint_target_;
     Rml::String action_hint_default_id_;
     // The element the mouse last took the focus from as it left it.
     Rml::ObserverPtr<Rml::Element> left_;

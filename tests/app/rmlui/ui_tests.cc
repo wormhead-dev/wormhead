@@ -2544,7 +2544,8 @@ TEST_CASE("action-hint follows the focused control, requires an active action or
     must(ui.load_font(font_file()));
     must(ui.add_model("hints", PageValues{{"action", std::string("go:bound")},
                                           {"label", std::string("Bound label")},
-                                          {"hint_id", std::string("bound-hint")}}));
+                                          {"hint_id", std::string("bound-hint")},
+                                          {"field_send", std::string()}}));
     must(ui.show("action_hint", page_file("action_hint.rml"), PageLayer::MENU));
     lay_out(ui);
 
@@ -2570,14 +2571,19 @@ TEST_CASE("action-hint follows the focused control, requires an active action or
     ui.refresh();
     CHECK(shown_words(ui, "action_hint", "bound-hint") == "Updated label");
 
-    must(ui.set_value("hints", "action", std::string()));
+    must(ui.set_value("hints", "hint_id", std::string("renamed-hint")));
     ui.refresh();
     CHECK_FALSE(ui.box("action_hint", "bound-hint").has_value());
+    CHECK(shown_words(ui, "action_hint", "renamed-hint") == "Updated label");
+
+    must(ui.set_value("hints", "action", std::string()));
+    ui.refresh();
+    CHECK_FALSE(ui.box("action_hint", "renamed-hint").has_value());
     CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
 
     must(ui.set_value("hints", "action", std::string("go:bound")));
     ui.refresh();
-    CHECK(shown_words(ui, "action_hint", "bound-hint") == "Updated label");
+    CHECK(shown_words(ui, "action_hint", "renamed-hint") == "Updated label");
 
     // #no-hint has an action but no action-hint: hint hides.
     REQUIRE(ui.focus("action_hint", "no-hint"));
@@ -2589,6 +2595,22 @@ TEST_CASE("action-hint follows the focused control, requires an active action or
     REQUIRE(ui.focus("action_hint", "field"));
     lay_out(ui);
     CHECK(shown_words(ui, "action_hint", "send-hint") == "Send text");
+
+    // #action-only-field has per-keystroke `action` and an empty `send-action`:
+    // hint stays hidden until `send-action` is active.
+    REQUIRE(ui.focus("action_hint", "action-only-field"));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("action_hint", "field-send-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
+
+    must(ui.set_value("hints", "field_send", std::string("go:field-send")));
+    ui.refresh();
+    CHECK(shown_words(ui, "action_hint", "field-send-hint") == "Send field");
+
+    must(ui.set_value("hints", "field_send", std::string()));
+    ui.refresh();
+    CHECK_FALSE(ui.box("action_hint", "field-send-hint").has_value());
+    CHECK_FALSE(ui.box("action_hint", "default-hint").has_value());
 
     // Leaving a hovered button clears the focus and hides the action hint.
     REQUIRE(ui.apply(PointerMoved{.x = 30.0F, .y = 20.0F}));
@@ -2640,4 +2662,120 @@ TEST_CASE("hint-glyph expands registered caps for keyboard, gamepad, both, and c
     CHECK(shown_words(ui, "hint_glyph", "both") == std::optional<std::string>("<>"));
     CHECK(shown_words(ui, "hint_glyph", "conditional") == std::optional<std::string>("A"));
     CHECK(shown_words(ui, "hint_glyph", "loop") == std::optional<std::string>("A One A Two"));
+}
+
+TEST_CASE(
+    "action-hint captures a late target's default id and clears or restores around DIALOG without touching OVERLAY",
+    "[ui]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const TempFolder temp("wh-app-rmlui-action-hint");
+    const auto write_page = [&temp](std::string_view name, std::string_view body) {
+        const std::filesystem::path path = temp.root() / name;
+        std::ofstream(path) << body;
+        return path;
+    };
+
+    const std::filesystem::path late_page = write_page("late.rml", R"(<rml>
+<head><style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+.btn { position: absolute; top: 0; width: 60px; height: 40px; tab-index: auto; nav: auto; }
+#first { left: 0; }
+#second { left: 70px; }
+.hint { display: none; position: absolute; left: 0; top: 60px; width: 120px; height: 20px; }
+body.on-action-hint .hint { display: block; }
+</style></head>
+<body data-model="late">
+<div id="first" class="btn" action="go:first" action-hint="Go first" action-hint-id="late-active" autofocus=""/>
+<div id="second" class="btn" action="go:second" action-hint="Go second"/>
+<div id="late-default" class="hint" data-if="show_target" action-hint-target=""><div action-hint-label=""></div></div>
+</body>
+</rml>)");
+
+    const std::filesystem::path menu_page = write_page("menu.rml", R"(<rml>
+<head><style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+.btn { position: absolute; top: 0; left: 0; width: 60px; height: 40px; tab-index: auto; nav: auto; }
+#menu-on { display: none; position: absolute; left: 0; top: 50px; width: 20px; height: 20px; }
+body.on-action-hint #menu-on { display: block; }
+.status-hint { display: block; position: absolute; left: 0; top: 80px; width: 120px; height: 20px; }
+</style></head>
+<body>
+<div id="menu-first" class="btn" action="go:menu" action-hint="Go menu" action-hint-id="menu-active-hint" autofocus=""/>
+<div id="menu-on"/>
+<div id="menu-default-hint" class="status-hint" action-hint-target=""><div action-hint-label=""></div></div>
+</body>
+</rml>)");
+
+    const std::filesystem::path overlay_page = write_page("overlay.rml", R"(<rml>
+<head><style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#ov-btn { position: absolute; top: 0; left: 100px; width: 60px; height: 40px; tab-index: auto; nav: auto; }
+</style></head>
+<body><div id="ov-btn" class="btn" action="go:ov" action-hint="Overlay"/></body>
+</rml>)");
+
+    const std::filesystem::path dialog_page = write_page("dialog.rml", R"(<rml>
+<head><style>
+body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 16px; }
+#dlg-btn { position: absolute; top: 0; left: 200px; width: 60px; height: 40px; tab-index: auto; nav: auto; }
+.hint { display: none; position: absolute; left: 200px; top: 80px; width: 120px; height: 20px; }
+body.on-action-hint .hint { display: block; }
+</style></head>
+<body>
+<div id="dlg-btn" action="go:dlg" action-hint="Dialog go" action-hint-id="dlg-active-hint" autofocus=""/>
+<div id="dlg-default-hint" class="hint" action-hint-target=""><div action-hint-label=""></div></div>
+</body>
+</rml>)");
+
+    const Screen screen = hidden_screen();
+    UI ui = must(UI::create(screen.device, screen.swapchain));
+    must(ui.load_font(font_file()));
+    must(ui.add_model("late", PageValues{{"show_target", false}}));
+    must(ui.show("late", late_page, PageLayer::MENU));
+    lay_out(ui);
+
+    CHECK_FALSE(ui.box("late", "late-default").has_value());
+    CHECK_FALSE(ui.box("late", "late-active").has_value());
+
+    // Spawning [action-hint-target] after page load still captures its default id.
+    must(ui.set_value("late", "show_target", true));
+    ui.refresh();
+    CHECK(shown_words(ui, "late", "late-active") == "Go first");
+
+    REQUIRE(ui.focus("late", "second"));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("late", "late-active").has_value());
+    CHECK(shown_words(ui, "late", "late-default") == "Go second");
+
+    ui.hide("late");
+    must(ui.show("menu", menu_page, PageLayer::MENU));
+    lay_out(ui);
+    CHECK(ui.box("menu", "menu-on").has_value());
+    CHECK_FALSE(ui.box("menu", "menu-default-hint").has_value());
+    CHECK(shown_words(ui, "menu", "menu-active-hint") == "Go menu");
+
+    // Showing an OVERLAY leaves the underlying MENU's action-hint untouched.
+    must(ui.show("overlay", overlay_page, PageLayer::OVERLAY));
+    lay_out(ui);
+    CHECK(ui.box("menu", "menu-on").has_value());
+    CHECK(shown_words(ui, "menu", "menu-active-hint") == "Go menu");
+    ui.hide("overlay");
+
+    // Showing a DIALOG clears MENU's on-action-hint and restores its default id,
+    // and hiding DIALOG restores MENU's focus and active action-hint.
+    must(ui.show("dialog", dialog_page, PageLayer::DIALOG));
+    lay_out(ui);
+    CHECK_FALSE(ui.box("menu", "menu-on").has_value());
+    CHECK_FALSE(ui.box("menu", "menu-active-hint").has_value());
+    CHECK(shown_words(ui, "menu", "menu-default-hint") == "");
+    CHECK(shown_words(ui, "dialog", "dlg-active-hint") == "Dialog go");
+
+    ui.hide("dialog");
+    lay_out(ui);
+    CHECK(ui.box("menu", "menu-on").has_value());
+    CHECK_FALSE(ui.box("menu", "menu-default-hint").has_value());
+    CHECK(shown_words(ui, "menu", "menu-active-hint") == "Go menu");
 }

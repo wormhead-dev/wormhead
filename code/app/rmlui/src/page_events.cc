@@ -424,8 +424,10 @@ bool PageEvents::light_stepper(Rml::Element* focused) {
 bool PageEvents::light_action_hint(Rml::Element* focused) {
     Rml::Element* control = focused != nullptr && focusable(focused) == focused ? focused : nullptr;
     const Rml::String* hint = control != nullptr ? text_of(*control, ACTION_HINT) : nullptr;
-    const bool active =
-        hint != nullptr && (text_of(*control, ACTION) != nullptr || text_of(*control, SEND_ACTION) != nullptr);
+    const bool has_accept_action =
+        control != nullptr &&
+        (takes_text(*control) ? text_of(*control, SEND_ACTION) != nullptr : text_of(*control, ACTION) != nullptr);
+    const bool active = hint != nullptr && has_accept_action;
     Rml::ElementDocument* page = active ? control->GetOwnerDocument() : nullptr;
     const Rml::String* hint_id = active ? text_of(*control, ACTION_HINT_ID) : nullptr;
 
@@ -440,6 +442,7 @@ bool PageEvents::light_action_hint(Rml::Element* focused) {
             }
         }
 
+        action_hint_target_.reset();
         action_hint_default_id_.clear();
     }
 
@@ -449,9 +452,11 @@ bool PageEvents::light_action_hint(Rml::Element* focused) {
         if (page_changed) {
             page->SetClass(ON_ACTION_HINT, true);
             action_hint_page_ = page->GetObserverPtr();
-            if (target != nullptr) {
-                action_hint_default_id_ = target->GetId();
-            }
+        }
+
+        if (target != action_hint_target_.get()) {
+            action_hint_target_ = target != nullptr ? target->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>{};
+            action_hint_default_id_ = target != nullptr ? target->GetId() : Rml::String{};
         }
 
         if (target != nullptr) {

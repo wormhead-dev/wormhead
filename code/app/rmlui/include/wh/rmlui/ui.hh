@@ -97,7 +97,7 @@ public:
     void set_page_class(std::string_view name, bool on);
     // Registers `glyph` for `<hint-glyph key="name"/>` elements on pages loaded
     // after, replacing any earlier glyph with the same name.
-    void add_hint_glyph(std::string_view name, HintGlyph glyph);
+    void add_hint_glyph(std::string_view name, const HintGlyph& glyph);
     // What the pages asked for since the last call, in order: the `action`
     // attribute of each element clicked or pressed with Enter or Space, or of
     // the nearest element around it that has one. An empty one asks for

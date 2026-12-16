@@ -9,6 +9,7 @@ body { width: 100%; height: 100%; margin: 0; font-family: LatoLatin; font-size: 
 #bound { left: 140px; }
 #no-hint { left: 210px; }
 #field { position: absolute; left: 0; top: 60px; width: 120px; height: 30px; tab-index: auto; nav: auto; }
+#action-only-field { position: absolute; left: 0; top: 95px; width: 120px; height: 30px; tab-index: auto; nav: auto; }
 .hint { display: none; position: absolute; left: 0; top: 140px; width: 120px; height: 20px; }
 body.on-action-hint .hint { display: block; }
 </style>
@@ -19,6 +20,7 @@ body.on-action-hint .hint { display: block; }
 <div id="bound" class="btn" data-attr-action="action" data-attr-action-hint="label" data-attr-action-hint-id="hint_id"/>
 <div id="no-hint" class="btn" action="go:plain"/>
 <input id="field" type="text" send-action="go:send" action-hint="Send text" action-hint-id="send-hint"/>
+<input id="action-only-field" type="text" action="go:type" data-attr-send-action="field_send" action-hint="Send field" action-hint-id="field-send-hint"/>
 <div id="default-hint" class="hint" action-hint-target=""><div action-hint-label=""></div></div>
 </body>
 </rml>
