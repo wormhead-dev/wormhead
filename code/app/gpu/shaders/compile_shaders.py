@@ -38,7 +38,7 @@ SHADERS = [
     ('blit_ps', 'ops.hlsl', 'fragment'),
     ('present_ps', 'present.hlsl', 'fragment'),
     ('resolve_ps', 'resolve.hlsl', 'fragment'),
-    ('present_image_ps', 'resolve.hlsl', 'fragment'),
+    ('present_image_ps', 'present_image.hlsl', 'fragment'),
     ('lens_ps', 'lens.hlsl', 'fragment'),
 ]
 

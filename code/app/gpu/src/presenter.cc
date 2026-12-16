@@ -49,7 +49,7 @@ struct ResolveUniforms {
 
 struct PresentImageUniforms {
     std::array<std::int32_t, 4> shown{};
-    std::array<std::int32_t, 4> frames{};
+    std::array<std::int32_t, 4> image{};
 };
 
 // The integer full-colour game image: 16 bits a channel, enough for the
@@ -138,7 +138,7 @@ ResolveUniforms resolve_uniforms(std::int32_t width, std::int32_t height, const 
 // image's size.
 PresentImageUniforms present_image_uniforms(const renderer::ClipRect& place, std::int32_t width, std::int32_t height) {
     return {.shown = {place.left, place.top, place.right - place.left, place.bottom - place.top},
-            .frames = {width, height, 0, 0}};
+            .image = {width, height, 0, 0}};
 }
 
 }  // namespace
@@ -156,10 +156,6 @@ std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice
         return std::unexpected("the GPU cannot draw into the screen's format");
     }
 
-    if (!SDL_GPUTextureSupportsFormat(gpu, GAME_IMAGE_FORMAT, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE)) {
-        return std::unexpected("the GPU cannot draw and read the integer game image");
-    }
-
     GPUPipeline pipeline =
         make_pipeline(gpu, shaders::QUAD_VS, shaders::PRESENT_PS, format, clear ? ADD : SDL_GPUColorTargetBlendState{});
     if (!pipeline) {
@@ -174,14 +170,22 @@ std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice
         }
     }
 
-    GPUPipeline resolve = make_pipeline(gpu, shaders::QUAD_VS, shaders::RESOLVE_PS, GAME_IMAGE_FORMAT);
-    if (!resolve) {
-        return std::unexpected(last_error());
-    }
+    GPUPipeline resolve{nullptr, {.device = gpu}};
+    GPUPipeline present_image{nullptr, {.device = gpu}};
+    if (!clear) {
+        if (!SDL_GPUTextureSupportsFormat(gpu, GAME_IMAGE_FORMAT, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE)) {
+            return std::unexpected("the GPU cannot draw and read the integer game image");
+        }
 
-    GPUPipeline present_image = make_pipeline(gpu, shaders::QUAD_VS, shaders::PRESENT_IMAGE_PS, format);
-    if (!present_image) {
-        return std::unexpected(last_error());
+        resolve = make_pipeline(gpu, shaders::QUAD_VS, shaders::RESOLVE_PS, GAME_IMAGE_FORMAT);
+        if (!resolve) {
+            return std::unexpected(last_error());
+        }
+
+        present_image = make_pipeline(gpu, shaders::QUAD_VS, shaders::PRESENT_IMAGE_PS, format);
+        if (!present_image) {
+            return std::unexpected(last_error());
+        }
     }
 
     return Presenter(gpu, std::move(pipeline), std::move(cover), std::move(resolve), std::move(present_image), clear);
@@ -249,6 +253,7 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
         target.texture = image_.get();
         target.load_op = SDL_GPU_LOADOP_DONT_CARE;
         target.store_op = SDL_GPU_STOREOP_STORE;
+        target.cycle = true;
         const wh::sdl::RenderPass pass(SDL_BeginGPURenderPass(commands, &target, 1, nullptr));
         if (!pass) {
             return std::unexpected(last_error());

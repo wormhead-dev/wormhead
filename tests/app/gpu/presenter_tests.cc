@@ -8,6 +8,7 @@
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/gpu/ops.hh>
@@ -48,14 +49,19 @@ using wh::gpu::testing::target_texture;
 using wh::renderer::ClipRect;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
+using wh::renderer::RgbaImage;
 using wh::renderer::gpu::casts_shadow;
 using wh::renderer::gpu::DropShadow;
 using wh::renderer::gpu::Fill;
 using wh::renderer::gpu::FrameOps;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerMark;
+using wh::renderer::gpu::LayerPlanes;
 using wh::renderer::gpu::Pixel;
 using wh::renderer::gpu::Pixels;
+using wh::renderer::gpu::resolved;
+using wh::renderer::gpu::shadow_falls_on;
+using wh::renderer::gpu::Style;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
 using wh::sdl::GPUTexture;
@@ -187,7 +193,7 @@ GPURenderer drawn_shadowed_image(const GPU& gpu) {
 bool shaded(std::int32_t x, std::int32_t y, const DropShadow& shadow) {
     const std::int32_t from_x = x - shadow.right;
     const std::int32_t from_y = y - shadow.down;
-    return layer_at(x, y) == Layer::BACK && from_x >= 0 && from_x < IMAGE_WIDTH && from_y >= 0 &&
+    return shadow_falls_on(layer_at(x, y)) && from_x >= 0 && from_x < IMAGE_WIDTH && from_y >= 0 &&
            from_y < IMAGE_HEIGHT && casts_shadow(layer_at(from_x, from_y));
 }
 
@@ -239,6 +245,29 @@ std::vector<std::array<std::uint8_t, CHANNELS>> expected_screen(const ClipRect& 
                 return static_cast<std::uint8_t>((channel * kept) / WHOLE_COLOUR);
             };
             pixels.push_back({part(colour.red), part(colour.green), part(colour.blue), clear ? BEFORE[3] : SOLID});
+        }
+    }
+
+    return pixels;
+}
+
+// What the screen should hold for the integer game image `image` shown over
+// `place`, red, green, blue and alpha a pixel. The world picture is opaque;
+// outside the place the screen keeps BEFORE.
+std::vector<std::array<std::uint8_t, CHANNELS>> expected_resolved_screen(const RgbaImage& image,
+                                                                         const ClipRect& place) {
+    std::vector<std::array<std::uint8_t, CHANNELS>> pixels;
+    for (std::int32_t y = 0; y < SCREEN_HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < SCREEN_WIDTH; ++x) {
+            if (x < place.left || x >= place.right || y < place.top || y >= place.bottom) {
+                pixels.push_back(BEFORE);
+                continue;
+            }
+
+            const std::int32_t image_x = ((x - place.left) * image.width) / (place.right - place.left);
+            const std::int32_t image_y = ((y - place.top) * image.height) / (place.bottom - place.top);
+            const std::size_t at = (static_cast<std::size_t>((image_y * image.width) + image_x) * CHANNELS);
+            pixels.push_back({image.pixels.at(at), image.pixels.at(at + 1), image.pixels.at(at + 2), SOLID});
         }
     }
 
@@ -469,14 +498,19 @@ TEST_CASE("without the drop shadow, the land and the things shade nothing", "[gp
     CHECK(first_difference(shown, expected_screen(PLACE, palette), FORMAT) == "");
 }
 
-TEST_CASE("the full-colour resolve shades water behind the land and readable marks cast the shadow", "[gpu]") {
+TEST_CASE("the presenter's full-colour resolve matches resolved() over every format and placement", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
     constexpr std::int32_t SIDE = 5;
-    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = SIDE, .bottom = SIDE};
+    constexpr DropShadow SHADOW{};
+    constexpr std::array<ClipRect, 4> PLACES_TO_TEST{
+        ClipRect{.left = 0, .top = 0, .right = SIDE, .bottom = SIDE},
+        ClipRect{.left = 2, .top = 1, .right = 20, .bottom = 14},
+        ClipRect{.left = -2, .top = -1, .right = 9, .bottom = 7},
+        ClipRect{.left = 0, .top = 0, .right = SCREEN_WIDTH, .bottom = SCREEN_HEIGHT},
+    };
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
@@ -485,7 +519,7 @@ TEST_CASE("the full-colour resolve shades water behind the land and readable mar
         GPURenderer made = must(GPURenderer::create(gpu.device, SIDE, SIDE));
         FrameOps frame;
         Fill fill;
-        fill.area = PLACE;
+        fill.area = ClipRect{.left = 0, .top = 0, .right = SIDE, .bottom = SIDE};
         fill.colour = 1;
         frame.ops.emplace_back(fill);
         Pixels readable;
@@ -502,24 +536,78 @@ TEST_CASE("the full-colour resolve shades water behind the land and readable mar
         return made;
     }();
 
-    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
-    const GPUTexture screen = make_screen(gpu, FORMAT);
-    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(presenter.draw(commands.get(), as_screen(screen), PLACE, renderer, palette, DropShadow{}));
-    must(commands.submit());
-    const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
+    IndexedSurface target(SIDE, SIDE);
+    LayerPlanes planes(SIDE, SIDE);
+    for (std::int32_t y = 0; y < SIDE; ++y) {
+        for (std::int32_t x = 0; x < SIDE; ++x) {
+            target.put_pixel(x, y, 1);
+            planes.wrote(x, y, Layer::BACK);
+        }
+    }
 
-    // (3, 3) is WATER_SHADOW and the readable mark at (1, 1) casts onto it.
-    const auto channel = [&](std::int32_t x, std::int32_t y, std::size_t c) {
-        return shown.at((static_cast<std::size_t>((y * SCREEN_WIDTH) + x) * CHANNELS) + c);
-    };
-    const wh::assets::Rgb& background = palette.at(1);
-    CHECK(channel(3, 3, 0) == background.red / 2);
-    CHECK(channel(3, 3, 1) == background.green / 2);
-    CHECK(channel(3, 3, 2) == background.blue / 2);
-    // The readable mark itself is not shaded, and a background pixel away
-    // from the shadow is whole.
-    const wh::assets::Rgb& readable = palette.at(2);
-    CHECK(channel(1, 1, 0) == readable.red);
-    CHECK(channel(2, 2, 0) == background.red);
+    target.put_pixel(1, 1, 2);
+    planes.wrote(1, 1, Layer::READABLE);
+    planes.wrote(3, 3, Layer::WATER_SHADOW);
+    const RgbaImage image = resolved(target, planes, palette, Style{.drop_shadow = SHADOW});
+
+    for (const SDL_GPUTextureFormat format : FORMATS) {
+        const Presenter presenter = must(Presenter::create(gpu.device, format));
+        for (const ClipRect& place : PLACES_TO_TEST) {
+            INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
+                           << place.right << ", " << place.bottom);
+            const std::vector<std::uint8_t> shown =
+                presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    return presenter.draw(commands, screen, place, renderer, palette, SHADOW);
+                });
+            CHECK(first_difference(shown, expected_resolved_screen(image, place), format) == "");
+        }
+    }
+}
+
+TEST_CASE("the presenter fits the game image again for a target of another size", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = make_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+
+    for (const std::int32_t side : {5, 11}) {
+        const ClipRect place{.left = 0, .top = 0, .right = side, .bottom = side};
+        const GPURenderer renderer = [&] {
+            GPURenderer made = must(GPURenderer::create(gpu.device, side, side));
+            FrameOps frame;
+            Fill fill;
+            fill.area = place;
+            fill.colour = 1;
+            frame.ops.emplace_back(fill);
+            Pixels pixel;
+            pixel.pixels.push_back({.x = 0, .y = 0, .colour = 2});
+            frame.ops.emplace_back(std::move(pixel));
+            CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(made.draw(commands.get(), frame));
+            must(commands.submit());
+            return made;
+        }();
+
+        IndexedSurface target(side, side);
+        LayerPlanes planes(side, side);
+        for (std::int32_t y = 0; y < side; ++y) {
+            for (std::int32_t x = 0; x < side; ++x) {
+                target.put_pixel(x, y, x == 0 && y == 0 ? 2 : 1);
+            }
+        }
+
+        const RgbaImage image = resolved(target, planes, palette, Style{});
+        const std::vector<std::uint8_t> shown =
+            presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, place, renderer, palette);
+            });
+        INFO("side " << side);
+        CHECK(first_difference(shown, expected_resolved_screen(image, place), FORMAT) == "");
+    }
 }
