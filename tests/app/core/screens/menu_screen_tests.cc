@@ -7302,9 +7302,7 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     const auto show_opening = [&](wh::wormnet::HostedStatus status) {
         std::get<wh::app::LobbyHosting>(shown.side).status = status;
         wh::app::show_lobby(ui, shown, values);
-        const bool is_opening =
-            status == wh::wormnet::HostedStatus::REACHING_PROXY || status == wh::wormnet::HostedStatus::LISTING;
-        screen.follow_opening_window(is_opening, ui);
+        screen.follow_opening_window(wh::wormnet::is_opening(status), ui);
         ui.update({.width = WIDE, .height = TALL});
     };
 
@@ -7394,22 +7392,59 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     screen.follow_opening_window(false, ui);
 
     // On a 640x480 window with a 29-character unbroken name, the opening
-    // window, its title, and CANCEL stay within its face and the window.
+    // window keeps its size, its title stays one line within that width
+    // without spilling glyphs past its box, and CANCEL stays inside the
+    // window. (RmlUi's test interface does not expose the ellipsized text.)
+    constexpr int SMALL_WIDE = 640;
+    constexpr int SMALL_TALL = 480;
     CHECK(screen.apply_action("host:lobby", ui) == ScreenRequest::NONE);
     REQUIRE(screen.page() == MenuPage::LOBBY);
-    shown.name = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
     std::get<wh::app::LobbyHosting>(shown.side).status = wh::wormnet::HostedStatus::REACHING_PROXY;
     wh::app::show_lobby(ui, shown, values);
     screen.follow_opening_window(true, ui);
-    ui.update({.width = 640, .height = 480});
-    const wh::rmlui::PageBox modal = ui.box("menu", "lobby-opening-window").value();
-    const wh::rmlui::PageBox title = ui.box("menu", "lobby-opening-title").value();
-    const wh::rmlui::PageBox cancel = ui.box("menu", "lobby-opening-cancel").value();
-    CHECK(modal.left >= 0);
-    CHECK(modal.left + modal.width <= 640);
-    CHECK(title.left + title.width <= modal.left + modal.width);
-    CHECK(cancel.left >= 0);
-    CHECK(cancel.left + cancel.width <= 640);
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const wh::rmlui::PageBox short_modal = ui.box("menu", "lobby-opening-window").value();
+    const wh::rmlui::PageBox short_title = ui.box("menu", "lobby-opening-title").value();
+    const wh::testing::Picture short_drawn = wh::testing::draw_offscreen(
+        window.device, window.window, SMALL_WIDE, SMALL_TALL, {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+        [&ui](const wh::sdl::CommandBuffer& buffer, const wh::sdl::SwapchainTexture& frame) {
+            ui.draw(buffer, frame);
+        });
+
+    shown.name = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+    wh::app::show_lobby(ui, shown, values);
+    screen.follow_opening_window(true, ui);
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const wh::rmlui::PageBox long_modal = ui.box("menu", "lobby-opening-window").value();
+    const wh::rmlui::PageBox long_title = ui.box("menu", "lobby-opening-title").value();
+    const wh::rmlui::PageBox long_cancel = ui.box("menu", "lobby-opening-cancel").value();
+    const wh::testing::Picture long_drawn = wh::testing::draw_offscreen(
+        window.device, window.window, SMALL_WIDE, SMALL_TALL, {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+        [&ui](const wh::sdl::CommandBuffer& buffer, const wh::sdl::SwapchainTexture& frame) {
+            ui.draw(buffer, frame);
+        });
+
+    CHECK(long_modal.left >= 0);
+    CHECK(long_modal.left + long_modal.width <= SMALL_WIDE);
+    CHECK(long_modal.width == short_modal.width);
+    CHECK(long_title.width == short_title.width);
+    CHECK(long_title.height == short_title.height);
+    CHECK(long_title.left + long_title.width <= long_modal.left + long_modal.width);
+    CHECK(long_cancel.left >= 0);
+    CHECK(long_cancel.left + long_cancel.width <= SMALL_WIDE);
+
+    REQUIRE(long_title.top >= 0);
+    REQUIRE(long_title.left + long_title.width >= 0);
+    bool clipped = true;
+    for (int y = long_title.top; y < long_title.top + long_title.height; ++y) {
+        for (int x = long_title.left + long_title.width; x < SMALL_WIDE; ++x) {
+            if (long_drawn.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)) !=
+                short_drawn.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y))) {
+                clipped = false;
+            }
+        }
+    }
+    CHECK(clipped);
 
     CHECK(logs.warnings().empty());
 }

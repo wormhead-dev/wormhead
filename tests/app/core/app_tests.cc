@@ -6310,6 +6310,60 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
 }
 
 TEST_CASE(
+    "a hosted game shows the opening window while connecting, survives tab switches, and closes on open or cancel",
+    "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    HostingApp hosting;
+    hosting.host_a_game();
+    hosting.proxy.silent = true;
+
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.proxy.hosts == 1; }));
+    hosting.frame();
+
+    const wh::rmlui::UI& ui = AppAccess::ui(hosting.app);
+    CHECK(ui.box("menu", "lobby-opening-window").has_value());
+    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Reaching the WormNAT2 proxy…");
+    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+
+    // Switching away and back while the game is still opening keeps CANCEL focused.
+    hosting.keys({{SDL_SCANCODE_PAGEDOWN, SDLK_PAGEDOWN}});
+    REQUIRE(hosting.page() == MenuPage::REPLAYS);
+    CHECK_FALSE(ui.box("menu", "lobby-opening-window").has_value());
+    hosting.keys({{SDL_SCANCODE_PAGEUP, SDLK_PAGEUP}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    CHECK(ui.box("menu", "lobby-opening-window").has_value());
+    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+
+    // Once the proxy answers and WormNET lists the game, the window closes and
+    // focus moves to the Game tab.
+    hosting.proxy.silent = false;
+    hosting.proxy.tell_of(hosting.proxy.game_port());
+    REQUIRE(hosting.run([&] { return !ui.box("menu", "lobby-opening-window").has_value(); }));
+    CHECK(hosting.wormnet.game_asked.size() == 1);
+    CHECK(MenuScreen::focused(ui) == "tab-game");
+
+    // Leaving and immediately hosting again opens on CANCEL, which Enter presses.
+    hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
+    REQUIRE(hosting.run([&] { return hosting.wormnet.game_asked.size() == 2; }));
+
+    hosting.proxy.silent = true;
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] {
+        return ui.box("menu", "lobby-opening-window").has_value() && MenuScreen::focused(ui) == "lobby-opening-cancel";
+    }));
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.logs.warnings().empty());
+}
+
+TEST_CASE(
     "Host a game's WormNAT2 switch, turned off and kept, hosts the room's game directly at this machine's "
     "address",
     "[app]") {
