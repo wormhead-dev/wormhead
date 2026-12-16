@@ -38,7 +38,7 @@ struct HostingOptions {
     network::Endpoint game_at{.address = network::LOOPBACK};
     // The host's two-letter ISO 3166-1 country code for WormNET's flag and
     // country fields (as "PL"); empty when none is known.
-    std::string country;
+    std::string country{};
 };
 
 }  // namespace wh::app

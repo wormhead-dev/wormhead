@@ -69,9 +69,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(std::ranges::none_of(name, [](char letter) {
         return std::bit_cast<std::uint8_t>(letter) <= ' ' || std::string_view("\"#&'+<>\\").contains(letter);
     }));
+    const std::uint16_t country = http::country_word(text);
+    const std::int32_t flag = http::country_flag_index(text);
+    const std::int32_t unknown_flag = http::flag_index(http::UNKNOWN_FLAG);
+    require(flag >= 0 && flag <= unknown_flag);
+    require(country != 0 || flag == unknown_flag);
+
     http::CreateGame game;
     game.name = text;
     game.channel = text;
+    game.loc = flag;
+    game.country = country;
     const std::string path = http::create_game_path(game);
     require(path.starts_with("Game.asp?Cmd=Create&Name=" + name + "&HostIP="));
     return 0;

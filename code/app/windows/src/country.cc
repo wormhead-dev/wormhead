@@ -18,6 +18,8 @@ namespace wh::windows {
 namespace {
 
 constexpr std::size_t ISO2_BUFFER_SIZE = 4;
+// Two ASCII letters plus the terminating NUL that GetGeoInfoW counts.
+constexpr int ISO2_WRITTEN_LENGTH = 3;
 
 bool is_ascii_letter(wchar_t letter) {
     return (letter >= L'A' && letter <= L'Z') || (letter >= L'a' && letter <= L'z');
@@ -32,9 +34,8 @@ std::string user_country() {
     }
 
     std::array<wchar_t, ISO2_BUFFER_SIZE> code{};
-    // Return count includes the terminating NUL: 3 for a two-letter ISO code.
     const int written = GetGeoInfoW(geo, GEO_ISO2, code.data(), static_cast<int>(code.size()), 0);
-    if (written != 3 || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
+    if (written != ISO2_WRITTEN_LENGTH || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
         return {};
     }
 

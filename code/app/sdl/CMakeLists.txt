@@ -61,8 +61,8 @@ add_library(wh-app-sdl STATIC
 target_include_directories(wh-app-sdl PUBLIC include PRIVATE src)
 target_compile_features(wh-app-sdl PUBLIC cxx_std_23)
 target_link_libraries(wh-app-sdl PUBLIC SDL3::SDL3-static PRIVATE SDL3_image::SDL3_image wh-app-utils spdlog::spdlog)
-# A screen's monitor keeps an id of its own from one run to the next on
-# Windows alone.
+# Windows provides the user's nation setting and per-monitor ids that persist
+# from one run to the next.
 if(WIN32)
     target_sources(wh-app-sdl PRIVATE src/country_windows.cc src/screens/screen_ids_windows.cc)
     target_link_libraries(wh-app-sdl PRIVATE wh-app-windows)

@@ -36,6 +36,7 @@ constexpr int DECIMAL_BASE = 10;
 constexpr std::size_t STATUS_DIGITS = 3;
 constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
 constexpr unsigned BYTE_BITS = 8;
+constexpr std::size_t ISO2_LENGTH = 2;
 // By Edition.
 constexpr std::array<std::string_view, 3> EDITION_SUFFIXES{" (CD)", " (Steam)", ""};
 
@@ -304,7 +305,7 @@ std::string failed_game_path(std::string_view game_id, std::string_view user_id)
 std::int32_t game_type_value(std::uint16_t country) { return GAME_TYPE_BASE + country; }
 
 std::uint16_t country_word(std::string_view code) {
-    if (code.size() != 2 || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
+    if (code.size() != ISO2_LENGTH || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
         return 0;
     }
 

@@ -53,7 +53,7 @@ struct HostedOnWormnet {
     std::string channel;
     // The host's two-letter ISO 3166-1 country code (as "PL"); empty when
     // none is known.
-    std::string country;
+    std::string country{};
 };
 
 struct HostedGameOptions {
