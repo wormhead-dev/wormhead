@@ -134,11 +134,15 @@ TEST_CASE("a kind 1 explosion flashes twice, larger as it grows, and from 40 sho
                               .last_frame = 0x10000,
                               .frame_step = 6553,
                               .sprite = 601});
+    CHECK_FALSE(starts.sprites[0].readable);
+    CHECK_FALSE(starts.sprites[1].readable);
+    CHECK(starts.sprites[2].readable);
     CHECK(starts.sprites[1].frame_step == 3276);
     CHECK(starts.sprites[2].frame_step == 2621);
     CHECK(starts.sprites[2].key == SortKey{0x80000});
     // The frontend may draw the word above the match.
     CHECK(smoke_starts(smoke(BlastKind::PLAIN, 40, 3), true).sprites[2].key == SortKey{0x40000});
+    CHECK(smoke_starts(smoke(BlastKind::PLAIN, 40, 3), true).sprites[2].readable);
 }
 
 TEST_CASE("kinds 2 to 5 throw one sprite each, and other kinds none", "[thrown-effects]") {

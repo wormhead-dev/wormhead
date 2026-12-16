@@ -150,6 +150,8 @@ TEST_CASE("a mine blinks while its fuse runs and is labelled with it", "[objects
     FakePictures pictures;
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_mine(mine, pictures, list).has_value());
+    CHECK(list.readable()[0] == 0);
+    CHECK(list.readable()[1] == 1);
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0xA0007}, .x = px(10), .y = px(40), .sprite = 45, .phase = 0x1100});
     CHECK(image_at(list, 1) == WorldImage{.key = SortKey{0xD0206},
@@ -296,6 +298,8 @@ TEST_CASE("a weapon crate is labelled with its weapon, a timed one with its fuse
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_crate(crate, pictures, list).has_value());
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 0);
     CHECK(image_at(list, 0) == WorldImage{.key = SortKey{0xD0208},
                                           .x = px(100),
                                           .y = px(18),
@@ -390,6 +394,8 @@ TEST_CASE("a crate past the view's edge is pointed at with its distance", "[obje
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_crate_pointer(crate, pictures, list).has_value());
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 1);
     // The edge is 128 pixels in: (512, 240); 488 pixels away, straight right.
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x108}, .x = px(480), .y = px(240), .sprite = 44, .phase = 0x4000});
