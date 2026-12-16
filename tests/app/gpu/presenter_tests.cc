@@ -50,6 +50,7 @@ using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::gpu::casts_shadow;
 using wh::renderer::gpu::DropShadow;
+using wh::renderer::gpu::Fill;
 using wh::renderer::gpu::FrameOps;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerMark;
@@ -466,4 +467,59 @@ TEST_CASE("without the drop shadow, the land and the things shade nothing", "[gp
 
     const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
     CHECK(first_difference(shown, expected_screen(PLACE, palette), FORMAT) == "");
+}
+
+TEST_CASE("the full-colour resolve shades water behind the land and readable marks cast the shadow", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t SIDE = 5;
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = SIDE, .bottom = SIDE};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = make_palette();
+    const GPURenderer renderer = [&] {
+        GPURenderer made = must(GPURenderer::create(gpu.device, SIDE, SIDE));
+        FrameOps frame;
+        Fill fill;
+        fill.area = PLACE;
+        fill.colour = 1;
+        frame.ops.emplace_back(fill);
+        Pixels readable;
+        readable.pixels.push_back({.x = 1, .y = 1, .colour = 2});
+        frame.ops.emplace_back(std::move(readable));
+        Pixels wet;
+        wet.pixels.push_back({.x = 3, .y = 3, .colour = 1});
+        frame.ops.emplace_back(std::move(wet));
+        const std::array<LayerMark, 2> marks{
+            {{.first_op = 1, .layer = Layer::READABLE}, {.first_op = 2, .layer = Layer::WATER_SHADOW}}};
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(made.draw(commands.get(), frame, marks));
+        must(commands.submit());
+        return made;
+    }();
+
+    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    const GPUTexture screen = make_screen(gpu, FORMAT);
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(presenter.draw(commands.get(), as_screen(screen), PLACE, renderer, palette, DropShadow{}));
+    must(commands.submit());
+    const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
+
+    // (3, 3) is WATER_SHADOW and the readable mark at (1, 1) casts onto it.
+    const auto channel = [&](std::int32_t x, std::int32_t y, std::size_t c) {
+        return shown.at((static_cast<std::size_t>((y * SCREEN_WIDTH) + x) * CHANNELS) + c);
+    };
+    const wh::assets::Rgb& background = palette.at(1);
+    CHECK(channel(3, 3, 0) == background.red / 2);
+    CHECK(channel(3, 3, 1) == background.green / 2);
+    CHECK(channel(3, 3, 2) == background.blue / 2);
+    // The readable mark itself is not shaded, and a background pixel away
+    // from the shadow is whole.
+    const wh::assets::Rgb& readable = palette.at(2);
+    CHECK(channel(1, 1, 0) == readable.red);
+    CHECK(channel(2, 2, 0) == background.red);
 }
