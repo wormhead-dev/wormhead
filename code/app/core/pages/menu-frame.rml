@@ -15,6 +15,7 @@ On a tab with more than one page, its sections, from the data model
 "sections" (pages/sections_page.cc), go on the right of the title line.
 -->
 <link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="spinner.rcss"/>
 <link type="text/rcss" href="menu.rcss"/>
 </head>
 <body>

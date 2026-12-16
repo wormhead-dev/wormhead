@@ -318,11 +318,11 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="drop menu-window-drop">
 <div class="menu-window-face">
 <div class="opening-head">
-<div class="opening-spinner">
-<div class="opening-spinner-dots">
-<div class="opening-spinner-dot at-1"/><div class="opening-spinner-dot at-2"/><div class="opening-spinner-dot at-3"/>
-<div class="opening-spinner-dot at-4"/><div class="opening-spinner-dot at-5"/><div class="opening-spinner-dot at-6"/>
-<div class="opening-spinner-dot at-7"/><div class="opening-spinner-dot at-8"/>
+<div class="spinner opening-spinner">
+<div class="spinner-dots">
+<div class="spinner-dot at-1"/><div class="spinner-dot at-2"/><div class="spinner-dot at-3"/>
+<div class="spinner-dot at-4"/><div class="spinner-dot at-5"/><div class="spinner-dot at-6"/>
+<div class="spinner-dot at-7"/><div class="spinner-dot at-8"/>
 </div>
 </div>
 <div id="lobby-opening-title" class="menu-window-title">Opening {{ name }}</div>

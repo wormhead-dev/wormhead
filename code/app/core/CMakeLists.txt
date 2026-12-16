@@ -172,7 +172,7 @@ function(wh_app_files target)
                    ${folder}/pages/kind-local.png ${folder}/pages/kind-wormnet.png ${folder}/pages/kind-steam.png
                    ${folder}/pages/toast.rml ${folder}/pages/match-mark.rml ${folder}/pages/match-mark.rcss
                    ${folder}/pages/please-wait.rml ${folder}/pages/please-wait.rcss
-                   ${folder}/pages/loading-spinner.rml ${folder}/pages/loading-spinner.rcss
+                   ${folder}/pages/loading-spinner.rml ${folder}/pages/loading-spinner.rcss ${folder}/pages/spinner.rcss
                    ${folder}/pages/welcome.rml ${folder}/pages/match-setup.rml
                    ${folder}/pages/add-team.rml ${folder}/pages/team-editor.rml
                    ${folder}/pages/teams.rml ${folder}/pages/scheme-rules.rml ${folder}/pages/map-editor.rml
