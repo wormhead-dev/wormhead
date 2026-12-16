@@ -73,14 +73,14 @@ QUITs IRC with "Hosting a game:
 <name>" and its lobby opens; a join must name the game's id there (see the
 join below).
 
-The start takes the game off with Game.asp's Close, from the loading dialog:
+The start and leaving the lobby both take the game off with Game.asp's Close,
+from the loading dialog:
 
     Game.asp?Cmd=Close&GameID=<id>&Name=<name>&HostID=&GuestID=&GameType=0
 
-(a ranked game's ids and type fill the three last values). Leaving the lobby
-takes it off with Game.asp's Failed instead:
-
-    Game.asp?Cmd=Failed&GameID=<id>&UserID=<the host's user id>
+(a ranked game's ids and type fill the three last values). Game.asp's Failed
+(`Game.asp?Cmd=Failed&GameID=<id>&UserID=<user id>`) is for a client reporting
+a failed join rather than a host taking its game off the list.
 
 Back in the lobby after a round the game is not listed again (`/open` and
 `/reopen` would).
@@ -93,9 +93,9 @@ of the connection when the game names none), the address check,
 `RequestChannelScheme.asp` for the channel, IRC registration and `JOIN
 #<channel>` (retrying taken nicks and falling back to Create if IRC fails), the
 Create, `QUIT :Hosting a game: <name>` once listed, the 30 s counted from the
-Create, then Close at the start or Failed on leaving. A game left, or timed
-out, before its Create came back is taken off with Failed once the answer gives
-its id (WA.exe has no such case). Its tests answer every request from a script;
+Create, then Close at the start or on leaving. A game left, or timed out,
+before its Create came back is taken off with Close once the answer gives its
+id (WA.exe has no such case). Its tests answer every request from a script;
 it is fuzzed.
 
 The app lists a hosted game through it (`code/app/wormnet`). Nothing

@@ -443,7 +443,7 @@ TEST_CASE("the name and the password typed are the game's, and an emptied name o
     game.open("", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return hosting.wormnet.game_asked.size() == 3 && knowing.gone(); }));
     // The two ride their own connections, so either can reach WormNET first.
-    CHECK(hosting.asked("Cmd=Failed").starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.asked("Cmd=Close").starts_with("Cmd=Close&GameID=3410&"));
     const std::string again = hosting.asked("Cmd=Create&Name=Worm");
     CHECK(again.starts_with("Cmd=Create&Name=Worm%12s%20game&"));
     CHECK_FALSE(again.contains("&Pwd="));
@@ -487,7 +487,7 @@ TEST_CASE("the game closes once the menu leaves its lobby, and WormNET takes it 
     // The lobby left, the player's connection ends and WormNET is told,
     // over the frames after; the game is hosted until WormNET was told.
     REQUIRE(hosting.run(game, [&] { return ewa.gone() && hosting.wormnet.game_asked.size() == 2; }, false));
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
     CHECK(logged(hosting.logs, "the game Ola's game closes") == 1);
     REQUIRE(hosting.run(game, [&] { return !game.hosting(); }, false));
 
@@ -770,7 +770,7 @@ TEST_CASE(
     game.choose_wormnat2(true, hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     REQUIRE(hosting.run(game, [&] { return hosting.proxy.hosts == 1 && hosting.wormnet.game_asked.size() == 3; }));
-    CHECK(hosting.asked("Cmd=Failed").starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.asked("Cmd=Close").starts_with("Cmd=Close&GameID=3410&"));
     const std::string through = std::format("&HostIP=127.0.0.1:{}&", hosting.proxy.game_port());
     CHECK(std::ranges::any_of(hosting.wormnet.game_asked,
                               [&](const std::string& asked) { return asked.contains(through); }));

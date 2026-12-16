@@ -6304,7 +6304,7 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
     CHECK(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone() && hosting.wormnet.game_asked.size() == 2; }));
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
     CHECK(hosting.logs.warnings().empty());
 }
@@ -7997,7 +7997,7 @@ TEST_CASE("a quit while hosting closes the game, and the app runs until WormNET 
     CHECK(hosting.page() == MenuPage::LOBBY);
     REQUIRE(hosting.run([&] { return !hosting.app.running(); }));
     REQUIRE(hosting.wormnet.game_asked.size() == 2);
-    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Failed&GameID=3410&"));
+    CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
 }
 
 TEST_CASE("a quit while hosting takes the window off the screen and stops the music, and the app paces its frames",
