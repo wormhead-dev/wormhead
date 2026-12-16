@@ -207,8 +207,8 @@ struct LobbyShown {
 // the host's alone; and `player_controls`, whether the player's own ready
 // switch and Say show, with X and Y: the host's always, in a game joined
 // while the player is in its lobby; `ready_shows` and `say_shows`, which
-// of the two show now, and `status_shows`, the status line, none between
-// rounds.
+// of the two show now (`say_shows` stays hidden while `opening`), and
+// `status_shows`, the status line, none between rounds.
 // Between rounds (rounds_values): `between`, the window's `title` ("Round
 // 1 over"), the banner's `banner_title` ("Red won round 1"),
 // `banner_line`, whose teams won, `banner_score` and `banner_score_note`

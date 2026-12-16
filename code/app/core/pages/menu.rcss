@@ -3614,6 +3614,11 @@ body {
     nav-down: #player-0;
 }
 
+.on-lobby.lobby-opening .tab,
+.on-lobby.lobby-players.lobby-opening .tab {
+    nav-down: #lobby-opening-cancel;
+}
+
 .lobby-row.first, .lobby-place.first .team-row, #match-scheme {
     nav-up: #tab-game;
 }
@@ -3970,6 +3975,7 @@ body {
 
 .lobby-panels.opening .face,
 .lobby-panels.opening .name-field {
+    focus: none;
     tab-index: none;
     nav: none;
 }

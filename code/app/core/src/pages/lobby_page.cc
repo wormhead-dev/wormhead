@@ -64,12 +64,14 @@ constexpr std::size_t COLUMN_PLACES = protocol::lobby::TEAM_SLOTS / 2;
 // The players' list scrolls, and RmlUi's own navigation neither leaves a
 // scrolling box nor enters one, so the rows next to it name where Left and
 // Right go, and the page class PLAYERS_CLASS leads the tabs down to it
-// (pages/menu.rcss). Its own reaches past a free place too, so a team's row
-// names where Down goes.
+// (pages/menu.rcss); OPENING_CLASS leads them to CANCEL while the game
+// opens. Its own reaches past a free place too, so a team's row names where
+// Down goes.
 constexpr std::string_view AUTO_NAVIGATION = "auto";
 constexpr std::string_view NO_NAVIGATION = "none";
 constexpr std::string_view MATCH_FIRST = "#match-scheme";
 constexpr std::string_view PLAYERS_CLASS = "lobby-players";
+constexpr std::string_view OPENING_CLASS = "lobby-opening";
 // What Add your team asks for: Add a team, as from Match setup.
 constexpr std::string_view ADD_TEAM_ACTION = "match:add-team";
 // The host's Map row for a map file, which WA.exe's map list leaves
@@ -841,6 +843,7 @@ void show_lobby(rmlui::UI& ui, const LobbyShown& shown, rmlui::PageValues& value
     }
 
     ui.set_page_class(PLAYERS_CLASS, !std::get<rmlui::PageRows>(now.at("rows")).empty());
+    ui.set_page_class(OPENING_CLASS, std::get<bool>(now.at("opening")));
     values = std::move(now);
 }
 

@@ -7330,6 +7330,7 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     CHECK(tabbed != "lobby-start");
     CHECK(tabbed != "lobby-say");
     CHECK(tabbed != "match-scheme");
+    CHECK(pressed(ui, Key::DOWN) == "lobby-opening-cancel");
     for (const Key shortcut : {Key::F5, Key::F6, Key::F7}) {
         CHECK(ui.apply(KeyChanged{.key = shortcut, .down = true}));
         CHECK(ui.apply(KeyChanged{.key = shortcut, .down = false}));
@@ -7392,9 +7393,10 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     screen.follow_opening_window(false, ui);
 
     // On a 640x480 window with a 29-character unbroken name, the opening
-    // window keeps its size, its title stays one line within that width
+    // card keeps its size, its title stays one line within that width
     // without spilling glyphs past its box, and CANCEL stays inside the
-    // window. (RmlUi's test interface does not expose the ellipsized text.)
+    // card. (RmlUi's test interface does not expose the text shortened
+    // with an ellipsis.)
     constexpr int SMALL_WIDE = 640;
     constexpr int SMALL_TALL = 480;
     CHECK(screen.apply_action("host:lobby", ui) == ScreenRequest::NONE);
@@ -7403,7 +7405,7 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     wh::app::show_lobby(ui, shown, values);
     screen.follow_opening_window(true, ui);
     ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
-    const wh::rmlui::PageBox short_modal = ui.box("menu", "lobby-opening-window").value();
+    const wh::rmlui::PageBox short_card = ui.box("menu", "lobby-opening-card").value();
     const wh::rmlui::PageBox short_title = ui.box("menu", "lobby-opening-title").value();
     const wh::testing::Picture short_drawn = wh::testing::draw_offscreen(
         window.device, window.window, SMALL_WIDE, SMALL_TALL, {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
@@ -7415,7 +7417,7 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     wh::app::show_lobby(ui, shown, values);
     screen.follow_opening_window(true, ui);
     ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
-    const wh::rmlui::PageBox long_modal = ui.box("menu", "lobby-opening-window").value();
+    const wh::rmlui::PageBox long_card = ui.box("menu", "lobby-opening-card").value();
     const wh::rmlui::PageBox long_title = ui.box("menu", "lobby-opening-title").value();
     const wh::rmlui::PageBox long_cancel = ui.box("menu", "lobby-opening-cancel").value();
     const wh::testing::Picture long_drawn = wh::testing::draw_offscreen(
@@ -7424,17 +7426,19 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
             ui.draw(buffer, frame);
         });
 
-    CHECK(long_modal.left >= 0);
-    CHECK(long_modal.left + long_modal.width <= SMALL_WIDE);
-    CHECK(long_modal.width == short_modal.width);
+    CHECK(long_card.left >= 0);
+    CHECK(long_card.left + long_card.width <= SMALL_WIDE);
+    CHECK(long_card.width == short_card.width);
     CHECK(long_title.width == short_title.width);
     CHECK(long_title.height == short_title.height);
-    CHECK(long_title.left + long_title.width <= long_modal.left + long_modal.width);
-    CHECK(long_cancel.left >= 0);
-    CHECK(long_cancel.left + long_cancel.width <= SMALL_WIDE);
+    CHECK(long_title.left + long_title.width <= long_card.left + long_card.width);
+    CHECK(long_cancel.left >= long_card.left);
+    CHECK(long_cancel.left + long_cancel.width <= long_card.left + long_card.width);
 
     REQUIRE(long_title.top >= 0);
+    REQUIRE(long_title.top + long_title.height <= SMALL_TALL);
     REQUIRE(long_title.left + long_title.width >= 0);
+    REQUIRE(long_title.left + long_title.width < SMALL_WIDE);
     bool clipped = true;
     for (int y = long_title.top; y < long_title.top + long_title.height; ++y) {
         for (int x = long_title.left + long_title.width; x < SMALL_WIDE; ++x) {
