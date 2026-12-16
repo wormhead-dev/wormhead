@@ -17,6 +17,9 @@ namespace {
 
 namespace lan = protocol::lan;
 
+constexpr std::uint16_t BYTE_MASK = 0xFF;
+constexpr unsigned BYTE_BITS = 8;
+
 HostedError error_of(ProxyStep step) {
     switch (step) {
     case ProxyStep::REFUSED:
@@ -192,8 +195,13 @@ void HostedGame::list(const HostedOnWormnet& wormnet, const std::string& address
     protocol::wormnet::ListingOptions options;
     options.host = wormnet.host;
     options.port = wormnet.port;
-    const std::int32_t flag = protocol::wormnet::http::flag_index(protocol::wormnet::http::UNKNOWN_FLAG);
+    const std::uint16_t country = protocol::wormnet::http::country_word(wormnet.country);
+    const std::int32_t flag = protocol::wormnet::http::country_flag_index(wormnet.country);
     options.identity.flag = flag;
+    if (country != 0) {
+        options.identity.country = {static_cast<char>(country & BYTE_MASK),
+                                    static_cast<char>((country >> BYTE_BITS) & BYTE_MASK)};
+    }
     options.game = {.name = name_,
                     .address = address,
                     .port = port,
@@ -201,7 +209,7 @@ void HostedGame::list(const HostedOnWormnet& wormnet, const std::string& address
                     .password = password_,
                     .channel = wormnet.channel,
                     .loc = flag,
-                    .country = 0};
+                    .country = country};
     status_ = HostedStatus::LISTING;
     listing_ = std::make_unique<ServerListing>(std::move(options), now);
 }

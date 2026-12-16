@@ -6,7 +6,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -220,6 +222,35 @@ TEST_CASE("Game.asp's Close and Failed", "[wormnet-http]") {
 TEST_CASE("Create's numbers and the address it refuses", "[wormnet-http]") {
     CHECK(http::game_type_value(0) == 1686568960);
     CHECK(http::game_type_value(0xFFFF) == 1686634495);
+
+    CHECK(http::country_word("PL") == 0x4C50);
+    CHECK(http::country_word("pl") == 0x4C50);
+    CHECK(http::country_word("Gb") == 0x4247);
+    CHECK(http::country_word("") == 0);
+    CHECK(http::country_word("P") == 0);
+    CHECK(http::country_word("POL") == 0);
+    CHECK(http::country_word("@A") == 0);
+    CHECK(http::country_word("[A") == 0);
+    CHECK(http::country_word("{A") == 0);
+    CHECK(http::country_word("A1") == 0);
+    CHECK(http::country_word("\xE0"
+                             "A") == 0);
+    CHECK(http::country_word("A\xFF") == 0);
+    CHECK(http::country_word(std::string_view("A\0", 2)) == 0);
+
+    // Every classic WormNET flag (0-48), plus "UK" as an alias for "GB" (0).
+    constexpr std::array<std::string_view, 49> CLASSIC_FLAGS{
+        "GB", "AR", "AU", "AT", "BE", "BR", "CA", "HR", "BA", "CY", "CZ", "DK", "FI", "FR", "GE", "DE", "GR",
+        "HK", "HU", "IS", "IN", "ID", "IR", "IQ", "IE", "IL", "IT", "JP", "LI", "LU", "MY", "MT", "MX", "MA",
+        "NL", "NZ", "NO", "PL", "PT", "PR", "RO", "RU", "SG", "ZA", "ES", "SE", "CH", "TR", "US"};
+    for (std::size_t index = 0; index < CLASSIC_FLAGS.size(); ++index) {
+        CAPTURE(CLASSIC_FLAGS[index], index);
+        CHECK(http::country_flag_index(CLASSIC_FLAGS[index]) == static_cast<std::int32_t>(index));
+    }
+    CHECK(http::country_flag_index("UK") == 0);
+    CHECK(http::country_flag_index("pl") == 37);
+    CHECK(http::country_flag_index("SK") == 49);
+    CHECK(http::country_flag_index("") == 49);
 
     CHECK(http::flag_index(0) == -1);
     CHECK(http::flag_index(1) == 0);

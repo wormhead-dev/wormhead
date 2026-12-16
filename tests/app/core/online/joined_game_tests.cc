@@ -130,7 +130,8 @@ struct Joining {
                                                             .port = wormnet.port(),
                                                             .proxy = std::nullopt,
                                                             .address = std::string(LISTED_AT),
-                                                            .channel = "#AnythingGoes"};
+                                                            .channel = "#AnythingGoes",
+                                                            .country = {}};
         return options;
     }
 

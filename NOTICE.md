@@ -23,8 +23,9 @@ built-in schemes from your WA.exe, where the game keeps them as resources.
 Some tables in the libraries list the game's own file names, ids and values
 as WA.exe 3.8.1 has them: the weapons' built-in definitions and the scheme
 tables of code/engine/sim, the ids and the logic versions' modes of
-code/engine/ids, and the language, map, mission, scheme, sound and sprite
-tables of code/engine/assets. They are there so that WORMHEAD behaves as the
+code/engine/ids, the language, map, mission, scheme, sound and sprite
+tables of code/engine/assets, and the classic WormNET country-flag table of
+code/engine/protocol. They are there so that WORMHEAD behaves as the
 game does and can play its replays and network matches.
 
 ## Steam

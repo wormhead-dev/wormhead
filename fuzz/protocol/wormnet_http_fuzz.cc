@@ -3,8 +3,9 @@
 // a game's name. Checks: no crash or sanitizer report, the body is a tail of
 // the input, a status of at most three digits or 1000, every cookie stored
 // once by name, a request built with the cookies ends with its blank line,
-// the ids kept under 40 bytes, and the encoded name at most three times as
-// long, without a byte a request line or a query value cannot carry.
+// the ids kept under 40 bytes, the encoded name at most three times as long
+// without a byte a request line or a query value cannot carry, and country
+// flags stay in [0, 49] with 49 whenever country_word is 0.
 #include <wh/protocol/wormnet/http.hh>
 
 #include <algorithm>
@@ -69,9 +70,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(std::ranges::none_of(name, [](char letter) {
         return std::bit_cast<std::uint8_t>(letter) <= ' ' || std::string_view("\"#&'+<>\\").contains(letter);
     }));
+    const std::uint16_t country = http::country_word(text);
+    const std::int32_t flag = http::country_flag_index(text);
+    const std::int32_t unknown_flag = http::flag_index(http::UNKNOWN_FLAG);
+    require(flag >= 0 && flag <= unknown_flag);
+    require(country != 0 || flag == unknown_flag);
+
     http::CreateGame game;
     game.name = text;
     game.channel = text;
+    game.loc = flag;
+    game.country = country;
     const std::string path = http::create_game_path(game);
     require(path.starts_with("Game.asp?Cmd=Create&Name=" + name + "&HostIP="));
     return 0;
