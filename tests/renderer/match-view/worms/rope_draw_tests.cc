@@ -163,3 +163,11 @@ TEST_CASE("no rope is drawn while it holds nothing", "[worms][rope]") {
     const std::array<std::int32_t, 1> turns{0};
     CHECK(drawn(RopeScene{.holding = false, .turns = turns}).empty());
 }
+
+TEST_CASE("a ninja rope and its tip are not readable marks", "[worms][rope]") {
+    wh::renderer::DrawList list;
+    wh::renderer::match_view::draw_rope_shot(shot(), list);
+    REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 0);
+    CHECK(list.readable()[1] == 0);
+}

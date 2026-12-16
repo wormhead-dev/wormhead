@@ -101,6 +101,7 @@ TEST_CASE("the weapon icon rises over the worm while it pops", "[worms][icon]") 
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_weapon_icon(worm, box, state, list).has_value());
     REQUIRE(list.records().size() == 1);
+    CHECK(list.readable()[0] == 1);
     CHECK(std::get<WorldImage>(list.records()[0]) == WorldImage{.key = SortKey{0xD0107},
                                                                 .x = px(120),
                                                                 .y = px(72),

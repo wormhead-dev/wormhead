@@ -71,6 +71,7 @@ TEST_CASE("a score popup is drawn ahead while above the water", "[effects][popup
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_score_popup(popup, 0x8000, 0, 5, 6, picture, list).has_value());
     REQUIRE(list.records().size() == 1);
+    CHECK(list.readable()[0] == 1);
     CHECK(std::get<WorldImage>(list.records()[0]) == WorldImage{.key = SortKey{0x150005},
                                                                 .x = px(11),
                                                                 .y = px(49),
