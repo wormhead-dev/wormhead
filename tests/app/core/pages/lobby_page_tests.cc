@@ -522,6 +522,7 @@ TEST_CASE("the lobby's status line follows the game to WormNET, and says when it
     CHECK(text(values, "status") == line);
     CHECK(text(values, "help") == help);
     CHECK(flag(values, "opening") == opening);
+    CHECK(flag(values, "say_shows") == !opening);
     CHECK(flag(values, "findable") == findable);
     CHECK_FALSE(flag(values, "local"));
     CHECK_FALSE(flag(values, "direct"));
@@ -537,6 +538,8 @@ TEST_CASE("the lobby of a game hosted directly says the address it is open at, w
     const PageValues values = lobby_values(direct);
     CHECK(text(values, "status") == "Open in #AnythingGoes at 203.0.113.7");
     CHECK(flag(values, "direct"));
+    CHECK_FALSE(flag(values, "opening"));
+    CHECK(flag(values, "say_shows"));
     CHECK(flag(values, "findable"));
     CHECK_FALSE(flag(values, "listed_privately"));
 
@@ -562,6 +565,8 @@ TEST_CASE("the lobby of a game on the local network says it is open there", "[ap
     CHECK(text(values, "dot") == "up");
     CHECK(text(values, "status") == "Open on your local network");
     CHECK(text(values, "help").empty());
+    CHECK_FALSE(flag(values, "opening"));
+    CHECK(flag(values, "say_shows"));
     CHECK(flag(values, "findable"));
     CHECK(flag(values, "local"));
     CHECK(text(values, "room").empty());
@@ -735,6 +740,8 @@ TEST_CASE("a game that didn't open says why, and back goes to try again", "[app]
     CHECK(text(values, "count_note").empty());
     CHECK(text(values, "help") == "Back goes to Host a game, to try again.");
     CHECK_FALSE(flag(values, "findable"));
+    CHECK_FALSE(flag(values, "opening"));
+    CHECK(flag(values, "say_shows"));
     CHECK(text(values, "back_hint") == "Back to Host a game");
     CHECK(std::get<PageRows>(values.at("rows")).empty());
     // With no players, Left from the teams and the Match panel goes nowhere.
@@ -744,6 +751,7 @@ TEST_CASE("a game that didn't open says why, and back goes to try again", "[app]
 
     // A game closed says so.
     values = lobby_values(shown(HostedStatus::CLOSED));
+    CHECK_FALSE(flag(values, "opening"));
     CHECK(text(values, "status") == "Closed.");
     CHECK(text(values, "dot") == "down");
 }

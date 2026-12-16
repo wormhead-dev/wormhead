@@ -246,7 +246,7 @@ public:
     void game_ended(rmlui::UI& ui);
     // Once a frame: the lobby's opening window while WormNAT2 or WormNET opens
     // a hosted game. As it opens, the focus goes to its CANCEL; as it closes
-    // once the lobby opens, to the tab.
+    // once the lobby opens (or fails), to the tab.
     void follow_opening_window(bool opening, rmlui::UI& ui);
     // Once a frame: the lobby's password window. As it opens, the focus goes
     // to its box, as WA.exe's join dialog's does, and as it closes, to the

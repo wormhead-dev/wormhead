@@ -69,7 +69,8 @@ shows. On a joined player's side or between rounds, the Match rows are read
 only and a press on them is refused.
 While a hosted game is reaching WormNAT2 or listing on WormNET (`opening`),
 an opening window with a spinner shows its live `status` and CANCEL over the
-panels until the lobby opens; Enter, A, B or Esc cancels and goes back.
+panels until the lobby opens (or fails to open); Enter, A, B or Esc cancels
+and goes back.
 In a game joined, while the host asks for the game's password
 (`asks_password`), the password window shows over the panels: the game's
 line, its host's `country`, its name and `hosted_by`, the box the player
@@ -125,7 +126,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="page-note" data-model="lobby">{{ name }}</div>
 </div>
-<div class="lobby-panels" data-model="lobby">
+<div class="lobby-panels" data-model="lobby" data-class-opening="opening">
 <div class="window-drop players-drop">
 <div class="window-face">
 <div class="window-head"><div class="window-title">Players</div><div class="note">{{ count_note }}</div></div>

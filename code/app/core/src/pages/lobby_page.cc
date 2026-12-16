@@ -164,15 +164,16 @@ bool ready_shows(const LobbyShown& shown) {
     return shown.rounds ? !shown.rounds->match_over : join->step == Step::LOBBY;
 }
 
-// Whether Say shows, as the player's chat box sends: the host's always, a
-// player's while it is in the game, in its lobby and between rounds.
+// Whether Say shows, as the player's chat box sends: the host's once the
+// game isn't opening on WormNET, a player's while it is in the game, in its
+// lobby and between rounds.
 bool say_shows(const LobbyShown& shown) {
-    const auto* join = std::get_if<LobbyJoin>(&shown.side);
-    if (join == nullptr) {
-        return true;
+    if (const auto* hosting = host_side(shown)) {
+        return !opening(*hosting);
     }
 
-    return join->step == Step::LOBBY || join->step == Step::END_SCREEN || join->step == Step::MATCH_OVER;
+    const auto& join = std::get<LobbyJoin>(shown.side);
+    return join.step == Step::LOBBY || join.step == Step::END_SCREEN || join.step == Step::MATCH_OVER;
 }
 
 // Whether the host's START shows: always but on an end screen with too few

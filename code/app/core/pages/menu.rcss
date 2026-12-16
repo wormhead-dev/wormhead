@@ -3952,6 +3952,9 @@ body {
 .opening-head .menu-window-title {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .opening-spinner {
@@ -4000,6 +4003,12 @@ body {
     nav-down: none;
     nav-left: none;
     nav-right: none;
+}
+
+.lobby-panels.opening .face,
+.lobby-panels.opening .name-field {
+    tab-index: none;
+    nav: none;
 }
 
 /* Match setup's scheme window: a box for the name as the password

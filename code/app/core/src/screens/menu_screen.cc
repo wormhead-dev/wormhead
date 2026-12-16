@@ -1078,6 +1078,11 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         map_files_.reset();
     }
 
+    if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::LOBBY) {
+        opening_window_ = false;
+        opening_focus_ = false;
+    }
+
     if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::MAP_LIBRARY) {
         library_lit_.reset();
     }
@@ -1196,7 +1201,8 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     // Replays page lights its row itself, by its recording, as it reads its
     // list again.
     const std::string& lit = lit_on_.at(menu::tab_index(menu::tab_of(menu_.page())));
-    if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() != menu::MenuPage::REPLAYS && !lit.empty()) {
+    if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() != menu::MenuPage::REPLAYS && !lit.empty() &&
+        !opening_focus_) {
         ui.refresh();
         if (!focus(ui, lit)) {
             spdlog::debug("the menu's {} takes no focus", lit);
