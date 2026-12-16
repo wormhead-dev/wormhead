@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// wh::renderer::gpu layers: which part of the picture each of a frame's ops
-// draws, so the presenter can tell the land and the things in the world
-// from what is behind them. WA.exe draws no such thing: its picture is the
-// same with every effect off.
+// wh::renderer::gpu layers: which part of a frame's ops draws each pixel, so
+// the presenter can tell the land and the things in the world from what is
+// behind them. WA.exe draws no such thing: its picture is the same with every
+// effect off.
 #pragma once
 
 #include <cstddef>
@@ -12,12 +12,19 @@ namespace wh::renderer::gpu {
 
 // The parts of a frame from the back to the front: the sky and the scenery
 // behind the land, the land, the things in the world, the water, what is in
-// front of the water (the worms' names, the rain), and the HUD.
+// front of the water (the worms' names, the rain), and the HUD. Two values
+// keep the effects' two views apart:
+// - WATER_SHADOW is water for effects, and still takes the drop shadow as
+//   the water behind the land does;
+// - READABLE is readable text and marks for effects (front), and still casts
+//   the drop shadow as the things in the world do.
 enum class Layer : std::uint8_t {
     BACK,
     LAND,
     OBJECT,
     WATER,
+    WATER_SHADOW,
+    READABLE,
     FRONT,
     HUD,
 };
@@ -31,9 +38,25 @@ struct LayerMark {
     friend bool operator==(const LayerMark&, const LayerMark&) = default;
 };
 
-// Whether a layer's pixels cast the drop shadow: the land and the things in
-// the world.
-[[nodiscard]] constexpr bool casts_shadow(Layer layer) { return layer == Layer::LAND || layer == Layer::OBJECT; }
+// Whether a layer's pixels cast the drop shadow: the land, the things in the
+// world and readable marks.
+[[nodiscard]] constexpr bool casts_shadow(Layer layer) {
+    return layer == Layer::LAND || layer == Layer::OBJECT || layer == Layer::READABLE;
+}
+
+// Whether the drop shadow falls on a layer's pixels: the background and the
+// water behind the land.
+[[nodiscard]] constexpr bool shadow_falls_on(Layer layer) {
+    return layer == Layer::BACK || layer == Layer::WATER_SHADOW;
+}
+
+// Whether the effects (lighting, fog, land shading, particles and bloom)
+// work on a layer's pixels: the world's (back, land, objects, water), never
+// what is in front of it (names, labels, rain) or the HUD.
+[[nodiscard]] constexpr bool in_world(Layer layer) {
+    return layer == Layer::BACK || layer == Layer::LAND || layer == Layer::OBJECT || layer == Layer::WATER ||
+           layer == Layer::WATER_SHADOW;
+}
 
 // The drop shadow: the land and the things in the world cast a darker copy
 // of themselves `right` and `down` pixels of the picture away onto the

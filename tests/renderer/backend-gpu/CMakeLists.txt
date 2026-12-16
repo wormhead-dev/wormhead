@@ -3,6 +3,7 @@
 # draws from its ops, are checked against the CPU backend's raster
 # (wh-renderer-cpu).
 add_executable(wh-renderer-gpu-tests
+    effects_tests.cc
     layers_tests.cc
     op_raster_tests.cc
     recorder_tests.cc
