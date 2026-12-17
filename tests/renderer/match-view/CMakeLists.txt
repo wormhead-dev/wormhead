@@ -26,6 +26,7 @@ add_executable(wh-renderer-match-view-tests
     hud/turn_timer_tests.cc
     hud/weapon_panel_picture_tests.cc
     hud/weapon_panel_tests.cc
+    hud/wormhead_hud_tests.cc
     match_view_crates_tests.cc
     match_view_kinds_tests.cc
     match_view_landscape_tests.cc

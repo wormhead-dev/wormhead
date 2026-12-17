@@ -17,10 +17,13 @@
 
 namespace wh::renderer::match_view {
 
-// The manager's two text pictures these draw into.
+// The manager's text pictures these draw into: the board's line, the replay
+// clock, and WORMHEAD's round status and zone warning.
 enum class LineText : std::uint8_t {
     BOARD,
     REPLAY_CLOCK,
+    WORMHEAD_PHASE,
+    WORMHEAD_ZONE,
 };
 
 class BoardPictures {

@@ -311,7 +311,7 @@ inline FrameInput input() {
 inline bool nothing_refused(const FrameRefusals& refusals) {
     return !refusals.turn_timer && !refusals.board && !refusals.replay_clock && !refusals.team_panel &&
            !refusals.board_line && !refusals.landscape_view && !refusals.landscape && !refusals.wind_bar &&
-           !refusals.objects && !refusals.projectiles;
+           !refusals.objects && !refusals.projectiles && !refusals.wormhead_hud;
 }
 
 }  // namespace wh::renderer::match_view::testing
