@@ -50,6 +50,7 @@ using wh::renderer::ClipRect;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
+using wh::renderer::gpu::Bloom;
 using wh::renderer::gpu::casts_shadow;
 using wh::renderer::gpu::DropShadow;
 using wh::renderer::gpu::Fill;
@@ -468,7 +469,7 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
                                << shadow.kept << ", clear " << clear.value_or(-1));
                 const std::vector<std::uint8_t> shown =
                     presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                        return presenter.draw(commands, screen, PLACE, renderer, palette, shadow);
+                        return presenter.draw(commands, screen, PLACE, renderer, palette, Style{.drop_shadow = shadow});
                     });
                 CHECK(first_difference(shown, expected_screen(PLACE, palette, clear, shadow), format) == "");
             }
@@ -557,19 +558,21 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
                            << place.right << ", " << place.bottom);
             const std::vector<std::uint8_t> shown =
                 presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                    return presenter.draw(commands, screen, place, renderer, palette, SHADOW);
+                    return presenter.draw(commands, screen, place, renderer, palette, Style{.drop_shadow = SHADOW});
                 });
             CHECK(first_difference(shown, expected_resolved_screen(image, place), format) == "");
         }
     }
 }
 
-TEST_CASE("the presenter fits the game image again for a target of another size", "[gpu]") {
+TEST_CASE("the presenter fits the game image and bloom grid again for a target of another size", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
     constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    constexpr Bloom LOOK{.threshold = 100, .cell = 2, .radius = 1, .strength = 256};
+    constexpr Style STYLE{.bloom = LOOK};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
@@ -602,12 +605,100 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
             }
         }
 
-        const RgbaImage image = resolved(target, planes, palette, Style{});
+        const RgbaImage image = resolved(target, planes, palette, STYLE);
         const std::vector<std::uint8_t> shown =
             presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                return presenter.draw(commands, screen, place, renderer, palette);
+                return presenter.draw(commands, screen, place, renderer, palette, STYLE);
             });
         INFO("side " << side);
         CHECK(first_difference(shown, expected_resolved_screen(image, place), FORMAT) == "");
+    }
+}
+
+TEST_CASE("the presenter's bloom matches resolved() byte for byte over random scenes, settings and limits", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 13;
+    constexpr std::int32_t HEIGHT = 11;
+    constexpr ClipRect PLACE{.left = 2, .top = 1, .right = 21, .bottom = 15};
+    constexpr std::array<Bloom, 5> LOOKS{{
+        Bloom{},
+        Bloom{.threshold = 0, .cell = 1, .radius = 0, .strength = 256},
+        Bloom{.threshold = 254, .cell = 16, .radius = 16, .strength = 512},
+        Bloom{.threshold = 128, .cell = 3, .radius = 2, .strength = 256},
+        Bloom{.threshold = 999, .cell = 0, .radius = -4, .strength = 999},
+    }};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    Palette palette{};
+    for (std::size_t index = 0; index < palette.size(); ++index) {
+        palette[index] = {.red = static_cast<std::uint8_t>((index * 37) % 256),
+                          .green = static_cast<std::uint8_t>((index * 91) % 256),
+                          .blue = static_cast<std::uint8_t>((index * 53) % 256)};
+    }
+
+    palette[0] = {.red = 255, .green = 255, .blue = 255};
+    palette[1] = {.red = 255, .green = 230, .blue = 180};
+    palette[2] = {.red = 230, .green = 230, .blue = 230};
+    palette[3] = {.red = 200, .green = 200, .blue = 200};
+    palette[4] = {.red = 120, .green = 40, .blue = 20};
+    palette[5] = {.red = 0, .green = 0, .blue = 0};
+    palette[6] = {.red = 40, .green = 200, .blue = 120};
+    palette[7] = {.red = 255, .green = 255, .blue = 0};
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+
+    for (std::uint32_t seed = 1; seed <= 2; ++seed) {
+        IndexedSurface target(WIDTH, HEIGHT);
+        LayerPlanes planes(WIDTH, HEIGHT);
+        std::array<std::vector<Pixel>, 8> by_layer;
+        std::uint32_t state = (seed * 2654435761U) + 1U;
+        const auto next = [&state] {
+            state = (state * 1664525U) + 1013904223U;
+            return state;
+        };
+        for (std::int32_t y = 0; y < HEIGHT; ++y) {
+            for (std::int32_t x = 0; x < WIDTH; ++x) {
+                // Each layer has a white pixel on the first row.
+                const auto layer = x < 8 && y == 0 ? static_cast<Layer>(x) : static_cast<Layer>(next() % 8U);
+                const auto colour = x < 8 && y == 0 ? std::uint8_t{0} : static_cast<std::uint8_t>(next() % 8U);
+                target.put_pixel(x, y, colour);
+                planes.wrote(x, y, layer);
+                by_layer.at(std::to_underlying(layer)).push_back({.x = x, .y = y, .colour = colour});
+            }
+        }
+
+        FrameOps frame;
+        std::vector<LayerMark> marks;
+        for (std::size_t layer = 0; layer < by_layer.size(); ++layer) {
+            if (by_layer.at(layer).empty()) {
+                continue;
+            }
+
+            marks.push_back({.first_op = frame.ops.size(), .layer = static_cast<Layer>(layer)});
+            frame.ops.emplace_back(Pixels{.pixels = std::move(by_layer.at(layer))});
+        }
+
+        CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+        must(renderer.draw(scene_commands.get(), frame, marks));
+        must(scene_commands.submit());
+
+        for (const SDL_GPUTextureFormat format : FORMATS) {
+            const Presenter presenter = must(Presenter::create(gpu.device, format));
+            for (const Bloom& bloom : LOOKS) {
+                const Style style{.drop_shadow = seed == 2 ? std::optional(DropShadow{}) : std::nullopt,
+                                  .bloom = bloom};
+                const RgbaImage image = resolved(target, planes, palette, style);
+                INFO("seed " << seed << ", format " << static_cast<int>(format) << ", bloom " << bloom.threshold << ", "
+                             << bloom.cell << ", " << bloom.radius << ", " << bloom.strength);
+                const std::vector<std::uint8_t> shown =
+                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                        return presenter.draw(commands, screen, PLACE, renderer, palette, style);
+                    });
+                CHECK(first_difference(shown, expected_resolved_screen(image, PLACE), format) == "");
+            }
+        }
     }
 }

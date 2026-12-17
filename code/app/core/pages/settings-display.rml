@@ -113,7 +113,7 @@ The page opens with the focus on the window's.
 </div>
 <div data-if="about == 'renderer'">
 <div class="about-title">Renderer</div>
-<div class="about-text">What draws the match and the sky and stage behind the menus. CPU draws them the way Worms Armageddon does, without the drop shadow. SDL draws them on the GPU, through a driver such as Vulkan or DX12. The menus are always drawn on the GPU, and another driver is used from the next start.</div>
+<div class="about-text">What draws the match and the sky and stage behind the menus. CPU draws them the way Worms Armageddon does, without the drop shadow or effects. SDL draws them on the GPU, through a driver such as Vulkan or DX12. The menus are always drawn on the GPU, and another driver is used from the next start.</div>
 <div class="about-line"><div>GPU driver now</div><div class="about-value lit">{{ renderer_now }}</div></div>
 </div>
 <div data-if="about == 'modern-loading'">

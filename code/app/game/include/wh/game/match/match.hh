@@ -83,7 +83,7 @@ struct MatchLoadSteps {
 };
 
 // A frame of a match: what its backend drew, the colours it is shown in,
-// and on the SDL backend the layer each op draws, for the drop shadow. With
+// and on the SDL backend the layer each op draws, for the effects. With
 // a HUD on its own picture (PictureSizes), `hud` is what the backend drew
 // on that, and `drawn` the world without it.
 struct MatchFrame {

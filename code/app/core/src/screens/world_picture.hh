@@ -5,6 +5,7 @@
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
@@ -26,16 +27,19 @@
 
 namespace wh::app {
 
-// The layer each of a frame's ops draws, and the drop shadow, if any, the
-// land and the things in the world cast in it.
+// The layer each of a frame's ops draws, the drop shadow, if any, the land
+// and the things in the world cast in it, and the bloom, if any, over the
+// world's bright part.
 struct WorldShadow {
     std::span<const renderer::gpu::LayerMark> layers;
     std::optional<renderer::gpu::DropShadow> shadow;
+    std::optional<renderer::gpu::Bloom> bloom;
 };
 
 // The picture a screen's world is drawn into, a match, the menu's sky or its
 // stage, and its showing over the screen in colour: by the GPU from the SDL
-// backend's ops, or copied from the CPU backend's pixels.
+// backend's ops, with the effects the shadow asks for, or copied from the CPU
+// backend's pixels.
 class WorldPicture {
 public:
     // A picture `size` pixels on `device` for `backend`'s frames, shown on
