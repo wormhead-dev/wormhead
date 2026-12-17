@@ -169,7 +169,8 @@ LocalChoices choices(std::int8_t teams) {
     LocalChoices chosen{.scheme = wh::game::MatchScheme(wh::assets::test::made_builtin_schemes()),
                         .teams = {},
                         .map = wh::game::seeded_map(MAP_SEED),
-                        .rolling_seed = ROLLING_SEED};
+                        .rolling_seed = ROLLING_SEED,
+                        .wormhead_rules = {}};
     for (std::int8_t team = 0; team < teams; ++team) {
         wh::assets::Team saved;
         saved.name = wh::assets::make_team_name(std::format("Team {}", team));

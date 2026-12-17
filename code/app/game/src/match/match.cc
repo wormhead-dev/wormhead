@@ -18,6 +18,8 @@
 #include <wh/assets/text/language.hh>
 #include <wh/audio/classic/classic_director.hh>
 #include <wh/audio/director/listener.hh>
+#include <wh/audio/director/match_view.hh>
+#include <wh/audio/director/rollback_sounds.hh>
 #include <wh/controls/actions/action.hh>
 #include <wh/controls/actions/action_reader.hh>
 #include <wh/controls/actions/binding_set.hh>
@@ -335,7 +337,8 @@ struct Match::Playing {
     Playing(std::vector<wagame::RecordedCommand>&& recorded, sim::MatchState&& state,
             const sim::SettingsBlock& set_up_with, std::uint32_t first_checksum, bool runs_frames,
             const std::filesystem::path& game_folder, std::vector<std::uint8_t>&& land,
-            std::shared_ptr<sound::MatchSound>&& heard_with, const controls::BindingSet& bindings)
+            std::shared_ptr<sound::MatchSound>&& heard_with, const controls::BindingSet& bindings,
+            std::int32_t race_delay)
         : commands(std::move(recorded))
         , start_checksum(first_checksum)
         , engine_frames(runs_frames)
@@ -351,6 +354,10 @@ struct Match::Playing {
         , checks(std::in_place, first_checksum)
         , engine(std::move(state), first_checksum, told(), match_engine::ReplaySteps(commands, runs_frames)) {
         heard.sound = sound.get();
+        this->realtime_delay = race_delay;
+        if (heard.sound != nullptr && engine.match().realtime) {
+            heard.sound->follow_rollbacks();
+        }
     }
 
     // A match this machine plays, its commands from its keys, and over a
@@ -358,7 +365,8 @@ struct Match::Playing {
     Playing(sim::MatchState&& state, const sim::SettingsBlock& set_up_with, std::uint32_t first_checksum,
             const std::filesystem::path& game_folder, std::vector<std::uint8_t>&& land,
             std::shared_ptr<sound::MatchSound>&& heard_with, const controls::BindingSet& bindings,
-            std::optional<RoundLog>&& round_log, std::unique_ptr<OnlinePlay> round = nullptr)
+            std::optional<RoundLog>&& round_log, std::unique_ptr<OnlinePlay> round = nullptr,
+            std::int32_t race_delay = 2)
         : settings(set_up_with)
         , folder(game_folder)
         , land_dat(std::move(land))
@@ -370,6 +378,10 @@ struct Match::Playing {
         , heard(&keys->input)
         , engine(std::move(state), first_checksum, told(), live_source()) {
         heard.sound = sound.get();
+        this->realtime_delay = race_delay;
+        if (heard.sound != nullptr && engine.match().realtime) {
+            heard.sound->follow_rollbacks();
+        }
     }
 
     // The engine is made before the world: what it tells reaches the world
@@ -439,6 +451,38 @@ struct Match::Playing {
             };
         }
 
+        // Under the realtime rule a step taken ahead may be taken back: keep
+        // the land as the steps final leave it, and set the land and the
+        // sound right after a rollback.
+        options.step_final = [this](const sim::MatchState& after, std::span<const sim::MatchEvent> events) {
+            if (world) {
+                world->step_final(after, events);
+            }
+
+            if (heard.sound != nullptr) {
+                heard.sound->step_final(after, events);
+            }
+        };
+        options.after_rollback = [this](const sim::MatchState& match,
+                                        const std::deque<match_engine::AheadStep>& ahead) {
+            if (world) {
+                world->rolled_back(ahead);
+            }
+
+            if (heard.sound != nullptr) {
+                std::deque<audio::SimView> views;
+                std::vector<audio::AheadSounds> ahead_sounds;
+                ahead_sounds.reserve(ahead.size());
+
+                for (const match_engine::AheadStep& step : ahead) {
+                    ahead_sounds.push_back({.events = step.events, .after = &views.emplace_back(step.after)});
+                }
+
+                heard.sound->rolled_back(match, ahead_sounds);
+            }
+        };
+
+        options.realtime_delay = realtime_delay;
         // A round saved once over records its commands as it plays.
         options.records = log.has_value();
         tell_sound(options, heard.sound);
@@ -569,6 +613,10 @@ struct Match::Playing {
     Heard heard;
     // A recording's checksums against the match's, as WA.exe checks them.
     std::optional<match_engine::ReplayChecks> checks;
+    // The frames a race player's input goes ahead of its step.
+    std::int32_t realtime_delay = 2;
+    // The last live frame took no step while waiting for the others.
+    bool waiting_for_others = false;
     match_engine::Engine engine;
     FrameClock clock;
     // The app's time of the last frame, which the timing report reads.
@@ -819,7 +867,8 @@ FrameTimes Match::Playing::times() const {
             .frame_count_offset = engine.frame_count_offset(),
             .replay_armed_frame = static_cast<std::int32_t>(engine.replay_armed_frame()),
             .round_end_fade = engine.round_end_fade(),
-            .replay_fade = engine.replay_fade()};
+            .replay_fade = engine.replay_fade(),
+            .waiting_for_others = !end && waiting_for_others};
 }
 
 void Match::Playing::frame() {
@@ -859,6 +908,7 @@ void Match::Playing::live_frame(controls::Devices& devices) {
     }
 
     const std::size_t taken = engine.frame(*keys);
+    waiting_for_others = online != nullptr && taken == 0 && engine.network_waits().held_frames > 0;
     // What the team handler does with the input after the steps.
     if (taken > 0) {
         keys->input.settle(engine.match(), devices);
@@ -952,25 +1002,27 @@ std::expected<Match, std::string> Match::load(const std::filesystem::path& file,
     auto heard_with = sound_loaded(*request, set_up->built->settings, filesystem::GameFolder(game_folder), steps);
     auto start = std::make_unique<const sim::MatchState>(set_up->built->state);
     const bool engine_frames = wagame::engine_runs_frames(parsed->container_format, header->prefix);
-    auto playing = std::make_unique<Playing>(std::move(*commands), std::move(set_up->built->state),
-                                             set_up->built->settings, set_up->start_checksum, engine_frames,
-                                             game_folder, std::move(set_up->land_dat), std::move(heard_with), bindings);
+    auto playing = std::make_unique<Playing>(
+        std::move(*commands), std::move(set_up->built->state), set_up->built->settings, set_up->start_checksum,
+        engine_frames, game_folder, std::move(set_up->land_dat), std::move(heard_with), bindings, 2);
     playing->start = std::move(start);
     return Match(std::move(playing));
 }
 
 std::expected<Match, std::string> Match::start(const LocalChoices& choices, const std::filesystem::path& game_folder,
                                                const assets::BuiltinSchemes& builtins,
-                                               const controls::BindingSet& bindings, const MatchLoadSteps& steps) {
-    return start_local(choices, nullptr, 0, game_folder, builtins, bindings, steps);
+                                               const controls::BindingSet& bindings, const MatchLoadSteps& steps,
+                                               std::int32_t race_delay) {
+    return start_local(choices, nullptr, 0, game_folder, builtins, bindings, steps, race_delay);
 }
 
 std::expected<Match, std::string> Match::start_next(const LocalChoices& choices, const PlayedRound& before,
                                                     std::int32_t rounds_before,
                                                     const std::filesystem::path& game_folder,
                                                     const assets::BuiltinSchemes& builtins,
-                                                    const controls::BindingSet& bindings, const MatchLoadSteps& steps) {
-    return start_local(choices, &before, rounds_before, game_folder, builtins, bindings, steps);
+                                                    const controls::BindingSet& bindings, const MatchLoadSteps& steps,
+                                                    std::int32_t race_delay) {
+    return start_local(choices, &before, rounds_before, game_folder, builtins, bindings, steps, race_delay);
 }
 
 LocalChoices next_round_choices(const LocalChoices& played, std::uint32_t rolling_seed) {
@@ -987,8 +1039,8 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
                                                      std::int32_t rounds_before,
                                                      const std::filesystem::path& game_folder,
                                                      const assets::BuiltinSchemes& builtins,
-                                                     const controls::BindingSet& bindings,
-                                                     const MatchLoadSteps& steps) {
+                                                     const controls::BindingSet& bindings, const MatchLoadSteps& steps,
+                                                     std::int32_t race_delay) {
     // The words are the player's; the set-up's detail, which names where it
     // stopped, is the log's.
     match_setup::LiveChoices live = live_choices(choices);
@@ -1039,7 +1091,7 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
 
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat),
-                                             std::move(heard_with), bindings, std::move(log));
+                                             std::move(heard_with), bindings, std::move(log), nullptr, race_delay);
     playing->offline.emplace(OfflineRound{
         .request = std::move(request->request), .launched = std::move(trace.launched), .named_map = live.named_map});
     return Match(std::move(playing));
@@ -1048,7 +1100,7 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
 std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
                                                       const std::filesystem::path& game_folder,
                                                       const assets::BuiltinSchemes& builtins,
-                                                      const controls::BindingSet& bindings) {
+                                                      const controls::BindingSet& bindings, std::int32_t race_delay) {
     auto launch = online_launch(round, builtins);
     if (!launch && launch.error().blocker == sim::setup::SetupBlocker::COMPUTER_TEAM) {
         return std::unexpected("computer teams don't play online yet");
@@ -1088,7 +1140,7 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
                   .before = round.rounds_before});
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat), nullptr,
-                                             bindings, std::move(log), std::move(play));
+                                             bindings, std::move(log), std::move(play), race_delay);
     playing->unheard = launch->live.request;
     return Match(std::move(playing));
 }
@@ -1121,9 +1173,9 @@ void Match::restart() {
     }
 
     auto state = std::make_unique<sim::MatchState>(*old.start);
-    auto next = std::make_unique<Playing>(std::vector(old.commands), std::move(*state), old.settings,
-                                          old.start_checksum, old.engine_frames, old.folder.root(),
-                                          std::vector<std::uint8_t>{}, std::move(old.sound), old.bindings_kept);
+    auto next = std::make_unique<Playing>(
+        std::vector(old.commands), std::move(*state), old.settings, old.start_checksum, old.engine_frames,
+        old.folder.root(), std::vector<std::uint8_t>{}, std::move(old.sound), old.bindings_kept, old.realtime_delay);
     next->start = std::move(old.start);
     next->backend = old.backend;
     // The keys go on being read as they were, so a held R is not pressed
@@ -1180,6 +1232,9 @@ std::expected<void, std::string> Match::load_sound(const MatchLoadSteps& steps) 
 
     playing.sound = sound_loaded(*playing.unheard, playing.settings, playing.folder, steps);
     playing.heard.sound = playing.sound.get();
+    if (playing.heard.sound != nullptr && playing.engine.match().realtime) {
+        playing.heard.sound->follow_rollbacks();
+    }
     playing.unheard.reset();
     return {};
 }
