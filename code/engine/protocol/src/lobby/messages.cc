@@ -53,6 +53,9 @@ constexpr std::size_t NICK_COPIED = 16;
 constexpr std::size_t PASSWORD_MESSAGE_SIZE = 20;
 
 constexpr std::size_t READY_SIZE = 12;
+// WORMHEAD_REJOIN's size, and WORMHEAD_POINT's before its piece.
+constexpr std::size_t REJOIN_SIZE = 12;
+constexpr std::size_t POINT_HEADER_SIZE = 12;
 constexpr std::size_t ACCEPTED_SIZE = 8;
 constexpr std::int32_t OLDEST_HOST_VERSION = 59;
 
@@ -951,6 +954,46 @@ Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::ui
 
     const auto rules = message.subspan(HEADER_SIZE);
     return std::vector<std::uint8_t>(rules.begin(), rules.end());
+}
+
+std::vector<std::uint8_t> wormhead_rejoin(const Seat& seat) {
+    auto message = blank(Opcode::WORMHEAD_REJOIN, REJOIN_SIZE);
+    put_s32(message, HEADER_SIZE, seat.row);
+    put_u32(message, HEADER_SIZE + sizeof(std::int32_t), seat.token);
+    return message;
+}
+
+Parsed<Seat> read_wormhead_rejoin(std::span<const std::uint8_t> message) {
+    if (message.size() < REJOIN_SIZE) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    return Seat{.row = s32_at(message, HEADER_SIZE), .token = u32_at(message, HEADER_SIZE + sizeof(std::int32_t))};
+}
+
+std::vector<std::uint8_t> wormhead_point(const PointPiece& piece) {
+    auto message = blank(Opcode::WORMHEAD_POINT, POINT_HEADER_SIZE + piece.bytes.size());
+    put_u32(message, HEADER_SIZE, piece.total);
+    put_u32(message, HEADER_SIZE + sizeof(std::uint32_t), piece.offset);
+    std::ranges::copy(piece.bytes, std::next(message.begin(), static_cast<std::ptrdiff_t>(POINT_HEADER_SIZE)));
+    return message;
+}
+
+Parsed<PointPiece> read_wormhead_point(std::span<const std::uint8_t> message) {
+    if (message.size() < POINT_HEADER_SIZE) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    const std::span<const std::uint8_t> bytes = message.subspan(POINT_HEADER_SIZE);
+    PointPiece piece{.total = u32_at(message, HEADER_SIZE),
+                     .offset = u32_at(message, HEADER_SIZE + sizeof(std::uint32_t)),
+                     .bytes = {bytes.begin(), bytes.end()}};
+    if (piece.total > MOST_POINT_BYTES || piece.offset > piece.total ||
+        piece.bytes.size() > piece.total - piece.offset) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    return piece;
 }
 
 // The end screen's and the match-over screen's word messages, the client's and

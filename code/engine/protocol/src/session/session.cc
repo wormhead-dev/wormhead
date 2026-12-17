@@ -78,6 +78,12 @@ std::expected<Setup, SetupError> Setup::make(SessionOptions options, std::vector
         return std::unexpected(SetupError::NULL_LINK);
     }
 
+    if (const std::optional<Rejoining>& rejoining = options.rejoining;
+        rejoining.has_value() && (options.local == 0 || rejoining->expected.size() != options.peers ||
+                                  rejoining->statuses.size() != options.peers)) {
+        return std::unexpected(SetupError::REJOINING_MISMATCH);
+    }
+
     return Setup(std::move(options), std::move(links));
 }
 
@@ -99,6 +105,14 @@ Session::Session(Setup setup)
 
     for (Link* link : links_) {
         link->set_channel(framing::Channel::GAME);
+    }
+
+    // WORMHEAD's own: a client rejoining a match under way.
+    if (const std::optional<Rejoining>& rejoining = setup.options_.rejoining) {
+        for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+            statuses_[peer] = rejoining->statuses[peer];
+            peers_[peer].expected = rejoining->expected[peer];
+        }
     }
 }
 
@@ -484,7 +498,51 @@ void Session::control(PacketType type, std::uint32_t value, std::size_t sender) 
     } else if (type == PacketType::BARRIER_REQUEST) {
         // The acknowledgement names the asking peer and its sequence.
         send_control(PacketType::BARRIER_ACK, static_cast<std::uint32_t>(sender) + (value << 4));
+    } else if (type == PacketType::BACK) {
+        // WORMHEAD's own: from the host, a peer back in the match.
+        if (sender == 0 && value != local_ && value < peer_count_) {
+            peer_back(value);
+        }
     }
+}
+
+// WORMHEAD's own
+Rejoining Session::rejoining(std::size_t peer) const {
+    Rejoining rejoining;
+
+    for (std::size_t other = 0; other < peer_count_; ++other) {
+        // Its own is never read: it starts again from 1.
+        rejoining.expected.push_back(other == 0 ? next_sequence_ : other == peer ? 1 : peers_[other].expected);
+        rejoining.statuses.push_back(other == 0 || other == peer ? PeerStatus::PLAYING : statuses_[other]);
+    }
+
+    return rejoining;
+}
+
+// WORMHEAD's own
+bool Session::take_back(std::size_t peer, Link& link) {
+    if (!host() || peer == 0 || peer >= peer_count_ || status(peer) != PeerStatus::GONE) {
+        return false;
+    }
+
+    links_[peer - 1] = &link;
+    link.set_channel(framing::Channel::GAME);
+    peer_back(peer);
+    mask_ |= 1U << peer;
+    send_control(PacketType::BACK, static_cast<std::uint32_t>(peer));
+    return true;
+}
+
+// WORMHEAD's own: `peer` plays again, from its first packet. What it sent
+// before it went stays for the engine, as the queue of a peer gone does.
+void Session::peer_back(std::size_t peer) {
+    Peer& state = peers_[peer];
+    state.errors.fill(-1);
+    state.expected = 1;
+    state.countdown = 0;
+    state.reason = LeaveReason{};
+    statuses_[peer] = PeerStatus::PLAYING;
+    acknowledgements_[peer] = true;
 }
 
 void Session::leave_missing(std::uint32_t mask) {

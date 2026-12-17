@@ -307,6 +307,11 @@ public:
     // them), none from a host WA.exe runs or a game without them.
     [[nodiscard]] const std::vector<std::uint8_t>& wormhead_rules() const { return wormhead_rules_; }
 
+    // WORMHEAD's own (rejoin.hh): this player's seat in the round, its row
+    // and the token the host gave it before the round's START (WORMHEAD_SEAT);
+    // none from a host that gave none.
+    [[nodiscard]] std::optional<Seat> seat() const;
+
 private:
     // The join dialog's progress.
     enum class Joining : std::uint8_t {
@@ -426,6 +431,7 @@ private:
     std::optional<StartGame> start_;
     std::deque<ChatLine> chat_;
     std::vector<std::uint8_t> wormhead_rules_;
+    std::optional<std::uint32_t> seat_token_;
 };
 
 }  // namespace wh::protocol::lobby
