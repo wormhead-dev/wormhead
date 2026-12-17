@@ -1587,6 +1587,14 @@ void RunningApp::advance(std::uint64_t now_ms) {
     }
 
     toast_.follow(ui_, now_ms);
+    if (fallback_pending_ && !toast_.shown()) {
+        toast_.show(ui_, {.heading = "Switched to palette rendering",
+                          .name = {},
+                          .reason = "The GPU couldn't set up full-colour rendering. You can keep playing."});
+        fallback_pending_ = false;
+        fallback_shown_ = true;
+    }
+
     const auto* playing = std::get_if<MatchScreen>(&screen_);
     match_mark_.follow(ui_, playing != nullptr && playing->match().backend() == game::DrawBackend::SDL, game_folder_);
     if (auto* match = std::get_if<MatchScreen>(&screen_)) {
@@ -1673,6 +1681,13 @@ std::expected<void, std::string> RunningApp::draw() {
     const auto draw_world = [this, &buffer, &target](auto& screen) { return screen.draw(device_, *buffer, target); };
     if (auto drawn = std::visit(draw_world, screen_); !drawn) {
         return std::unexpected(std::move(drawn.error()));
+    }
+
+    if (!fallback_shown_ && !fallback_pending_) {
+        if (const auto reason = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_)) {
+            spdlog::warn("using palette rendering for the GPU picture: {}", *reason);
+            fallback_pending_ = true;
+        }
     }
 
     if (entrance_) {

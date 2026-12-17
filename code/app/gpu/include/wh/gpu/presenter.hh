@@ -28,6 +28,10 @@
 
 namespace wh::gpu {
 
+namespace testing {
+struct PresenterAccess;
+}  // namespace testing
+
 class Presenter {
 public:
     // The passes on `device`, which outlives it, for screens of `format` (the
@@ -60,7 +64,13 @@ public:
                                                         const renderer::ClipRect& place, const CPUPicture& picture,
                                                         const renderer::Palette& palette) const;
 
+    // A world picture uses the palette directly if its full-colour pass
+    // cannot be prepared. The drop shadow still works on that path.
+    [[nodiscard]] const std::optional<std::string>& fallback_reason() const { return resolve_error_; }
+
 private:
+    friend struct testing::PresenterAccess;
+
     // What the palette shader reads, `width` by `height` pixels: the indices,
     // the layer of each and whether a caster drew it.
     struct Planes {
@@ -108,7 +118,7 @@ private:
     wh::sdl::GPUPipeline cover_;
     // The full-colour path: the index target resolved with the drop shadow,
     // then the game image placed on the screen. Made on the first resolved
-    // draw; a failure is kept and returned again.
+    // draw; a failure keeps this presenter on the palette path.
     mutable wh::sdl::GPUPipeline resolve_;
     mutable wh::sdl::GPUPipeline present_image_;
     mutable std::optional<std::string> resolve_error_;

@@ -613,6 +613,27 @@ TEST_CASE("a hidden window draws frames", "[app]") {
     }
 }
 
+TEST_CASE("the palette fallback waits for the current toast and is announced once", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    App app = hidden_app();
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    AppAccess::queue_fallback_behind_notice(app);
+    app.advance(0);
+    REQUIRE(AppAccess::toast(app).shown());
+    app.advance(DURATION);
+    REQUIRE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(DURATION + 1);
+    app.advance(2 * DURATION + 1);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(3 * DURATION);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

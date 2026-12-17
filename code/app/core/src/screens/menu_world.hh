@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace wh::app {
@@ -53,6 +54,8 @@ public:
     [[nodiscard]] std::expected<void, std::string> draw(const sdl::GpuDevice& device,
                                                         const sdl::CommandBuffer& commands,
                                                         const sdl::SwapchainTexture& screen);
+
+    [[nodiscard]] std::optional<std::string> fallback_reason() const { return picture_.fallback_reason(); }
 
 private:
     MenuWorld(game::MenuScene&& scene, WorldPicture&& picture);

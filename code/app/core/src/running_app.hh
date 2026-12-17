@@ -574,6 +574,10 @@ private:
         std::unexpected(assets::BuiltinSchemesFailure{.error = assets::BuiltinSchemesError::NO_PROGRAM});
     // Says why a recording didn't play.
     Toast toast_;
+    // Several screens may need the same fallback. Tell the player once,
+    // after any notice already on the screen.
+    bool fallback_pending_ = false;
+    bool fallback_shown_ = false;
     // Names this build over a match that SDL draws.
     MatchMark match_mark_;
     // Over the menu while a match loading makes its land.

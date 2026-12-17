@@ -121,6 +121,14 @@ public:
         return ScreenRequest::NONE;
     }
 
+    [[nodiscard]] std::optional<std::string> fallback_reason() const {
+        if (!set_up_) {
+            return menu_.fallback_reason();
+        }
+
+        return shown_ ? shown_->picture.fallback_reason() : std::nullopt;
+    }
+
 private:
     // The tests' way to what was drawn.
     friend struct test::AppAccess;

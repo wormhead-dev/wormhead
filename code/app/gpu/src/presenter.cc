@@ -182,25 +182,18 @@ std::expected<void, std::string> Presenter::ensure_resolve() const {
         return {};
     }
 
-    if (resolve_error_) {
-        return std::unexpected(*resolve_error_);
-    }
-
     if (!SDL_GPUTextureSupportsFormat(device_, GAME_IMAGE_FORMAT, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE)) {
-        resolve_error_ = "the GPU cannot draw and read the integer game image";
-        return std::unexpected(*resolve_error_);
+        return std::unexpected("the GPU cannot draw and read the integer game image");
     }
 
     GPUPipeline resolve = make_pipeline(device_, shaders::QUAD_VS, shaders::RESOLVE_PS, GAME_IMAGE_FORMAT);
     if (!resolve) {
-        resolve_error_ = last_error();
-        return std::unexpected(*resolve_error_);
+        return std::unexpected(last_error());
     }
 
     GPUPipeline present_image = make_pipeline(device_, shaders::QUAD_VS, shaders::PRESENT_IMAGE_PS, format_);
     if (!present_image) {
-        resolve_error_ = last_error();
-        return std::unexpected(*resolve_error_);
+        return std::unexpected(last_error());
     }
 
     resolve_ = std::move(resolve);
@@ -237,17 +230,33 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                                                  const renderer::ClipRect& place, const GPURenderer& renderer,
                                                  const renderer::Palette& palette,
                                                  const std::optional<DropShadow>& shadow) const {
-    if (clear_) {
-        // The HUD's own clear picture is shown as it was: the palette shader
-        // leaves the screen under its clear index.
-        return draw_planes(commands, screen, place,
-                           {.textures = {renderer.indices(), renderer.layers(), renderer.casts()},
-                            .width = renderer.width(),
-                            .height = renderer.height()},
-                           palette, shadow);
+    if (screen.texture == nullptr || place.right <= place.left || place.bottom <= place.top) {
+        return {};
     }
 
-    return draw_resolved(commands, screen, place, renderer, palette, shadow);
+    // Only fall back before recording either pass. A failure during a
+    // render pass still belongs to the caller.
+    if (!clear_ && !resolve_error_) {
+        auto ready = ensure_resolve();
+        if (ready) {
+            ready = fit_image(renderer.width(), renderer.height());
+        }
+
+        if (ready) {
+            return draw_resolved(commands, screen, place, renderer, palette, shadow);
+        }
+
+        resolve_error_ = std::move(ready.error());
+        image_.reset();
+        resolve_.reset();
+        present_image_.reset();
+    }
+
+    return draw_planes(commands, screen, place,
+                       {.textures = {renderer.indices(), renderer.layers(), renderer.casts()},
+                        .width = renderer.width(),
+                        .height = renderer.height()},
+                       palette, shadow);
 }
 
 std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* commands,
@@ -255,20 +264,8 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
                                                           const renderer::ClipRect& place, const GPURenderer& renderer,
                                                           const renderer::Palette& palette,
                                                           const std::optional<DropShadow>& shadow) const {
-    if (screen.texture == nullptr || place.right <= place.left || place.bottom <= place.top) {
-        return {};
-    }
-
-    if (auto ready = ensure_resolve(); !ready) {
-        return ready;
-    }
-
     const std::int32_t width = renderer.width();
     const std::int32_t height = renderer.height();
-    if (auto fitted = fit_image(width, height); !fitted) {
-        return fitted;
-    }
-
     {
         SDL_GPUColorTargetInfo target{};
         target.texture = image_.get();

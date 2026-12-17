@@ -38,6 +38,11 @@
 #include <utility>
 #include <vector>
 
+struct wh::gpu::testing::PresenterAccess {
+    // The state left by a device that refused the full-colour pass.
+    static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+};
+
 using wh::gpu::CPUPicture;
 using wh::gpu::GPURenderer;
 using wh::gpu::Presenter;
@@ -502,6 +507,29 @@ TEST_CASE("without the drop shadow, the land and the things shade nothing", "[gp
 
     const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
     CHECK(first_difference(shown, expected_screen(PLACE, palette), FORMAT) == "");
+}
+
+TEST_CASE("a failed resolve keeps presenting through the palette with or without a shadow", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr ClipRect PLACE{.left = 3, .top = 2, .right = 17, .bottom = 12};
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const GPU gpu = make_gpu();
+    const GPURenderer renderer = drawn_shadowed_image(gpu);
+    const Palette palette = make_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    CHECK_FALSE(presenter.fallback_reason());
+    wh::gpu::testing::PresenterAccess::refuse_resolve(presenter);
+
+    for (const auto& shadow : {std::optional<DropShadow>{}, std::optional(DropShadow{})}) {
+        const auto shown = presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, PLACE, renderer, palette, shadow);
+        });
+        CHECK(first_difference(shown, expected_screen(PLACE, palette, std::nullopt, shadow), FORMAT) == "");
+        CHECK(presenter.fallback_reason() == "unsupported game image");
+    }
 }
 
 TEST_CASE("the presenter's full-colour resolve matches resolved() over every format and placement", "[gpu]") {
