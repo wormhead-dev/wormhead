@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/sim/state/realtime.hh>
+
 #include <support/input_match.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -166,6 +168,34 @@ TEST_CASE("the fire key fires a weapon in hand once a press, and its release fol
     match.key(Key::SPACE, false);
     CHECK(match.produce_ids() == Ids{sim::MessageId::FIRE_RELEASED});
     CHECK_FALSE(match.input.team(1).fire_held);
+}
+
+TEST_CASE("in kind A's hidden aim the fire key's release reaches the match though the worm cannot charge",
+          "[worm-keys]") {
+    InputMatch match = turn_with_weapon();
+    match.set_state(sim::WormState::AIMING);
+    sim::enable_realtime(match.state, sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}});
+    REQUIRE(match.state.realtime.has_value());
+    match.state.realtime.value().phase = sim::HiddenPhase::AIM;
+    match.state.objects.get<sim::Manager>(match.state.objects.root()).turn.team = 1;
+    match.key(Key::SPACE, true);
+    CHECK(match.produce_ids() == Ids{sim::MessageId::FIRE});
+    CHECK(match.input.team(1).fire_held);
+    match.key(Key::SPACE, false);
+    CHECK(match.produce_ids() == Ids{sim::MessageId::FIRE_RELEASED});
+    CHECK_FALSE(match.input.team(1).fire_held);
+
+    // In the hidden move, not its aim, the release is not sent as a shot's.
+    InputMatch moving = turn_with_weapon();
+    moving.set_state(sim::WormState::AIMING);
+    sim::enable_realtime(moving.state, sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}});
+    moving.state.realtime.value().phase = sim::HiddenPhase::MOVE;
+    moving.state.objects.get<sim::Manager>(moving.state.objects.root()).turn.team = 1;
+    moving.key(Key::SPACE, true);
+    CHECK(moving.produce_ids() == Ids{sim::MessageId::FIRE});
+    moving.key(Key::SPACE, false);
+    CHECK(moving.produce().empty());
+    CHECK_FALSE(moving.input.team(1).fire_held);
 }
 
 TEST_CASE("a fire key let go of outside a charge just lets go") {
