@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <world/collision.hh>
 
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <world/entities.hh>
 
@@ -91,6 +92,27 @@ const CollisionMask* shape_mask(const MatchState& match, const CollisionShape& s
 }
 
 void fault(MatchState& match, std::string_view what) { match.unported.note(what); }
+
+// The crates' layers: in the air and landed.
+bool crate_layer(Layer layer) { return layer == Layer::CRATES || layer == Layer::UNKNOWN_12; }
+
+// WORMHEAD's hidden move: an entity of team `team` on `layer` passes through
+// another team's entities, and a worm and a crate through each other. Under
+// the move and shoot mode a team's shots reach the others: only two teams'
+// worms pass through each other.
+bool kept_apart(const MatchState& match, std::int32_t team, Layer layer, ObjectId other_id, const EntityBlock& other) {
+    const Layer other_layer = other.layer;
+    if ((worm_layer(layer) && crate_layer(other_layer)) || (crate_layer(layer) && worm_layer(other_layer))) {
+        return true;
+    }
+
+    const std::int32_t other_team = owner_team(match, other_id);
+    if (team == 0 || other_team == 0 || other_team == team) {
+        return false;
+    }
+
+    return !hidden_shots(match) || (worm_layer(layer) && worm_layer(other_layer));
+}
 
 // Marks every entity on the layers that the entity's shape at (x, y)
 // already overlaps; the collision test passes through them. The
@@ -202,6 +224,8 @@ ObjectId find_collision(MatchState& match, ObjectId self, Fixed x, Fixed y, std:
     }
 
     const Settings& settings = match.settings;
+    const bool apart = hidden_move(match);
+    const std::int32_t own_team = apart ? owner_team(match, self) : 0;
     std::int32_t alliance = -1;
     bool among_worms = false;
     if (settings.friendly_phasing != Phasing::NONE || settings.enemy_phasing != Phasing::NONE) {
@@ -228,6 +252,10 @@ ObjectId find_collision(MatchState& match, ObjectId self, Fixed x, Fixed y, std:
             const ObjectId id = list[index];
             const EntityBase* const other = entity_of(match, id);
             if (other == nullptr || id == self || other->block.targetable == 0 || other->broadphase_overlap) {
+                continue;
+            }
+
+            if (apart && kept_apart(match, own_team, entity->block.layer, id, other->block)) {
                 continue;
             }
 

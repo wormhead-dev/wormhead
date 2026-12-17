@@ -7,6 +7,7 @@
 #include <match/draws.hh>
 #include <match/handlers.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <world/entities.hh>
@@ -142,7 +143,7 @@ void frame(Worm& worm, MatchDelivery& delivery) {
 
     if ((team_record(match, worm.block.team).flags & 4) != 0 &&
         match.settings.rules().flagged_team_draws_each_frame()) {
-        draw_match_random(match);
+        draw_team_random(match, worm.block.team);
     }
 }
 

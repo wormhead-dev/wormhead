@@ -11,7 +11,9 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/zone.hh>
 #include <objects/drop_point.hh>
 #include <teams/team_records.hh>
 
@@ -41,6 +43,9 @@ using math::wrapping_add;
 using math::wrapping_sub;
 // Sudden death's nuclear test: the water's rise and the flash last eight seconds.
 constexpr std::int32_t NUCLEAR_SECONDS = 8;
+// What stood outside the zone as it closed starts to fall before the next
+// turn, as sudden death's start holds the physics.
+constexpr std::int32_t ZONE_HOLD_FRAMES = 50;
 constexpr std::int32_t WARNING_MS = 5000;      // the last seconds tick
 constexpr std::uint32_t URGENCY_STEP = 1638;   // the timer box's pulse, 0.025 a frame
 constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a frame
@@ -51,6 +56,14 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // has not ended it and no retreat runs; with the scheme's
 // timer_waits_for_worm set, it also waits while the worm's turn is running.
 bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
+    if (realtime_race(match)) {
+        return false;
+    }
+
+    if (hidden_turn(match)) {
+        return hidden_move(match);
+    }
+
     if (turn.worm_turn_ended != 0 || turn.retreat_active != 0 || turn.retreat_time_ms != 0) {
         return false;
     }
@@ -450,7 +463,8 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     const WormRecord& worm = worm_record(match, team, turn.worm);
-    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, turn.worm)) && !settings.hurt_keeps_turn) {
+    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, turn.worm)) && !settings.hurt_keeps_turn &&
+        !realtime_keeps_turn(match)) {
         // The worm lost control; once its move is over the turn ends.
         if (sync.snapshot_taken != 0 || sync.ready != 0) {
             sync.ready = 1;
@@ -462,7 +476,8 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
         return true;
     }
 
-    if (worm.control_state == WormState::DEAD) {
+    // The holder's dead worm ends no turn of WORMHEAD's hidden modes.
+    if (worm.control_state == WormState::DEAD && !hidden_turn(match)) {
         hold_physics(match, 12);
         end_turn(manager, delivery);
         turn.turn_end_phase = 1;
@@ -536,6 +551,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     match.data.frame.movement_speed = 1;
 
     if (static_cast<std::int32_t>(turn.turn_end_phase) <= 1) {
+        end_zone_turn(match, turn);
         send_children(delivery, TurnOver{}, PAYLOAD_SIZE);  // WA.exe's 1032 bytes
     }
 
@@ -624,6 +640,21 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         }
     }
 
+    // WORMHEAD's zone: it closes a step, and the water rises for it. No rise
+    // is under way here: a rise keeps the physics running, and the turn's end
+    // waits for them.
+    if (zone_close_due(match)) {
+        close_zone(delivery);
+        hold_physics(match, ZONE_HOLD_FRAMES);
+        return true;
+    }
+
+    if (const std::optional<std::int32_t> pixels = zone_water_due(match)) {
+        send_registered(delivery, 0, RegistryKind::MANAGER, WaterRise{.pixels = *pixels, .seconds = 1});
+        zone_water_started(match);
+        return true;
+    }
+
     if (turn.drop_pending != 0 && !worm_awaits_placement(match)) {
         // With no next team (0) nothing drops and the turn ends as it would
         // after a failed drop.
@@ -708,11 +739,39 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     run_turn_clocks(turn, delivery);
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
+    // WORMHEAD's realtime race: who has reached the finish.
+    finish_race(match);
+    // WORMHEAD's hidden move: where each team's worm arrived, and when; and
+    // in the move and shoot mode, each team's retreat.
+    track_hidden_moves(match);
+    run_hidden_retreats(delivery);
+
+    // WORMHEAD's hidden move, and its aim: the time running out ends every
+    // team's move or aim at once, wherever its worm is. The turn ends, or
+    // its next phase starts.
+    if (hidden_move(match) && turn.turn_time_left_ms == 0) {
+        if (!next_hidden_phase(delivery)) {
+            hold_physics(match, 12);
+            end_turn(manager, delivery);
+            turn.turn_end_phase = 1;
+        }
+
+        return;
+    }
+
+    // Its look and its fire run their frames; the fire's end ends the turn.
+    if (run_hidden_phase(turn, delivery)) {
+        hold_physics(match, 12);
+        end_turn(manager, delivery);
+        turn.turn_end_phase = 1;
+        return;
+    }
 
     // The turn's time has run out.
     const std::uint32_t team = turn.team;
-    if (team != 0 && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 && turn.retreat_active == 0 &&
-        turn.retreat_time_ms == 0 && turn.timer_frozen == 0 && worm_record(match, team, turn.worm).turn_running == 0) {
+    if (team != 0 && !realtime_keeps_turn(match) && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 &&
+        turn.retreat_active == 0 && turn.retreat_time_ms == 0 && turn.timer_frozen == 0 &&
+        worm_record(match, team, turn.worm).turn_running == 0) {
         time_up(manager, delivery);
         return;
     }
@@ -742,7 +801,7 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
         }
 
         if (turn.worm_turn_ended == 0 && turn.retreat_active == 0 && turn.retreat_time_ms == 0 &&
-            damage_to_show(manager, match)) {
+            !realtime_keeps_turn(match) && damage_to_show(manager, match)) {
             const WormRecord& worm = worm_record(match, turn.team, turn.worm);
             if (worm.turn_running == 0) {
                 const WormState state = worm.control_state;
