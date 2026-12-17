@@ -166,6 +166,10 @@ RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, cons
         if (style.particles) {
             scatter(image, planes, *style.particles, inputs.particles, inputs.fade);
         }
+
+        if (style.bloom) {
+            bloom(image, planes, *style.bloom);
+        }
     }
 
     return image;

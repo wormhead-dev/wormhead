@@ -8,6 +8,7 @@
 #pragma once
 
 #include <wh/renderer/frame/indexed_frame.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/gpu/lighting.hh>
 #include <wh/renderer/gpu/particles.hh>
@@ -43,6 +44,7 @@ struct Style {
     std::optional<DropShadow> drop_shadow{};
     std::optional<Lighting> lighting{};
     std::optional<Particles> particles{};
+    std::optional<Bloom> bloom{};
 };
 
 // What the effects read besides the pixels: the lights this frame shows
@@ -68,6 +70,8 @@ struct EffectInputs {
 //   over what is under it or adds its light, in order, its colour whitened and
 //   darkened by the fade; a blending particle is left off the object layer so
 //   it never hides a worm.
+// - The bloom, after the particles: bloom() adds the bright part of the
+//   world, blurred on the coarse grid.
 [[nodiscard]] RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, const Palette& palette,
                                  const Style& style = {}, const EffectInputs& inputs = {});
 
