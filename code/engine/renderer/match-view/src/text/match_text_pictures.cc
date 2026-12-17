@@ -15,8 +15,9 @@ struct Made {
 };
 
 constexpr std::array<Made, 8> TIMER_TEXTS{{{11, 1}, {3, 3}, {2, 3}, {5, 1}, {2, 1}, {5, 4}, {11, 1}, {10, 1}}};
-// The board's line (1280 pixels) and the replay clock.
-constexpr std::array<Made, 2> BOARD_TEXTS{{{-1280, 2}, {8, 4}}};
+// The board's line (1280 pixels), the replay clock, and WORMHEAD's two HUD
+// lines.
+constexpr std::array<Made, 4> BOARD_TEXTS{{{-1280, 2}, {8, 4}, {64, 2}, {64, 2}}};
 constexpr std::int32_t BOX_WIDTH = 56;
 constexpr std::int32_t BOX_HEIGHT = 42;
 // A name of 16 characters, a bar 128 wide.

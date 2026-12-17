@@ -201,6 +201,48 @@ TEST_CASE("a front end's own HUD leaves the clock, the board and the panel undra
     CHECK(view.hud_scenes().turn_timer.screen_width == 640);
 }
 
+TEST_CASE("a WORMHEAD match's frame draws its phase and zone lines and keeps their scene", "[match-view]") {
+    fakes::MatchFixture fixture;
+    fixture.match->settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+    fixture.match->realtime.emplace();
+    fixture.match->realtime->rule = {.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}};
+    auto& manager = fixture.match->objects.get<sim::Manager>(fixture.match->objects.root());
+    manager.turn.team = 1;
+    manager.turn.turn_time_left_ms = 1234;
+    fixture.match->zone.emplace();
+    fixture.match->zone->rule = {
+        .first_turn = 3, .every = 2, .steps = 1, .final_percent = 50, .water_turn = 0, .water_pixels = 0};
+    fixture.match->zone->turns = 2;
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    wh::renderer::DrawList list;
+    wh::renderer::match_view::FrameInput waiting = fakes::input();
+    waiting.waiting_for_others = true;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, waiting, pictures.match, list)));
+    CHECK(view.hud_scenes().wormhead.phase == "Waiting for others");
+    CHECK(view.hud_scenes().wormhead.zone == "Zone closes in 1 turn");
+    const std::vector<ImageId> images = images_of(list);
+    CHECK(std::ranges::find(images, ImageId{fakes::BOARD_IDS + static_cast<std::uint32_t>(LineText::WORMHEAD_PHASE)}) !=
+          images.end());
+    CHECK(std::ranges::find(images, ImageId{fakes::BOARD_IDS + static_cast<std::uint32_t>(LineText::WORMHEAD_ZONE)}) !=
+          images.end());
+    CHECK(std::ranges::contains(pictures.board.texts, std::string("Waiting for others")));
+    CHECK(std::ranges::contains(pictures.board.texts, std::string("Zone closes in 1 turn")));
+}
+
+TEST_CASE("a refused WORMHEAD HUD line is reported with the other refusals", "[match-view]") {
+    fakes::MatchFixture fixture;
+    fixture.match->settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+    fixture.match->realtime.emplace();
+    fixture.match->realtime->rule = {.mode = sim::RealtimeMode::RACE, .finish = {}};
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    pictures.board.fail = true;
+    wh::renderer::DrawList list;
+    const FrameRefusals refusals = view.frame(*fixture.match, fakes::input(), pictures.match, list);
+    CHECK(refusals.wormhead_hud == TextImageError::NO_FONT);
+}
+
 TEST_CASE("a line the board takes in a step restarts its picture at the next frame", "[match-view]") {
     fakes::MatchFixture fixture;
     MatchView view = view_of(fixture);

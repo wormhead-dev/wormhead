@@ -743,6 +743,11 @@ FrameRefusals MatchView::frame(const sim::MatchState& match, const FrameInput& i
         refusals.replay_clock = drawn.error();
     }
 
+    hud_scenes_.wormhead = wormhead_hud_scene(match, look, input.waiting_for_others);
+    if (const auto drawn = draw_wormhead_hud(hud_scenes_.wormhead, pictures.board, hud_list); !drawn) {
+        refusals.wormhead_hud = drawn.error();
+    }
+
     const TeamPanelScene panel =
         team_panel_scene(match, *manager, settings_, look, slides_, pictures.flags, pictures.name_line_height);
     hud_scenes_.team_panel = panel;
