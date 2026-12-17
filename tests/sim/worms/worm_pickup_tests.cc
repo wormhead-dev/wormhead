@@ -7,6 +7,7 @@
 
 #include <wh/sim/events/line_queued.hh>
 #include <wh/sim/messages/status_line.hh>
+#include <wh/sim/state/realtime.hh>
 
 #include <support/match_checks.hh>
 #include <support/test_world.hh>
@@ -289,6 +290,49 @@ TEST_CASE("the scan repeats while it finds crates from logic version 434", "[wor
     CHECK(idle.take_all() == 0);
     Pickup empty;
     CHECK(empty.take_all() == 0);
+}
+
+TEST_CASE("in a hidden move a worm's pickup scan claims the crates in reach, but timed ones", "[worm pickup]") {
+    Pickup pickup;
+    enable_realtime(pickup.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
+    pickup.manager().turn.team = 1;
+    pickup.state.realtime.value().phase = HiddenPhase::MOVE;
+    const ObjectId weapon = pickup.drop(weapon_crate(Weapon::BAZOOKA, 1));
+    CrateContents contents{};
+    contents.kind = CrateKind::TIMED;
+    pickup.drop(contents);
+    pickup.add_stone(20, 20, 0, Layer::UNKNOWN_12);
+    const ObjectId removed = pickup.add_stone(0, 0);
+    pickup.state.world.entities.empty_slot(removed);
+
+    CHECK(pickup.take_all() == 0);
+    const std::vector<CrateClaim> expected{{.crate = weapon, .team = 1, .frame = 0}};
+    CHECK(pickup.state.realtime.value().claims == expected);
+    CHECK_FALSE(pickup.gone(weapon));
+}
+
+TEST_CASE("a claimed crate is taken wherever the worm is, and a gone or non-crate one gives nothing", "[worm pickup]") {
+    const auto claimed = [](Pickup& pickup, ObjectId crate) {
+        CrateKind taken = CrateKind::NONE;
+        pickup.call(pickup.worm_id(1, 1), [&](auto&, MatchDelivery& delivery) {
+            taken = take_claimed_crate(pickup.worm(1, 1), delivery, crate);
+        });
+        return taken;
+    };
+
+    Pickup pickup;
+    const ObjectId crate = pickup.drop(weapon_crate(Weapon::BAZOOKA, 1), 52, 20);
+    CHECK(claimed(pickup, crate) == CrateKind::WEAPON);
+    CHECK(pickup.gone(crate));
+    CHECK(pickup.count(0, Weapon::BAZOOKA) == 1);
+    CHECK(claimed(pickup, ObjectId{.value = 999}) == CrateKind::NONE);
+
+    const ObjectId removed = pickup.drop(weapon_crate(Weapon::BAZOOKA, 1));
+    pickup.state.objects.at(removed).removed = true;
+    CHECK(claimed(pickup, removed) == CrateKind::NONE);
+
+    const ObjectId stone = pickup.add_stone(20, 20);
+    CHECK(claimed(pickup, stone) == CrateKind::NONE);
 }
 
 TEST_CASE("a worm landing on a crate takes it instead of landing", "[worm pickup]") {

@@ -3,12 +3,15 @@
 // the final zone's draw, the steps, the turns counted, the land cut, the
 // water's rise, the front end's view and the checksum; a recorded match's
 // start playing its turns with the zone closing and the water rising.
+#include <manager/manager_update.hh>
 #include <match/zone.hh>
 
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/match.hh>
+#include <wh/sim/messages/water_rise.hh>
 #include <wh/sim/recording/recording.hh>
 #include <wh/sim/state/manager.hh>
+#include <wh/sim/state/rules.hh>
 #include <wh/sim/state/zone.hh>
 
 #include <support/dataset_files.hh>
@@ -24,6 +27,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -406,6 +410,44 @@ TEST_CASE("the checksum follows the zone", "[zone]") {
     match.state.zone.value().water_due = true;
     CHECK(changed());
     CHECK(zone_checksum(zoned(SHORT_RULE, 7).state) != zone_checksum(zoned(SHORT_RULE, 1).state));
+}
+
+TEST_CASE("the manager's update closes the zone a step is due and raises its due water", "[zone]") {
+    const auto update = [](TestMatch& match) {
+        match.call(match.root, [](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+                update_turn(object, delivery);
+            }
+        });
+    };
+    const auto between_turns = [](TestMatch& match) {
+        match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+        match.state.settings.fixed_wind = true;
+        ManagerTurnBlock& turn = match.manager().turn;
+        turn.turn_end_phase = 1;
+        turn.scheduler_team_count = 2;
+        turn.cursors.teams[0] = 1;
+        turn.cursors.teams[1] = 2;
+    };
+
+    TestMatch closing = on_land();
+    enable_zone(
+        closing.state,
+        ZoneRule{.first_turn = 1, .every = 3, .steps = 2, .final_percent = 25, .water_turn = 4, .water_pixels = 30});
+    between_turns(closing);
+    update(closing);
+    CHECK(zone(closing).closed == 1);
+    CHECK(closing.events.told<ZoneCut>().size() == 1);
+
+    TestMatch rising = on_land();
+    enable_zone(
+        rising.state,
+        ZoneRule{.first_turn = 10, .every = 1, .steps = 1, .final_percent = 25, .water_turn = 1, .water_pixels = 30});
+    between_turns(rising);
+    update(rising);
+    CHECK(zone(rising).closed == 0);
+    CHECK(rising.events.told<WaterRise>() == std::vector<WaterRise>{WaterRise{.pixels = 30, .seconds = 1}});
+    CHECK_FALSE(zone(rising).water_due);
 }
 
 TEST_CASE("a recorded match's turns close its zone and raise the water", "[zone][dataset]") {
