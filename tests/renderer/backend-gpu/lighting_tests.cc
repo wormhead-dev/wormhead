@@ -135,7 +135,19 @@ TEST_CASE("a light brightens what is near it, the background by its share, up to
     CHECK(lit(scene, lighting, three, 1, 1, 0) == 17);  // held to 448
 }
 
-TEST_CASE("only the first most_lights lights are shown", "[effects]") {
+TEST_CASE("many lights add without overflowing and hold to the most", "[effects]") {
+    const Scene scene;
+    // 257 white lights contribute 257 * 255 * 65536 and one (1, 1, 1) light
+    // adds the last 65536: the sum is 2^32, which wrapped to nothing in a
+    // 32-bit accumulator.
+    std::vector<Light> lights(257, Light{.x = 1, .y = 1, .radius = 8});
+    lights.push_back(Light{.x = 1, .y = 1, .radius = 8, .colour = {.red = 1, .green = 1, .blue = 1}});
+    const Lighting high{.most = 1024};
+    CHECK(light_at(high, lights, 1, 1, Layer::OBJECT) == std::array<std::uint32_t, 3>{1024, 1024, 1024});
+    CHECK(lit(scene, high, lights, 1, 1, 0) == 40);  // 10 * 1024 / 256
+}
+
+TEST_CASE("only the first MOST_LIGHTS lights are shown", "[effects]") {
     const Scene scene;
     std::vector<Light> lights(MOST_LIGHTS, Light{.x = 100, .y = 100, .radius = 8});
     lights.push_back(Light{.x = 1, .y = 1, .radius = 8});

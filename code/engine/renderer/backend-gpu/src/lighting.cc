@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 
@@ -15,20 +16,21 @@ constexpr std::uint32_t WHOLE = 256;
 // What the lights give pixel (x, y), per channel in 256ths: the sum over the
 // first MOST_LIGHTS lights of colour * strength * light_reach() / 65536.
 std::array<std::uint32_t, 3> light_given(std::span<const Light> lights, std::int32_t x, std::int32_t y) {
-    std::array<std::uint32_t, 3> given{};
+    std::array<std::uint64_t, 3> given{};
 
     for (const Light& shown : lights.first(std::min(lights.size(), MOST_LIGHTS))) {
         const std::uint32_t reach = light_reach(shown, x, y) * std::min(shown.strength, WHOLE);
-        given.at(0) += shown.colour.red * reach;
-        given.at(1) += shown.colour.green * reach;
-        given.at(2) += shown.colour.blue * reach;
+        given.at(0) += static_cast<std::uint64_t>(shown.colour.red) * reach;
+        given.at(1) += static_cast<std::uint64_t>(shown.colour.green) * reach;
+        given.at(2) += static_cast<std::uint64_t>(shown.colour.blue) * reach;
     }
 
-    for (std::uint32_t& channel : given) {
-        channel /= WHOLE * WHOLE;
+    std::array<std::uint32_t, 3> left{};
+    for (std::size_t channel = 0; channel < left.size(); ++channel) {
+        left.at(channel) = static_cast<std::uint32_t>(given.at(channel) / (WHOLE * WHOLE));
     }
 
-    return given;
+    return left;
 }
 
 }  // namespace

@@ -39,8 +39,13 @@ never lit or darkened.
     radius 40 pixels, strength 144 plus a flicker of 0..64 picked from the
     fire's id and the steps seen since the start or reload, so a replay lights
     the same way every time.
-  - A frame takes up to 32 lights: the first that reach the view, once those
-    whose light misses the view are left out.
+  - A frame takes up to 4096 lights: the first that reach the view, once
+    those whose light misses the view are left out.
+- **Light records and tiles.** The lights travel to the shader in a storage
+  buffer, 16 bytes each, with a 64-by-64 pixel tile list built on the host
+  each frame: a pixel reads only the lights whose radius reaches its tile,
+  so distant lights cost it nothing. The sum keeps two 32-bit words a
+  channel so thousands of lights cannot overflow it.
 - **Zoom.** Lights are placed on the match's picture through the frame's
   camera, so they zoom and shake with the world.
 - **Fade.** The palette's fade darkens the lit world; the lights themselves
@@ -69,12 +74,18 @@ or bad value falls back to on.
 - The CPU specification (`lighting_tests.cc`): the light's fall-off at its
   centre, edge and radius limits, the ambient floor, the light cap, and
   which layers it touches.
-- Device tests (`presenter_tests.cc`): random scenes with more than 32
-  lights and settings past their limits, with lighting off, and a clear
+- Device tests (`presenter_tests.cc`): random scenes with many lights and
+  settings past their limits, lighting across 64-pixel tile boundaries, a
+  sum that would wrap a 32-bit accumulator, lighting off, and a clear
   presenter ignoring the inputs, compared byte for byte with `resolved()`.
 
 ## Costs
 
-Each world pixel loops over up to 32 lights. In the resolve pass this is
-cheap compared with the draw ops at the match's size. The theme's light and
-global lighting add their own costs when built.
+The host builds the light tile lists and uploads the light storage buffer
+each frame. Each world pixel loops only over the lights in its tile. On the
+development machine's Direct3D 12 GPU at 1920x1080 with spread fire-radius
+lights, the resolve pass took about 0.18 ms with no lights, 0.27 ms with 32,
+0.35 ms with 1024 and 1.0 ms with 4096; without tiles those counts were
+0.62 ms, 6.4 ms and 25 ms. Worst cases with many large-radius lights still
+scale with how many lights overlap a tile. The theme's light and global
+lighting add their own costs when built.

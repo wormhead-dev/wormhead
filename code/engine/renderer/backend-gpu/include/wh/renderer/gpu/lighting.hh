@@ -49,8 +49,10 @@ struct Light {
 
 inline constexpr std::int32_t MOST_LIGHT_RADIUS = 1024;
 inline constexpr std::int32_t LIGHT_CENTRE_BOUND = 65536;
-// The lights a frame shows: the first ones; the rest are left out.
-inline constexpr std::size_t MOST_LIGHTS = 32;
+// The lights a frame shows: the first ones; the rest are left out. Kept well
+// above any ordinary match's fire count; they are uploaded to a storage
+// buffer, not a fixed uniform array.
+inline constexpr std::size_t MOST_LIGHTS = 4096;
 
 // How much of `light` reaches pixel (x, y), in 256ths: none at its radius and
 // past it, rising to 256 at its centre as the square of

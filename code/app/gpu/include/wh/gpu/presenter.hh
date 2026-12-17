@@ -116,6 +116,8 @@ private:
         : device_(device)
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
+        , light_words_(nullptr, {.device = device})
+        , light_transfer_(nullptr, {.device = device})
         , particle_words_(nullptr, {.device = device})
         , particle_transfer_(nullptr, {.device = device})
         , clear_(clear) {}
@@ -141,9 +143,14 @@ private:
     mutable wh::sdl::GPUTexture image_;
     mutable std::int32_t image_width_ = 0;
     mutable std::int32_t image_height_ = 0;
-    // The resolve pass's particle storage buffer and an empty buffer bound
-    // when it has no particles.
+    // The resolve pass's light and particle storage buffers, and an empty
+    // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
+    mutable wh::sdl::GPUBuffer light_words_;
+    mutable std::uint32_t light_words_size_ = 0;
+    mutable wh::sdl::GPUTransferBuffer light_transfer_;
+    mutable std::uint32_t light_transfer_size_ = 0;
+    mutable std::vector<std::uint32_t> light_upload_;
     mutable wh::sdl::GPUBuffer particle_words_;
     mutable std::uint32_t particle_words_size_ = 0;
     mutable wh::sdl::GPUTransferBuffer particle_transfer_;

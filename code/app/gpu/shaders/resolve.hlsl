@@ -24,9 +24,7 @@ cbuffer Resolve : register(b0, space3)
     int4 shadow;               // right, down, the colour kept in 256ths, 1 when the shadow is on
     uint4 palette[64];         // the 256 colours, red in the low byte, then green and blue
     uint4 light_rig;           // the ambient red, green and blue (128..256), the background's share (0..256)
-    uint4 light_limits;        // the most a channel takes (256..1024), the lights (at most 32), whether it is on, 0
-    int4 light_places[32];     // x, y (clamped to +-65536), radius (0..1024), strength (0..256)
-    uint4 light_colours[32];   // red, green, blue, 0
+    uint4 light_limits;        // the most a channel takes (256..1024), the lights, whether it is on, the records' byte offset
     int4 particle_count;       // the particles (at most 256), their strength in 256ths (0..256), the records' byte offset, 0
     uint4 fade;                // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
 };
@@ -44,12 +42,20 @@ cbuffer Resolve : register(b0, space3)
 // strength (0..256) from bit 16, and the colour, red in the low byte, then
 // green and blue.
 [[vk::binding(3, 2)]] ByteAddressBuffer particle_words : register(t3, space2);
+// The lights as a grid of 64-by-64 pixel tiles: each tile's uint4 header
+// holds its first entry and entry count in a flat word list, then the list of
+// light indices, then the light records (lighting.hh's Light), four words
+// each: the centre's x and y (held to +-LIGHT_CENTRE_BOUND), the radius
+// (0..1024) in the low 16 bits and the strength (0..256) in the high 16 bits,
+// and the colour, red in the low byte, then green and blue.
+[[vk::binding(4, 2)]] ByteAddressBuffer light_words : register(t4, space2);
 
 static const uint WHOLE = 256u;
 static const uint LAYER_BACK = 0u;
 static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
 static const uint TILE = 16u;
+static const uint LIGHT_TILE = 64u;
 
 bool in_world(uint layer)
 {
@@ -57,14 +63,15 @@ bool in_world(uint layer)
 }
 
 // lighting.hh's light_reach().
-uint light_reach(int4 place, int2 at)
+uint light_reach(uint4 place, int2 at)
 {
-    const int2 apart = at - place.xy;
-    if (place.z == 0 || abs(apart.x) >= place.z || abs(apart.y) >= place.z) {
+    const int radius = int(place.z & 0xFFFFu);
+    const int2 apart = at - int2(asint(place.x), asint(place.y));
+    if (radius == 0 || abs(apart.x) >= radius || abs(apart.y) >= radius) {
         return 0u;
     }
 
-    const uint reach = uint(place.z * place.z);
+    const uint reach = uint(radius * radius);
     const uint distance = uint((apart.x * apart.x) + (apart.y * apart.y));
     if (distance >= reach) {
         return 0u;
@@ -74,15 +81,32 @@ uint light_reach(int4 place, int2 at)
     return (fall * fall) / WHOLE;
 }
 
-// lighting.hh's light_given().
+// lighting.hh's light_given(). The sums can need more than 32 bits with many
+// lights, so each channel keeps a low word with carries into a high word.
 uint3 light_given(int2 at)
 {
-    uint3 given = uint3(0u, 0u, 0u);
-    for (uint index = 0u; index < light_limits.y; ++index) {
-        const uint reach = light_reach(light_places[index], at) * uint(light_places[index].w);
-        given += light_colours[index].xyz * reach;
+    if (light_limits.y == 0u) {
+        return uint3(0u, 0u, 0u);
     }
-    return given / 65536u;
+
+    const uint tiles_x = (uint(image.x) + LIGHT_TILE - 1u) / LIGHT_TILE;
+    const uint tiles_y = (uint(image.y) + LIGHT_TILE - 1u) / LIGHT_TILE;
+    const uint tile = ((uint(at.y) / LIGHT_TILE) * tiles_x) + (uint(at.x) / LIGHT_TILE);
+    const uint4 tile_range = light_words.Load4(16u * tile);
+    const uint entries_offset_words = tiles_x * tiles_y * 4u;
+    uint3 low = uint3(0u, 0u, 0u);
+    uint3 high = uint3(0u, 0u, 0u);
+    for (uint slot = 0u; slot < tile_range.y; ++slot) {
+        const uint index = light_words.Load((entries_offset_words + tile_range.x + slot) * 4u);
+        const uint4 light = light_words.Load4(light_limits.w + (index * 16u));
+        const uint reach = light_reach(light, at) * (light.z >> 16);
+        const uint3 colour = uint3(light.w & 0xFFu, (light.w >> 8) & 0xFFu, (light.w >> 16) & 0xFFu);
+        const uint3 term = colour * reach;
+        const uint3 next = low + term;
+        high += uint3(next.x < low.x ? 1u : 0u, next.y < low.y ? 1u : 0u, next.z < low.z ? 1u : 0u);
+        low = next;
+    }
+    return (high << 16u) + (low >> 16u);
 }
 
 // lighting.hh's light_at() over `channels`, in the world.

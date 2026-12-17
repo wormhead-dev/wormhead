@@ -33,6 +33,7 @@ using renderer::gpu::Particle;
 using wh::sdl::GPUBuffer;
 using wh::sdl::GPUPipeline;
 using wh::sdl::GPUTexture;
+using wh::sdl::GPUTransferBuffer;
 using wh::sdl::last_error;
 
 // present.hlsl's and resolve.hlsl's uniform blocks, as std140 and HLSL both
@@ -50,17 +51,12 @@ struct PresentUniforms {
     PaletteRows palette{};
 };
 
-using LightPlaces = std::array<std::array<std::int32_t, 4>, renderer::gpu::MOST_LIGHTS>;
-using LightColours = std::array<std::array<std::uint32_t, 4>, renderer::gpu::MOST_LIGHTS>;
-
 struct ResolveUniforms {
     std::array<std::int32_t, 4> image{};
     std::array<std::int32_t, 4> shadow{};
     PaletteRows palette{};
     std::array<std::uint32_t, 4> light_rig{};
     std::array<std::uint32_t, 4> light_limits{};
-    LightPlaces light_places{};
-    LightColours light_colours{};
     std::array<std::int32_t, 4> particle_count{};
     std::array<std::uint32_t, 4> fade{};
 };
@@ -159,8 +155,12 @@ PresentImageUniforms present_image_uniforms(const renderer::ClipRect& place, std
             .image = {width, height, 0, 0}};
 }
 
+std::int64_t floor_div(std::int64_t dividend, std::int64_t divisor) {
+    return dividend >= 0 ? dividend / divisor : -((-dividend + divisor - 1) / divisor);
+}
+
 // The resolve pass's lighting uniforms: the ambient light, the background's
-// share, the lights shown and their places.
+// share, and how many lights are uploaded to the light storage buffer.
 void light_uniforms(ResolveUniforms& resolving, const Lighting& lighting, std::span<const Light> lights) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::uint32_t BRIGHTEST = 1024;
@@ -170,20 +170,172 @@ void light_uniforms(ResolveUniforms& resolving, const Lighting& lighting, std::s
                            std::clamp(lighting.ambient.at(2), renderer::gpu::LEAST_AMBIENT, WHOLE),
                            std::min(lighting.back_share, WHOLE)};
     resolving.light_limits = {std::clamp(lighting.most, WHOLE, BRIGHTEST), static_cast<std::uint32_t>(shown), 1, 0};
-
-    for (std::size_t index = 0; index < shown; ++index) {
-        const Light& light = lights[index];
-        resolving.light_places.at(index) = {
-            std::clamp(light.x, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND),
-            std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND),
-            std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS),
-            static_cast<std::int32_t>(std::min(light.strength, WHOLE))};
-        resolving.light_colours.at(index) = {light.colour.red, light.colour.green, light.colour.blue, 0};
-    }
 }
 
-std::int64_t floor_div(std::int64_t dividend, std::int64_t divisor) {
-    return dividend >= 0 ? dividend / divisor : -((-dividend + divisor - 1) / divisor);
+struct LightBuffer {
+    std::size_t count = 0;
+    std::uint32_t records_offset = 0;  // bytes
+};
+
+// The light storage buffer: a tile grid of 64-by-64 pixel tiles, each tile's
+// header giving its first entry and count in a flat list of light indexes,
+// then the light records themselves, four words each: the centre's x and y
+// (held to +-LIGHT_CENTRE_BOUND), the radius in the low 16 bits and strength
+// in the high 16 bits, and the colour, red in the low byte, then green and
+// blue. The shader reads only the tile of the pixel it resolves, so distant
+// lights cost nothing per pixel.
+LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width, std::int32_t height,
+                               std::vector<std::uint32_t>& words) {
+    constexpr std::uint32_t WHOLE = 256;
+    constexpr std::uint32_t STRENGTH_SHIFT = 16;
+    constexpr std::int32_t TILE = 64;
+    const std::span<const Light> drawn = lights.first(std::min(lights.size(), renderer::gpu::MOST_LIGHTS));
+    words.clear();
+    if (drawn.empty() || width <= 0 || height <= 0) {
+        return {};
+    }
+
+    const std::size_t count = drawn.size();
+    const std::int32_t tiles_x = (width + TILE - 1) / TILE;
+    const std::int32_t tiles_y = (height + TILE - 1) / TILE;
+    const auto tile_count = static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(tiles_y);
+    std::vector<std::uint32_t> records(count * 4);
+
+    struct TileSpan {
+        std::int32_t first_x = 1;
+        std::int32_t last_x = 0;
+        std::int32_t first_y = 1;
+        std::int32_t last_y = 0;
+    };
+
+    std::vector<TileSpan> spans(count);
+    std::vector<std::uint32_t> tile_counts(tile_count, 0);
+
+    const auto tile_range = [](std::int32_t centre, std::int32_t radius, std::int32_t side, std::int32_t tiles) {
+        if (radius <= 0) {
+            return std::pair{1, 0};
+        }
+
+        const std::int64_t low_pixel = static_cast<std::int64_t>(centre) - radius;
+        const std::int64_t high_pixel = static_cast<std::int64_t>(centre) + radius;
+        if (high_pixel < 0 || low_pixel >= side) {
+            return std::pair{1, 0};
+        }
+
+        const auto clamp_tile = [tiles](std::int64_t pixel) {
+            return static_cast<std::int32_t>(std::clamp<std::int64_t>(floor_div(pixel, TILE), 0, tiles - 1));
+        };
+        return std::pair{clamp_tile(low_pixel), clamp_tile(high_pixel)};
+    };
+
+    for (std::size_t index = 0; index < count; ++index) {
+        const Light& light = drawn[index];
+        const auto x = static_cast<std::int32_t>(
+            std::clamp(light.x, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND));
+        const auto y = static_cast<std::int32_t>(
+            std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND));
+        const auto radius = static_cast<std::int32_t>(std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS));
+        const std::uint32_t strength = std::min(light.strength, WHOLE);
+        const std::size_t at = index * 4;
+        records.at(at) = static_cast<std::uint32_t>(x);
+        records.at(at + 1) = static_cast<std::uint32_t>(y);
+        records.at(at + 2) = static_cast<std::uint32_t>(radius) | (strength << STRENGTH_SHIFT);
+        records.at(at + 3) = std::uint32_t{light.colour.red} | (std::uint32_t{light.colour.green} << GREEN_SHIFT) |
+                             (std::uint32_t{light.colour.blue} << BLUE_SHIFT);
+
+        const auto [first_x, last_x] = tile_range(x, radius, width, tiles_x);
+        const auto [first_y, last_y] = tile_range(y, radius, height, tiles_y);
+        spans.at(index) = {.first_x = first_x, .last_x = last_x, .first_y = first_y, .last_y = last_y};
+        for (std::int32_t tile_y = first_y; tile_y <= last_y; ++tile_y) {
+            for (std::int32_t tile_x = first_x; tile_x <= last_x; ++tile_x) {
+                ++tile_counts.at(static_cast<std::size_t>(tile_y) * static_cast<std::size_t>(tiles_x) +
+                                 static_cast<std::size_t>(tile_x));
+            }
+        }
+    }
+
+    std::vector<std::uint32_t> starts(tile_count, 0);
+    std::uint32_t total_entries = 0;
+    for (std::size_t tile = 0; tile < tile_count; ++tile) {
+        starts.at(tile) = total_entries;
+        total_entries += tile_counts.at(tile);
+    }
+
+    std::vector<std::uint32_t> cursor = starts;
+    std::vector<std::uint32_t> entries(total_entries);
+    for (std::size_t index = 0; index < count; ++index) {
+        const TileSpan& span = spans.at(index);
+        for (std::int32_t tile_y = span.first_y; tile_y <= span.last_y; ++tile_y) {
+            for (std::int32_t tile_x = span.first_x; tile_x <= span.last_x; ++tile_x) {
+                const std::size_t tile = static_cast<std::size_t>(tile_y) * static_cast<std::size_t>(tiles_x) +
+                                         static_cast<std::size_t>(tile_x);
+                entries.at(cursor.at(tile)++) = static_cast<std::uint32_t>(index);
+            }
+        }
+    }
+
+    const std::size_t header_words = tile_count * 4;
+    const std::size_t records_word_offset = ((header_words + entries.size() + 3) / 4) * 4;
+    words.assign(records_word_offset + records.size(), 0);
+    for (std::size_t tile = 0; tile < tile_count; ++tile) {
+        words.at(tile * 4) = starts.at(tile);
+        words.at(tile * 4 + 1) = tile_counts.at(tile);
+    }
+
+    std::copy(entries.begin(), entries.end(), words.begin() + static_cast<std::ptrdiff_t>(header_words));
+    std::copy(records.begin(), records.end(), words.begin() + static_cast<std::ptrdiff_t>(records_word_offset));
+    return {.count = count, .records_offset = static_cast<std::uint32_t>(records_word_offset * 4)};
+}
+
+// Uploads `words` into `buffer`, growing it and `transfer` as needed.
+std::expected<void, std::string> upload_words(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands,
+                                              std::span<const std::uint32_t> words, GPUBuffer& buffer,
+                                              std::uint32_t& buffer_size, GPUTransferBuffer& transfer,
+                                              std::uint32_t& transfer_size) {
+    if (words.empty()) {
+        return {};
+    }
+
+    const auto bytes_size = static_cast<std::uint32_t>(words.size() * sizeof(std::uint32_t));
+    if (bytes_size > buffer_size) {
+        SDL_GPUBufferCreateInfo info{};
+        info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+        info.size = bytes_size;
+        buffer.reset(SDL_CreateGPUBuffer(device, &info));
+        buffer_size = buffer ? bytes_size : 0;
+        if (!buffer) {
+            return std::unexpected(last_error());
+        }
+    }
+
+    if (bytes_size > transfer_size) {
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = bytes_size;
+        transfer.reset(SDL_CreateGPUTransferBuffer(device, &info));
+        transfer_size = transfer ? bytes_size : 0;
+        if (!transfer) {
+            return std::unexpected(last_error());
+        }
+    }
+
+    void* mapped = SDL_MapGPUTransferBuffer(device, transfer.get(), true);
+    if (mapped == nullptr) {
+        return std::unexpected(last_error());
+    }
+
+    std::memcpy(mapped, words.data(), bytes_size);
+    SDL_UnmapGPUTransferBuffer(device, transfer.get());
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
+    if (copy == nullptr) {
+        return std::unexpected(last_error());
+    }
+
+    const SDL_GPUTransferBufferLocation from{.transfer_buffer = transfer.get(), .offset = 0};
+    const SDL_GPUBufferRegion to{.buffer = buffer.get(), .offset = 0, .size = bytes_size};
+    SDL_UploadToGPUBuffer(copy, &from, &to, true);
+    SDL_EndGPUCopyPass(copy);
+    return {};
 }
 
 // The resolve pass's particle storage buffer: a tile grid of 16-by-16 pixel
@@ -443,51 +595,26 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
                       static_cast<std::uint32_t>(std::clamp(inputs.fade.to_black, 0, WHOLE_FRACTION)), 0, 0};
     if (style.lighting) {
         light_uniforms(resolving, *style.lighting, inputs.lights);
+        const LightBuffer lights = build_light_buffer(inputs.lights, width, height, light_upload_);
+        resolving.light_limits.at(1) = static_cast<std::uint32_t>(lights.count);
+        resolving.light_limits.at(3) = lights.records_offset;
+        if (auto uploaded = upload_words(device_, commands, light_upload_, light_words_, light_words_size_,
+                                         light_transfer_, light_transfer_size_);
+            !uploaded) {
+            return uploaded;
+        }
     }
 
     if (style.particles && !inputs.particles.empty()) {
         constexpr std::uint32_t WHOLE = 256;
         const ParticleBuffer particles = build_particle_buffer(inputs.particles, width, height, particle_upload_);
-        const auto bytes_size = static_cast<std::uint32_t>(particle_upload_.size() * sizeof(std::uint32_t));
-        if (particles.count != 0 && bytes_size != 0) {
-            if (bytes_size > particle_words_size_) {
-                SDL_GPUBufferCreateInfo info{};
-                info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
-                info.size = bytes_size;
-                particle_words_.reset(SDL_CreateGPUBuffer(device_, &info));
-                particle_words_size_ = particle_words_ ? bytes_size : 0;
-                if (!particle_words_) {
-                    return std::unexpected(last_error());
-                }
+        if (particles.count != 0) {
+            if (auto uploaded = upload_words(device_, commands, particle_upload_, particle_words_, particle_words_size_,
+                                             particle_transfer_, particle_transfer_size_);
+                !uploaded) {
+                return uploaded;
             }
 
-            if (bytes_size > particle_transfer_size_) {
-                SDL_GPUTransferBufferCreateInfo info{};
-                info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-                info.size = bytes_size;
-                particle_transfer_.reset(SDL_CreateGPUTransferBuffer(device_, &info));
-                particle_transfer_size_ = particle_transfer_ ? bytes_size : 0;
-                if (!particle_transfer_) {
-                    return std::unexpected(last_error());
-                }
-            }
-
-            void* mapped = SDL_MapGPUTransferBuffer(device_, particle_transfer_.get(), true);
-            if (mapped == nullptr) {
-                return std::unexpected(last_error());
-            }
-
-            std::memcpy(mapped, particle_upload_.data(), bytes_size);
-            SDL_UnmapGPUTransferBuffer(device_, particle_transfer_.get());
-            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
-            if (copy == nullptr) {
-                return std::unexpected(last_error());
-            }
-
-            const SDL_GPUTransferBufferLocation from{.transfer_buffer = particle_transfer_.get(), .offset = 0};
-            const SDL_GPUBufferRegion to{.buffer = particle_words_.get(), .offset = 0, .size = bytes_size};
-            SDL_UploadToGPUBuffer(copy, &from, &to, true);
-            SDL_EndGPUCopyPass(copy);
             resolving.particle_count = {static_cast<std::int32_t>(particles.count),
                                         static_cast<std::int32_t>(std::min(style.particles->strength, WHOLE)),
                                         static_cast<std::int32_t>(particles.records_offset), 0};
@@ -507,12 +634,13 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
 
         const QuadUniforms quad{.area = {0, 0, width, height}, .target = {width, height, 0, 0}};
         const std::array<SDL_GPUTexture*, 3> planes{renderer.indices(), renderer.layers(), renderer.casts()};
-        std::array<SDL_GPUBuffer*, 1> particle_buffers{resolving.particle_count.at(0) == 0 ? empty_.get()
-                                                                                           : particle_words_.get()};
+        std::array<SDL_GPUBuffer*, 2> storage_buffers{
+            resolving.particle_count.at(0) == 0 ? empty_.get() : particle_words_.get(),
+            resolving.light_limits.at(1) == 0 ? empty_.get() : light_words_.get()};
         SDL_BindGPUGraphicsPipeline(pass.get(), resolve_.get());
         SDL_BindGPUFragmentStorageTextures(pass.get(), 0, planes.data(), static_cast<std::uint32_t>(planes.size()));
-        SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, particle_buffers.data(),
-                                          static_cast<std::uint32_t>(particle_buffers.size()));
+        SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, storage_buffers.data(),
+                                          static_cast<std::uint32_t>(storage_buffers.size()));
         SDL_PushGPUVertexUniformData(commands, 0, &quad, static_cast<std::uint32_t>(sizeof(quad)));
         SDL_PushGPUFragmentUniformData(commands, 0, &resolving, static_cast<std::uint32_t>(sizeof(resolving)));
         SDL_DrawGPUPrimitives(pass.get(), QUAD_VERTICES, 1, 0, 0);

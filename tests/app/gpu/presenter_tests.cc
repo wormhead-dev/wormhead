@@ -780,6 +780,69 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
     }
 }
 
+TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many lights without 32-bit overflow", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 130;
+    constexpr std::int32_t HEIGHT = 70;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = make_palette();
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    Fill fill;
+    fill.area = PLACE;
+    fill.colour = 1;
+    frame.ops.emplace_back(fill);
+    CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(scene_commands.get(), frame));
+    must(scene_commands.submit());
+
+    std::vector<Light> lights(257, Light{.x = 65, .y = 35, .radius = 8});
+    lights.push_back(Light{.x = 65, .y = 35, .radius = 8, .colour = {.red = 1, .green = 1, .blue = 1}});
+    // Lights touching each side of the 64-pixel light tile boundary.
+    lights.push_back(Light{.x = 63, .y = 64, .radius = 20, .colour = {.red = 255, .green = 0, .blue = 0}});
+    lights.push_back(Light{.x = 64, .y = 63, .radius = 20, .colour = {.red = 0, .green = 255, .blue = 0}});
+    lights.push_back(Light{.x = 0, .y = 0, .radius = 20, .colour = {.red = 0, .green = 0, .blue = 255}});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const Style style{.lighting = Lighting{.most = 1024}};
+    const wh::gpu::FrameEffects effects{.style = style, .inputs = &inputs};
+    IndexedSurface target(WIDTH, HEIGHT);
+    LayerPlanes planes(WIDTH, HEIGHT);
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            target.put_pixel(x, y, 1);
+            planes.wrote(x, y, Layer::BACK);
+        }
+    }
+
+    const RgbaImage image = resolved(target, planes, palette, style, inputs);
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    const GPUTexture screen = target_texture(gpu, FORMAT, WIDTH, HEIGHT);
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(presenter.draw(commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer,
+                        palette, effects));
+    must(commands.submit());
+    const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS);
+    CHECK(shown == image.pixels);
+
+    // Lighting on with no lights still takes the ambient light without
+    // reading the empty storage buffer.
+    const EffectInputs no_lights;
+    const Style ambient{.lighting = Lighting{}};
+    const RgbaImage amb = resolved(target, planes, palette, ambient, no_lights);
+    CommandBuffer ambient_commands = must(CommandBuffer::acquire(gpu.device));
+    must(presenter.draw(ambient_commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE,
+                        renderer, palette, wh::gpu::FrameEffects{.style = ambient, .inputs = &no_lights}));
+    must(ambient_commands.submit());
+    CHECK(read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS) == amb.pixels);
+}
+
 TEST_CASE("a clear presenter ignores the lighting, particles and fade inputs", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
