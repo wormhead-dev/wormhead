@@ -64,14 +64,12 @@ constexpr std::size_t COLUMN_PLACES = protocol::lobby::TEAM_SLOTS / 2;
 // The players' list scrolls, and RmlUi's own navigation neither leaves a
 // scrolling box nor enters one, so the rows next to it name where Left and
 // Right go, and the page class PLAYERS_CLASS leads the tabs down to it
-// (pages/menu.rcss); OPENING_CLASS leads them to CANCEL while the game
-// opens. Its own reaches past a free place too, so a team's row names where
-// Down goes.
+// (pages/menu.rcss). Its own reaches past a free place too, so a team's row
+// names where Down goes.
 constexpr std::string_view AUTO_NAVIGATION = "auto";
 constexpr std::string_view NO_NAVIGATION = "none";
 constexpr std::string_view MATCH_FIRST = "#match-scheme";
 constexpr std::string_view PLAYERS_CLASS = "lobby-players";
-constexpr std::string_view OPENING_CLASS = "lobby-opening";
 // What Add your team asks for: Add a team, as from Match setup.
 constexpr std::string_view ADD_TEAM_ACTION = "match:add-team";
 // The host's Map row for a map file, which WA.exe's map list leaves
@@ -100,8 +98,6 @@ const LobbyHosting* host_side(const LobbyShown& shown) { return std::get_if<Lobb
 bool failed(const LobbyHosting& hosting) {
     return hosting.status == wormnet::HostedStatus::FAILED || hosting.status == wormnet::HostedStatus::CLOSED;
 }
-
-bool opening(const LobbyHosting& hosting) { return wormnet::is_opening(hosting.status); }
 
 // Whether the host's lobby takes changes and starts: open, or back from the
 // rounds of a match, off the lists.
@@ -164,16 +160,15 @@ bool ready_shows(const LobbyShown& shown) {
     return shown.rounds ? !shown.rounds->match_over : join->step == Step::LOBBY;
 }
 
-// Whether Say shows, as the player's chat box sends: the host's once the
-// game isn't opening on WormNET, a player's while it is in the game, in its
-// lobby and between rounds.
+// Whether Say shows, as the player's chat box sends: the host's always,
+// a player's while it is in the game, in its lobby and between rounds.
 bool say_shows(const LobbyShown& shown) {
-    if (const auto* hosting = host_side(shown)) {
-        return !opening(*hosting);
+    const auto* join = std::get_if<LobbyJoin>(&shown.side);
+    if (join == nullptr) {
+        return true;
     }
 
-    const auto& join = std::get<LobbyJoin>(shown.side);
-    return join.step == Step::LOBBY || join.step == Step::END_SCREEN || join.step == Step::MATCH_OVER;
+    return join->step == Step::LOBBY || join->step == Step::END_SCREEN || join->step == Step::MATCH_OVER;
 }
 
 // Whether the host's START shows: always but on an end screen with too few
@@ -635,25 +630,16 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
             shown.rounds ? std::format("{} here", here) : std::format("{} here, up to {}", here, hosting.most_players);
     }
 
-    const bool is_opening = opening(hosting);
-    std::string_view back_hint = "Close the game";
-    if (failed(hosting)) {
-        back_hint = "Back to Host a game";
-    } else if (is_opening) {
-        back_hint = "Cancel";
-    }
-
     const bool changes = takes_changes(hosting) && !shown.rounds;
     rmlui::PageValues values{
         {"count_note", std::move(count_note)},
         {"dot", dot(hosting)},
         {"status", status_text(shown, hosting)},
         {"help", shown.rounds ? host_rounds_help(*shown.rounds) : help(hosting)},
-        {"opening", is_opening},
         {"findable", findable(hosting)},
         {"direct", !hosting.listed_at.empty()},
         {"listed_privately", listed_privately(hosting)},
-        {"back_hint", std::string(back_hint)},
+        {"back_hint", std::string(failed(hosting) ? "Back to Host a game" : "Close the game")},
         {"hosting", true},
         {"scheme_changes", changes},
         {"map_action", std::string(changes ? MAP_WINDOW_ACTION : "")},
@@ -708,7 +694,6 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyJoin& join,
         {"dot", dot(join)},
         {"status", status_text(shown, join)},
         {"help", shown.rounds ? joined_rounds_help(*shown.rounds, players) : help(join)},
-        {"opening", false},
         {"findable", false},
         {"direct", false},
         {"listed_privately", false},
@@ -843,7 +828,6 @@ void show_lobby(rmlui::UI& ui, const LobbyShown& shown, rmlui::PageValues& value
     }
 
     ui.set_page_class(PLAYERS_CLASS, !std::get<rmlui::PageRows>(now.at("rows")).empty());
-    ui.set_page_class(OPENING_CLASS, std::get<bool>(now.at("opening")));
     values = std::move(now);
 }
 

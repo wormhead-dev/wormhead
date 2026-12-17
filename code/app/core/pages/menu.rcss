@@ -3470,6 +3470,10 @@ body {
     nav-down: #host-name;
 }
 
+.on-host.host-opening .tab {
+    nav-down: #host-opening-cancel;
+}
+
 /* On a narrow window the fields and the switch give up width, so their rows
    keep within the window. */
 .on-host .setting-field {
@@ -3612,11 +3616,6 @@ body {
 
 .on-lobby.lobby-players .tab {
     nav-down: #player-0;
-}
-
-.on-lobby.lobby-opening .tab,
-.on-lobby.lobby-players.lobby-opening .tab {
-    nav-down: #lobby-opening-cancel;
 }
 
 .lobby-row.first, .lobby-place.first .team-row, #match-scheme {
@@ -3966,15 +3965,15 @@ body {
     flex: 0 0 auto;
 }
 
-#lobby-opening-cancel {
+#host-opening-cancel {
     nav-up: none;
     nav-down: none;
     nav-left: none;
     nav-right: none;
 }
 
-.lobby-panels.opening .face,
-.lobby-panels.opening .name-field {
+.on-host .window-drop.opening .face,
+.on-host .window-drop.opening .name-field {
     focus: none;
     tab-index: none;
     nav: none;

@@ -480,15 +480,19 @@ TEST_CASE("the game closes once the menu leaves its lobby, and WormNET takes it 
     local.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
     local.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     CHECK_FALSE(local.opening());
+    CHECK(local.opened());
 
     HostGame game(hosting.options(), THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     CHECK_FALSE(game.hosting());
     CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     CHECK(game.opening());
+    CHECK_FALSE(game.opened());
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
     REQUIRE(hosting.run(game, [&] { return !game.opening(); }));
+    CHECK(game.opened());
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.settle(game, ewa));
     REQUIRE(ewa.client().step() == lobby::Step::LOBBY);
@@ -524,6 +528,7 @@ TEST_CASE("a game that doesn't open says why once, on a toast", "[app]") {
         return said.has_value();
     }));
     CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     CHECK(said == Toast::Words{.heading = "Your game didn't open",
                                .name = "Ola's game",
                                .reason = "Can't reach the WormNAT2 proxy."});
@@ -553,8 +558,32 @@ TEST_CASE("with no proxy named, a game hosted reaches nobody and says so", "[app
         return said.has_value();
     }));
     CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     CHECK(said.value_or(Toast::Words{}).reason == "Can't reach the WormNAT2 proxy.");
     CHECK(hosting.wormnet.logins == 0);
+}
+
+TEST_CASE("cancelling HostGame while opening stops the game before it enters the lobby", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    hosting.proxy.silent = true;
+    HostGame game(hosting.options(), THROUGH_WORMNAT2);
+    game.choose_place(IN_ROOM, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
+    REQUIRE(wh::test::until([&] {
+        std::ignore = hosting.frame(game);
+        return hosting.proxy.hosts == 1;
+    }));
+    CHECK(game.opening());
+
+    game.cancel(hosting.ui);
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
+    CHECK(hosting.wormnet.game_asked.empty());
 }
 
 TEST_CASE("a game hosted on the local network is found there by the player's name, and its players join it", "[app]") {
@@ -741,8 +770,12 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.pressed(Key::RIGHT) == "host-wormnat2");
         CHECK(hosting.ui.take_actions() == std::vector<std::string>{"host:wormnat2:on"});
 
-        wh::app::show_host_game(
-            hosting.ui, {.room = "#AnythingGoes", .name = "Rope race", .password = {}, .wormnat2 = false, .port = 7});
+        wh::app::show_host_game(hosting.ui, {.room = "#AnythingGoes",
+                                             .name = "Rope race",
+                                             .password = {},
+                                             .wormnat2 = false,
+                                             .port = 7,
+                                             .opening = std::nullopt});
         hosting.ui.update({.width = WIDE, .height = TALL});
         const std::optional<wh::rmlui::PageBox> one_digit = hosting.ui.box("menu", "host-direct-port");
         REQUIRE(one_digit.has_value());

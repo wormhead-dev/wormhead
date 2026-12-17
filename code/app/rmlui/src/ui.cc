@@ -21,6 +21,7 @@
 #include <RmlUi/Core/ID.h>
 #include <RmlUi/Core/ObserverPtr.h>
 #include <RmlUi/Core/ScrollTypes.h>
+#include <RmlUi/Core/StringUtilities.h>
 #include <RmlUi/Core/Types.h>
 #include <RmlUi/Core/Variant.h>
 
@@ -92,15 +93,26 @@ void focus_named(Rml::ElementDocument& page) {
         return;
     }
 
-    const Rml::String& name = id->GetReference<Rml::String>();
-    Rml::Element* named = page.GetElementById(name);
-    if (named == nullptr) {
-        spdlog::warn("the page {} names no element {} to take the focus", page.GetSourceURL(), name);
-        return;
-    }
+    // Several names, space apart, are in order of preference: the first
+    // that takes the focus gets it, as a page opened while a window covers
+    // its main button has the window's button named after it.
+    const Rml::String& names = id->GetReference<Rml::String>();
+    Rml::StringList list;
+    Rml::StringUtilities::ExpandString(list, names, ' ');
+    for (const Rml::String& name : list) {
+        Rml::Element* named = page.GetElementById(name);
+        if (named == nullptr) {
+            spdlog::warn("the page {} names no element {} to take the focus", page.GetSourceURL(), name);
+            return;
+        }
 
-    if (!named->Focus(true)) {
-        spdlog::warn("the element {} the page {} names can't take the focus", name, page.GetSourceURL());
+        if (named->Focus(true)) {
+            return;
+        }
+
+        if (&name == &list.back()) {
+            spdlog::warn("the element {} the page {} names can't take the focus", name, page.GetSourceURL());
+        }
     }
 }
 

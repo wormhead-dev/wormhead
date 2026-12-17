@@ -7274,7 +7274,8 @@ TEST_CASE(
     CHECK(logs.warnings().empty());
 }
 
-TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANCEL and drops it once open", "[app]") {
+TEST_CASE("while a hosted game opens, Host a game shows its opening window on CANCEL until open or cancelled",
+          "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -7283,114 +7284,98 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     UI ui = must(UI::create(window.device, window.swapchain));
     load_fonts(ui);
     const CapturedLogs logs;
-    MenuScreen screen = lobby_screen(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    must(wh::app::add_host_game_model(ui));
+    must(wh::app::add_lobby_model(ui));
+    ui.update({.width = WIDE, .height = TALL});
+    for (const std::string_view action : {"game:join", "join:host"}) {
+        CHECK(screen.apply_action(action, ui) == ScreenRequest::NONE);
+    }
+    REQUIRE(screen.page() == MenuPage::HOST_GAME);
 
-    wh::rmlui::PageValues values;
-    wh::app::LobbyHosting side;
-    side.status = wh::wormnet::HostedStatus::REACHING_PROXY;
-    side.most_players = 7;
-    wh::app::LobbyShown shown{.name = "Ola's game",
-                              .room = "#AnythingGoes",
-                              .host = "Ola",
-                              .players = {},
-                              .teams = {},
-                              .can_add = false,
-                              .chat = {},
-                              .scheme = {},
-                              .map = "Junk",
-                              .side = side};
+    std::string opening_name = "Ola's game";
     const auto show_opening = [&](wh::wormnet::HostedStatus status) {
-        std::get<wh::app::LobbyHosting>(shown.side).status = status;
-        wh::app::show_lobby(ui, shown, values);
+        wh::app::show_host_game(ui, {.room = "#AnythingGoes",
+                                     .name = opening_name,
+                                     .password = "",
+                                     .wormnat2 = true,
+                                     .port = 17011,
+                                     .opening = wh::app::HostOpening{.name = opening_name, .status = status}});
         screen.follow_opening_window(wh::wormnet::is_opening(status), ui);
         ui.update({.width = WIDE, .height = TALL});
     };
 
     show_opening(wh::wormnet::HostedStatus::REACHING_PROXY);
-    CHECK(shows(ui, "lobby-opening-window"));
-    CHECK(shown_words(ui, "menu", "lobby-opening-title") == "Opening Ola's game");
-    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Reaching the WormNAT2 proxy…");
-    CHECK(shows(ui, "lobby-opening-cancel"));
-    CHECK(shows(ui, "lobby-opening-hint"));
-    CHECK_FALSE(shows(ui, "lobby-say"));
-    CHECK_FALSE(shows(ui, "lobby-ready-hint"));
-    CHECK_FALSE(shows(ui, "lobby-chat-hint"));
-    CHECK_FALSE(shows(ui, "lobby-start-hint"));
-    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    CHECK(shows(ui, "host-opening-window"));
+    CHECK(shown_words(ui, "menu", "host-opening-title") == "Opening Ola's game");
+    CHECK(shown_words(ui, "menu", "host-opening-status") == "Reaching the WormNAT2 proxy…");
+    CHECK(shows(ui, "host-opening-cancel"));
+    CHECK(shows(ui, "host-opening-help"));
+    CHECK(shows(ui, "host-opening-hint"));
+    CHECK(shows(ui, "host-opening-back"));
+    CHECK(MenuScreen::focused(ui) == "host-opening-cancel");
 
     for (const Key arrow : {Key::UP, Key::DOWN, Key::LEFT, Key::RIGHT}) {
-        CHECK(pressed(ui, arrow) == "lobby-opening-cancel");
+        CHECK(pressed(ui, arrow) == "host-opening-cancel");
     }
 
-    // Tab and lobby shortcuts cannot interact with controls behind the veil.
+    // Tab and Down from the tab bar cannot focus controls behind the veil.
     std::ignore = ui.take_actions();
     const std::string tabbed = pressed(ui, Key::TAB);
-    CHECK(tabbed != "player-0");
-    CHECK(tabbed != "lobby-ready");
-    CHECK(tabbed != "lobby-start");
-    CHECK(tabbed != "lobby-say");
-    CHECK(tabbed != "match-scheme");
-    CHECK(pressed(ui, Key::DOWN) == "lobby-opening-cancel");
-    for (const Key shortcut : {Key::F5, Key::F6, Key::F7}) {
-        CHECK(ui.apply(KeyChanged{.key = shortcut, .down = true}));
-        CHECK(ui.apply(KeyChanged{.key = shortcut, .down = false}));
-    }
+    CHECK(tabbed != "host-name");
+    CHECK(tabbed != "host-password");
+    CHECK(tabbed != "host-wormnat2");
+    CHECK(tabbed != "host-open");
+    CHECK(pressed(ui, Key::DOWN) == "host-opening-cancel");
     CHECK(ui.take_actions().empty());
-    REQUIRE(MenuScreen::focus(ui, "lobby-opening-cancel"));
 
-    // Switching tabs while listing does not touch stale lobby controls on
-    // return, and brings focus back to CANCEL.
+    // Switching tabs while listing does not touch stale controls on return,
+    // and brings focus back to CANCEL.
     CHECK(screen.apply_action("tab:replays", ui) == ScreenRequest::NONE);
     REQUIRE(screen.page() == MenuPage::REPLAYS);
     show_opening(wh::wormnet::HostedStatus::LISTING);
-    CHECK_FALSE(shows(ui, "lobby-opening-status"));
-    CHECK(MenuScreen::focused(ui) != "lobby-opening-cancel");
+    CHECK_FALSE(shows(ui, "host-opening-status"));
+    CHECK(MenuScreen::focused(ui) != "host-opening-cancel");
     CHECK(screen.apply_action("tab:game", ui) == ScreenRequest::NONE);
-    REQUIRE(screen.page() == MenuPage::LOBBY);
+    REQUIRE(screen.page() == MenuPage::HOST_GAME);
     show_opening(wh::wormnet::HostedStatus::LISTING);
-    CHECK(shows(ui, "lobby-opening-window"));
-    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Listing the game in #AnythingGoes…");
-    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    CHECK(shows(ui, "host-opening-window"));
+    CHECK(shown_words(ui, "menu", "host-opening-status") == "Listing the game in #AnythingGoes…");
+    CHECK(MenuScreen::focused(ui) == "host-opening-cancel");
 
-    // Once the game opens while on another tab, returning to the lobby drops
-    // the window and moves focus to the tab.
-    CHECK(screen.apply_action("tab:replays", ui) == ScreenRequest::NONE);
-    REQUIRE(screen.page() == MenuPage::REPLAYS);
-    show_opening(wh::wormnet::HostedStatus::OPEN);
-    CHECK(screen.apply_action("tab:game", ui) == ScreenRequest::NONE);
-    REQUIRE(screen.page() == MenuPage::LOBBY);
-    show_opening(wh::wormnet::HostedStatus::OPEN);
-    CHECK_FALSE(shows(ui, "lobby-opening-window"));
-    CHECK_FALSE(shows(ui, "lobby-opening-hint"));
-    CHECK(shows(ui, "lobby-say"));
-    CHECK(shows(ui, "lobby-start-hint"));
-    CHECK(MenuScreen::focused(ui) == "tab-game");
+    // Esc while opening cancels without leaving Host a game, and closing the
+    // window focuses HOST GAME.
+    CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
+    CHECK(screen.take_opening_cancelled());
+    CHECK_FALSE(screen.take_opening_cancelled());
+    CHECK(screen.page() == MenuPage::HOST_GAME);
+    show_opening(wh::wormnet::HostedStatus::CLOSED);
+    CHECK_FALSE(shows(ui, "host-opening-window"));
+    CHECK(MenuScreen::focused(ui) == "host-open");
 
-    // Failing while connecting also closes the window and focuses the tab.
-    show_opening(wh::wormnet::HostedStatus::REACHING_PROXY);
-    REQUIRE(MenuScreen::focused(ui) == "lobby-opening-cancel");
-    show_opening(wh::wormnet::HostedStatus::FAILED);
-    CHECK_FALSE(shows(ui, "lobby-opening-window"));
-    CHECK(MenuScreen::focused(ui) == "tab-game");
-
-    // Same-frame cancel + immediate re-host puts focus on CANCEL again, and Esc
-    // cancels back to Host a game.
+    // Clicking CANCEL emits host:cancel, and re-opening still lands on CANCEL.
     show_opening(wh::wormnet::HostedStatus::LISTING);
-    REQUIRE(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    REQUIRE(MenuScreen::focused(ui) == "host-opening-cancel");
     std::ignore = ui.apply(KeyChanged{.key = Key::RETURN, .down = true});
     std::ignore = ui.apply(KeyChanged{.key = Key::RETURN, .down = false});
     const std::vector<std::string> actions = ui.take_actions();
-    REQUIRE(actions == std::vector<std::string>{std::string(wh::app::CANCEL_JOIN_ACTION)});
-    CHECK(screen.apply_action(actions.front(), ui) == ScreenRequest::NONE);
-    CHECK(screen.page() == MenuPage::HOST_GAME);
-    CHECK(screen.apply_action("host:lobby", ui) == ScreenRequest::NONE);
-    REQUIRE(screen.page() == MenuPage::LOBBY);
+    REQUIRE(actions == std::vector<std::string>{std::string(wh::app::CANCEL_OPEN_ACTION)});
+    show_opening(wh::wormnet::HostedStatus::CLOSED);
+    CHECK(MenuScreen::focused(ui) == "host-open");
     show_opening(wh::wormnet::HostedStatus::REACHING_PROXY);
-    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    CHECK(MenuScreen::focused(ui) == "host-opening-cancel");
 
+    // Opening while on another tab advances the Game tab cleanly to the lobby.
+    CHECK(screen.apply_action("tab:replays", ui) == ScreenRequest::NONE);
+    REQUIRE(screen.page() == MenuPage::REPLAYS);
+    show_opening(wh::wormnet::HostedStatus::OPEN);
+    screen.open_hosted_lobby(ui);
+    CHECK(screen.page() == MenuPage::REPLAYS);
+    CHECK(screen.apply_action("tab:game", ui) == ScreenRequest::NONE);
+    REQUIRE(screen.page() == MenuPage::LOBBY);
+    CHECK(screen.apply_action("lobby:leave", ui) == ScreenRequest::NONE);
     CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
-    CHECK(screen.page() == MenuPage::HOST_GAME);
-    screen.follow_opening_window(false, ui);
+    REQUIRE(screen.page() == MenuPage::HOST_GAME);
 
     // On a 640x480 window with a 29-character unbroken name, the opening
     // card keeps its size, its title stays one line within that width
@@ -7399,27 +7384,36 @@ TEST_CASE("while a hosted game opens, the lobby shows its opening window on CANC
     // with an ellipsis.)
     constexpr int SMALL_WIDE = 640;
     constexpr int SMALL_TALL = 480;
-    CHECK(screen.apply_action("host:lobby", ui) == ScreenRequest::NONE);
-    REQUIRE(screen.page() == MenuPage::LOBBY);
-    std::get<wh::app::LobbyHosting>(shown.side).status = wh::wormnet::HostedStatus::REACHING_PROXY;
-    wh::app::show_lobby(ui, shown, values);
+    wh::app::show_host_game(ui, {.room = "#AnythingGoes",
+                                 .name = opening_name,
+                                 .password = "",
+                                 .wormnat2 = true,
+                                 .port = 17011,
+                                 .opening = wh::app::HostOpening{.name = opening_name,
+                                                                 .status = wh::wormnet::HostedStatus::REACHING_PROXY}});
     screen.follow_opening_window(true, ui);
     ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
-    const wh::rmlui::PageBox short_card = ui.box("menu", "lobby-opening-card").value();
-    const wh::rmlui::PageBox short_title = ui.box("menu", "lobby-opening-title").value();
+    const wh::rmlui::PageBox short_card = ui.box("menu", "host-opening-card").value();
+    const wh::rmlui::PageBox short_title = ui.box("menu", "host-opening-title").value();
     const wh::testing::Picture short_drawn = wh::testing::draw_offscreen(
         window.device, window.window, SMALL_WIDE, SMALL_TALL, {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
         [&ui](const wh::sdl::CommandBuffer& buffer, const wh::sdl::SwapchainTexture& frame) {
             ui.draw(buffer, frame);
         });
 
-    shown.name = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
-    wh::app::show_lobby(ui, shown, values);
+    opening_name = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+    wh::app::show_host_game(ui, {.room = "#AnythingGoes",
+                                 .name = opening_name,
+                                 .password = "",
+                                 .wormnat2 = true,
+                                 .port = 17011,
+                                 .opening = wh::app::HostOpening{.name = opening_name,
+                                                                 .status = wh::wormnet::HostedStatus::REACHING_PROXY}});
     screen.follow_opening_window(true, ui);
     ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
-    const wh::rmlui::PageBox long_card = ui.box("menu", "lobby-opening-card").value();
-    const wh::rmlui::PageBox long_title = ui.box("menu", "lobby-opening-title").value();
-    const wh::rmlui::PageBox long_cancel = ui.box("menu", "lobby-opening-cancel").value();
+    const wh::rmlui::PageBox long_card = ui.box("menu", "host-opening-card").value();
+    const wh::rmlui::PageBox long_title = ui.box("menu", "host-opening-title").value();
+    const wh::rmlui::PageBox long_cancel = ui.box("menu", "host-opening-cancel").value();
     const wh::testing::Picture long_drawn = wh::testing::draw_offscreen(
         window.device, window.window, SMALL_WIDE, SMALL_TALL, {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
         [&ui](const wh::sdl::CommandBuffer& buffer, const wh::sdl::SwapchainTexture& frame) {

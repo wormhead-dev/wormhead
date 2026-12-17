@@ -6288,10 +6288,10 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
     hosting.host_a_game();
     CHECK(hosting.wormnet.game_asked.empty());
 
-    // HOST GAME has the focus: Enter hosts the game under the player's name
-    // in the room, and shows its lobby.
+    // HOST GAME has the focus: Enter starts opening the game on Host a game
+    // and opens its lobby once WormNET lists it.
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     const std::string& created = hosting.wormnet.game_asked.front();
     CHECK(created.starts_with("Cmd=Create&Name=Ola%12s\xA0game&"));
@@ -6310,7 +6310,8 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
 }
 
 TEST_CASE(
-    "a hosted game shows the opening window while connecting, survives tab switches, and closes on open or cancel",
+    "a hosted game shows the opening window on Host a game while connecting, survives tab switches, and opens the "
+    "lobby or cancels",
     "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -6321,45 +6322,56 @@ TEST_CASE(
     hosting.proxy.silent = true;
 
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] { return hosting.proxy.hosts == 1; }));
     hosting.frame();
 
     const wh::rmlui::UI& ui = AppAccess::ui(hosting.app);
-    CHECK(ui.box("menu", "lobby-opening-window").has_value());
-    CHECK(shown_words(ui, "menu", "lobby-opening-status") == "Reaching the WormNAT2 proxy…");
-    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    CHECK(ui.box("menu", "host-opening-window").has_value());
+    CHECK(shown_words(ui, "menu", "host-opening-status") == "Reaching the WormNAT2 proxy…");
+    CHECK(MenuScreen::focused(ui) == "host-opening-cancel");
 
     // Switching away and back while the game is still opening keeps CANCEL focused.
     hosting.keys({{SDL_SCANCODE_PAGEDOWN, SDLK_PAGEDOWN}});
     REQUIRE(hosting.page() == MenuPage::REPLAYS);
-    CHECK_FALSE(ui.box("menu", "lobby-opening-window").has_value());
+    CHECK_FALSE(ui.box("menu", "host-opening-window").has_value());
     hosting.keys({{SDL_SCANCODE_PAGEUP, SDLK_PAGEUP}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
-    CHECK(ui.box("menu", "lobby-opening-window").has_value());
-    CHECK(MenuScreen::focused(ui) == "lobby-opening-cancel");
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(ui.box("menu", "host-opening-window").has_value());
+    CHECK(MenuScreen::focused(ui) == "host-opening-cancel");
 
-    // Once the proxy answers and WormNET lists the game, the window closes and
-    // focus moves to the Game tab.
+    // Once the proxy answers and WormNET lists the game, Host a game moves
+    // into the lobby.
     hosting.proxy.silent = false;
     hosting.proxy.tell_of(hosting.proxy.game_port());
-    REQUIRE(hosting.run([&] { return !ui.box("menu", "lobby-opening-window").has_value(); }));
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     CHECK(hosting.wormnet.game_asked.size() == 1);
-    CHECK(MenuScreen::focused(ui) == "tab-game");
 
-    // Leaving and immediately hosting again opens on CANCEL, which Enter presses.
+    // Leaving and immediately hosting again opens on CANCEL, which Enter or Esc
+    // cancels while staying on Host a game with HOST GAME focused.
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
     REQUIRE(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] { return hosting.wormnet.game_asked.size() == 2; }));
 
     hosting.proxy.silent = true;
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] {
-        return ui.box("menu", "lobby-opening-window").has_value() && MenuScreen::focused(ui) == "lobby-opening-cancel";
+        return ui.box("menu", "host-opening-window").has_value() && MenuScreen::focused(ui) == "host-opening-cancel";
     }));
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
     CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK_FALSE(ui.box("menu", "host-opening-window").has_value());
+    CHECK(MenuScreen::focused(ui) == "host-open");
+
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.run([&] {
+        return ui.box("menu", "host-opening-window").has_value() && MenuScreen::focused(ui) == "host-opening-cancel";
+    }));
+    hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
+    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK_FALSE(ui.box("menu", "host-opening-window").has_value());
+    CHECK(MenuScreen::focused(ui) == "host-open");
     CHECK(hosting.logs.warnings().empty());
 }
 
@@ -6385,7 +6397,7 @@ TEST_CASE(
     // Down and Enter host the game with no proxy, listed at this machine's
     // address and the game's own port, where a player comes straight.
     hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     CHECK(hosting.wormnet.game_asked.front().contains(std::format("&HostIP=192.0.2.7:{}&", hosting.game_port)));
     LobbyPlayer& ewa = hosting.join_directly("Ewa");
@@ -6407,7 +6419,7 @@ TEST_CASE(
     HostingApp hosting(std::nullopt, game.settings());
     hosting.host_a_game();
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
@@ -6574,7 +6586,7 @@ TEST_CASE("the lobby names a saved team by its store slot, after a delete too", 
 
     hosting.host_a_game();
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
@@ -6813,7 +6825,7 @@ TEST_CASE("the WormNAT2 switch the settings kept off hosts the next run's game i
     hosting.host_a_game();
     // Host a game opens on HOST GAME, which hosts the game directly at once.
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     CHECK(hosting.wormnet.game_asked.front().contains(std::format("&HostIP=192.0.2.7:{}&", hosting.game_port)));
     CHECK(hosting.proxy.hosts == 0);
@@ -7985,7 +7997,7 @@ TEST_CASE("the name and the password typed on Host a game are the game's", "[app
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     const std::string& created = hosting.wormnet.game_asked.front();
     CHECK(created.starts_with("Cmd=Create&Name=Ola%12s\xA0game!&"));
@@ -8037,6 +8049,7 @@ TEST_CASE("a quit while hosting closes the game, and the app runs until WormNET 
     HostingApp hosting;
     hosting.host_a_game();
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
 
     // Stopping, the app takes no input, from what came after the quit in
@@ -8110,7 +8123,7 @@ TEST_CASE("a quit while hosting takes the window off the screen and stops the mu
     CHECK(heard.last == 0);
 }
 
-TEST_CASE("a game the app can't open says why on a toast, and its lobby goes back to Host a game", "[app]") {
+TEST_CASE("a game the app can't open says why on a toast, and stays on Host a game", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -8119,13 +8132,16 @@ TEST_CASE("a game the app can't open says why on a toast, and its lobby goes bac
     HostingApp hosting(wh::test::free_port());
     hosting.host_a_game();
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
     REQUIRE(hosting.run([&] { return AppAccess::toast(hosting.app).shown(); }));
     CHECK(logged(hosting.logs, "the game Ola's game didn't open: Can't reach the WormNAT2 proxy.") == 1);
     CHECK(hosting.wormnet.game_asked.empty());
+    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK_FALSE(AppAccess::ui(hosting.app).box("menu", "host-opening-window").has_value());
+    CHECK(MenuScreen::focused(AppAccess::ui(hosting.app)) == "host-open");
 
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.page() == MenuPage::JOIN_GAME);
 }
 
 TEST_CASE("a screen row of Settings > Controls takes a key with Shift held, and Ctrl alone let go before a key",

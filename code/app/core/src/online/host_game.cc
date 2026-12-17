@@ -141,6 +141,15 @@ void HostGame::choose_wormnat2(bool wormnat2, rmlui::UI& ui) {
     show_choices(ui);
 }
 
+void HostGame::cancel(rmlui::UI& ui) {
+    if (!lobby_) {
+        return;
+    }
+
+    close();
+    show_choices(ui);
+}
+
 void HostGame::open(std::string_view player, const std::filesystem::path& game_folder,
                     const assets::BuiltinSchemes& builtins, std::uint32_t random, rmlui::UI& ui) {
     if (lobby_) {
@@ -185,7 +194,10 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     line_.clear();
     open_team_.reset();
     shown_.clear();
-    show(ui);
+    show_choices(ui);
+    if (lobby_->game().status() == wormnet::HostedStatus::OPEN) {
+        show(ui);
+    }
 }
 
 void HostGame::type_line(std::string_view line) { line_ = line; }
@@ -471,8 +483,20 @@ void HostGame::back_to_lobby(const std::filesystem::path& game_folder, std::uint
 std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint64_t now_ms) {
     now_ms_ = now_ms;
     const auto now = static_cast<std::int64_t>(now_ms);
+    if (lobby_ && lobby_->game().status() == wormnet::HostedStatus::FAILED) {
+        std::optional<Toast::Words> said = fail_toast();
+        if (lobby_->game().telling_wormnet()) {
+            closing_.push_back(std::move(lobby_));
+        } else {
+            lobby_.reset();
+        }
+        show_choices(ui);
+        return said;
+    }
+
     if (lobby_ && !kept) {
         close();
+        show_choices(ui);
     }
 
     for (const std::unique_ptr<wormnet::HostedLobby>& closing : closing_) {
@@ -487,6 +511,29 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     }
 
     lobby_->update(now);
+    const wormnet::HostedGame& game = lobby_->game();
+    if (game.status() == wormnet::HostedStatus::FAILED) {
+        std::optional<Toast::Words> said = fail_toast();
+        if (game.telling_wormnet()) {
+            closing_.push_back(std::move(lobby_));
+        } else {
+            lobby_.reset();
+        }
+        show_choices(ui);
+        return said;
+    }
+
+    if (game.opening()) {
+        if (opening_shown_ != game.status()) {
+            show_choices(ui);
+        }
+        return std::nullopt;
+    }
+
+    if (opening_shown_.has_value()) {
+        show_choices(ui);
+    }
+
     // While a round plays, its page is set aside: round_played() shows it
     // again.
     if (round() == nullptr) {
@@ -494,7 +541,6 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     }
 
     std::optional<Toast::Words> said = tell_refused();
-    const wormnet::HostedGame& game = lobby_->game();
     // A game on the local network alone is open from the frame it is hosted.
     if (game.status() == wormnet::HostedStatus::OPEN && !std::exchange(open_told_, true)) {
         const std::string_view address = game.listed_address();
@@ -512,13 +558,7 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
         }
     }
 
-    if (game.status() != wormnet::HostedStatus::FAILED || std::exchange(failure_told_, true)) {
-        return said;
-    }
-
-    const std::string reason = hosted_error_text(game.error(), game.server_message());
-    spdlog::warn("the game {} didn't open: {}", name_, reason);
-    return Toast::Words{.heading = "Your game didn't open", .name = name_, .reason = reason};
+    return said;
 }
 
 std::optional<Toast::Words> HostGame::round_played(const game::OnlineRoundEnd& end, rmlui::UI& ui) {
@@ -575,6 +615,19 @@ bool HostGame::between_rounds() const {
 }
 
 bool HostGame::opening() const { return lobby_ && lobby_->game().opening(); }
+
+bool HostGame::opened() const { return lobby_ && lobby_->game().status() == wormnet::HostedStatus::OPEN; }
+
+std::optional<Toast::Words> HostGame::fail_toast() {
+    if (std::exchange(failure_told_, true)) {
+        return std::nullopt;
+    }
+
+    const wormnet::HostedGame& game = lobby_->game();
+    const std::string reason = hosted_error_text(game.error(), game.server_message());
+    spdlog::warn("the game {} didn't open: {}", name_, reason);
+    return Toast::Words{.heading = "Your game didn't open", .name = name_, .reason = reason};
+}
 
 void HostGame::show(rmlui::UI& ui) {
     const wormnet::HostedGame& game = lobby_->game();
@@ -649,11 +702,16 @@ void HostGame::show(rmlui::UI& ui) {
 }
 
 void HostGame::show_choices(rmlui::UI& ui) {
-    show_host_game(ui, {.room = room_of(place_),
-                        .name = name_field_,
-                        .password = password_,
-                        .wormnat2 = wormnat2_,
-                        .port = hosting_.game_at.port});
+    const std::optional<wormnet::HostedStatus> status =
+        opening() ? std::optional(lobby_->game().status()) : std::nullopt;
+    opening_shown_ = status;
+    show_host_game(ui,
+                   {.room = room_of(place_),
+                    .name = name_field_,
+                    .password = password_,
+                    .wormnat2 = wormnat2_,
+                    .port = hosting_.game_at.port,
+                    .opening = status ? std::optional(HostOpening{.name = name_, .status = *status}) : std::nullopt});
 }
 
 std::string HostGame::own_address() const {

@@ -60,6 +60,11 @@ public:
     // shown, or the one the tab was left on.
     [[nodiscard]] bool holds_lobby() const;
 
+    // Moves to `page_`, or the Game tab's saved page, from Host a game to
+    // the lobby once an opening game opens: returns whether Host a game was
+    // waiting to open.
+    bool open_hosted_lobby();
+
     // Moves to the page the action asks for, and says what it asks of the app.
     MenuRequest apply(const MenuAction& action);
 

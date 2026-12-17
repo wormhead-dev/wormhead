@@ -762,6 +762,23 @@ TEST_CASE("a name in open-focus that can't take the focus is a warning", "[ui]")
     CHECK(ui.take_actions() == std::vector<std::string>{"first"});
 }
 
+TEST_CASE("the first of the names in open-focus that takes the focus gets it, with no warning", "[ui]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Screen screen = hidden_screen();
+    const CapturedLogs logs;
+    UI ui = must(UI::create(screen.device, screen.swapchain));
+    must(ui.load_font(font_file()));
+    must(ui.show("named", page_file("fallback_focus.rml"), PageLayer::MENU));
+    CHECK(logs.warnings().empty());
+
+    lay_out(ui);
+    press_enter(ui);
+    CHECK(ui.take_actions() == std::vector<std::string>{"first"});
+}
+
 TEST_CASE("an element that takes the focus sets the text its focus-shows names", "[ui]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

@@ -2,6 +2,7 @@
 #include <screens/menu_screen.hh>
 
 #include <pages/add_team_page.hh>
+#include <pages/host_game_page.hh>
 #include <pages/lobby_page.hh>
 #include <pages/map_editor_page.hh>
 #include <pages/map_files_page.hh>
@@ -597,6 +598,17 @@ bool MenuScreen::apply_input(const ui::Event& event, rmlui::UI& ui) {
         return true;
     }
 
+    // While a hosted game opens, back is the opening window's CANCEL; the
+    // tabs still switch.
+    if (opening_window_ && back && menu_.page() == menu::MenuPage::HOST_GAME) {
+        const bool pressed = back_key != nullptr ? back_key->down && !back_key->repeat : back_button->down;
+        if (pressed) {
+            opening_cancelled_ = true;
+        }
+
+        return true;
+    }
+
     if (back && menu_.page() == menu::MenuPage::LOBBY && focused(ui) == SAY_ID) {
         const bool pressed = back_key != nullptr ? back_key->down && !back_key->repeat : back_button->down;
         if (pressed) {
@@ -1078,9 +1090,10 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         map_files_.reset();
     }
 
-    if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::LOBBY) {
+    if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::HOST_GAME) {
         opening_window_ = false;
         opening_focus_ = false;
+        opening_cancelled_ = false;
     }
 
     if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::MAP_LIBRARY) {
@@ -1192,7 +1205,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
         }
     }
 
-    if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() == menu::MenuPage::LOBBY &&
+    if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() == menu::MenuPage::HOST_GAME &&
         opening_window_) {
         opening_focus_ = true;
     }
@@ -1287,19 +1300,30 @@ void MenuScreen::follow_opening_window(bool opening, rmlui::UI& ui) {
         opening_focus_ = true;
     }
 
-    if (!menu_.holds_lobby()) {
+    if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::HOST_GAME) {
         opening_focus_ = false;
     }
 
-    if (!opening_focus_ || menu_.page() != menu::MenuPage::LOBBY) {
+    if (!opening_focus_ || menu_.page() != menu::MenuPage::HOST_GAME) {
         return;
     }
 
     opening_focus_ = false;
     ui.refresh();
-    const std::string_view lit = opening ? OPENING_CANCEL_ID : GAME_TAB_ID;
+    const std::string_view lit = opening ? HOST_OPENING_CANCEL_ID : HOST_OPEN_ID;
     if (!focus(ui, lit)) {
-        spdlog::warn("the lobby's {} takes no focus", lit);
+        spdlog::warn("Host a game's {} takes no focus", lit);
+    }
+}
+
+void MenuScreen::open_hosted_lobby(rmlui::UI& ui) {
+    opening_window_ = false;
+    opening_focus_ = false;
+    opening_cancelled_ = false;
+    if (menu_.page() == menu::MenuPage::HOST_GAME) {
+        apply(menu::OpenLobby{}, ui);
+    } else if (menu_.open_hosted_lobby()) {
+        lit_on_.at(menu::tab_index(menu::MenuTab::GAME)).clear();
     }
 }
 

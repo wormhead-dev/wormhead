@@ -54,6 +54,9 @@ public:
     // "(player)'s game" by the `player`'s name, and the password typed last.
     // Names go without the spaces at their ends.
     void choose_place(const HostPlace& place, std::string_view player, rmlui::UI& ui);
+    // Closes an opening game before it enters the lobby, showing Host a game
+    // with no opening window again.
+    void cancel(rmlui::UI& ui);
     // What the name's field says as it is typed in, and the password's. A
     // blank name is none typed.
     void type_name(std::string_view name);
@@ -199,8 +202,9 @@ public:
     [[nodiscard]] bool hosting() const { return lobby_ != nullptr || !closing_.empty(); }
 
     // Whether the hosted game is still reaching WormNAT2 or listing on WormNET
-    // before the lobby opens.
+    // before the lobby opens, and whether it is open so its lobby shows.
     [[nodiscard]] bool opening() const;
+    [[nodiscard]] bool opened() const;
 
 private:
     // Host a game for the place chosen.
@@ -221,6 +225,7 @@ private:
 
     [[nodiscard]] std::optional<OpenTeam> opened_team() const;
     void close();
+    [[nodiscard]] std::optional<Toast::Words> fail_toast();
     // Logs each player the lobby turned away, and what a toast says of the
     // last.
     [[nodiscard]] std::optional<Toast::Words> tell_refused();
@@ -258,6 +263,7 @@ private:
     // Whether the log told the game is open, and the toast why it isn't.
     bool open_told_ = false;
     bool failure_told_ = false;
+    std::optional<wormnet::HostedStatus> opening_shown_;
     // The app's milliseconds at the last frame.
     std::uint64_t now_ms_ = 0;
     rmlui::PageValues shown_;

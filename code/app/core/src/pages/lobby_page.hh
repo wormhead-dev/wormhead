@@ -41,10 +41,9 @@ inline constexpr std::string_view READY_ID = "lobby-ready";
 inline constexpr std::string_view START_ID = "lobby-start";
 inline constexpr std::string_view BACK_TO_LOBBY_ID = "lobby-back";
 inline constexpr std::string_view BACK_TO_LOBBY_ACTION = "lobby:back-to-lobby";
-// The password window's box, and its CANCEL (also the opening window's CANCEL),
-// which leaves the game as back does.
+// The password window's box, and its CANCEL, which leaves the game as back
+// does.
 inline constexpr std::string_view PASSWORD_ID = "lobby-password";
-inline constexpr std::string_view OPENING_CANCEL_ID = "lobby-opening-cancel";
 inline constexpr std::string_view CANCEL_JOIN_ACTION = "lobby:cancel";
 // The window that asks before leaving the game between rounds: its CANCEL,
 // which puts it away, and its CLOSE THE GAME or LEAVE THE GAME, which goes
@@ -207,8 +206,8 @@ struct LobbyShown {
 // the host's alone; and `player_controls`, whether the player's own ready
 // switch and Say show, with X and Y: the host's always, in a game joined
 // while the player is in its lobby; `ready_shows` and `say_shows`, which
-// of the two show now (`say_shows` stays hidden while `opening`), and
-// `status_shows`, the status line, none between rounds.
+// of the two show now, and `status_shows`, the status line, none between
+// rounds.
 // Between rounds (rounds_values): `between`, the window's `title` ("Round
 // 1 over"), the banner's `banner_title` ("Red won round 1"),
 // `banner_line`, whose teams won, `banner_score` and `banner_score_note`
@@ -254,8 +253,6 @@ struct LobbyShown {
 // its words are BACK TO THE LOBBY, which take a smaller size, and the host's
 // Back to the lobby under it, `back_shows` until the match is over,
 // `back_on` while a press goes back, and `back_help`.
-// The host's opening window: `opening` while reaching the proxy or listing the
-// game on WormNET, before the lobby opens, with CANCEL and the live `status`.
 // The password window's, in a game joined: `asks_password` while the host
 // asks for the game's password, the box's `password`, `password_time`, the
 // seconds left to give it ("28 s left"), empty once they stop, the host's

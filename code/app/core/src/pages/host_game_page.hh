@@ -3,6 +3,7 @@
 
 #include <wh/rmlui/page_values.hh>
 #include <wh/rmlui/ui.hh>
+#include <wh/wormnet/hosted_game.hh>
 
 #include <cstdint>
 #include <expected>
@@ -16,23 +17,37 @@ namespace wh::app {
 inline constexpr std::string_view HOST_GAME_MODEL = "host";
 // What the page's HOST GAME asks for: the game opened.
 inline constexpr std::string_view OPEN_GAME_ACTION = "host:open";
-// The page class of a game on the local network.
+// What the opening window's CANCEL asks for: closing the opening game.
+inline constexpr std::string_view CANCEL_OPEN_ACTION = "host:cancel";
+inline constexpr std::string_view HOST_OPEN_ID = "host-open";
+inline constexpr std::string_view HOST_OPENING_CANCEL_ID = "host-opening-cancel";
+// The page class of a game on the local network, and while a game is opening.
 inline constexpr std::string_view HOST_LOCAL_CLASS = "host-local";
+inline constexpr std::string_view HOST_OPENING_CLASS = "host-opening";
+
+// What Host a game's opening window shows while a WormNET game connects.
+struct HostOpening {
+    std::string_view name;
+    wormnet::HostedStatus status = wormnet::HostedStatus::REACHING_PROXY;
+};
 
 // What the page shows: the room the game is hosted in, as "#AnythingGoes",
 // or none on the local network; its fields' texts; whether a game in a room
-// goes through WormNAT2; and the port players connect to.
+// goes through WormNAT2; the port players connect to; and `opening` while a
+// hosted game is reaching WormNAT2 or listing on WormNET.
 struct HostGameShown {
     std::optional<std::string_view> room;
     std::string_view name;
     std::string_view password;
     bool wormnat2 = true;
     std::uint16_t port = 0;
+    std::optional<HostOpening> opening;
 };
 
 // The page's values: `room`, the room's name or LOCAL_NETWORK_NAME;
 // `local`, whether the game is hosted on the local network; `name`,
-// `password`, `wormnat2` and `port`.
+// `password`, `wormnat2`, `port`, `opening`, `opening_name` and
+// `opening_status`.
 [[nodiscard]] rmlui::PageValues host_game_values(const HostGameShown& shown);
 
 // The page's model, with nothing chosen, and `about`, the text that names
@@ -41,7 +56,9 @@ struct HostGameShown {
 [[nodiscard]] std::expected<void, std::string> add_host_game_model(rmlui::UI& ui);
 
 // The page shows `shown`. On the local network, where there is no WormNAT2
-// switch, every page has the class HOST_LOCAL_CLASS, so the keys go past it.
+// switch, every page has the class HOST_LOCAL_CLASS, so the keys go past it;
+// while opening, every page has HOST_OPENING_CLASS so controls behind the
+// opening window stay out of focus.
 void show_host_game(rmlui::UI& ui, const HostGameShown& shown);
 
 // What the game's name's field says as it is typed in, from its action; none

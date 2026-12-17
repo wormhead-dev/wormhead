@@ -1530,14 +1530,28 @@ void RunningApp::advance(std::uint64_t now_ms) {
 
     const auto* menu = std::get_if<MenuScreen>(&screen_);
     join_games_.follow(ui_, menu != nullptr && menu->page() == menu::MenuPage::JOIN_GAME, now_ms);
-    // The game lives while the Game tab keeps its lobby, or a round of it
-    // loads or plays, and the app runs: it carries the round's bytes. One
-    // of the two shows the lobby page at a time: a game hosted closes as the
-    // Game tab leaves its lobby, and JOIN GAME is on the WormNET page.
-    const bool lobby_kept =
+    // The game lives while the Game tab keeps its lobby, or Host a game while
+    // it opens on WormNET, or a round of it loads or plays, and the app runs:
+    // it carries the round's bytes.
+    bool lobby_kept =
         running_ && (round_menu_.has_value() || loading_round() || (menu != nullptr && menu->holds_lobby()));
-    if (const auto said = host_game_.follow(ui_, lobby_kept, now_ms)) {
+    if (auto* opening_menu = std::get_if<MenuScreen>(&screen_);
+        opening_menu != nullptr && opening_menu->take_opening_cancelled()) {
+        host_game_.cancel(ui_);
+    }
+
+    const bool on_host = menu != nullptr && menu->page_in(menu::MenuTab::GAME) == menu::MenuPage::HOST_GAME;
+    const bool host_kept = lobby_kept || (running_ && on_host && host_game_.opening());
+    if (const auto said = host_game_.follow(ui_, host_kept, now_ms)) {
         toast_.show(ui_, *said);
+    }
+
+    if (running_ && on_host && host_game_.opened()) {
+        if (auto* opening_menu = std::get_if<MenuScreen>(&screen_)) {
+            opening_menu->follow_lobby_scheme(host_game_.scheme(), ui_);
+            opening_menu->open_hosted_lobby(ui_);
+            lobby_kept = true;
+        }
     }
 
     if (const auto said = joined_game_.follow(ui_, lobby_kept, now_ms)) {
@@ -1560,7 +1574,8 @@ void RunningApp::advance(std::uint64_t now_ms) {
     }
 
     if (auto* asking = std::get_if<MenuScreen>(&screen_)) {
-        asking->follow_opening_window(lobby_kept && host_game_.opening(), ui_);
+        const bool still_on_host = asking->page_in(menu::MenuTab::GAME) == menu::MenuPage::HOST_GAME;
+        asking->follow_opening_window(running_ && still_on_host && host_game_.opening(), ui_);
         asking->follow_password_window(lobby_kept ? joined_game_.password_window() : PasswordWindow{}, ui_);
         // Between rounds a leave ends a match: back asks first.
         asking->ask_before_leaving(lobby_kept && lobby_game().between_rounds(), ui_);
@@ -2142,7 +2157,18 @@ void RunningApp::handle_ui_requests() {
         }
 
         if (auto* menu = std::get_if<MenuScreen>(&screen_);
+            menu != nullptr && action == CANCEL_OPEN_ACTION && menu->page() == menu::MenuPage::HOST_GAME) {
+            host_game_.cancel(ui_);
+            menu->follow_opening_window(false, ui_);
+            continue;
+        }
+
+        if (auto* menu = std::get_if<MenuScreen>(&screen_);
             menu != nullptr && action == OPEN_GAME_ACTION && menu->page() == menu::MenuPage::HOST_GAME) {
+            if (host_game_.opening()) {
+                continue;
+            }
+
             const auto& builtins = game_builtins();
             if (!builtins) {
                 spdlog::warn("the game isn't hosted: {}", unread_schemes_text(builtins.error()));
@@ -2153,8 +2179,13 @@ void RunningApp::handle_ui_requests() {
             }
 
             host_game_.open(settings_.player.name, game_folder_, *builtins, sdl::random_bits(), ui_);
-            menu->follow_lobby_scheme(host_game_.scheme(), ui_);
-            carry_out(menu->apply_action(menu::OPEN_LOBBY, ui_));
+            if (host_game_.opened()) {
+                menu->follow_lobby_scheme(host_game_.scheme(), ui_);
+                menu->open_hosted_lobby(ui_);
+            } else if (host_game_.opening()) {
+                menu->follow_opening_window(true, ui_);
+            }
+
             continue;
         }
 

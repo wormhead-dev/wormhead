@@ -65,7 +65,7 @@ public:
     // that loses the focus sets its `blur-shows` the same way, before the
     // next element sets its own. On
     // MENU and DIALOG it opens with the focus on the element its body names
-    // by id in `open-focus`, or else on the first one marked `autofocus`.
+    // by id in `open-focus` (the first of several, space apart, that takes it), or else on the first one marked `autofocus`.
     [[nodiscard]] std::expected<void, std::string> show(std::string_view name, const std::filesystem::path& file,
                                                         PageLayer layer);
     // A name not shown is no page to hide.

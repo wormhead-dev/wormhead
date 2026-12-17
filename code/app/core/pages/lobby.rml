@@ -67,10 +67,6 @@ made or chosen is the game's, sent to every player. Back puts the window
 away, and the Map row is lit again; the X, Y and Menu hints go while it
 shows. On a joined player's side or between rounds, the Match rows are read
 only and a press on them is refused.
-While a hosted game is reaching WormNAT2 or listing on WormNET (`opening`),
-an opening window with a spinner shows its live `status` and CANCEL over the
-panels until the lobby opens (or fails to open); Enter, A, B or Esc cancels
-and goes back.
 In a game joined, while the host asks for the game's password
 (`asks_password`), the password window shows over the panels: the game's
 line, its host's `country`, its name and `hosted_by`, the box the player
@@ -126,7 +122,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="page-note" data-model="lobby">{{ name }}</div>
 </div>
-<div class="lobby-panels" data-model="lobby" data-class-opening="opening">
+<div class="lobby-panels" data-model="lobby">
 <div class="window-drop players-drop">
 <div class="window-face">
 <div class="window-head"><div class="window-title">Players</div><div class="note">{{ count_note }}</div></div>
@@ -314,26 +310,6 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 </div>
 </div>
-<div id="lobby-opening-window" class="menu-window-veil" data-model="lobby" data-if="opening">
-<div id="lobby-opening-card" class="drop menu-window-drop">
-<div class="menu-window-face">
-<div class="opening-head">
-<div class="spinner opening-spinner">
-<div class="spinner-dots">
-<div class="spinner-dot at-1"/><div class="spinner-dot at-2"/><div class="spinner-dot at-3"/>
-<div class="spinner-dot at-4"/><div class="spinner-dot at-5"/><div class="spinner-dot at-6"/>
-<div class="spinner-dot at-7"/><div class="spinner-dot at-8"/>
-</div>
-</div>
-<div id="lobby-opening-title" class="menu-window-title">Opening {{ name }}</div>
-</div>
-<div id="lobby-opening-status" class="menu-window-line">{{ status }}</div>
-<div class="menu-window-buttons">
-<div class="drop big-drop menu-window-button"><div id="lobby-opening-cancel" class="face cancel-face" action="lobby:cancel" sound="click"><div>CANCEL</div></div></div>
-</div>
-</div>
-</div>
-</div>
 <div class="menu-window-veil" data-model="lobby" data-if="asks_password">
 <div class="drop menu-window-drop">
 <div class="menu-window-face">
@@ -442,12 +418,11 @@ a lock line under the map says when they open again (`lock_line`).
 <div id="lobby-map-window-hint" class="hint" data-if="map_window"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
 <div class="hint" data-if="about == 'team-remove'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take out</div></div>
 <div id="lobby-remove-hint" class="hint" data-if="about == 'guest' &amp;&amp; !remove_asked"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Remove player</div></div>
-<div id="lobby-ready-hint" class="hint pressable" alternate="" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" data-if="ready_shows &amp;&amp; about != 'say' &amp;&amp; !opening &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Ready on or off</div></div>
-<div id="lobby-chat-hint" class="hint pressable" extra="" action="lobby:chat" sound="click" data-if="say_shows &amp;&amp; about != 'say' &amp;&amp; !opening &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Chat</div></div>
-<div id="lobby-opening-hint" class="hint" data-if="opening"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Cancel</div></div>
+<div id="lobby-ready-hint" class="hint pressable" alternate="" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" data-if="ready_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Ready on or off</div></div>
+<div id="lobby-chat-hint" class="hint pressable" extra="" action="lobby:chat" sound="click" data-if="say_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Chat</div></div>
 <div id="lobby-password-hint" class="hint" data-if="asks_password"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Join</div></div>
 <div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div id="lobby-leave-say" data-if="about == 'say'">Leave the chat</div><div data-if="about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked">{{ back_hint }}</div><div id="lobby-leave-cancel" data-if="leave_asked">Cancel</div><div id="lobby-map-cancel" data-if="map_window">Cancel</div><div id="lobby-remove-back" data-if="remove_asked">Cancel</div></div>
-<div id="lobby-start-hint" class="hint pressable" menu="" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" data-if="start_shows &amp;&amp; about != 'say' &amp;&amp; !opening &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph pad-only">MENU</div><div class="glyph key-only">F7</div><div>{{ start_hint }}</div></div>
+<div id="lobby-start-hint" class="hint pressable" menu="" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" data-if="start_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph pad-only">MENU</div><div class="glyph key-only">F7</div><div>{{ start_hint }}</div></div>
 </div>
 </body>
 </rml>

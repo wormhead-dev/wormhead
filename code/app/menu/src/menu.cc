@@ -59,6 +59,23 @@ MenuPage Menu::page_in(MenuTab tab) const { return tab_of(page_) == tab ? page_ 
 
 void Menu::forget(MenuTab tab) { left_on_.at(tab_index(tab)) = page_of(tab); }
 
+bool Menu::open_hosted_lobby() {
+    if (page_ == MenuPage::HOST_GAME) {
+        lobby_from_ = page_;
+        page_ = MenuPage::LOBBY;
+        return true;
+    }
+
+    MenuPage& game_page = left_on_.at(tab_index(MenuTab::GAME));
+    if (game_page == MenuPage::HOST_GAME) {
+        lobby_from_ = MenuPage::HOST_GAME;
+        game_page = MenuPage::LOBBY;
+        return true;
+    }
+
+    return false;
+}
+
 bool Menu::holds_lobby() const {
     const MenuPage game = page_in(MenuTab::GAME);
     return game == MenuPage::LOBBY || (game == MenuPage::ADD_TEAM && add_from_ == MenuPage::LOBBY) ||
