@@ -2,6 +2,7 @@
 #include <worms/worm_physics.hh>
 
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -99,8 +100,8 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
 
             stop_moving(entity);
             // A bump of the head: one of the three ows.
-            restart_voice(worm, delivery, team_line(worm, ow_line(draw_match_random(match))), UNIT_SOUND,
-                          WORM_VOICE_PRIORITY);
+            restart_voice(worm, delivery, team_line(worm, ow_line(draw_team_random(match, worm.block.team))),
+                          UNIT_SOUND, WORM_VOICE_PRIORITY);
             return true;
         }
 
@@ -213,7 +214,7 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
 
         if (total_speed > 0x30000 && block.voice_cooldown == 0) {
             // One of the three oofs and three ows.
-            const std::uint32_t drawn = draw_match_random(match);
+            const std::uint32_t drawn = draw_team_random(match, worm.block.team);
             restart_voice(worm, delivery,
                           team_line(worm, static_cast<ids::SpeechCategory>(
                                               std::to_underlying(ids::SpeechCategory::OOFF1) + (drawn & 0xFFU) % 6)),
@@ -326,7 +327,7 @@ std::int32_t worm_respond_to_hit(Worm& worm, ObjectId moving_id, HitSide directi
         }
 
         // The knocked worm says one of the three ows.
-        restart_voice(worm, delivery, team_line(worm, ow_line(draw_match_random(match))), UNIT_SOUND,
+        restart_voice(worm, delivery, team_line(worm, ow_line(draw_team_random(match, worm.block.team))), UNIT_SOUND,
                       WORM_VOICE_PRIORITY);
         return 1;
     }

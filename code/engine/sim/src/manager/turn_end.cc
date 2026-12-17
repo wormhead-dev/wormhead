@@ -8,6 +8,7 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
@@ -99,6 +100,9 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
+    // WORMHEAD's hidden move ends with the turn: its crates go to their first
+    // claims while the worms still have their turns.
+    give_claimed_crates(delivery);
     // The game log's line is statistics.
     // WA.exe sends the three from one buffer; no handler writes into it, so
     // each is sent with its own words, the same.
@@ -106,6 +110,8 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
     send_manager(delivery, TurnEnds{.team = team});
     send_manager(delivery, WormTurnOver{.team = team});
     send_manager(delivery, RetreatEnds{.team = team});
+    // Under WORMHEAD's realtime rule the other teams' turns end with it.
+    end_realtime_turns(delivery);
     turn.retreat_expired = 0;
     turn.retreat_active = 0;
     turn.retreat_time_ms = 0;
@@ -120,6 +126,8 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     match.data.frame.turn_team = 0;
+    // Once the turns are over, its worms that overlap move apart.
+    move_worms_apart(match);
 }
 
 bool round_over(const Manager& manager, const MatchState& match) {
@@ -160,8 +168,10 @@ std::int32_t standing_alliances(const MatchState& match) {
 void request_replay(Manager& manager, MatchState& match) {
     TurnSync& sync = match.transient.sync;
 
-    // A match over a network has no instant replay.
-    if (match.setup.network || sync.replaying != 0 || sync.snapshot_taken == 0 || manager.turn.last_team == 0) {
+    // A match over a network has no instant replay, and neither has WORMHEAD's
+    // hidden move.
+    if (match.setup.network || realtime_hidden(match) || sync.replaying != 0 || sync.snapshot_taken == 0 ||
+        manager.turn.last_team == 0) {
         return;
     }
 

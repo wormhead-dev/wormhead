@@ -2,6 +2,7 @@
 #include <world/physics.hh>
 
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -52,8 +53,10 @@ void nudge(MatchDelivery& delivery, ObjectId id, EntityBase& entity) {
     }
 
     const std::int32_t shake = match.data.random.quake_shake;
+    // Under WORMHEAD's realtime rule a team's entity takes its team's draws.
+    const auto team = static_cast<std::uint32_t>(owner_team(match, id));
     const auto draw = [&] {
-        const std::uint32_t value = draw_match_random(match);
+        const std::uint32_t value = draw_team_random(match, team);
         const std::int32_t offset = static_cast<std::int32_t>(static_cast<std::uint16_t>(value >> 8)) - 0x8000;
         return static_cast<std::int32_t>((static_cast<std::int64_t>(shake) * offset) >> 16);
     };
