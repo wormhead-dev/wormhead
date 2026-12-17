@@ -465,7 +465,28 @@ void Client::join_message(std::span<const std::uint8_t> message) {
         take_join_scheme(message);
     } else if (*opcode == Opcode::BUILTIN_SCHEME) {
         take_builtin(message);
+    } else if (*opcode == Opcode::WORMHEAD_GREETING) {
+        take_wormhead_greeting(message);
     }
+}
+
+// WORMHEAD's own: a game with WORMHEAD rules greets the join request with
+// them; the answer lets the join go on. A player who cannot play them leaves
+// without one.
+void Client::take_wormhead_greeting(std::span<const std::uint8_t> message) {
+    const auto rules = read_wormhead_greeting(message);
+    if (joining_ != Joining::REQUEST_SENT || !rules) {
+        finish(End::INVALID_DATA);
+        return;
+    }
+
+    if (options_.plays_wormhead_rules && !options_.plays_wormhead_rules(*rules)) {
+        finish(End::UNPLAYABLE_RULES);
+        return;
+    }
+
+    wormhead_rules_ = *rules;
+    send(bare(Opcode::WORMHEAD_ANSWER));
 }
 
 // The join dialog, opcode 8
