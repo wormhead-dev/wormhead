@@ -9,6 +9,8 @@
 
 #include <wh/renderer/frame/indexed_frame.hh>
 #include <wh/renderer/gpu/layers.hh>
+#include <wh/renderer/gpu/lighting.hh>
+#include <wh/renderer/gpu/particles.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
 
@@ -39,6 +41,17 @@ struct LayerPlanes {
 // The effects on: none is WA.exe's own look.
 struct Style {
     std::optional<DropShadow> drop_shadow{};
+    std::optional<Lighting> lighting{};
+    std::optional<Particles> particles{};
+};
+
+// What the effects read besides the pixels: the lights this frame shows
+// (the match view's, from the match's explosions and fires), in the target's
+// pixels, and the particles this frame shows (the match view's), oldest first,
+// in the target's 16ths of a pixel.
+struct EffectInputs {
+    std::vector<Light> lights{};
+    std::vector<Particle> particles{};
 };
 
 // The target in the palette's colours (to_rgba's layout, alpha 255) with the
@@ -47,7 +60,11 @@ struct Style {
 // - The drop shadow: a pixel the shadow falls on (shadow_falls_on()) keeps
 //   `kept` 256ths of each channel when a caster wrote the pixel `right` and
 //   `down` before it, at most 256.
+// - The lighting, after the drop shadow: light_at() multiplies each world
+//   pixel's channels by the light that reaches it.
+// - The particles, after the lighting: each particle over the world is drawn
+//   over what is under it or adds its light, in order.
 [[nodiscard]] RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, const Palette& palette,
-                                 const Style& style = {});
+                                 const Style& style = {}, const EffectInputs& inputs = {});
 
 }  // namespace wh::renderer::gpu

@@ -59,12 +59,16 @@ constexpr std::array ZOOM_ACTIONS{ZoomAction{.action = controls::Action::ZOOM_IN
 }  // namespace
 
 MatchScreen::MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
-                         std::optional<renderer::gpu::DropShadow> shadow, const sdl::PixelSize& screen)
+                         std::optional<renderer::gpu::DropShadow> shadow,
+                         std::optional<renderer::gpu::Lighting> lighting,
+                         std::optional<renderer::gpu::Particles> particles, const sdl::PixelSize& screen)
     : match_(std::move(match))
     , picture_(std::move(picture))
     , hud_(std::move(hud))
     , canvas_(std::move(canvas))
     , shadow_(shadow)
+    , lighting_(lighting)
+    , particles_(particles)
     , screen_(screen)
     , sizes_{.world = {.width = screen.width, .height = screen.height}, .hud = std::nullopt} {
     set_bindings(controls::default_bindings());
@@ -94,8 +98,13 @@ std::expected<MatchScreen, std::string> MatchScreen::create(game::Match&& match,
     }
 
     spdlog::info("match: drop shadow {}", look.drop_shadow ? "on" : "off");
+    spdlog::info("match: lighting {}", look.lighting ? "on" : "off");
+    spdlog::info("match: particles {}", look.particles ? "on" : "off");
     const auto shadow = look.drop_shadow ? std::optional(renderer::gpu::DropShadow{}) : std::nullopt;
-    return MatchScreen(std::move(match), std::move(*picture), std::move(*hud), std::move(*canvas), shadow, size);
+    const auto lighting = look.lighting ? std::optional(renderer::gpu::Lighting{}) : std::nullopt;
+    const auto particles = look.particles ? std::optional(renderer::gpu::Particles{}) : std::nullopt;
+    return MatchScreen(std::move(match), std::move(*picture), std::move(*hud), std::move(*canvas), shadow, lighting,
+                       particles, size);
 }
 
 void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
@@ -216,7 +225,11 @@ std::expected<void, std::string> MatchScreen::draw(const sdl::GpuDevice& device,
     const game::MatchFrame frame = match_.frame();
     auto drawn = zoomed ? draw_zoomed(commands, screen, view, frame)
                         : picture_.draw(commands, screen, all, frame.drawn, frame.palette,
-                                        {.layers = frame.layers, .shadow = shadow_});
+                                        {.layers = frame.layers,
+                                         .shadow = shadow_,
+                                         .lighting = lighting_,
+                                         .particles = particles_,
+                                         .inputs = frame.effects});
     if (drawn && frame.hud) {
         drawn = hud_.draw(commands, screen, all, *frame.hud, frame.palette);
     }
@@ -232,7 +245,11 @@ std::expected<void, std::string> MatchScreen::draw(const sdl::GpuDevice& device,
 std::expected<void, std::string> MatchScreen::draw_zoomed(const sdl::CommandBuffer& commands,
                                                           const sdl::SwapchainTexture& screen,
                                                           const gpu::ZoomView& view, const game::MatchFrame& frame) {
-    const WorldShadow shadow{.layers = frame.layers, .shadow = shadow_};
+    const WorldShadow shadow{.layers = frame.layers,
+                             .shadow = shadow_,
+                             .lighting = lighting_,
+                             .particles = particles_,
+                             .inputs = frame.effects};
     // A picture that stayed at another size is spread over the same part
     // of the canvas.
     const renderer::ClipRect placed{

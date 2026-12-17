@@ -189,7 +189,10 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
             return std::unexpected(std::move(done.error()));
         }
 
-        return presenter_.draw(commands.get(), screen, place, *renderer, palette, shadow.shadow);
+        const renderer::gpu::Style style{
+            .drop_shadow = shadow.shadow, .lighting = shadow.lighting, .particles = shadow.particles};
+        const gpu::Presenter::FrameEffects effects{.style = style, .inputs = shadow.inputs};
+        return presenter_.draw(commands.get(), screen, place, *renderer, palette, effects);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);

@@ -1381,7 +1381,8 @@ MatchFrame Match::frame() {
     return {.drawn = std::move(drawn.world),
             .hud = std::move(drawn.hud),
             .palette = playing.world->palette(),
-            .layers = playing.world->layers()};
+            .layers = playing.world->layers(),
+            .effects = std::move(drawn.effects)};
 }
 
 std::optional<MatchEnd> Match::end() const { return playing_->end; }

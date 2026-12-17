@@ -4,13 +4,14 @@
 // buffer: each pixel of a placed rectangle of the screen takes the palette's
 // colour of the index under it, nearest, so the frame may be shown at any
 // size. The GPU world picture is first resolved into an integer full-colour
-// game image with the drop shadow, and that image is shown; the CPU picture
-// and the HUD's clear picture keep the direct palette path.
+// game image with the drop shadow, lighting and particles, and that image is
+// shown; the CPU picture and the HUD's clear picture keep the direct palette
+// path.
 #pragma once
 
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
-#include <wh/renderer/gpu/layers.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
 #include <wh/sdl/gpu/frame.hh>
@@ -32,8 +33,18 @@ namespace testing {
 struct PresenterAccess;
 }  // namespace testing
 
+// What a GPU world picture is drawn with: the style's effects and the
+// per-frame inputs they read (the lights and particles in the target's
+// pixels).
+struct FrameEffects {
+    renderer::gpu::Style style{};
+    renderer::gpu::EffectInputs inputs{};
+};
+
 class Presenter {
 public:
+    using FrameEffects = wh::gpu::FrameEffects;
+
     // The passes on `device`, which outlives it, for screens of `format` (the
     // swapchain's, SDL_GetGPUSwapchainTextureFormat): B8G8R8A8_UNORM or
     // R8G8B8A8_UNORM, those of SDL's SDR swapchains. Other formats are
@@ -44,21 +55,23 @@ public:
                                                                       SDL_GPUTextureFormat format,
                                                                       std::optional<std::uint8_t> clear = std::nullopt);
 
-    // The GPU renderer's target resolved into the full-colour game image and
-    // shown over `place` of the screen, recorded into `commands`; the rest of
-    // the screen keeps what it holds. With a `clear` index the target is shown
-    // directly through the palette instead, as the HUD's own clear picture
-    // needs. A screen without a texture (a minimised window's) or a place
-    // without pixels draws nothing. A presenter with a clear index leaves the
-    // screen's alpha as it is. With a `shadow`, the pixels the shadow falls on
-    // keep its part of their colour.
-    [[nodiscard]] std::expected<void, std::string> draw(
-        SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
-        const GPURenderer& renderer, const renderer::Palette& palette,
-        const std::optional<wh::renderer::gpu::DropShadow>& shadow = std::nullopt) const;
+    // The GPU renderer's target resolved into the full-colour game image with
+    // `effects`' drop shadow, lighting and particles, and the image shown over
+    // `place` of the screen, recorded into `commands`; the rest of the screen
+    // keeps what it holds. With a `clear` index the target is shown directly
+    // through the palette instead, as the HUD's own clear picture needs, which
+    // keeps the drop shadow and does not run lighting and particles. A screen
+    // without a texture (a minimised window's) or a place without pixels
+    // draws nothing. A presenter with a clear index leaves the screen's alpha
+    // as it is.
+    [[nodiscard]] std::expected<void, std::string> draw(SDL_GPUCommandBuffer* commands,
+                                                        const wh::sdl::SwapchainTexture& screen,
+                                                        const renderer::ClipRect& place, const GPURenderer& renderer,
+                                                        const renderer::Palette& palette,
+                                                        const FrameEffects& effects = {}) const;
 
     // The same for a picture the CPU drew, as uploaded last. The CPU marks no
-    // layers, so the picture has no drop shadow.
+    // layers, so the picture has no drop shadow, lighting or particles.
     [[nodiscard]] std::expected<void, std::string> draw(SDL_GPUCommandBuffer* commands,
                                                         const wh::sdl::SwapchainTexture& screen,
                                                         const renderer::ClipRect& place, const CPUPicture& picture,
@@ -82,14 +95,13 @@ private:
     [[nodiscard]] std::expected<void, std::string> draw_planes(
         SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
         const Planes& planes, const renderer::Palette& palette,
-        const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
+        const std::optional<renderer::gpu::DropShadow>& shadow) const;
 
     // The resolve pass and the full-colour present pass, for the GPU world
     // picture. `renderer` must be a target without a clear index.
     [[nodiscard]] std::expected<void, std::string> draw_resolved(
         SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
-        const GPURenderer& renderer, const renderer::Palette& palette,
-        const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
+        const GPURenderer& renderer, const renderer::Palette& palette, const FrameEffects& effects) const;
 
     // Makes the full-colour path's pipelines the first time a GPU world
     // picture needs them, so a presenter for a CPU picture never asks the
@@ -105,6 +117,8 @@ private:
         : device_(device)
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
+        , particle_words_(nullptr, {.device = device})
+        , particle_transfer_(nullptr, {.device = device})
         , clear_(clear) {}
 
     SDL_GPUDevice* device_ = nullptr;
@@ -117,8 +131,9 @@ private:
     // picture is not clear.
     wh::sdl::GPUPipeline cover_;
     // The full-colour path: the index target resolved with the drop shadow,
-    // then the game image placed on the screen. Made on the first resolved
-    // draw; a failure keeps this presenter on the palette path.
+    // lighting and particles, then the game image placed on the screen. Made
+    // on the first resolved draw; a failure keeps this presenter on the
+    // palette path.
     mutable wh::sdl::GPUPipeline resolve_;
     mutable wh::sdl::GPUPipeline present_image_;
     mutable std::optional<std::string> resolve_error_;
@@ -127,6 +142,13 @@ private:
     mutable wh::sdl::GPUTexture image_;
     mutable std::int32_t image_width_ = 0;
     mutable std::int32_t image_height_ = 0;
+    // The resolve pass's particle storage buffer and an empty buffer bound
+    // when it has no particles.
+    mutable wh::sdl::GPUBuffer empty_;
+    mutable wh::sdl::GPUBuffer particle_words_;
+    mutable std::uint32_t particle_words_size_ = 0;
+    mutable wh::sdl::GPUTransferBuffer particle_transfer_;
+    mutable std::uint32_t particle_transfer_size_ = 0;
     std::optional<std::uint8_t> clear_;
 };
 

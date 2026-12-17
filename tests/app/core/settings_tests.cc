@@ -69,15 +69,20 @@ TEST_CASE(
     settings.ui.scale = Scale::X2_5;
     settings.player.name = "Skipper";
     settings.hosting.wormnat2 = false;
-    settings.match = {
-        .detail = 3, .see_through_tags = false, .replay_info = true, .energy_bars = false, .drop_shadow = false};
+    settings.match = {.detail = 3,
+                      .see_through_tags = false,
+                      .replay_info = true,
+                      .energy_bars = false,
+                      .drop_shadow = false,
+                      .lighting = false,
+                      .particles = false};
 
     REQUIRE(settings.save(file).has_value());
     CHECK(contents(file) ==
           "[game]\nfolder = \"\"\n\n"
           "[hosting]\nwormnat2 = false\n\n"
-          "[match]\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nreplay_info = true\nsee_through_tags = "
-          "false\n\n"
+          "[match]\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nlighting = false\nparticles = false\n"
+          "replay_info = true\nsee_through_tags = false\n\n"
           "[player]\nname = \"Skipper\"\n\n"
           "[sound]\ngame_music = 60\ngame_volume = 20\nin_background = true\nui_audio = 40\nui_music = 30\n\n"
           "[ui]\nscale = \"2.5x\"\n\n"
@@ -352,10 +357,14 @@ TEST_CASE("a game hosted in a WormNET room goes through WormNAT2 by default, and
     CHECK(logs.warnings().size() == warnings);
 }
 
-TEST_CASE("a match's look is WA's defaults with the drop shadow on, also when missing or of the wrong type", "[app]") {
+TEST_CASE("a match's look is WA's defaults with the drop shadow and effects on, also when missing or of the wrong type",
+          "[app]") {
     const TempFolder temp("wh-app-core-tests");
     const std::filesystem::path file = temp.root() / FILE_NAME;
     const wh::game::MatchLook defaults;
+    CHECK(defaults.drop_shadow);
+    CHECK(defaults.lighting);
+    CHECK(defaults.particles);
     const CapturedLogs logs;
     const auto [text, warnings] =
         GENERATE(std::pair("", 0U), std::pair("[match]\n", 0U),
@@ -418,7 +427,8 @@ TEST_CASE(
                        .modern_loading = false};
     settings.ui.scale = Scale::X2;
     settings.sound = {.ui_audio = 10, .ui_music = 20, .game_volume = 30, .game_music = 40, .in_background = true};
-    settings.match = {.detail = 2, .see_through_tags = true, .replay_info = false};
+    settings.match = {
+        .detail = 2, .see_through_tags = true, .replay_info = false, .lighting = false, .particles = false};
 
     Settings wanted;
     wanted.game = settings.game;

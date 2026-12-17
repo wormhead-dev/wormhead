@@ -5,7 +5,9 @@
 add_executable(wh-renderer-gpu-tests
     effects_tests.cc
     layers_tests.cc
+    lighting_tests.cc
     op_raster_tests.cc
+    particles_tests.cc
     recorder_tests.cc
     replay_tests.cc
 )

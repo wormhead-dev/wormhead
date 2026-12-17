@@ -86,11 +86,13 @@ std::array<std::uint8_t, 3> shown_at(const std::optional<DropShadow>& shadow, st
     const std::vector<LayerMark> marks{{.first_op = 1, .layer = Layer::LAND}};
 
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(picture.draw(commands,
-                      {.texture = screen.get(),
-                       .width = static_cast<std::uint32_t>(SIZE.width),
-                       .height = static_cast<std::uint32_t>(SIZE.height)},
-                      WHOLE, frame, make_palette(), {.layers = marks, .shadow = shadow}));
+    must(picture.draw(
+        commands,
+        {.texture = screen.get(),
+         .width = static_cast<std::uint32_t>(SIZE.width),
+         .height = static_cast<std::uint32_t>(SIZE.height)},
+        WHOLE, frame, make_palette(),
+        {.layers = marks, .shadow = shadow, .lighting = std::nullopt, .particles = std::nullopt, .inputs = {}}));
     must(commands.submit());
     const std::vector<std::uint8_t> bytes = read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
     const auto at = static_cast<std::size_t>((y * SIZE.width) + x) * CHANNELS;
@@ -125,12 +127,13 @@ std::expected<std::vector<std::uint8_t>, std::string> shown(const GPU& gpu, Worl
     const GPUTexture screen = target_texture(gpu, FORMAT, picture.width(), picture.height());
     const std::vector<LayerMark> marks{{.first_op = 1, .layer = Layer::LAND}};
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    auto done = picture.draw(commands,
-                             {.texture = screen.get(),
-                              .width = static_cast<std::uint32_t>(picture.width()),
-                              .height = static_cast<std::uint32_t>(picture.height())},
-                             {.left = 0, .top = 0, .right = picture.width(), .bottom = picture.height()}, drawn,
-                             make_palette(), {.layers = marks, .shadow = DropShadow{}});
+    auto done = picture.draw(
+        commands,
+        {.texture = screen.get(),
+         .width = static_cast<std::uint32_t>(picture.width()),
+         .height = static_cast<std::uint32_t>(picture.height())},
+        {.left = 0, .top = 0, .right = picture.width(), .bottom = picture.height()}, drawn, make_palette(),
+        {.layers = marks, .shadow = DropShadow{}, .lighting = std::nullopt, .particles = std::nullopt, .inputs = {}});
     must(commands.submit());
     if (!done) {
         return std::unexpected(std::move(done.error()));

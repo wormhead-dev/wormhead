@@ -204,7 +204,7 @@ public:
     Player player;
     Hosting hosting;
     // How a match is drawn: WA's display options as WA has them out of the
-    // box, and the drop shadow on, until the player sets them.
+    // box, and the drop shadow and effects on, until the player sets them.
     game::MatchLook match;
     Controls controls;
 };

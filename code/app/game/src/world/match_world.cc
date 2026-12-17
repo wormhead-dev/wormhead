@@ -109,6 +109,68 @@ match_view::FocusRecords focus_records(const sim::MatchState& match) {
     return records;
 }
 
+// The lights the view shows now, in the picture's pixels as the frame's
+// queue is drawn (the camera at the view's centre); those whose light
+// misses the picture are left out, so the lighting's budget goes to what
+// shows.
+std::vector<renderer::gpu::Light> screen_lights(std::span<const match_view::SceneLight> lights,
+                                                const renderer::Camera& camera, std::int32_t centre_x,
+                                                std::int32_t centre_y, std::int32_t width, std::int32_t height) {
+    std::vector<renderer::gpu::Light> shown;
+
+    for (const match_view::SceneLight& light : lights) {
+        const std::int64_t x = std::int64_t{light.x} - camera.x.whole() + centre_x;
+        const std::int64_t y = std::int64_t{light.y} - camera.y.whole() + centre_y;
+        if (light.radius <= 0 || x + light.radius <= 0 || y + light.radius <= 0 || x - light.radius >= width ||
+            y - light.radius >= height) {
+            continue;
+        }
+
+        constexpr std::int64_t BOUND = renderer::gpu::LIGHT_CENTRE_BOUND;
+        shown.push_back(renderer::gpu::Light{.x = static_cast<std::int32_t>(std::clamp(x, -BOUND, BOUND)),
+                                             .y = static_cast<std::int32_t>(std::clamp(y, -BOUND, BOUND)),
+                                             .radius = light.radius,
+                                             .colour = light.colour,
+                                             .strength = light.strength});
+    }
+
+    return shown;
+}
+
+// The view's particles on the picture, from the drained camera's place (in
+// 16ths of a pixel) to the view's centre on the picture; those wholly off
+// the picture are left out.
+std::vector<renderer::gpu::Particle> screen_particles(std::span<const match_view::SceneParticle> particles,
+                                                      const renderer::Camera& camera, std::int32_t centre_x,
+                                                      std::int32_t centre_y, std::int32_t width, std::int32_t height) {
+    constexpr std::int64_t UNIT = 16;
+    constexpr std::int64_t RAW_PER_UNIT = 4096;  // a 16.16 place's raw value in 16ths
+    constexpr std::int64_t BOUND = renderer::gpu::PARTICLE_CENTRE_BOUND;
+    std::vector<renderer::gpu::Particle> shown;
+
+    for (const match_view::SceneParticle& particle : particles) {
+        const std::int64_t x =
+            std::int64_t{particle.x} - (camera.x.raw() / RAW_PER_UNIT) + (static_cast<std::int64_t>(centre_x) * UNIT);
+        const std::int64_t y =
+            std::int64_t{particle.y} - (camera.y.raw() / RAW_PER_UNIT) + (static_cast<std::int64_t>(centre_y) * UNIT);
+        const std::int64_t reach = std::int64_t{particle.radius} * UNIT;
+        if (x + reach <= 0 || y + reach <= 0 || x - reach >= static_cast<std::int64_t>(width) * UNIT ||
+            y - reach >= static_cast<std::int64_t>(height) * UNIT) {
+            continue;
+        }
+
+        shown.push_back(
+            renderer::gpu::Particle{.x = static_cast<std::int32_t>(std::clamp(x, -BOUND, BOUND)),
+                                    .y = static_cast<std::int32_t>(std::clamp(y, -BOUND, BOUND)),
+                                    .radius = particle.radius,
+                                    .colour = particle.colour,
+                                    .strength = particle.strength,
+                                    .blend = particle.glows ? renderer::gpu::Blend::ADD : renderer::gpu::Blend::MIX});
+    }
+
+    return shown;
+}
+
 }  // namespace
 
 MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& settings, const sim::MatchState& match,
@@ -377,6 +439,7 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
                      ? static_cast<std::int32_t>(std::int64_t{band} * world_.height / hud_.height)
                      : band;
     const ViewSize view = view_size(match);
+    const std::int32_t view_top = std::max((world_.height - view.height) / 2, band_rows_);
     // The HUD is placed on the view as its own picture shows it; the world
     // and its camera keep to the world's.
     const ViewSize hud = hud_view(view);
@@ -431,8 +494,9 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     std::vector<renderer::SortKey> keys;
     std::vector<renderer::RecordType> types;
     std::vector<std::uint8_t> readable;
+    const renderer::Camera drained = view_.drain_camera(input);
     renderer::gpu::Layer layer = renderer::gpu::Layer::BACK;
-    if (const auto calls = renderer::drain(list, view_.drain_camera(input), &keys, &types, &readable)) {
+    if (const auto calls = renderer::drain(list, drained, &keys, &types, &readable)) {
         for (std::size_t at = 0; at < calls->size(); ++at) {
             // What WA places on the screen is the HUD; the rest, the camera moves.
             const bool on_hud = hud_apart_ && renderer::on_screen(types.at(at));
@@ -459,6 +523,14 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     draw_chat(hud, band, input.look.frames_shown, layer);
     draw_escape_menu(hud.width, layer);
 
+    // The lights and particles from the view's centre on the world picture.
+    const std::int32_t centre_x = world_.width / 2;
+    const std::int32_t centre_y = view_top + (view.height / 2);
+    renderer::gpu::EffectInputs effects{
+        .lights = screen_lights(view_.lights(match), drained, centre_x, centre_y, world_.width, world_.height),
+        .particles = screen_particles(view_.particles(math::Fixed::from_raw(times.toward_next)), drained, centre_x,
+                                      centre_y, world_.width, world_.height)};
+
     // The banks' colours flashed and faded, to black by the most any of the
     // match, the round's end and the replay asks.
     const renderer::MatchArt& art = resources_.art();
@@ -470,7 +542,9 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
 
     // The land's changes show from the next frame.
     land_.show_changes();
-    return {.world = raster_.take(), .hud = hud_apart_ ? std::optional(hud_raster_.take()) : std::nullopt};
+    return {.world = raster_.take(),
+            .hud = hud_apart_ ? std::optional(hud_raster_.take()) : std::nullopt,
+            .effects = std::move(effects)};
 }
 
 void MatchWorld::resize(const PictureSizes& sizes) {

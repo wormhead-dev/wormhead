@@ -11,17 +11,26 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace wh::gpu {
 
 namespace {
 
+using renderer::gpu::Blend;
 using renderer::gpu::DropShadow;
+using renderer::gpu::EffectInputs;
+using renderer::gpu::Light;
+using renderer::gpu::Lighting;
+using renderer::gpu::Particle;
+using wh::sdl::GPUBuffer;
 using wh::sdl::GPUPipeline;
 using wh::sdl::GPUTexture;
 using wh::sdl::last_error;
@@ -41,10 +50,18 @@ struct PresentUniforms {
     PaletteRows palette{};
 };
 
+using LightPlaces = std::array<std::array<std::int32_t, 4>, renderer::gpu::MOST_LIGHTS>;
+using LightColours = std::array<std::array<std::uint32_t, 4>, renderer::gpu::MOST_LIGHTS>;
+
 struct ResolveUniforms {
     std::array<std::int32_t, 4> image{};
     std::array<std::int32_t, 4> shadow{};
     PaletteRows palette{};
+    std::array<std::uint32_t, 4> light_rig{};
+    std::array<std::uint32_t, 4> light_limits{};
+    LightPlaces light_places{};
+    LightColours light_colours{};
+    std::array<std::int32_t, 4> particle_count{};
 };
 
 struct PresentImageUniforms {
@@ -141,6 +158,55 @@ PresentImageUniforms present_image_uniforms(const renderer::ClipRect& place, std
             .image = {width, height, 0, 0}};
 }
 
+// The resolve pass's lighting uniforms: the ambient light, the background's
+// share, the lights shown and their places.
+void light_uniforms(ResolveUniforms& resolving, const Lighting& lighting, std::span<const Light> lights) {
+    constexpr std::uint32_t WHOLE = 256;
+    constexpr std::uint32_t BRIGHTEST = 1024;
+    const std::size_t shown = std::min(lights.size(), renderer::gpu::MOST_LIGHTS);
+    resolving.light_rig = {std::clamp(lighting.ambient.at(0), renderer::gpu::LEAST_AMBIENT, WHOLE),
+                           std::clamp(lighting.ambient.at(1), renderer::gpu::LEAST_AMBIENT, WHOLE),
+                           std::clamp(lighting.ambient.at(2), renderer::gpu::LEAST_AMBIENT, WHOLE),
+                           std::min(lighting.back_share, WHOLE)};
+    resolving.light_limits = {std::clamp(lighting.most, WHOLE, BRIGHTEST), static_cast<std::uint32_t>(shown), 1, 0};
+
+    for (std::size_t index = 0; index < shown; ++index) {
+        const Light& light = lights[index];
+        resolving.light_places.at(index) = {
+            std::clamp(light.x, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND),
+            std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND),
+            std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS),
+            static_cast<std::int32_t>(std::min(light.strength, WHOLE))};
+        resolving.light_colours.at(index) = {light.colour.red, light.colour.green, light.colour.blue, 0};
+    }
+}
+
+// The particle storage buffer's bytes for `particles`, held to the
+// specification's limits, one 16-byte record each.
+std::vector<std::uint32_t> particle_words(std::span<const Particle> particles) {
+    constexpr std::uint32_t WHOLE = 256;
+    constexpr std::uint32_t BLEND_SHIFT = 8;
+    constexpr std::uint32_t STRENGTH_SHIFT = 16;
+    const std::span<const Particle> drawn = particles.first(std::min(particles.size(), renderer::gpu::MOST_PARTICLES));
+    std::vector<std::uint32_t> words;
+    words.reserve(drawn.size() * 4);
+
+    for (const Particle& particle : drawn) {
+        const auto radius =
+            static_cast<std::uint32_t>(std::clamp(particle.radius, 1, renderer::gpu::MOST_PARTICLE_RADIUS));
+        const std::uint32_t blend = particle.blend == Blend::ADD ? 1U : 0U;
+        words.push_back(static_cast<std::uint32_t>(
+            std::clamp(particle.x, -renderer::gpu::PARTICLE_CENTRE_BOUND, renderer::gpu::PARTICLE_CENTRE_BOUND)));
+        words.push_back(static_cast<std::uint32_t>(
+            std::clamp(particle.y, -renderer::gpu::PARTICLE_CENTRE_BOUND, renderer::gpu::PARTICLE_CENTRE_BOUND)));
+        words.push_back(radius | (blend << BLEND_SHIFT) | (std::min(particle.strength, WHOLE) << STRENGTH_SHIFT));
+        words.push_back(std::uint32_t{particle.colour.red} | (std::uint32_t{particle.colour.green} << GREEN_SHIFT) |
+                        (std::uint32_t{particle.colour.blue} << BLUE_SHIFT));
+    }
+
+    return words;
+}
+
 }  // namespace
 
 std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice& device, SDL_GPUTextureFormat format,
@@ -196,8 +262,17 @@ std::expected<void, std::string> Presenter::ensure_resolve() const {
         return std::unexpected(last_error());
     }
 
+    SDL_GPUBufferCreateInfo buffer_info{};
+    buffer_info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    buffer_info.size = static_cast<std::uint32_t>(sizeof(std::uint32_t));
+    GPUBuffer empty(SDL_CreateGPUBuffer(device_, &buffer_info), {.device = device_});
+    if (!empty) {
+        return std::unexpected(last_error());
+    }
+
     resolve_ = std::move(resolve);
     present_image_ = std::move(present_image);
+    empty_ = std::move(empty);
     return {};
 }
 
@@ -228,8 +303,7 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                                                  const wh::sdl::SwapchainTexture& screen,
                                                  const renderer::ClipRect& place, const GPURenderer& renderer,
-                                                 const renderer::Palette& palette,
-                                                 const std::optional<DropShadow>& shadow) const {
+                                                 const renderer::Palette& palette, const FrameEffects& effects) const {
     if (screen.texture == nullptr || place.right <= place.left || place.bottom <= place.top) {
         return {};
     }
@@ -243,29 +317,84 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         }
 
         if (ready) {
-            return draw_resolved(commands, screen, place, renderer, palette, shadow);
+            return draw_resolved(commands, screen, place, renderer, palette, effects);
         }
 
         resolve_error_ = std::move(ready.error());
         image_.reset();
         resolve_.reset();
         present_image_.reset();
+        empty_.reset();
     }
 
     return draw_planes(commands, screen, place,
                        {.textures = {renderer.indices(), renderer.layers(), renderer.casts()},
                         .width = renderer.width(),
                         .height = renderer.height()},
-                       palette, shadow);
+                       palette, effects.style.drop_shadow);
 }
 
 std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* commands,
                                                           const wh::sdl::SwapchainTexture& screen,
                                                           const renderer::ClipRect& place, const GPURenderer& renderer,
                                                           const renderer::Palette& palette,
-                                                          const std::optional<DropShadow>& shadow) const {
+                                                          const FrameEffects& effects) const {
+    const renderer::gpu::Style& style = effects.style;
+    const EffectInputs& inputs = effects.inputs;
     const std::int32_t width = renderer.width();
     const std::int32_t height = renderer.height();
+
+    ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
+    if (style.lighting) {
+        light_uniforms(resolving, *style.lighting, inputs.lights);
+    }
+
+    if (style.particles && !inputs.particles.empty()) {
+        constexpr std::uint32_t WHOLE = 256;
+        const std::vector<std::uint32_t> words = particle_words(inputs.particles);
+        const auto bytes_size = static_cast<std::uint32_t>(words.size() * sizeof(std::uint32_t));
+        if (bytes_size > particle_words_size_) {
+            SDL_GPUBufferCreateInfo info{};
+            info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+            info.size = bytes_size;
+            particle_words_.reset(SDL_CreateGPUBuffer(device_, &info));
+            particle_words_size_ = particle_words_ ? bytes_size : 0;
+            if (!particle_words_) {
+                return std::unexpected(last_error());
+            }
+        }
+
+        if (bytes_size > particle_transfer_size_) {
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size = bytes_size;
+            particle_transfer_.reset(SDL_CreateGPUTransferBuffer(device_, &info));
+            particle_transfer_size_ = particle_transfer_ ? bytes_size : 0;
+            if (!particle_transfer_) {
+                return std::unexpected(last_error());
+            }
+        }
+
+        void* mapped = SDL_MapGPUTransferBuffer(device_, particle_transfer_.get(), true);
+        if (mapped == nullptr) {
+            return std::unexpected(last_error());
+        }
+
+        std::memcpy(mapped, words.data(), bytes_size);
+        SDL_UnmapGPUTransferBuffer(device_, particle_transfer_.get());
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
+        if (copy == nullptr) {
+            return std::unexpected(last_error());
+        }
+
+        const SDL_GPUTransferBufferLocation from{.transfer_buffer = particle_transfer_.get(), .offset = 0};
+        const SDL_GPUBufferRegion to{.buffer = particle_words_.get(), .offset = 0, .size = bytes_size};
+        SDL_UploadToGPUBuffer(copy, &from, &to, true);
+        SDL_EndGPUCopyPass(copy);
+        resolving.particle_count = {static_cast<std::int32_t>(words.size() / 4),
+                                    static_cast<std::int32_t>(std::min(style.particles->strength, WHOLE)), 0, 0};
+    }
+
     {
         SDL_GPUColorTargetInfo target{};
         target.texture = image_.get();
@@ -278,12 +407,15 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
         }
 
         const QuadUniforms quad{.area = {0, 0, width, height}, .target = {width, height, 0, 0}};
-        const ResolveUniforms uniforms = resolve_uniforms(width, height, palette, shadow);
         const std::array<SDL_GPUTexture*, 3> planes{renderer.indices(), renderer.layers(), renderer.casts()};
+        std::array<SDL_GPUBuffer*, 1> particle_buffers{resolving.particle_count.at(0) == 0 ? empty_.get()
+                                                                                           : particle_words_.get()};
         SDL_BindGPUGraphicsPipeline(pass.get(), resolve_.get());
         SDL_BindGPUFragmentStorageTextures(pass.get(), 0, planes.data(), static_cast<std::uint32_t>(planes.size()));
+        SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, particle_buffers.data(),
+                                          static_cast<std::uint32_t>(particle_buffers.size()));
         SDL_PushGPUVertexUniformData(commands, 0, &quad, static_cast<std::uint32_t>(sizeof(quad)));
-        SDL_PushGPUFragmentUniformData(commands, 0, &uniforms, static_cast<std::uint32_t>(sizeof(uniforms)));
+        SDL_PushGPUFragmentUniformData(commands, 0, &resolving, static_cast<std::uint32_t>(sizeof(resolving)));
         SDL_DrawGPUPrimitives(pass.get(), QUAD_VERTICES, 1, 0, 0);
     }
 

@@ -3,8 +3,10 @@
 What comes after the compatible game. The list is not in order and has no dates.
 Each item links to its research page in [roadmap/](roadmap/): what the
 player sees, how it would work, where it goes, how it is tested, and what is
-still to decide. Nothing here is built yet, apart from a few hooks that the
-pages name. The other names on the pages are proposals.
+still to decide. The [effects pipeline](roadmap/effects-pipeline.md),
+[lighting](roadmap/lighting.md) and [particles](roadmap/particles.md) are
+built, and their pages say what is; the other names on the pages are
+proposals.
 
 Every item here is WORMHEAD's own, beyond what the original game does, so the
 rules for such features hold for all of them ([rules.md](rules.md)):
@@ -20,40 +22,41 @@ rules for such features hold for all of them ([rules.md](rules.md)):
 
 ## Graphics
 
-The effects get a section of their own on Settings > Match: one "Effects"
-row (Off, Some, All), with a switch per effect under it, as the drop shadow
-has today. Fog of war is the exception: it is chosen with the game, so every
-player in a match plays under it or nobody does.
+The effects have a section of their own on Settings > Match: one "Effects"
+row (Off, Some, All), with a switch per effect under it, beside the drop
+shadow's switch. Fog of war is the exception: it is chosen with the game, so
+every player in a match plays under it or nobody does.
 
-- **[Effects pipeline](roadmap/effects-pipeline.md).** The base for the
-  effects below. The GPU turns the game's palette picture into a full-colour
-  picture in a pass of its own, knowing which layer drew each pixel: the
-  sky and scenery, the land, the objects, the water, what is in front of
-  the water (names and rain), or the HUD. Each effect is a step of that
-  pass. With every effect off, the picture is the original's.
+- **[Effects pipeline](roadmap/effects-pipeline.md).** Built. The base for
+  the effects below: the GPU turns the game's palette picture into a
+  full-colour picture, knowing which layer drew each pixel: the sky and
+  scenery, the land, the objects, the water, what is in front of the water
+  (names and rain), or the HUD. Each effect works on that picture. With
+  every effect off, the picture is the original's.
 - **[Water](roadmap/water.md).** The waves' edges shimmer a pixel either way,
   row by row, and a worm, mine or barrel that has sunk wobbles with them
   and takes the water's tint.
-- **[Lighting](roadmap/lighting.md).** The world takes the light of its own
-  sky. Explosions flash, with a reach that grows with the blast, and fires
-  glow and flicker. The HUD, the names and the team panel are never lit.
+- **[Lighting](roadmap/lighting.md).** Built (the fixed ambient light and the
+  lights of explosions and fires). The world takes a dusky ambient light.
+  Explosions flash, with a reach that grows with the blast, and fires glow
+  and flicker. The HUD, the names and the team panel are never lit.
 - **[Land shading](roadmap/land-shading.md).** The land's rim is lit where it
   faces the sun, and the sky right beside the land is darker. With lighting
   on, the land casts soft shadows from each light.
-- **[Particles](roadmap/particles.md).** Beside the original's own embers and
-  smoke, explosions and fires throw a few soft glowing embers, and drops
-  splash up where something falls in the water. They are only drawn, never
-  part of the match, and a replay shows the same ones each time.
+- **[Particles](roadmap/particles.md).** Built. Beside the original's own
+  embers and smoke, explosions and fires throw a few soft glowing embers and
+  dust, and drops splash up where something falls in the water. They are only
+  drawn, never part of the match, and a replay shows the same ones each time.
 - **[Bloom](roadmap/bloom.md).** The brightest parts of the world glow over
   what is around them: flashes, fires and embers. The pixel art under the
   glow stays sharp.
 - **[Global lighting](roadmap/global-lighting.md).** Caves, overhangs and pits
   get less of the sky's light, and a light's colour bounces off the land
   around it. A blast near brown earth lights its surroundings brown.
-- **[Light from the theme](roadmap/theme-light.md).** How the lighting finds
-  its ambient light: from the map's own sky, dimmer and bluer at night,
-  warmer at dusk. It works on any map, custom ones too. It is built with the
-  lighting and has no switch of its own.
+- **[Light from the theme](roadmap/theme-light.md).** Planned: how the
+  lighting finds its ambient light from the map's own sky, dimmer and bluer
+  at night, warmer at dusk. It works on any map, custom ones too, and has no
+  switch of its own.
 - **[Fog of war](roadmap/fog-of-war.md).** Chosen with the game: each team
   sees only what its worms can see, and allies share their sight. Places a
   team has seen before show greyer and darker, and places it has never
@@ -99,10 +102,9 @@ The list has no order, but some items wait on others:
 - The [effects pipeline](roadmap/effects-pipeline.md) comes before water,
   lighting, land shading, particles, bloom, global lighting and the fog's
   look.
-- [Lighting](roadmap/lighting.md) and the
-  [light from the theme](roadmap/theme-light.md) are built together.
-  Global lighting needs them, and the land shading's soft shadows do too.
-  Bloom does not need them.
+- [Global lighting](roadmap/global-lighting.md) and the
+  [light from the theme](roadmap/theme-light.md) build on lighting, and the
+  land shading's soft shadows do too. Bloom does not need them.
 - The [WORMHEAD rules base](roadmap/wormhead-rules.md) comes before
   community rules, battle royale and fog of war. Fog of war needs only its
   rules block and lobby step, unless the sight moves into the simulation.

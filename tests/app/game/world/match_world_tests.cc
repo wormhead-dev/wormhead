@@ -13,6 +13,7 @@
 #include <wh/game/match/match_look.hh>
 #include <wh/match_engine/engine.hh>
 #include <wh/math/fixed.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/gpu/ops.hh>
@@ -708,6 +709,38 @@ TEST_CASE("the chat lines heard go into the chat's history, the last 32 of them"
     }
 
     CHECK(panel->posted().size() == 32);
+}
+
+TEST_CASE("a match's frame carries the lights and particles its view shows, in the picture's pixels", "[game]") {
+    World world;
+    world.fade_in();
+    const wh::sim::MatchState& state = world.match.built->state;
+    const std::int32_t map_centre_x = state.setup.map_left.whole() + (state.setup.map_width / 2);
+    const std::int32_t map_centre_y = state.setup.map_top.whole() + (state.setup.map_height / 2);
+    wh::sim::ExplosionEffects near{};
+    near.blast.x = Fixed::from_int(map_centre_x);
+    near.blast.y = Fixed::from_int(map_centre_y);
+    near.blast.strength = 100;
+    wh::sim::ExplosionEffects far{};
+    far.blast.x = Fixed::from_int(-100000);
+    far.blast.y = Fixed::from_int(-100000);
+    far.blast.strength = 1;
+    world.world.on_event(near);
+    world.world.on_event(far);
+    world.world.after_step(state);
+    const wh::game::WorldFrame frame = world.world.frame(state, world.times);
+    // The far blast's light and particles miss the picture.
+    REQUIRE(frame.effects.lights.size() == 1);
+    CHECK(frame.effects.lights.front().radius == 300);
+    CHECK(frame.effects.lights.front().x >= 0);
+    CHECK(frame.effects.lights.front().x < WIDTH);
+    CHECK(frame.effects.lights.front().y >= 0);
+    CHECK(frame.effects.lights.front().y < HEIGHT);
+    REQUIRE(frame.effects.particles.size() == 30);
+    CHECK(std::ranges::any_of(frame.effects.particles,
+                              [](const auto& particle) { return particle.blend == wh::renderer::gpu::Blend::ADD; }));
+    CHECK(std::ranges::any_of(frame.effects.particles,
+                              [](const auto& particle) { return particle.blend == wh::renderer::gpu::Blend::MIX; }));
 }
 
 TEST_CASE("the chat band is as wide as the screen, resized too", "[game]") {

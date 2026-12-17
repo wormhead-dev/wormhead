@@ -12,6 +12,8 @@
 #include <wh/renderer/list/image_id.hh>
 #include <wh/renderer/match_view/effects/debris_pool.hh>
 #include <wh/renderer/match_view/effects/effects.hh>
+#include <wh/renderer/match_view/effects/light_sources.hh>
+#include <wh/renderer/match_view/effects/render_particles.hh>
 #include <wh/renderer/match_view/effects/screen_shake.hh>
 #include <wh/renderer/match_view/effects/sprite_pool.hh>
 #include <wh/renderer/match_view/hud/board.hh>
@@ -268,6 +270,16 @@ public:
     // bubbles, embers and puffs, on the effects' generator.
     [[nodiscard]] const Effects& effects() const { return effects_; }
 
+    // The lights WORMHEAD's lighting shows now, in the world (render-only:
+    // the match's explosions and fires).
+    [[nodiscard]] std::vector<SceneLight> lights(const sim::MatchState& match) const { return lights_.lights(match); }
+
+    // The particles WORMHEAD's effects show now, in the world, `between_steps`
+    // (0..1) of the way to where the next step moves them.
+    [[nodiscard]] std::vector<SceneParticle> particles(math::Fixed between_steps) const {
+        return particles_.particles(between_steps);
+    }
+
     // The sprite pool (registry key (0, 26)): flashes and words.
     [[nodiscard]] const SpritePool& sprites() const { return sprites_; }
 
@@ -334,6 +346,8 @@ private:
     // the effects' generator for them, which no simulation path reads (only a
     // computer team's respawn pick).
     Effects effects_;
+    LightSources lights_;
+    RenderParticles particles_;
     std::vector<sim::SoundQueued> sounds_;
     SpritePool sprites_;
     // The landscape's chips (registry keys (0, 19)), the manager's child after

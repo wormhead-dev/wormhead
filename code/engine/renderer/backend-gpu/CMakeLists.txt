@@ -8,14 +8,18 @@ add_library(wh-renderer-gpu STATIC
     include/wh/renderer/gpu/effects.hh
     include/wh/renderer/gpu/frame_ops.hh
     include/wh/renderer/gpu/layers.hh
+    include/wh/renderer/gpu/lighting.hh
     include/wh/renderer/gpu/ops.hh
+    include/wh/renderer/gpu/particles.hh
     include/wh/renderer/gpu/recorder.hh
     include/wh/renderer/gpu/texture.hh
     src/effects.cc
+    src/lighting.cc
+    src/particles.cc
     src/recorder.cc
 )
 target_include_directories(wh-renderer-gpu PUBLIC include)
 target_compile_features(wh-renderer-gpu PUBLIC cxx_std_23)
-target_link_libraries(wh-renderer-gpu PUBLIC wh-renderer PRIVATE wh-math)
+target_link_libraries(wh-renderer-gpu PUBLIC wh-renderer wh-assets PRIVATE wh-math)
 wh_warnings(wh-renderer-gpu)
 wh_source_groups(wh-renderer-gpu)

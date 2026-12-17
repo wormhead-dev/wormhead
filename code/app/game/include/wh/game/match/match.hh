@@ -15,6 +15,7 @@
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
 
@@ -82,15 +83,16 @@ struct MatchLoadSteps {
     assets::LoadStep step{};
 };
 
-// A frame of a match: what its backend drew, the colours it is shown in,
-// and on the SDL backend the layer each op draws, for the drop shadow. With
-// a HUD on its own picture (PictureSizes), `hud` is what the backend drew
-// on that, and `drawn` the world without it.
+// A frame of a match: what its backend drew, the colours it is shown in, on
+// the SDL backend the layer each op draws, and the frame's lights and
+// particles for the effects. With a HUD on its own picture (PictureSizes),
+// `hud` is what the backend drew on that, and `drawn` the world without it.
 struct MatchFrame {
     WorldPixels drawn;
     std::optional<WorldPixels> hud;
     renderer::Palette palette{};
     std::vector<renderer::gpu::LayerMark> layers;
+    renderer::gpu::EffectInputs effects;
 };
 
 // A match the match engine plays, as many engine frames a displayed frame as
