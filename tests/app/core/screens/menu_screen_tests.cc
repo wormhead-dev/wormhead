@@ -7291,8 +7291,14 @@ TEST_CASE("a failed host attempt on another tab preserves Settings focus until t
 
     choose("game:join");
     choose("join:host");
-    wh::app::HostGameShown host{.room = "#AnythingGoes", .name = "Ola's game"};
-    host.opening = wh::app::HostOpening{.name = host.name, .status = wh::wormnet::HostedStatus::LISTING};
+    constexpr std::string_view GAME_NAME = "Ola's game";
+    wh::app::HostGameShown host{
+        .room = "#AnythingGoes",
+        .name = GAME_NAME,
+        .password = "",
+        .wormnat2 = true,
+        .port = 17011,
+        .opening = wh::app::HostOpening{.name = GAME_NAME, .status = wh::wormnet::HostedStatus::LISTING}};
     wh::app::show_host_game(ui, host);
     screen.follow_opening_window(true, ui);
     REQUIRE(MenuScreen::focused(ui) == "host-opening-cancel");
