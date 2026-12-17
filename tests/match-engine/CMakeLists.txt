@@ -6,6 +6,7 @@
 # wh-match-setup, and the players' replays' consecutive rounds
 # (WH_REPLAYS_DIR) are read where they are set.
 add_executable(wh-match-engine-tests
+    hidden_script_tests.cc
     live_match_tests.cc
     load_progress_tests.cc
     network_match_tests.cc
@@ -14,6 +15,7 @@ add_executable(wh-match-engine-tests
     parity_tests.cc
     playback_tests.cc
     recorded_steps_tests.cc
+    rejoin_point_tests.cc
     recording_tests.cc
     replay_checks_tests.cc
     replay_steps_tests.cc
