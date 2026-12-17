@@ -142,7 +142,7 @@ void HostGame::choose_wormnat2(bool wormnat2, rmlui::UI& ui) {
 }
 
 void HostGame::cancel(rmlui::UI& ui) {
-    if (!lobby_) {
+    if (!opening()) {
         return;
     }
 

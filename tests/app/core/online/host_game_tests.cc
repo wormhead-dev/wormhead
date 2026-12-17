@@ -586,6 +586,40 @@ TEST_CASE("cancelling HostGame while opening stops the game before it enters the
     CHECK(hosting.wormnet.game_asked.empty());
 }
 
+TEST_CASE("cancelling HostGame while WormNET lists it takes the game off the list", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    HostGame game(hosting.options(), THROUGH_WORMNAT2);
+    game.choose_place(IN_ROOM, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    // Frames until WormNET has the Create request, leaving its answer unread.
+    REQUIRE(wh::test::until([&] {
+        hosting.wormnet.update();
+        hosting.proxy.update();
+        if (!hosting.wormnet.game_asked.empty()) {
+            return true;
+        }
+        std::ignore = game.follow(hosting.ui, true, hosting.now_ms);
+        hosting.now_ms += FRAME_MS;
+        return false;
+    }));
+    REQUIRE(hosting.wormnet.game_asked.size() == 1);
+    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&"));
+    CHECK(game.opening());
+
+    game.cancel(hosting.ui);
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
+    REQUIRE(hosting.run(game, [&] { return hosting.wormnet.game_asked.size() == 2; }));
+    CHECK(hosting.wormnet.game_asked.back().starts_with(std::format("Cmd=Close&GameID={}&", GAME_ID)));
+    REQUIRE(hosting.run(game, [&] { return !game.hosting(); }));
+    CHECK(logged(hosting.logs, "the game Ola's game closes") == 1);
+    CHECK(hosting.logs.warnings().empty());
+}
+
 TEST_CASE("a game hosted on the local network is found there by the player's name, and its players join it", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -598,6 +632,9 @@ TEST_CASE("a game hosted on the local network is found there by the player's nam
     game.type_password("secret");
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     CHECK(game.hosting());
+    // Cancelling only closes an opening game.
+    game.cancel(hosting.ui);
+    CHECK(game.opened());
 
     // It opens at once, and everyone on the local network is told of it.
     const lan::Game record{

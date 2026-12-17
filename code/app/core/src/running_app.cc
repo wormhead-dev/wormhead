@@ -2156,8 +2156,9 @@ void RunningApp::handle_ui_requests() {
             continue;
         }
 
-        if (auto* menu = std::get_if<MenuScreen>(&screen_);
-            menu != nullptr && action == CANCEL_OPEN_ACTION && menu->page() == menu::MenuPage::HOST_GAME) {
+        if (auto* menu = std::get_if<MenuScreen>(&screen_); menu != nullptr && action == CANCEL_OPEN_ACTION &&
+                                                            menu->page() == menu::MenuPage::HOST_GAME &&
+                                                            host_game_.opening()) {
             host_game_.cancel(ui_);
             menu->follow_opening_window(false, ui_);
             continue;
