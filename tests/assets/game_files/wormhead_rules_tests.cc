@@ -110,6 +110,7 @@ TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
 TEST_CASE("whether a game has any WORMHEAD rule", "[assets][wormhead_rules]") {
     CHECK_FALSE(assets::any_rule(WormheadRules{}));
     CHECK(assets::any_rule(WormheadRules{.fog = FOG}));
+    CHECK(assets::any_rule(WormheadRules{.community = WormheadCommunityRules{.attack_from_rope = true}}));
     CHECK(assets::any_rule(WormheadRules{.community = WormheadCommunityRules{.target = WormheadTargetRule::NOT_LAST}}));
     CHECK(assets::any_rule(WormheadRules{.realtime = WormheadRealtimeRule{}}));
     CHECK(assets::any_rule(WormheadRules{.zone = WormheadZoneRule{}}));
