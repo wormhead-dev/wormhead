@@ -1,6 +1,6 @@
 /* Eight dots in a ring turning on a dark plate, as the top-right loading
-   spinner (pages/loading-spinner.rml) and the lobby's opening window
-   (pages/lobby.rml) both show while work is on the way. The dots fade
+   spinner (pages/loading-spinner.rml) and Host a game's opening window
+   (pages/host-game.rml) both show while work is on the way. The dots fade
    behind the brightest, which leads. Dots rather than a ring with one
    bright side, as the interface draws a circle this small with flat
    sides. */

@@ -241,8 +241,7 @@ public:
     // and says so with the refused sound.
     void team_brought(std::optional<std::size_t> place, rmlui::UI& ui);
     // The game joined or hosted ended by itself: shown on the lobby, the
-    // page goes back to the one that opened it, the WormNET page, which
-    // lights the game's row again, or Host a game.
+    // page goes back to the WormNET page.
     void game_ended(rmlui::UI& ui);
     // Once a frame: Host a game's opening window while WormNAT2 or WormNET
     // opens a hosted game. As it opens, the focus goes to its CANCEL; as it

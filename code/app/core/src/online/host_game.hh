@@ -38,11 +38,12 @@ namespace wh::app {
 // The game the player hosts in a WormNET room or on the local network: Host
 // a game's name, password and, in a room, whether the game goes through
 // WormNAT2 (pages/host-game.rml), then the game and its lobby
-// (pages/lobby.rml). The game opens as HOST GAME is pressed, and
-// stays while the menu keeps its lobby: it closes once the Game tab leaves
-// the lobby, by back, as the menu goes or as the app stops, and WormNET is
-// told so on the frames after.
-// A game that doesn't open says why on the lobby page, and once on a toast.
+// (pages/lobby.rml). The game opens as HOST GAME is pressed; while WormNAT2
+// or WormNET opens it, Host a game shows its opening window, then moves to
+// the lobby once the game opens. The game stays while the menu keeps its
+// lobby: it closes once the Game tab leaves the lobby, by back, as the menu
+// goes or as the app stops, and WormNET is told so on the frames after.
+// A game that doesn't open says why on a toast, and Host a game is back.
 // A player its lobby turns away is logged, and told of on a toast, with why.
 class HostGame final : public LobbyGame {
 public:
@@ -64,8 +65,9 @@ public:
     // Host a game's WormNAT2 switch set, which the page shows.
     void choose_wormnat2(bool wormnat2, rmlui::UI& ui);
     // HOST GAME: the game opens where it was chosen, by `player`'s name, at
-    // the app's time the last frame was at, and the lobby page shows it. Its
-    // lobby starts as WA.exe's host screen does, on the built-in
+    // the app's time the last frame was at. Host a game shows its opening
+    // window while the game opens; once it is open, the lobby page shows it.
+    // Its lobby starts as WA.exe's host screen does, on the built-in
     // Intermediate and an image landscape picked at random, whose seed is
     // picked from the machine's `random` bits by the map's table in the game
     // in `game_folder`, whose built-in schemes are `builtins`. A game hosted
@@ -171,11 +173,11 @@ public:
     // wins cleared, off the lists. The map gets a new seed, as open() picks
     // one.
     void back_to_lobby(const std::filesystem::path& game_folder, std::uint32_t random, rmlui::UI& ui);
-    // Once a frame, at `now_ms`; `kept` while the menu's Game tab is on the
-    // lobby, or a round of the game plays. The lobby page shows the lobby,
-    // but not while a round plays. What a toast says of a game that didn't
-    // open, the frame it fails, or else of the last player its lobby turned
-    // away that frame.
+    // Once a frame, at `now_ms`; `kept` while the menu keeps the game: its
+    // Game tab is on the lobby or on Host a game while the game opens, or a
+    // round of the game plays. The lobby page shows the lobby, but not while
+    // a round plays. What a toast says of a game that didn't open, the frame
+    // it fails, or else of the last player its lobby turned away that frame.
     [[nodiscard]] std::optional<Toast::Words> follow(rmlui::UI& ui, bool kept, std::uint64_t now_ms);
 
     // The round the game started, once its lobby hands it over, until it is
