@@ -11,6 +11,7 @@
 #include <match/draws.hh>
 #include <match/ease.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
@@ -500,9 +501,9 @@ void tread_water(Worm& worm, MatchState& match) {
         return;
     }
 
-    block.idle_animation_cooldown = static_cast<std::uint16_t>(draw_match_random(match)) % 100 + 200;
+    block.idle_animation_cooldown = static_cast<std::uint16_t>(draw_team_random(match, worm.block.team)) % 100 + 200;
     reset_animation(worm.animation);
-    const std::uint32_t variant = (draw_match_random(match) >> 16) % 3;
+    const std::uint32_t variant = (draw_team_random(match, worm.block.team) >> 16) % 3;
     queue_animation(worm.animation, variant == 0 ? 478 : variant == 1 ? 480 : 479, match);
     queue_animation(worm.animation, 481, match);
     touch_handle(match, worm.block.handle_slot);
@@ -858,6 +859,9 @@ bool worm_frame(Worm& worm, MatchDelivery& delivery) {
         unstick(worm, delivery);
     }
 
+    // WORMHEAD's realtime rule: the idle call-out comes with the frame.
+    idle_call_out(worm, delivery);
+
     // The look message PRESENTATION asked for.
     if (worm.look_requested != 0) {
         worm.look_requested = 0;
@@ -941,7 +945,7 @@ bool worm_frame(Worm& worm, MatchDelivery& delivery) {
 
         if (frame.value >= 17246 && block.last_words_said == 0) {
             // The worm's last words: bye-bye or oh dear.
-            const std::uint32_t drawn = draw_match_random(match);
+            const std::uint32_t drawn = draw_team_random(match, worm.block.team);
             queue_sound_at(
                 delivery, worm.entity.block,
                 team_line(worm, (drawn & 0x10000U) != 0 ? ids::SpeechCategory::BYE_BYE : ids::SpeechCategory::OH_DEAR),
