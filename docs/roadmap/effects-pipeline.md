@@ -1,8 +1,8 @@
 # Effects pipeline
 
 The first of the graphics items on the [roadmap](../roadmap.md): the
-others are built on it. It is built, with [lighting](lighting.md) and
-[particles](particles.md) as its first effects; the other effects are still
+others are built on it. It is built, with [lighting](lighting.md),
+[particles](particles.md) and [bloom](bloom.md); the other effects are still
 to build.
 
 ## What the player sees
@@ -10,7 +10,8 @@ to build.
 With every effect off, nothing new: the match looks just as Worms Armageddon
 does. With lighting and particles on, the world takes a dusky ambient light,
 explosions flash and fires glow, and glowing embers and splashes are drawn
-softly. The pipeline adds a place in the GPU path where each graphics effect
+softly. With bloom on, the brightest parts glow over what is around them.
+The pipeline adds a place in the GPU path where each graphics effect
 can work on full colours, knowing what each pixel shows.
 
 ## How it works
@@ -36,7 +37,8 @@ The presenter then shows three kinds of picture:
   index target into the integer full-colour game image `R16G16B16A16_UINT`
   through the frame's palette (fades included), applies the drop shadow, and
   then the lighting (ambient plus the frame's explosion and fire lights) and
-  the frame's particles, in that fixed order. The finished image is placed
+  the frame's particles, in that fixed order. Bloom works on that image last,
+  before the finished image is placed
   and scaled on the screen or zoom canvas by `present_image_ps`, nearest;
 - the CPU renderer's picture keeps the palette presenter, as it is WA.exe's
   picture pixel for pixel (rule 8);
@@ -52,6 +54,10 @@ plain struct (`EffectInputs`) with no SDL in it. Later effects that need the
 frame's camera, shakes, water level, sky colour or sight will take their
 inputs the same way.
 
+Bloom works on a coarse grid of 32-bit channels (`R32G32B32A32_UINT`):
+the bright source is summed into cells, blurred along the rows and columns
+through two small textures, then added back to the game image.
+
 ## The plan
 
 1. **The layer marks are made right for the effects.** Built: the two nearest
@@ -62,11 +68,12 @@ inputs the same way.
    shadow. The rope and laser sight's line stay in the object layer.
 2. **A resolve pass, for the GPU's world picture only.** Built: the index
    target becomes a full-colour game image with the drop shadow, lighting
-   and particles. Water, land shading, fog of war and bloom join it later.
+   and particles, with bloom on the resolved image. Water, land shading and
+   fog of war join it later.
 3. **The palette presenter stays** for the CPU renderer's picture (rule 8)
    and for the HUD's own picture. Built.
 4. **Each pixel's layer decides what an effect may touch.** The world (back,
-   land, object, water) takes lighting; fog and bloom will do the same. The
+   land, object, water) takes lighting and bloom; fog will do the same. The
    front layer (names, health, labels, rain) and the HUD never do.
 5. **The effects take a frame's inputs from the match view.** Built for
    lights, particles and the palette's fade: the match view's light sources
@@ -82,10 +89,11 @@ inputs the same way.
    the display's tick the same way.
 6. **A CPU specification.** Built: `wh-renderer-gpu` computes the resolved
    picture from the planes, palette, chosen effects and their inputs
-   (`resolved()`, `light_at()` for lighting and `particle_cover()` for
-   particles). The shaders equal it byte for byte.
+   (`resolved()`, `light_at()` for lighting, `particle_cover()` for
+   particles, and `bloom_source()`, `blurred()`, `grid_at()`, `bloom()` for
+   bloom). The shaders equal it byte for byte.
 7. **Settings.** Built: `game::MatchLook` has one switch per effect beside
-   `drop_shadow` (`lighting` and `particles`, on out of the box). Settings >
+   `drop_shadow` (`lighting`, `particles` and `bloom`, on out of the box). Settings >
    Match has an "Effects" row (Off, Some, All) and the single switches under
    it; the row shows Some when the switches are mixed. Each row says "Needs
    an SDL renderer" when the CPU renderer is chosen, as the drop shadow's row
@@ -105,8 +113,9 @@ So:
   can't use the GPU's own blending or filtering, so effects do not draw as
   additive quads;
 - **the game picture's format** is `RGBA16_UINT` (`R16G16B16A16_UINT`), enough
-  for lighting without clipping between it and later effects. The last step
-  clamps to 8 bits for the screen.
+  for overbright lighting and particles to reach the bloom. With bloom off,
+  lighting and particles keep their 8-bit caps. Bloom's grid is `RGBA32_UINT`;
+  the final add-back clamps to 8 bits for the screen.
 
 ## Rules it keeps
 
@@ -127,9 +136,10 @@ So:
 - The CPU specification: unit tests per effect and its limits, at 100%
   coverage (`wh-renderer-gpu` is an engine library). Lighting's cover the
   fall-off, ambient floor, light cap and layers; particles' cover the disc,
-  both blends, strength and limits.
+  both blends, strength and limits. Bloom's cover threshold, masks, blur,
+  interpolation and add-back.
 - Device tests (`tests/app/gpu`): the presenter's full-colour path, lighting
-  and particles match `resolved()` byte for byte across formats, placements,
+  particles and bloom match `resolved()` byte for byte across formats, placements,
   random scenes, settings and limits, including resize. The cloud runs them
   on lavapipe; Windows runs them on Direct3D 12 and Vulkan.
 - The shader linkage test covers the new pipelines, so Direct3D 12 sees the

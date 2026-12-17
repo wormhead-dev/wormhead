@@ -4,8 +4,8 @@ What comes after the compatible game. The list is not in order and has no dates.
 Each item links to its research page in [roadmap/](roadmap/): what the
 player sees, how it would work, where it goes, how it is tested, and what is
 still to decide. The [effects pipeline](roadmap/effects-pipeline.md),
-[lighting](roadmap/lighting.md) and [particles](roadmap/particles.md) are
-built, and their pages say what is; the other names on the pages are
+[lighting](roadmap/lighting.md), [particles](roadmap/particles.md) and
+[bloom](roadmap/bloom.md) are built, and their pages say what is; the other names on the pages are
 proposals.
 
 Every item here is WORMHEAD's own, beyond what the original game does, so the
@@ -47,7 +47,7 @@ every player in a match plays under it or nobody does.
   embers and smoke, explosions and fires throw a few soft glowing embers and
   dust, and drops splash up where something falls in the water. They are only
   drawn, never part of the match, and a replay shows the same ones each time.
-- **[Bloom](roadmap/bloom.md).** The brightest parts of the world glow over
+- **[Bloom](roadmap/bloom.md).** Built. The brightest parts of the world glow over
   what is around them: flashes, fires and embers. The pixel art under the
   glow stays sharp.
 - **[Global lighting](roadmap/global-lighting.md).** Caves, overhangs and pits
