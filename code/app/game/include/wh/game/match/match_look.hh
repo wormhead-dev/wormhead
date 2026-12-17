@@ -6,10 +6,10 @@
 namespace wh::game {
 
 // How a match is drawn, as the player sets it: WA's display options, with WA's
-// own defaults, and the drop shadow, on at first. They change what is shown and
-// never the match. A match's keys change them as it plays, and WA keeps them
-// for the next match (saved to the registry after every match, read back at the
-// start of the next).
+// own defaults, and the drop shadow and bloom, on at first. They change what
+// is shown and never the match. A match's keys change them as it plays, and WA
+// keeps them for the next match (saved to the registry after every match, read
+// back at the start of the next).
 struct MatchLook {
     // The detail level Insert steps through in a match: at 0 a flat sky and
     // the water's middle front row; from 1 all the water's front rows and
@@ -34,6 +34,8 @@ struct MatchLook {
     // The land and the things in the world cast a darker copy of themselves
     // on the sky and the scenery behind them.
     bool drop_shadow = true;
+    // The brightest parts of the world glow softly over what is around them.
+    bool bloom = true;
 
     bool operator==(const MatchLook&) const = default;
 };

@@ -4,7 +4,7 @@
 // WA.exe's palette indices, by the rules its op raster draws them with on
 // the CPU. Beside the indices it keeps the layer each pixel was drawn by,
 // and whether the land or a thing in the world drew it this frame
-// (layers.hh), for the presenter's drop shadow. It draws on the app's
+// (layers.hh), for the presenter's effects. It draws on the app's
 // device, into the app's command buffers.
 #pragma once
 

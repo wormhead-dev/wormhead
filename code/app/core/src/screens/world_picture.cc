@@ -5,6 +5,7 @@
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
@@ -189,7 +190,8 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
             return std::unexpected(std::move(done.error()));
         }
 
-        return presenter_.draw(commands.get(), screen, place, *renderer, palette, shadow.shadow);
+        const renderer::gpu::Style style{.drop_shadow = shadow.shadow, .bloom = shadow.bloom};
+        return presenter_.draw(commands.get(), screen, place, *renderer, palette, style);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);

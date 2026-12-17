@@ -148,7 +148,7 @@ constexpr std::uint64_t FADED_IN_MS = 1000;
 constexpr std::uint64_t EASED_MS = 25 * FrameClock::FRAME_MS;
 // The pictures drawn on the CPU have no drop shadow, so the screens shown
 // beside them have none either.
-constexpr MatchLook UNSHADED{.drop_shadow = false};
+constexpr MatchLook UNSHADED{.drop_shadow = false, .bloom = false};
 // The detail level whose sky is the gradient's colours in bands.
 constexpr std::int32_t BANDED_SKY = 2;
 
@@ -334,6 +334,7 @@ Shaded play_shaded(const GPU& gpu, const Load& load, MatchLook look = {}) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::size_t COLOURS = 3;
     look.drop_shadow = false;
+    look.bloom = false;
     MatchScreen plain = must(MatchScreen::create(load(), gpu.device, FORMAT, SIZE, look));
     look.drop_shadow = true;
     MatchScreen shaded = must(MatchScreen::create(load(), gpu.device, FORMAT, SIZE, look));
@@ -641,10 +642,10 @@ TEST_CASE("a match screen drawn by the CPU shows it as the GPU does without the 
     // The sky in bands, which the drop shadow darkens behind the land.
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = false}));
-    MatchScreen on_cpu = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = true}));
+    MatchScreen plain = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                 {.detail = BANDED_SKY, .drop_shadow = false, .bloom = false}));
+    MatchScreen on_cpu = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                  {.detail = BANDED_SKY, .drop_shadow = true, .bloom = false}));
     REQUIRE(on_cpu.set_backend(gpu.device, DrawBackend::CPU));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
@@ -672,12 +673,12 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
 
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = false}));
+    MatchScreen plain = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                 {.detail = BANDED_SKY, .drop_shadow = false, .bloom = false}));
     Match match = recorded.load();
     match.set_backend(DrawBackend::CPU);
-    MatchScreen on_cpu = must(
-        MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = true}));
+    MatchScreen on_cpu = must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE,
+                                                  {.detail = BANDED_SKY, .drop_shadow = true, .bloom = true}));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
     play(plain, gpu, plain_target, SIZE, 0, FADED_IN_MS);
@@ -1476,6 +1477,24 @@ void check_app_shadow(bool on) {
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
     const std::string said = on ? "match: drop shadow on" : "match: drop shadow off";
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: bloom on", &wh::testing::Logged::text) == 1);
+}
+
+// Whether an app whose settings keep the bloom `on` says so as it shows its
+// match.
+void check_app_bloom(bool on) {
+    const Recorded recorded;
+    Settings settings;
+    settings.match.bloom = on;
+    const wh::testing::CapturedLogs logs;
+    const App app = App::create({.settings = settings,
+                                 .game_folder = recorded.game.folder().root(),
+                                 .visibility = Visibility::HIDDEN,
+                                 .match = recorded.load()})
+                        .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    const std::string said = on ? "match: bloom on" : "match: bloom off";
+    CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
 }
 
 }  // namespace
@@ -1495,6 +1514,22 @@ TEST_CASE("an app shows its match without the drop shadow its settings keep off"
     }
 
     check_app_shadow(false);
+}
+
+TEST_CASE("an app shows its match with the bloom its settings keep on", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_bloom(true);
+}
+
+TEST_CASE("an app shows its match without the bloom its settings keep off", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_bloom(false);
 }
 
 TEST_CASE("an app given a match it can't show warns and starts on the menu", "[app]") {

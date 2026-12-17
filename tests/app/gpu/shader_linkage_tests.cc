@@ -97,7 +97,8 @@ TEST_CASE("each pixel shader reads what its pipeline's vertex shader wrote, in t
         std::pair(&shaders::OP_QUAD_VS, &shaders::FILL_PS), std::pair(&shaders::PIXEL_VS, &shaders::PIXEL_PS),
         std::pair(&shaders::OP_QUAD_VS, &shaders::BLIT_PS), std::pair(&shaders::QUAD_VS, &shaders::PRESENT_PS),
         std::pair(&shaders::QUAD_VS, &shaders::RESOLVE_PS), std::pair(&shaders::QUAD_VS, &shaders::PRESENT_IMAGE_PS),
-        std::pair(&shaders::QUAD_VS, &shaders::LENS_PS));
+        std::pair(&shaders::QUAD_VS, &shaders::BLOOM_SOURCE_PS), std::pair(&shaders::QUAD_VS, &shaders::BLUR_PS),
+        std::pair(&shaders::QUAD_VS, &shaders::BLOOM_PS), std::pair(&shaders::QUAD_VS, &shaders::LENS_PS));
     CAPTURE(vertex->entry, pixel->entry);
     const std::vector<Element> written = signature(vertex->dxil, "OSG1");
     const std::vector<Element> read = signature(pixel->dxil, "ISG1");
