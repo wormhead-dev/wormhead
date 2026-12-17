@@ -607,6 +607,16 @@ TEST_CASE("a whole map file", "[lobby][messages]") {
     CHECK(lobby::read_map_file(hex("21 00 00 00 FF FF FF FF")).error() == MessageError::OUT_OF_RANGE);
 }
 
+TEST_CASE("WORMHEAD's greeting carries the game's rules, and its answer is an opcode alone", "[lobby][messages]") {
+    CHECK(lobby::wormhead_greeting(hex("01 02 03")) == hex("48 57 00 00 01 02 03"));
+    CHECK(lobby::read_wormhead_greeting(lobby::wormhead_greeting(hex("01 02 03"))).value() == hex("01 02 03"));
+    CHECK(lobby::bare(Opcode::WORMHEAD_ANSWER) == hex("49 57"));
+
+    // A greeting holds at least one byte of rules.
+    CHECK(lobby::read_wormhead_greeting(hex("48 57 00 00")).error() == MessageError::TOO_SHORT);
+    CHECK(lobby::read_wormhead_greeting(hex("48 57")).error() == MessageError::TOO_SHORT);
+}
+
 TEST_CASE("a piece of a map file", "[lobby][messages]") {
     const Bytes data{1, 2, 3};
     const Bytes message = lobby::map_chunk(10, 7, data);

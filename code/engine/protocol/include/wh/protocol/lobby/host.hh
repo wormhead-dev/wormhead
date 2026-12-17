@@ -59,6 +59,9 @@ inline constexpr std::size_t HOST_SLOTS = 6;
 inline constexpr std::size_t LOBBY_ROWS = 7;
 // The oldest client the host answers.
 inline constexpr std::int32_t OLDEST_CLIENT_VERSION = 59;
+// The passes (10 ms each) a player greeted with a game's WORMHEAD rules has
+// to answer before it is refused as a WA.exe player.
+inline constexpr std::int32_t GREETING_PASSES = 500;
 // A map file over this many bytes goes in pieces of this many (opcode 43, the
 // map pieces).
 inline constexpr std::size_t MAP_PIECE_SIZE = 5120;
@@ -108,6 +111,13 @@ struct HostOptions {
     // A scheme fixed for the game (a ranked game's): the options and the
     // scheme do not change.
     bool scheme_locked = false;
+    // WORMHEAD's own: the game's WORMHEAD rules (wh::assets' rules block),
+    // none for a game WA.exe plays. A game with rules greets every joining
+    // player with them (WORMHEAD_GREETING) before it asks for the password or
+    // accepts it; wormhead answers (WORMHEAD_ANSWER), and a player that does
+    // not within GREETING_PASSES passes is refused as WA.exe refuses a build
+    // it cannot talk to (WRONG_PROTOCOL) and its slot closed.
+    std::vector<std::uint8_t> wormhead_rules{};
 };
 
 // A player who cannot play what the host chose: the map, the scheme, or both.
@@ -178,6 +188,7 @@ struct RefusedPlayer {
 enum class SlotStep : std::uint8_t {
     FREE,      // no connection
     JOINING,   // waiting for a join request
+    GREETED,   // WORMHEAD's own: WORMHEAD_GREETING sent, waiting for its answer
     PASSWORD,  // PASSWORD_REQUIRED sent
     ACCEPTED,  // ACCEPTED sent, waiting for the player info
     LOBBY,     // in the lobby
@@ -357,6 +368,9 @@ public:
 
     [[nodiscard]] const HostedMap& map() const { return options_.map; }
 
+    // The game's WORMHEAD rules, none for a game WA.exe plays.
+    [[nodiscard]] const std::vector<std::uint8_t>& wormhead_rules() const { return options_.wormhead_rules; }
+
     // The players turned away since the last call, the first first (the
     // last 100, as the chat keeps). WA.exe keeps no such list: its host
     // screen shows nothing of them.
@@ -380,6 +394,8 @@ private:
         std::int64_t map_offset = -1;
         // The connection is gone, and its player has not left yet.
         bool lost = false;
+        // The passes since the slot was greeted.
+        std::int32_t greeted_passes = 0;
         // The player said it leaves the game (QUITTING on the end screen),
         // which WA.exe only answers.
         bool quitting = false;
@@ -409,6 +425,7 @@ private:
     void accept_join(std::size_t slot);
     // The password asked for, or the player accepted (the join's end).
     void admit(std::size_t slot);
+    void take_wormhead_answer(std::size_t slot);
     void welcome(std::size_t slot, const JoiningPlayer& player, std::size_t row);
 
     void lobby_message(std::size_t slot, std::span<const std::uint8_t> message);
