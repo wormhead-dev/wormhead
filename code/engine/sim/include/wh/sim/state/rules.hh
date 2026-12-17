@@ -3,16 +3,22 @@
 // cut-off in the game, named after what it changes. A predicate
 // holds from its version on; a few hold for a span of versions, one at every
 // version but one. Each comment gives the version and what the game does
-// differently. tests/state/rules_tests.cc walks every cut-off. A match's rules
-// come from Settings::rules().
+// differently. WORMHEAD's own rules come last. tests/state/rules_tests.cc
+// walks every cut-off. A match's rules come from Settings::rules().
 #pragma once
 
 #include <cstdint>
 
 namespace wh::sim {
 
-// The named logic versions: the stream layouts' cut-offs the stream's tests
-// and fuzzer step across.
+// The named logic versions: WORMHEAD's own, and the stream layouts' cut-offs
+// the stream's tests and fuzzer step across.
+
+// WORMHEAD's own rules: a logic version past every one WA.exe knows, so no
+// WA match or recording has it. Only wormhead's own match setup sets it, once
+// WA's setup has run at a WA logic version. WA's rules play as at their
+// newest under it.
+inline constexpr std::int32_t WORMHEAD_LOGIC_VERSION = 0x10000;
 
 // The oldest logic version whose stream layout wh-sim handles: from -1 the
 // objects write their blocks whole or without their last dwords; before,
@@ -1364,6 +1370,12 @@ public:
 
     // 497: the frame-time scale ends the hashed record.
     [[nodiscard]] constexpr bool frame_time_scale_streamed() const noexcept { return from(FRAME_TIME_SCALE_VERSION); }
+
+    // Wormhead.
+
+    // WORMHEAD_LOGIC_VERSION: the match plays by WORMHEAD's rules, and WA's at
+    // their newest; the one place the WORMHEAD logic version is checked.
+    [[nodiscard]] constexpr bool wormhead() const noexcept { return from(WORMHEAD_LOGIC_VERSION); }
 
 private:
     [[nodiscard]] constexpr bool from(std::int32_t first) const noexcept { return version_ >= first; }
