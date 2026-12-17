@@ -8,12 +8,14 @@
 # built without its X11 and Wayland backends: the runners have no display,
 # and the backends need system headers the runners do not have.
 #
-# Every build compiles through ccache: a store per job and compiler, restored
-# before the build and saved after it, failed builds included (a pull request
-# reads its own store first, then main's). CPM's source cache keeps the fetched
-# dependencies. The build folders are not cached: CMake's and Ninja's state
-# in them can go stale, and ccache's entries, named by the compiler, its flags
-# and the source with its includes, cannot.
+# Every build compiles through ccache: a store per job and compiler, and on
+# Windows per runner image version too (the compile environment changes
+# between images even when VCToolsVersion is the same, so their entries do not
+# cross), restored before the build and saved after it, failed builds included
+# (a pull request reads its own store first, then main's). CPM's source cache
+# keeps the fetched dependencies. The build folders are not cached: CMake's
+# and Ninja's state in them can go stale, and ccache's entries, named by the
+# compiler, its flags and the source with its includes, cannot.
 name: CI
 
 on:
@@ -77,9 +79,11 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:CCACHE_SHA256) { throw "ccache's zip has another SHA-256" }
           Expand-Archive $zip "$env:RUNNER_TEMP\ccache"
           (Get-ChildItem "$env:RUNNER_TEMP\ccache" -Recurse -Filter ccache.exe).DirectoryName >> $env:GITHUB_PATH
+      # The runner image is in the key: GitHub runs jobs on several image
+      # versions at once, and a cache built on one image misses on another.
       - uses: ./.github/actions/restore-caches
         with:
-          key: msvc-${{ matrix.arch }}-${{ env.VCToolsVersion }}
+          key: msvc-${{ matrix.arch }}-${{ env.VCToolsVersion }}-${{ env.ImageVersion }}
       - name: Configure
         id: configure
         run: cmake --preset msvc -DWH_CCACHE=ON

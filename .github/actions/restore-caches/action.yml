@@ -6,8 +6,9 @@ description: >
 inputs:
   key:
     description: >
-      The ccache store's name: the job and its compiler's version, so a new
-      compiler starts a new store.
+      The ccache store's name: the job and its compiler's version, and the
+      runner image on Windows, whose compile environment differs between
+      versions, so a new compiler or image starts a new store.
     required: true
   compiler-check:
     description: >
