@@ -13,6 +13,7 @@
 #include <wh/audio/bank/classic_bank.hh>
 #include <wh/audio/classic/classic_director.hh>
 #include <wh/audio/director/listener.hh>
+#include <wh/audio/director/rollback_sounds.hh>
 #include <wh/audio/music/music_player.hh>
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
@@ -24,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,6 +76,16 @@ public:
     // The match was rebuilt from its snapshot for the instant replay: the
     // sounds of the objects it had stop.
     void reload();
+    // A round whose steps taken ahead can be taken back (WORMHEAD's realtime
+    // rule over a network): from now on what the director hears is kept
+    // (wh::audio::RollbackSounds), to be set right after a rollback.
+    void follow_rollbacks();
+    // A step is the match's for good (EngineOptions::step_final).
+    void step_final(const sim::MatchState& after, std::span<const sim::MatchEvent> events);
+    // The match went back and took the steps now ahead again, quietly
+    // (EngineOptions::after_rollback): the director hears the cues that set
+    // it right, as a step of their own.
+    void rolled_back(const sim::MatchState& match, std::span<const audio::AheadSounds> ahead);
     // Space cut the instant replay's slow motion short: the sounds no object
     // keeps stop.
     void end_replay_slowdown();
@@ -135,6 +147,9 @@ private:
     // Before the director, which plays the music's cues on it.
     audio::MusicPlayer music_;
     audio::classic::ClassicDirector director_;
+    // Under the realtime rule, what the director heard of the steps taken
+    // ahead.
+    std::optional<audio::RollbackSounds> rollback_;
     std::int32_t volume_ = FULL_VOLUME;
     std::int32_t music_volume_ = MATCH_MUSIC_VOLUME;
     std::int32_t fade_ = 0;

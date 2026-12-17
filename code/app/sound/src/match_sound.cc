@@ -97,11 +97,18 @@ MatchSound::MatchSound(audio::ClassicBank&& bank, const audio::FileSource& files
 void MatchSound::on_event(const sim::MatchEvent& event) {
     const std::scoped_lock lock(mutex_);
     director_.on_event(event);
+    if (rollback_) {
+        rollback_->on_event(event);
+    }
 }
 
 void MatchSound::end_step(const sim::MatchState& match) {
     const std::scoped_lock lock(mutex_);
-    director_.end_step(audio::SimView(match));
+    const audio::SimView view(match);
+    director_.end_step(view);
+    if (rollback_) {
+        rollback_->end_step(view);
+    }
 }
 
 void MatchSound::frame(const sim::MatchState& match, const audio::Listener& listener) {
@@ -117,6 +124,39 @@ void MatchSound::presentation(const sim::MatchState& match) {
 void MatchSound::reload() {
     const std::scoped_lock lock(mutex_);
     director_.reload();
+    if (rollback_) {
+        rollback_->reload();
+    }
+}
+
+void MatchSound::follow_rollbacks() {
+    const std::scoped_lock lock(mutex_);
+    rollback_.emplace();
+}
+
+void MatchSound::step_final(const sim::MatchState& after, std::span<const sim::MatchEvent> events) {
+    const std::scoped_lock lock(mutex_);
+    if (rollback_) {
+        rollback_->step_final(events, audio::SimView(after));
+    }
+}
+
+void MatchSound::rolled_back(const sim::MatchState& match, std::span<const audio::AheadSounds> ahead) {
+    const std::scoped_lock lock(mutex_);
+    if (!rollback_) {
+        return;
+    }
+
+    const std::vector<sim::MatchEvent> cues = rollback_->rolled_back(ahead);
+    if (cues.empty()) {
+        return;
+    }
+
+    for (const sim::MatchEvent& cue : cues) {
+        director_.on_event(cue);
+    }
+
+    director_.end_step(audio::SimView(match));
 }
 
 void MatchSound::end_replay_slowdown() {
