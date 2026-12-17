@@ -68,6 +68,10 @@ struct LiveChoices {
     // The registry's option divided by 20, 0 by default.
     std::uint8_t rope_knock_default = 0;
     sim::setup::HostSwitches host;
+    // WORMHEAD's own: the match's WORMHEAD rules (wh/assets/game_files/
+    // wormhead_rules.hh), empty for a match WA.exe plays. WA's setup takes no
+    // part in them: the match plays them once it has run.
+    std::vector<std::uint8_t> wormhead_rules;
 };
 
 struct LiveRequest {
