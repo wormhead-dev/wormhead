@@ -178,6 +178,47 @@ TEST_CASE("a sound the step starts is heard once the step ends, added to what pl
     CHECK(past.back() == 7);
 }
 
+TEST_CASE("a realtime rollback plays the one-shots only the steps taken again raised, once", "[match sound]") {
+    const Folder folder = explosion_folder();
+    const auto sound = loaded(folder);
+    const MatchState match = stepped();
+    sound->frame(match, {});
+    // Without follow_rollbacks, the rollback calls touch nothing.
+    sound->step_final(match, {});
+    sound->rolled_back(match, {});
+
+    sound->follow_rollbacks();
+    sound->on_event(SoundStarted{.sound = EffectSample::EXPLOSION2});
+    sound->end_step(match);
+    // An empty rollback leaves the director as it was.
+    sound->rolled_back(match, {});
+    CHECK(next_frame(*sound) == std::array<std::int16_t, 2>{});
+
+    // A step taken again queued a shot the guess never heard: it plays now.
+    constexpr wh::sim::SoundQueued LATE{.sound = EffectSample::EXPLOSION1,
+                                        .priority = 8,
+                                        .pitch = Fixed::from_raw(0x10000),
+                                        .volume = Fixed::from_raw(0x10000),
+                                        .source = {}};
+    const std::array<wh::sim::MatchEvent, 1> events{wh::sim::MatchEvent{LATE}};
+    const wh::audio::SimView view(match);
+    const std::array<wh::audio::AheadSounds, 1> ahead{wh::audio::AheadSounds{.events = events, .after = &view}};
+    sound->rolled_back(match, ahead);
+    CHECK(next_frame(*sound)[0] > 0);
+    // Once the steps taken again are heard, the same rollback raises nothing
+    // new; the sound already queued goes on.
+    sound->rolled_back(match, ahead);
+    CHECK(next_frame(*sound)[0] > 0);
+
+    // A final step, and a reload that forgets what the rollback heard.
+    sound->step_final(match, events);
+    sound->reload();
+    sound->on_event(SoundStarted{.sound = EffectSample::EXPLOSION2});
+    sound->end_step(match);
+    std::array<std::int16_t, 2> drained{};
+    sound->mix_into(drained);
+}
+
 TEST_CASE("the match is heard at its volume, and silent at none or in the background", "[match sound]") {
     const Folder folder = explosion_folder();
     const MatchState match = stepped();
