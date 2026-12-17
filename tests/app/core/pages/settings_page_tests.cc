@@ -32,6 +32,7 @@ using wh::app::in_background_chosen;
 using wh::app::look_chosen;
 using wh::app::modern_loading_chosen;
 using wh::app::name_typed;
+using wh::app::race_delay_chosen;
 using wh::app::renderer_chosen;
 using wh::app::renderer_values;
 using wh::app::RendererChosen;
@@ -84,6 +85,10 @@ TEST_CASE(
                                                     {"detail_less", std::string("settings:match:detail:4")},
                                                     {"detail_more", std::string()},
                                                     {"detail_next", std::string("settings:match:detail:0")},
+                                                    {"race_delay", std::string("2")},
+                                                    {"race_delay_less", std::string("settings:match:race-delay:1")},
+                                                    {"race_delay_more", std::string()},
+                                                    {"race_delay_next", std::string("settings:match:race-delay:0")},
                                                     {"see_through_tags", false},
                                                     {"replay_info", true},
                                                     {"drop_shadow", true},
@@ -360,6 +365,51 @@ TEST_CASE("the Match section's detail steps from 0 to 5, and a press from 5 goes
     CHECK(values.at("detail_next") == PageValue{std::string("settings:match:detail:4")});
 }
 
+TEST_CASE("the Match section's race delay steps from 0 to 2, and a press from 2 goes round", "[app]") {
+    Settings settings;
+    settings.race_delay = 0;
+    PageValues values = settings_values(settings);
+    CHECK(values.at("race_delay") == PageValue{std::string("0")});
+    CHECK(values.at("race_delay_less") == PageValue{std::string()});
+    CHECK(values.at("race_delay_more") == PageValue{std::string("settings:match:race-delay:1")});
+    CHECK(values.at("race_delay_next") == PageValue{std::string("settings:match:race-delay:1")});
+
+    settings.race_delay = 1;
+    values = settings_values(settings);
+    CHECK(values.at("race_delay") == PageValue{std::string("1")});
+    CHECK(values.at("race_delay_less") == PageValue{std::string("settings:match:race-delay:0")});
+    CHECK(values.at("race_delay_more") == PageValue{std::string("settings:match:race-delay:2")});
+    CHECK(values.at("race_delay_next") == PageValue{std::string("settings:match:race-delay:2")});
+
+    settings.race_delay = 2;
+    values = settings_values(settings);
+    CHECK(values.at("race_delay") == PageValue{std::string("2")});
+    CHECK(values.at("race_delay_less") == PageValue{std::string("settings:match:race-delay:1")});
+    CHECK(values.at("race_delay_more") == PageValue{std::string()});
+    CHECK(values.at("race_delay_next") == PageValue{std::string("settings:match:race-delay:0")});
+}
+
+TEST_CASE("each step of the Match section's race delay asks for the delay it names, and no other action does",
+          "[app]") {
+    for (std::int32_t delay = wh::app::LEAST_RACE_DELAY; delay <= wh::app::MOST_RACE_DELAY; ++delay) {
+        Settings settings;
+        settings.race_delay = delay;
+        const auto next = std::get<std::string>(settings_values(settings).at("race_delay_next"));
+        CAPTURE(next);
+        const std::optional<std::int32_t> chosen = race_delay_chosen(next);
+        REQUIRE(chosen.has_value());
+        CHECK(chosen != delay);
+    }
+
+    CHECK(race_delay_chosen("settings:match:race-delay:0") == 0);
+    CHECK(race_delay_chosen("settings:match:race-delay:2") == 2);
+    const char* other =
+        GENERATE("settings:match:race-delay:3", "settings:match:race-delay:-1",
+                 "settings:match:race-delay:", "settings:match:race-delay", "settings:match:detail:2", "");
+    CAPTURE(other);
+    CHECK_FALSE(race_delay_chosen(other).has_value());
+}
+
 TEST_CASE("the Match section shows the tags see-through, and the replay info and the drop shadow off", "[app]") {
     Settings settings;
     settings.match.see_through_tags = true;
@@ -485,7 +535,7 @@ TEST_CASE(
     "[app]") {
     const auto [file_name, controls] =
         GENERATE(std::pair("settings-sound.rml", Settings::Sound::VOLUMES.size() + 1),
-                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{4}),
+                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{5}),
                  std::pair("settings-general.rml", std::size_t{3}));
     CAPTURE(file_name);
     const auto base = wh::sdl::base_folder();

@@ -18,6 +18,10 @@
 
 namespace wh::app {
 
+// The frames a race player's input goes ahead of the step it is in, 0 to 2.
+inline constexpr std::int32_t LEAST_RACE_DELAY = 0;
+inline constexpr std::int32_t MOST_RACE_DELAY = 2;
+
 // What the app keeps between runs, in a TOML file.
 class Settings {
 public:
@@ -206,6 +210,8 @@ public:
     // How a match is drawn: WA's display options as WA has them out of the
     // box, and the drop shadow on, until the player sets them.
     game::MatchLook match;
+    // The frames a race player's input goes ahead of the step it is in.
+    std::int32_t race_delay = MOST_RACE_DELAY;
     Controls controls;
 };
 

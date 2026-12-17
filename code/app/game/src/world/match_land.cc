@@ -61,26 +61,32 @@ MatchLand::MatchLand(const renderer::MatchArt& art, const sim::MatchState& match
     restore(land_.take_changes());
 }
 
+bool MatchLand::apply_event(const renderer::MatchArt& art, match_view::LandView& view, const sim::MatchEvent& event) {
+    view.on_event(event);
+    const auto* landed = std::get_if<sim::LandImaged>(&event);
+    if (landed == nullptr || landed->index < 0) {
+        return true;
+    }
+
+    const auto picture = landed_picture(art, *landed);
+    return !picture || view.land(*picture, landed->x, landed->y).has_value();
+}
+
 void MatchLand::on_event(const sim::MatchEvent& event) {
-    land_.on_event(event);
-    if (const auto* landed = std::get_if<sim::LandImaged>(&event)) {
-        land_picture(*landed);
+    if (!apply_event(art_, land_, event) && !std::exchange(warned_, true)) {
+        const auto* const landed = std::get_if<sim::LandImaged>(&event);
+        spdlog::warn("a picture landed at {}, {} doesn't fit its rows: the land is left as it was", landed->x,
+                     landed->y);
     }
 }
 
-void MatchLand::land_picture(const sim::LandImaged& landed) {
-    if (landed.index < 0) {
-        return;
-    }
+void MatchLand::put_back(const match_view::LandSnapshot& snapshot) { land_.put_back(snapshot); }
 
-    const auto picture = landed_picture(art_, landed);
-    if (picture && !land_.land(*picture, landed.x, landed.y) && !std::exchange(warned_, true)) {
-        spdlog::warn("a picture landed at {}, {} doesn't fit its rows: the land is left as it was", landed.x, landed.y);
-    }
-}
+void MatchLand::apply(const sim::MatchEvent& event) { static_cast<void>(apply_event(art_, land_, event)); }
 
-void MatchLand::after_step(const sim::MatchState& match) {
-    land_.after_step(match);
+void MatchLand::step(const sim::MatchState& match) { land_.after_step(match); }
+
+void MatchLand::queue_changes() {
     for (const match_view::LandRect& change : land_.take_changes()) {
         if (waiting_.size() >= MOST_WAITING) {
             show_changes();
@@ -88,6 +94,11 @@ void MatchLand::after_step(const sim::MatchState& match) {
 
         waiting_.push_back(change);
     }
+}
+
+void MatchLand::after_step(const sim::MatchState& match) {
+    step(match);
+    queue_changes();
 }
 
 void MatchLand::show_changes() { restore(std::exchange(waiting_, {})); }

@@ -31,6 +31,7 @@ add_library(wh-renderer-match-view STATIC
     include/wh/renderer/match_view/hud/turn_timer.hh
     include/wh/renderer/match_view/hud/weapon_panel.hh
     include/wh/renderer/match_view/hud/weapon_panel_picture.hh
+    include/wh/renderer/match_view/hud/wormhead_hud.hh
     include/wh/renderer/match_view/match_view.hh
     include/wh/renderer/match_view/objects/object_picture_store.hh
     include/wh/renderer/match_view/objects/object_view.hh
@@ -87,6 +88,7 @@ add_library(wh-renderer-match-view STATIC
     src/hud/turn_timer.cc
     src/hud/weapon_panel.cc
     src/hud/weapon_panel_picture.cc
+    src/hud/wormhead_hud.cc
     src/match_view.cc
     src/objects/crate.cc
     src/objects/fire.cc

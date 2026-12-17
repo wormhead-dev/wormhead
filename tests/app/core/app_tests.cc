@@ -13,6 +13,7 @@
 #include <wh/app/settings.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/rgb.hh>
@@ -2050,7 +2051,8 @@ wh::game::LocalChoices two_team_match(std::uint32_t seed) {
     wh::game::LocalChoices choices{.scheme = wh::game::MatchScheme(wh::assets::test::made_builtin_schemes()),
                                    .teams = {},
                                    .map = wh::game::seeded_map(seed),
-                                   .rolling_seed = seed};
+                                   .rolling_seed = seed,
+                                   .wormhead_rules = {}};
     for (std::int8_t team = 0; team < 2; ++team) {
         wh::assets::Team saved;
         saved.name = wh::assets::make_team_name(std::format("Team {}", team));
@@ -5053,6 +5055,41 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     CHECK(app.take_settings_changed());
 }
 
+TEST_CASE("the Match section's race input delay stepper sets and keeps the race's delay", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    App app = hidden_app(Settings{});
+    to_display_section(app);
+    press(SDL_SCANCODE_E, SDLK_E);
+    app.handle_events();
+    std::ignore = app.take_settings_changed();
+    for (int row = 0; row < 4; ++row) {
+        press(SDL_SCANCODE_DOWN, SDLK_DOWN);
+        app.handle_events();
+    }
+
+    CHECK(app.settings().race_delay == wh::app::MOST_RACE_DELAY);
+    press(SDL_SCANCODE_LEFT, SDLK_LEFT);
+    app.handle_events();
+    CHECK(app.settings().race_delay == 1);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    app.handle_events();
+    CHECK(app.settings().race_delay == wh::app::MOST_RACE_DELAY);
+    CHECK(app.take_settings_changed());
+    // Enter from the most goes round to none, where Left is the end.
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().race_delay == wh::app::LEAST_RACE_DELAY);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_LEFT, SDLK_LEFT);
+    app.handle_events();
+    CHECK(app.settings().race_delay == wh::app::LEAST_RACE_DELAY);
+    CHECK_FALSE(app.take_settings_changed());
+}
+
 TEST_CASE("the Display section's V-sync stepper turns vsync off and on, saved at once", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -6337,6 +6374,33 @@ TEST_CASE(
     LobbyPlayer& ewa = hosting.join_directly("Ewa");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
     CHECK(hosting.proxy.hosts == 0);
+    CHECK(hosting.logs.warnings().empty());
+}
+
+TEST_CASE("Host a game's mode and zone steppers set the rules the game opens with", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    HostingApp hosting;
+    hosting.host_a_game();
+    // Up from HOST GAME: the WormNAT2 switch, the zone and the mode.
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}});
+    // Right steps the mode from turn by turn to race.
+    hosting.keys({{SDL_SCANCODE_RIGHT, SDLK_RIGHT}});
+    // Down to the zone, turned on.
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}});
+    // Down past the switch to HOST GAME, which hosts the game.
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
+
+    LobbyPlayer& ewa = hosting.join("Ewa");
+    REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
+    wh::assets::WormheadRules rules;
+    rules.realtime = wh::assets::WormheadRealtimeRule{.mode = wh::assets::WormheadRealtimeMode::RACE, .finish = {}};
+    rules.zone = wh::assets::WormheadZoneRule{};
+    CHECK(ewa.client().wormhead_rules() == wh::assets::write_wormhead_rules(rules));
     CHECK(hosting.logs.warnings().empty());
 }
 
@@ -7919,15 +7983,21 @@ TEST_CASE("the name and the password typed on Host a game are the game's", "[app
 
     HostingApp hosting;
     hosting.host_a_game();
-    // Up from HOST GAME is the WormNAT2 switch, over it the password's
-    // field, and over that the name's, which has the name offered in it.
-    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}});
+    // Up from HOST GAME is the WormNAT2 switch, then the zone, the mode and
+    // the password's field, and over that the name's, which has the name
+    // offered in it.
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP},
+                  {SDL_SCANCODE_UP, SDLK_UP},
+                  {SDL_SCANCODE_UP, SDLK_UP},
+                  {SDL_SCANCODE_UP, SDLK_UP}});
     push_text("secret");
     hosting.frame();
     hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}});
     push_text("!");
     hosting.frame();
     hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_RETURN, SDLK_RETURN}});

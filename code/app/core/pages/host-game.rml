@@ -41,6 +41,28 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 </div>
 <input id="host-password" class="name-field setting-field" type="password" maxlength="16" data-attr-value="password" action="host:password" focus-shows="host.about=password"/>
 </div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Mode</div>
+<div class="note">How a turn is played</div>
+</div>
+<div id="host-mode" class="face stepper setting-field" focus-shows="host.about=mode" data-attr-action="mode_next" data-attr-step-left="mode_less" data-attr-step-right="mode_more">
+<div class="step-arrow" data-class-end="mode_less == ''" data-attr-action="mode_less" data-attr-sound="mode_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ mode }}</div>
+<div class="step-arrow" data-class-end="mode_more == ''" data-attr-action="mode_more" data-attr-sound="mode_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Zone</div>
+<div class="note">The land closes in as turns go by</div>
+</div>
+<div id="host-zone" class="face stepper setting-field" focus-shows="host.about=zone" data-attr-action="zone ? 'host:zone:off' : 'host:zone:on'" data-attr-step-left="zone ? 'host:zone:off' : ''" data-attr-step-right="zone ? '' : 'host:zone:on'">
+<div class="step-arrow" data-class-end="!zone" data-attr-action="zone ? 'host:zone:off' : ''" data-attr-sound="zone ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ zone ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="zone" data-attr-action="zone ? '' : 'host:zone:on'" data-attr-sound="zone ? 'refused' : 'click'">›</div>
+</div>
+</div>
 <div class="setting" focus-lights="" data-if="!local">
 <div class="setting-text">
 <div>Through WormNAT2</div>
@@ -75,6 +97,14 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 <div class="about-text">On, players reach your game through WormNET's WormNAT2 proxy, so no port of yours has to be open.</div>
 <div id="host-about-wormnat2-off" class="about-text">Off, they connect straight to this computer, as Worms Armageddon hosts without WormNAT2. It needs an address of its own on the internet, with port {{ port }} open to the players. Behind a router, only players on your network can reach it.</div>
 </div>
+<div data-if="about == 'mode'">
+<div class="about-title">Mode</div>
+<div class="about-text">Turn by turn: one team moves at a time, as Worms Armageddon plays. Race: every team moves at once, with no clock, to a finish. Battle royale A: every team moves hidden, looks where the others went, aims hidden and fires together. Battle royale B: every team moves hidden and shoots, with the shots reaching the other teams.</div>
+</div>
+<div data-if="about == 'zone'">
+<div class="about-title">Zone</div>
+<div class="about-text">As the turns pass, the land closes in on a final zone and the water rises. The final zone is on land, and only the teams inside it last.</div>
+</div>
 <div data-if="about == 'open'">
 <div class="about-title">Host game</div>
 <div id="host-about-through" class="about-text" data-if="!local &amp;&amp; wormnat2">Opens your game in this room. Players reach it through WormNET's WormNAT2 proxy, so no port of yours has to be open.</div>
@@ -86,6 +116,8 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 <div class="help" data-if="about == 'name'">Type the game's name.</div>
 <div class="help" data-if="about == 'password'">Type a password, or leave it empty.</div>
 <div class="help" data-if="about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
+<div class="help" data-if="about == 'mode'">Turn by turn, race, or a battle royale's kind A or B.</div>
+<div class="help" data-if="about == 'zone'">The land closes in, or stays as it is.</div>
 <div class="help" data-if="about == 'open'">Your game opens, and its lobby shows the players who join.</div>
 <div class="hint" data-if="about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>
 <div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to WormNET</div></div>

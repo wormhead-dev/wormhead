@@ -10,6 +10,7 @@ add_executable(wh-audio-tests
     classic/voice_pool_tests.cc
     director/match_view_tests.cc
     director/renumbering_tests.cc
+    director/rollback_sounds_tests.cc
     frontend/button_sounds_tests.cc
     frontend/menu_loop_tests.cc
     frontend/previews_tests.cc

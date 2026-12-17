@@ -2,6 +2,7 @@
 #include <wh/controls/profile/default_bindings.hh>
 #include <wh/controls/profile/wa_bindings.hh>
 #include <wh/sim/messages/flash.hh>
+#include <wh/sim/state/realtime.hh>
 
 #include <support/input_match.hh>
 
@@ -26,6 +27,25 @@ TEST_CASE("the turn's start gives this machine's team the keyboard and the turn"
     CHECK(match.input.team(1).turn.held());
     CHECK(match.input.focus().keyboard.on_top(match.input.team(1).keyboard));
     CHECK(match.input.unported().empty());
+}
+
+TEST_CASE("with every team in a realtime turn this machine's team alone takes the keyboard and makes keys",
+          "[realtime]") {
+    InputMatch match(2);
+    sim::enable_realtime(match.state, sim::RealtimeRule{.mode = sim::RealtimeMode::RACE, .finish = {}});
+    match.team(1).block.has_turn = 1;
+    match.team(2).block.has_turn = 1;
+    match.input.on_event(sim::TurnStarts{.team = 1});
+    match.input.on_event(sim::TurnStarts{.team = 2});
+    match.key(Key::LEFT, true);
+    const std::vector<sim::Command> commands = match.produce();
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].id == sim::MessageId::WALK_LEFT);
+    CHECK(testing::words(commands[0]) == std::vector<std::int32_t>{1});
+    CHECK(match.input.team(1).keyboard.held());
+    CHECK(match.input.team(1).turn.held());
+    CHECK_FALSE(match.input.team(2).keyboard.held());
+    CHECK_FALSE(match.input.team(2).turn.held());
 }
 
 TEST_CASE("another machine's team takes no places") {

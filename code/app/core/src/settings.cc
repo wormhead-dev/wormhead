@@ -139,6 +139,21 @@ int window_side(const toml::table& table, std::string_view path, int fallback) {
     return fallback;
 }
 
+std::int32_t race_delay_setting(const toml::table& table, std::string_view path, std::int32_t fallback) {
+    if (missing(table, path, fallback)) {
+        return fallback;
+    }
+
+    const std::optional<std::int64_t> value = table.at_path(path).value_exact<std::int64_t>();
+    if (value && *value >= LEAST_RACE_DELAY && *value <= MOST_RACE_DELAY) {
+        return static_cast<std::int32_t>(*value);
+    }
+
+    spdlog::warn("settings: {} should be a whole number from {} to {}; using {}", path, LEAST_RACE_DELAY,
+                 MOST_RACE_DELAY, fallback);
+    return fallback;
+}
+
 std::int32_t detail(const toml::table& table, std::string_view path, std::int32_t fallback) {
     if (missing(table, path, fallback)) {
         return fallback;
@@ -395,6 +410,7 @@ Settings Settings::load(const std::filesystem::path& file) {
     settings.match.replay_info = flag(table, "match.replay_info", look.replay_info);
     settings.match.drop_shadow = flag(table, "match.drop_shadow", look.drop_shadow);
     settings.match.energy_bars = flag(table, "match.energy_bars", look.energy_bars);
+    settings.race_delay = race_delay_setting(table, "match.race_delay", MOST_RACE_DELAY);
     settings.controls.bindings = bindings(table);
     return settings;
 }
@@ -457,6 +473,7 @@ std::expected<void, std::string> Settings::save(const std::filesystem::path& fil
                 {"replay_info", match.replay_info},
                 {"drop_shadow", match.drop_shadow},
                 {"energy_bars", match.energy_bars},
+                {"race_delay", race_delay},
             },
         },
     };

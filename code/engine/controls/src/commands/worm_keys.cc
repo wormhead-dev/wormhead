@@ -3,6 +3,7 @@
 #include <commands/producers.hh>
 
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/worm_state.hh>
 
 namespace wh::controls {
@@ -99,7 +100,9 @@ void produce_worm_keys(ProduceContext& context, const sim::Team& team, TeamInput
     const Action fire = swapped ? Action::JUMP : Action::FIRE;
     const Action jump = swapped ? Action::FIRE : Action::JUMP;
     if (input.fire_held && (fire != input.fire_action || !context.taken(input.fire_action))) {
-        if (state == sim::WormState::CHARGING && record->turn_running != 0) {
+        const bool hidden_aim =
+            sim::hidden_move(context.match) && context.match.realtime.value().phase == sim::HiddenPhase::AIM;
+        if ((state == sim::WormState::CHARGING && record->turn_running != 0) || hidden_aim) {
             context.push(sim::TeamMessage<sim::MessageId::FIRE_RELEASED>{.team = block.team});
         }
 

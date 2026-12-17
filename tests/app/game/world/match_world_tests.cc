@@ -321,6 +321,120 @@ TEST_CASE("what a step does to the land shows a frame later", "[game]") {
     CHECK(world.land_shown() < whole / 2);
 }
 
+TEST_CASE("under the realtime rule a rollback puts the final land back and carves it with the steps ahead", "[game]") {
+    constexpr std::int32_t SMALL = 30;
+    constexpr std::int32_t WHOLE_RADIUS = 100;
+
+    struct RealtimeWorld {
+        std::unique_ptr<SyntheticMatch> match = std::make_unique<SyntheticMatch>();
+        std::unique_ptr<MatchResources> resources;
+        std::unique_ptr<MatchWorld> world;
+        wh::renderer::IndexedSurface surface{WIDTH, HEIGHT};
+        wh::renderer::gpu::testing::OpRaster raster;
+        FrameTimes times;
+
+        RealtimeWorld() {
+            wh::sim::enable_realtime(match->built->state,
+                                     wh::sim::RealtimeRule{.mode = wh::sim::RealtimeMode::RACE, .finish = {}});
+            resources = MatchResources::load(match->folder(), BASE_LANGUAGE, std::vector(match->land_dat),
+                                             match->built->settings, WIDTH)
+                            .value();
+            world = std::make_unique<MatchWorld>(*resources, match->built->settings, match->built->state, WIDTH, HEIGHT,
+                                                 wh::game::MatchLook{}, DrawBackend::SDL);
+        }
+
+        void tick(const wh::sim::MatchState& state) {
+            world->display_tick(state);
+            ++times.ticks;
+            times.time += TICK;
+        }
+
+        void fade_in() {
+            for (int tick_index = 0; tick_index < FADED_IN; ++tick_index) {
+                tick(match->built->state);
+            }
+        }
+
+        FrameOps frame() {
+            FrameOps ops = ops_of(world->frame(match->built->state, times).world);
+            raster.run(ops, surface);
+            return ops;
+        }
+
+        [[nodiscard]] std::size_t land(const wh::renderer::Palette& palette) const {
+            std::size_t count = 0;
+            for (std::int32_t y = 0; y < surface.height(); ++y) {
+                for (std::int32_t x = 0; x < surface.width(); ++x) {
+                    const Rgb colour = palette.at(surface.at(x, y));
+                    if (colour == wh::assets::test::SOIL_COLOUR || colour == wh::assets::test::TEXTURE_COLOUR ||
+                        colour == wh::assets::test::GRASS_COLOUR) {
+                        ++count;
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        [[nodiscard]] std::size_t land_drawn() const { return land(resources->art().palette); }
+    };
+
+    RealtimeWorld world;
+    world.fade_in();
+    world.frame();
+    const std::size_t whole = world.land_drawn();
+    REQUIRE(whole > static_cast<std::size_t>(WIDTH * HEIGHT) / 10);
+
+    const wh::sim::MatchState& state = world.match->built->state;
+    const std::int32_t middle_x = (state.setup.map_left.whole() + state.setup.map_right.whole()) / 2;
+    const std::int32_t middle_y = (state.setup.map_top.whole() + state.setup.map_height) / 2;
+    const wh::sim::MatchEvent final_crater = wh::sim::ExplosionEffects{
+        .blast = {.x = Fixed::from_int(middle_x), .y = Fixed::from_int(middle_y)}, .crater_radius = SMALL};
+    world.world->step_final(state, std::span<const wh::sim::MatchEvent>(&final_crater, 1));
+    // The final step carves only the kept land; the drawn land waits for the
+    // predicted step.
+    world.frame();
+    world.frame();
+    CHECK(world.land_drawn() == whole);
+
+    // A guessed step over the whole map, drawn as the step runs.
+    for (std::int32_t y = state.setup.map_top.whole(); y < state.setup.map_height; y += WHOLE_RADIUS) {
+        for (std::int32_t x = state.setup.map_left.whole(); x < state.setup.map_right.whole(); x += WHOLE_RADIUS) {
+            world.world->on_event(wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(x), .y = Fixed::from_int(y)},
+                                                            .crater_radius = WHOLE_RADIUS});
+        }
+    }
+
+    world.world->after_step(state);
+    world.frame();
+    world.frame();
+    const std::size_t guessed = world.land_drawn();
+    CHECK(guessed < whole / 2);
+
+    // The guess undone: the drawn land is the final step's again.
+    world.world->rolled_back({});
+    world.frame();
+    world.frame();
+    const std::size_t final_land = world.land_drawn();
+    CHECK(final_land < whole);
+    CHECK(final_land > guessed);
+
+    // The steps now ahead carve the final land: the same guessed crater is
+    // back once it is an ahead step.
+    std::deque<wh::match_engine::AheadStep> ahead(1);
+    for (std::int32_t y = state.setup.map_top.whole(); y < state.setup.map_height; y += WHOLE_RADIUS) {
+        for (std::int32_t x = state.setup.map_left.whole(); x < state.setup.map_right.whole(); x += WHOLE_RADIUS) {
+            ahead.front().events.push_back(wh::sim::ExplosionEffects{
+                .blast = {.x = Fixed::from_int(x), .y = Fixed::from_int(y)}, .crater_radius = WHOLE_RADIUS});
+        }
+    }
+    ahead.front().after = state;
+    world.world->rolled_back(ahead);
+    world.frame();
+    world.frame();
+    CHECK(world.land_drawn() == guessed);
+}
+
 TEST_CASE("the world takes what the match tells of its camera, its cursors and a chip of land, and draws on",
           "[game]") {
     const wh::testing::CapturedLogs logs;
