@@ -422,6 +422,12 @@ struct Match::Playing {
                         world->after_step(state);
                     }
                 },
+            .after_reload =
+                [this](const sim::MatchState& /*state*/) {
+                    if (world) {
+                        world->reloaded();
+                    }
+                },
             .display_tick =
                 [this](const sim::MatchState& state) {
                     if (world) {

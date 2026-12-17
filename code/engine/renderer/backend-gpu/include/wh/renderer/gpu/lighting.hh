@@ -35,8 +35,8 @@ struct Lighting {
 inline constexpr std::uint32_t LEAST_AMBIENT = 128;
 
 // A light the frame shows, in the target's pixels: its centre (at most
-// light_centre_bound either way), how far its light reaches (at most
-// most_light_radius), its colour, and its strength in 256ths (at most 256).
+// LIGHT_CENTRE_BOUND either way), how far its light reaches (at most
+// MOST_LIGHT_RADIUS), its colour, and its strength in 256ths (at most 256).
 struct Light {
     std::int32_t x = 0;
     std::int32_t y = 0;
@@ -59,7 +59,7 @@ inline constexpr std::size_t MOST_LIGHTS = 32;
 [[nodiscard]] std::uint32_t light_reach(const Light& light, std::int32_t x, std::int32_t y);
 
 // The light pixel (x, y) takes, per channel in 256ths: for a world pixel the
-// ambient light, plus what the first most_lights lights give there (the
+// ambient light, plus what the first MOST_LIGHTS lights give there (the
 // background's share of it only), held to `most`; off the world, 256 each.
 [[nodiscard]] std::array<std::uint32_t, 3> light_at(const Lighting& lighting, std::span<const Light> lights,
                                                     std::int32_t x, std::int32_t y, Layer layer);

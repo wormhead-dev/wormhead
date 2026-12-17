@@ -2,8 +2,9 @@
 # wh-renderer-gpu: the GPU backend of wh-renderer, with no SDL in it
 # (wh-app-gpu draws through SDL_GPU). The display driver's pixel writes are
 # recorded as ops (Recorder), in the order it makes them, with the pictures
-# they read, for a GPU to draw by WA.exe's rules, and marked with the layer
-# each draws (layers.hh) for the effects (effects.hh).
+# they read, for a GPU to draw by WA.exe's rules, marked with the layer each
+# draws (layers.hh), and the CPU specification of the effects (effects.hh,
+# lighting.hh and particles.hh).
 add_library(wh-renderer-gpu STATIC
     include/wh/renderer/gpu/effects.hh
     include/wh/renderer/gpu/frame_ops.hh

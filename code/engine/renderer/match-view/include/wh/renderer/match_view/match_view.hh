@@ -121,6 +121,10 @@ struct MatchViewSetup {
     // The frontend's larger text option, which the drowned worms' figures are
     // written in.
     bool large_text = false;
+    // The frontend's effect switches: a disabled light source or particle
+    // system is not advanced, so its work is skipped.
+    bool lighting = true;
+    bool particles = true;
 };
 
 // One frame's inputs from the frontend: the look, the labels' switches, how far
@@ -271,14 +275,21 @@ public:
     [[nodiscard]] const Effects& effects() const { return effects_; }
 
     // The lights WORMHEAD's lighting shows now, in the world (render-only:
-    // the match's explosions and fires).
-    [[nodiscard]] std::vector<SceneLight> lights(const sim::MatchState& match) const { return lights_.lights(match); }
+    // the match's explosions and fires), at `between_steps` (0..1) of the way
+    // to the next step.
+    [[nodiscard]] std::vector<SceneLight> lights(const sim::MatchState& match, math::Fixed between_steps = {}) const {
+        return lighting_ ? lights_.lights(match, between_steps) : std::vector<SceneLight>{};
+    }
 
     // The particles WORMHEAD's effects show now, in the world, `between_steps`
     // (0..1) of the way to where the next step moves them.
     [[nodiscard]] std::vector<SceneParticle> particles(math::Fixed between_steps) const {
-        return particles_.particles(between_steps);
+        return particles_on_ ? particles_.particles(between_steps) : std::vector<SceneParticle>{};
     }
+
+    // The frontend's effect switches: a disabled source or particles is
+    // cleared and not advanced until it is turned back on.
+    void set_effects(bool lighting, bool particles);
 
     // The sprite pool (registry key (0, 26)): flashes and words.
     [[nodiscard]] const SpritePool& sprites() const { return sprites_; }
@@ -346,6 +357,8 @@ private:
     // the effects' generator for them, which no simulation path reads (only a
     // computer team's respawn pick).
     Effects effects_;
+    bool lighting_ = true;
+    bool particles_on_ = true;
     LightSources lights_;
     RenderParticles particles_;
     std::vector<sim::SoundQueued> sounds_;

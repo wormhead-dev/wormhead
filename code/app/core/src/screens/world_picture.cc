@@ -178,21 +178,21 @@ std::expected<void, std::string> WorldPicture::resized_target(const sdl::GpuDevi
 std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& commands,
                                                     const sdl::SwapchainTexture& screen,
                                                     const renderer::ClipRect& place, const game::WorldPixels& drawn,
-                                                    const renderer::Palette& palette, const WorldShadow& shadow) {
+                                                    const renderer::Palette& palette, const WorldEffects& effects) {
     if (const auto* ops = std::get_if<renderer::gpu::FrameOps>(&drawn)) {
         auto* renderer = std::get_if<gpu::GPURenderer>(&target_);
         if (renderer == nullptr) {
             return std::unexpected("the GPU's frame isn't for a picture the CPU's frames are copied into");
         }
 
-        if (auto done = renderer->draw(commands.get(), *ops, shadow.layers); !done) {
+        if (auto done = renderer->draw(commands.get(), *ops, effects.layers); !done) {
             return std::unexpected(std::move(done.error()));
         }
 
         const renderer::gpu::Style style{
-            .drop_shadow = shadow.shadow, .lighting = shadow.lighting, .particles = shadow.particles};
-        const gpu::Presenter::FrameEffects effects{.style = style, .inputs = shadow.inputs};
-        return presenter_.draw(commands.get(), screen, place, *renderer, palette, effects);
+            .drop_shadow = effects.shadow, .lighting = effects.lighting, .particles = effects.particles};
+        const gpu::FrameEffects frame_effects{.style = style, .inputs = effects.inputs};
+        return presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);

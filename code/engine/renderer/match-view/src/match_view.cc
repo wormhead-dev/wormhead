@@ -73,6 +73,8 @@ MatchView::MatchView(const MatchViewSetup& setup)
     , sky_gradient_column_(setup.sky_gradient_column)
     , slides_(start_hud_slides(setup.panel_wanted))
     , effects_(setup.settings.match_seed)
+    , lighting_(setup.lighting)
+    , particles_on_(setup.particles)
     , particles_(setup.settings.match_seed)
     , topmost_words_(setup.topmost_words)
     , large_text_(setup.large_text)
@@ -80,7 +82,9 @@ MatchView::MatchView(const MatchViewSetup& setup)
 
 void MatchView::on_event(const sim::MatchEvent& event, BoardTexts& texts) {
     shake_.on_event(event);
-    particles_.on_event(event);
+    if (particles_on_) {
+        particles_.on_event(event);
+    }
 
     if (const auto* joined = std::get_if<sim::LineQueued>(&event)) {
         if (const auto stored = join_board_line(board_lines_, *joined, texts.text(joined->text));
@@ -147,7 +151,9 @@ void MatchView::on_event(const sim::MatchEvent& event, BoardTexts& texts) {
             static_cast<void>(sprites_.add(sprite));
         }
     } else if (const auto* effects = std::get_if<sim::ExplosionEffects>(&event)) {
-        lights_.exploded(*effects);
+        if (lighting_) {
+            lights_.exploded(*effects);
+        }
 
         if (landscape_look_.detail >= DEBRIS_PUSH_DETAIL) {
             blasts_.push_back(*effects);
@@ -227,6 +233,19 @@ void MatchView::reloaded() {
     particles_.clear();
 }
 
+void MatchView::set_effects(bool lighting, bool particles) {
+    if (!lighting) {
+        lights_.clear();
+    }
+
+    if (!particles) {
+        particles_.clear();
+    }
+
+    lighting_ = lighting;
+    particles_on_ = particles;
+}
+
 void MatchView::renumbered() {
     projectile_looks_.clear();
     crate_sways_.clear();
@@ -251,8 +270,13 @@ void MatchView::after_step(const sim::MatchState& match) {
     }
 
     blasts_.clear();
-    lights_.after_step();
-    particles_.after_step(match);
+    if (lighting_) {
+        lights_.after_step();
+    }
+
+    if (particles_on_) {
+        particles_.after_step(match);
+    }
 
     for (const sim::ShotSpun& spun : std::exchange(shots_spun_, {})) {
         if (const ObjectNode* node = live(match, spun.shot)) {

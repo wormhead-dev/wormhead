@@ -69,10 +69,11 @@ inputs the same way.
    land, object, water) takes lighting; fog and bloom will do the same. The
    front layer (names, health, labels, rain) and the HUD never do.
 5. **The effects take a frame's inputs from the match view.** Built for
-   lights and particles: the match view's light sources (explosion flashes
-   and fire glows) and render particles (embers, dust and splashes), placed
-   on the world picture through the frame's camera and handed to the GPU in
-   `wh-renderer-gpu`'s `EffectInputs`, which has no SDL in it. The match view
+   lights, particles and the palette's fade: the match view's light sources
+   (explosion flashes and fire glows) and render particles (embers, dust and
+   splashes), placed on the world picture through the frame's camera and
+   handed to the GPU in `wh-renderer-gpu`'s `EffectInputs`, which has no SDL
+   in it. The match view
    builds them only by reading the match (architecture principle 4). Anything
    random draws from its own generator, seeded from the match's seed, never
    from the simulation's. The instant replay's reload and a recording played

@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace wh::gpu {
 
@@ -35,16 +36,14 @@ struct PresenterAccess;
 
 // What a GPU world picture is drawn with: the style's effects and the
 // per-frame inputs they read (the lights and particles in the target's
-// pixels).
+// pixels). The inputs are borrowed and outlive the draw.
 struct FrameEffects {
     renderer::gpu::Style style{};
-    renderer::gpu::EffectInputs inputs{};
+    const renderer::gpu::EffectInputs* inputs = nullptr;
 };
 
 class Presenter {
 public:
-    using FrameEffects = wh::gpu::FrameEffects;
-
     // The passes on `device`, which outlives it, for screens of `format` (the
     // swapchain's, SDL_GetGPUSwapchainTextureFormat): B8G8R8A8_UNORM or
     // R8G8B8A8_UNORM, those of SDL's SDR swapchains. Other formats are
@@ -149,6 +148,7 @@ private:
     mutable std::uint32_t particle_words_size_ = 0;
     mutable wh::sdl::GPUTransferBuffer particle_transfer_;
     mutable std::uint32_t particle_transfer_size_ = 0;
+    mutable std::vector<std::uint32_t> particle_upload_;
     std::optional<std::uint8_t> clear_;
 };
 

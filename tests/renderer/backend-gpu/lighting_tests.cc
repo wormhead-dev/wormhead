@@ -125,6 +125,14 @@ TEST_CASE("a light brightens what is near it, the background by its share, up to
     CHECK(lit(scene, lighting, {Light{.x = 1, .y = 1, .radius = 8, .strength = 900}}, 1, 1, 0) == 17);
     CHECK(lit(scene, {.most = 5000}, {white.front(), white.front(), white.front()}, 0, 0, 0) == 255);
     CHECK(lit(scene, {.ambient = {0, 0, 0}, .most = 0}, white, 1, 1, 0) == 10);
+    // A dark pixel shows the most of 1024 apart from the default 448:
+    // three white lights give 208 + 3 * 255 = 973 (red and green) and
+    // 224 + 3 * 255 = 989 (blue), under the most.
+    const std::vector<Light> three{white.front(), white.front(), white.front()};
+    const Lighting high{.most = 1024};
+    CHECK(light_at(high, three, 1, 1, Layer::OBJECT) == std::array<std::uint32_t, 3>{973, 973, 989});
+    CHECK(lit(scene, high, three, 1, 1, 0) == 38);      // 10 * 973 / 256
+    CHECK(lit(scene, lighting, three, 1, 1, 0) == 17);  // held to 448
 }
 
 TEST_CASE("only the first most_lights lights are shown", "[effects]") {

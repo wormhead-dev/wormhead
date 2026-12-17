@@ -53,6 +53,7 @@ using wh::gpu::testing::must;
 using wh::gpu::testing::read_back;
 using wh::gpu::testing::target_texture;
 using wh::renderer::ClipRect;
+using wh::renderer::FadeState;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
@@ -486,7 +487,7 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
                 const std::vector<std::uint8_t> shown =
                     presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, PLACE, renderer, palette,
-                                              Presenter::FrameEffects{.style = Style{.drop_shadow = shadow}});
+                                              wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
                     });
                 CHECK(first_difference(shown, expected_screen(PLACE, palette, clear, shadow), format) == "");
             }
@@ -533,7 +534,7 @@ TEST_CASE("a failed resolve keeps presenting through the palette with or without
     for (const auto& shadow : {std::optional<DropShadow>{}, std::optional(DropShadow{})}) {
         const auto shown = presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, PLACE, renderer, palette,
-                                  Presenter::FrameEffects{.style = Style{.drop_shadow = shadow}});
+                                  wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
         });
         CHECK(first_difference(shown, expected_screen(PLACE, palette, std::nullopt, shadow), FORMAT) == "");
         CHECK(presenter.fallback_reason() == "unsupported game image");
@@ -600,7 +601,7 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
             const std::vector<std::uint8_t> shown =
                 presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
                     return presenter.draw(commands, screen, place, renderer, palette,
-                                          Presenter::FrameEffects{.style = Style{.drop_shadow = SHADOW}});
+                                          wh::gpu::FrameEffects{.style = Style{.drop_shadow = SHADOW}});
                 });
             CHECK(first_difference(shown, expected_resolved_screen(image, place), format) == "");
         }
@@ -661,14 +662,18 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
         SKIP("no video driver or GPU device");
     }
 
-    constexpr std::int32_t WIDTH = 13;
-    constexpr std::int32_t HEIGHT = 11;
+    // Larger than one 16-by-16 tile on each axis, so the particle tiles cross
+    // their boundaries.
+    constexpr std::int32_t WIDTH = 25;
+    constexpr std::int32_t HEIGHT = 19;
     constexpr ClipRect PLACE{.left = 2, .top = 1, .right = 21, .bottom = 15};
-    constexpr std::array<Style, 3> STYLES{{
+    constexpr std::array<Style, 5> STYLES{{
+        Style{},
         Style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}},
-        Style{.lighting = Lighting{.ambient = {0, 300, 150}, .back_share = 500, .most = 0},
-              .particles = Particles{.strength = 128}},
-        Style{.lighting = Lighting{.ambient = {150, 200, 250}, .back_share = 40, .most = 600},
+        Style{.lighting = Lighting{}, .particles = std::nullopt},
+        Style{.lighting = std::nullopt, .particles = Particles{.strength = 128}},
+        Style{.drop_shadow = DropShadow{},
+              .lighting = Lighting{.ambient = {150, 200, 250}, .back_share = 40, .most = 600},
               .particles = Particles{.strength = 0}},
     }};
     const std::string driver = GENERATE(from_range(drivers()));
@@ -754,7 +759,10 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
                                          .blend = (next() & 1U) == 0 ? Blend::MIX : Blend::ADD});
         }
 
-        const EffectInputs inputs{.lights = std::move(lights), .particles = std::move(particles)};
+        const EffectInputs inputs{
+            .lights = std::move(lights),
+            .particles = std::move(particles),
+            .fade = seed == 1 ? FadeState{.to_black = 0x8000} : FadeState{.to_black = 0x2000, .screen_flash = 0x4000}};
         for (const SDL_GPUTextureFormat format : FORMATS) {
             const Presenter presenter = must(Presenter::create(gpu.device, format));
             for (std::size_t style_index = 0; style_index < STYLES.size(); ++style_index) {
@@ -764,10 +772,37 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
                 const std::vector<std::uint8_t> shown =
                     presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, PLACE, renderer, palette,
-                                              Presenter::FrameEffects{.style = style, .inputs = inputs});
+                                              wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
                     });
                 CHECK(first_difference(shown, expected_resolved_screen(image, PLACE), format) == "");
             }
         }
+    }
+}
+
+TEST_CASE("a clear presenter ignores the lighting, particles and fade inputs", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const GPURenderer renderer = drawn_image(gpu);
+    const Palette palette = make_palette();
+    const std::int32_t clear = index_at(3, 2);
+    const EffectInputs inputs{
+        .lights = {Light{.x = 3, .y = 2, .radius = 8}},
+        .particles = {Particle{.x = (3 * 16) + 8, .y = (2 * 16) + 8, .radius = 2, .blend = Blend::MIX}},
+        .fade = FadeState{.to_black = 0x8000}};
+    const Style style{.lighting = Lighting{}, .particles = Particles{}};
+    for (const SDL_GPUTextureFormat format : FORMATS) {
+        const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
+        const std::vector<std::uint8_t> shown =
+            presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, PLACES[0], renderer, palette,
+                                      wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
+            });
+        CHECK(first_difference(shown, expected_screen(PLACES[0], palette, clear), format) == "");
     }
 }

@@ -176,6 +176,35 @@ TEST_CASE("a splash throws drops up from the water, which go when they fall back
     CHECK(particles.particles(Fixed{}).empty());
 }
 
+TEST_CASE("a splash cue from something leaving the water throws no drops, and a fast drop lasts until it falls back",
+          "[render-particles]") {
+    const Fixture fixture;
+    sim::OilDrum drum{};
+    const sim::ObjectId object = fixture.match->objects.add(fixture.match->objects.root(), std::move(drum));
+    const auto object_splash = [&] {
+        auto cue = heard(EffectSample::SPLASH, sim::Heard::OBJECT, 100, 500);
+        cue.source.object = object;
+        return sim::MatchEvent{std::move(cue)};
+    };
+
+    RenderParticles particles(7);
+    particles.on_event(object_splash());
+    fixture.steps(particles, 1);
+    CHECK(particles.particles(Fixed{}).empty());  // leaving the water: drowned is 0
+
+    fixture.match->objects.get<sim::OilDrum>(object).entity.block.drowned = 1;
+    particles.on_event(object_splash());
+    fixture.steps(particles, 1);
+    CHECK(particles.particles(Fixed{}).size() == 11);  // the seed's count
+
+    // Seed 7's seventh drop has a life of 26 steps but a flight of 33; it
+    // must stay aloft until it falls back, not expire at 26.
+    fixture.steps(particles, 30);
+    CHECK(particles.particles(Fixed{}).size() == 6);
+    fixture.steps(particles, 15);
+    CHECK(particles.particles(Fixed{}).empty());
+}
+
 TEST_CASE("a fire sends embers up now and then; a fire put out sends none", "[render-particles]") {
     Fixture fixture;
     static_cast<void>(fixture.fire(40, 60));
@@ -235,4 +264,17 @@ TEST_CASE("at most most_scene_particles are kept, the oldest going first; a relo
     CHECK(particles.particles(Fixed{}).empty());
     fixture.steps(particles, 1);
     CHECK(particles.particles(Fixed{}).empty());
+
+    // Clearing starts the generator over too: a cleared source throws the
+    // same particles as a fresh one for the same seed.
+    RenderParticles fresh(7);
+    RenderParticles used(7);
+    used.on_event(blast(100, 200, 50));
+    fixture.steps(used, 37);
+    used.clear();
+    used.on_event(blast(100, 200, 50));
+    fresh.on_event(blast(100, 200, 50));
+    fixture.steps(used, 1);
+    fixture.steps(fresh, 1);
+    CHECK(used.particles(Fixed{}) == fresh.particles(Fixed{}));
 }

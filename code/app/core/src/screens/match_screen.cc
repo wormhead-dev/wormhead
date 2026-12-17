@@ -229,7 +229,7 @@ std::expected<void, std::string> MatchScreen::draw(const sdl::GpuDevice& device,
                                          .shadow = shadow_,
                                          .lighting = lighting_,
                                          .particles = particles_,
-                                         .inputs = frame.effects});
+                                         .inputs = &frame.effects});
     if (drawn && frame.hud) {
         drawn = hud_.draw(commands, screen, all, *frame.hud, frame.palette);
     }
@@ -245,11 +245,11 @@ std::expected<void, std::string> MatchScreen::draw(const sdl::GpuDevice& device,
 std::expected<void, std::string> MatchScreen::draw_zoomed(const sdl::CommandBuffer& commands,
                                                           const sdl::SwapchainTexture& screen,
                                                           const gpu::ZoomView& view, const game::MatchFrame& frame) {
-    const WorldShadow shadow{.layers = frame.layers,
-                             .shadow = shadow_,
-                             .lighting = lighting_,
-                             .particles = particles_,
-                             .inputs = frame.effects};
+    const WorldEffects effects{.layers = frame.layers,
+                               .shadow = shadow_,
+                               .lighting = lighting_,
+                               .particles = particles_,
+                               .inputs = &frame.effects};
     // A picture that stayed at another size is spread over the same part
     // of the canvas.
     const renderer::ClipRect placed{
@@ -261,10 +261,10 @@ std::expected<void, std::string> MatchScreen::draw_zoomed(const sdl::CommandBuff
         }
 
         const renderer::ClipRect all{.left = 0, .top = 0, .right = screen_.width, .bottom = screen_.height};
-        return picture_.draw(commands, screen, all, frame.drawn, frame.palette, shadow);
+        return picture_.draw(commands, screen, all, frame.drawn, frame.palette, effects);
     }
 
-    if (auto drawn = picture_.draw(commands, *canvas, placed, frame.drawn, frame.palette, shadow); !drawn) {
+    if (auto drawn = picture_.draw(commands, *canvas, placed, frame.drawn, frame.palette, effects); !drawn) {
         return drawn;
     }
 

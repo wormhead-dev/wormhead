@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/renderer/match_view/effects/light_sources.hh>
 
+#include <wh/renderer/match_view/hud/hud_binding.hh>
+#include <wh/renderer/match_view/objects/objects.hh>
+#include <wh/renderer/match_view/objects/objects_binding.hh>
+
 #include <algorithm>
 #include <cstdint>
 #include <ranges>
@@ -53,7 +57,7 @@ void LightSources::after_step() {
     }
 }
 
-std::vector<SceneLight> LightSources::lights(const sim::MatchState& match) const {
+std::vector<SceneLight> LightSources::lights(const sim::MatchState& match, math::Fixed between_steps) const {
     constexpr std::uint32_t WHOLE = 256;
     std::vector<SceneLight> shown;
 
@@ -72,10 +76,12 @@ std::vector<SceneLight> LightSources::lights(const sim::MatchState& match) const
             continue;
         }
 
+        const HudLook look{.between_steps = between_steps.raw()};
+        const FirePlace place = fire_place(fire_scene(match, *fire, look));
         const std::uint32_t flicker =
             fire_.flicker == 0 ? 0 : flicker_bits(node.id.value, steps_) % (fire_.flicker + 1);
-        shown.push_back(SceneLight{.x = fire->block.x.whole(),
-                                   .y = fire->block.y.whole(),
+        shown.push_back(SceneLight{.x = place.x.whole(),
+                                   .y = place.y.whole(),
                                    .radius = fire_.radius,
                                    .colour = fire_.colour,
                                    .strength = fire_.strength + flicker});
@@ -87,6 +93,7 @@ std::vector<SceneLight> LightSources::lights(const sim::MatchState& match) const
 void LightSources::clear() {
     flashes_.clear();
     blasts_.clear();
+    steps_ = 0;
 }
 
 }  // namespace wh::renderer::match_view

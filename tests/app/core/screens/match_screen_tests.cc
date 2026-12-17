@@ -1494,6 +1494,25 @@ void check_app_shadow(bool on) {
     CHECK(std::ranges::count(logs.logged(), "match: particles on", &wh::testing::Logged::text) == 1);
 }
 
+// Whether an app whose settings keep `lighting` and `particles` `on` says so
+// as it shows its match.
+void check_app_effects(bool on) {
+    const Recorded recorded;
+    Settings settings;
+    settings.match.lighting = on;
+    settings.match.particles = on;
+    const wh::testing::CapturedLogs logs;
+    const App app = App::create({.settings = settings,
+                                 .game_folder = recorded.game.folder().root(),
+                                 .visibility = Visibility::HIDDEN,
+                                 .match = recorded.load()})
+                        .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    const std::string said = on ? " on" : " off";
+    CHECK(std::ranges::count(logs.logged(), "match: lighting" + said, &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: particles" + said, &wh::testing::Logged::text) == 1);
+}
+
 }  // namespace
 
 // An app a test, each quick.
@@ -1511,6 +1530,22 @@ TEST_CASE("an app shows its match without the drop shadow its settings keep off"
     }
 
     check_app_shadow(false);
+}
+
+TEST_CASE("an app shows its match with the lighting and particles its settings keep on", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_effects(true);
+}
+
+TEST_CASE("an app shows its match without the lighting and particles its settings keep off", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_effects(false);
 }
 
 TEST_CASE("an app given a match it can't show warns and starts on the menu", "[app]") {

@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+using wh::app::WorldEffects;
 using wh::app::WorldPicture;
 using wh::game::DrawBackend;
 using wh::game::WorldPixels;
@@ -44,11 +45,16 @@ using wh::gpu::testing::target_texture;
 using wh::renderer::ClipRect;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
+using wh::renderer::gpu::Blend;
 using wh::renderer::gpu::DropShadow;
+using wh::renderer::gpu::EffectInputs;
 using wh::renderer::gpu::Fill;
 using wh::renderer::gpu::FrameOps;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerMark;
+using wh::renderer::gpu::Lighting;
+using wh::renderer::gpu::Particle;
+using wh::renderer::gpu::Particles;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
 using wh::sdl::GPUTexture;
@@ -92,7 +98,7 @@ std::array<std::uint8_t, 3> shown_at(const std::optional<DropShadow>& shadow, st
          .width = static_cast<std::uint32_t>(SIZE.width),
          .height = static_cast<std::uint32_t>(SIZE.height)},
         WHOLE, frame, make_palette(),
-        {.layers = marks, .shadow = shadow, .lighting = std::nullopt, .particles = std::nullopt, .inputs = {}}));
+        {.layers = marks, .shadow = shadow, .lighting = std::nullopt, .particles = std::nullopt, .inputs = nullptr}));
     must(commands.submit());
     const std::vector<std::uint8_t> bytes = read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
     const auto at = static_cast<std::size_t>((y * SIZE.width) + x) * CHANNELS;
@@ -127,13 +133,17 @@ std::expected<std::vector<std::uint8_t>, std::string> shown(const GPU& gpu, Worl
     const GPUTexture screen = target_texture(gpu, FORMAT, picture.width(), picture.height());
     const std::vector<LayerMark> marks{{.first_op = 1, .layer = Layer::LAND}};
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    auto done = picture.draw(
-        commands,
-        {.texture = screen.get(),
-         .width = static_cast<std::uint32_t>(picture.width()),
-         .height = static_cast<std::uint32_t>(picture.height())},
-        {.left = 0, .top = 0, .right = picture.width(), .bottom = picture.height()}, drawn, make_palette(),
-        {.layers = marks, .shadow = DropShadow{}, .lighting = std::nullopt, .particles = std::nullopt, .inputs = {}});
+    auto done =
+        picture.draw(commands,
+                     {.texture = screen.get(),
+                      .width = static_cast<std::uint32_t>(picture.width()),
+                      .height = static_cast<std::uint32_t>(picture.height())},
+                     {.left = 0, .top = 0, .right = picture.width(), .bottom = picture.height()}, drawn, make_palette(),
+                     {.layers = marks,
+                      .shadow = DropShadow{},
+                      .lighting = std::nullopt,
+                      .particles = std::nullopt,
+                      .inputs = nullptr});
     must(commands.submit());
     if (!done) {
         return std::unexpected(std::move(done.error()));
@@ -157,6 +167,45 @@ TEST_CASE("a world's picture shows the land's drop shadow on the sky when asked,
     // The land itself, and the sky beyond the shadow, as they are.
     CHECK(shown_at(DropShadow{}, LAND.left, LAND.top) == ground);
     CHECK(shown_at(DropShadow{}, LAND.right + 2, LAND.bottom + 2) == sky);
+}
+
+TEST_CASE("a world's picture lights and draws particles only when its effects are on", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GPU gpu = make_gpu();
+    WorldPicture picture = must(WorldPicture::create(gpu.device, FORMAT, SIZE, DrawBackend::SDL));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = WHOLE, .colour = SKY});
+    const Palette palette = make_palette();
+    const auto draw = [&](const WorldEffects& effects) {
+        const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(picture.draw(commands,
+                          {.texture = screen.get(),
+                           .width = static_cast<std::uint32_t>(SIZE.width),
+                           .height = static_cast<std::uint32_t>(SIZE.height)},
+                          WHOLE, frame, palette, effects));
+        must(commands.submit());
+        return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
+    };
+    const auto colour_at = [](const std::vector<std::uint8_t>& bytes, std::int32_t x, std::int32_t y) {
+        const auto at = static_cast<std::size_t>((y * SIZE.width) + x) * CHANNELS;
+        return std::array<std::uint8_t, 3>{bytes.at(at), bytes.at(at + 1), bytes.at(at + 2)};
+    };
+
+    const std::vector<std::uint8_t> plain = draw({});
+    CHECK(colour_at(plain, 8, 4) == std::array<std::uint8_t, 3>{200, 100, 51});
+    const std::vector<std::uint8_t> lit = draw({.lighting = Lighting{}});
+    CHECK(lit != plain);
+    CHECK(colour_at(lit, 8, 4) == std::array<std::uint8_t, 3>{162, 81, 44});
+    const EffectInputs particles{
+        .particles = {
+            Particle{.x = ((8 * 16) + 8), .y = ((4 * 16) + 8), .radius = 2, .colour = {0, 0, 0}, .blend = Blend::MIX}}};
+    const std::vector<std::uint8_t> scattered = draw({.particles = Particles{}, .inputs = &particles});
+    CHECK(scattered != plain);
+    CHECK(colour_at(scattered, 8, 4) == std::array<std::uint8_t, 3>{0, 0, 0});
 }
 
 TEST_CASE("a world's picture that takes the CPU's frames shows them as the GPU's, with no drop shadow", "[app]") {

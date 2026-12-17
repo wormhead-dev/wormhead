@@ -13,7 +13,7 @@ namespace {
 constexpr std::uint32_t WHOLE = 256;
 
 // What the lights give pixel (x, y), per channel in 256ths: the sum over the
-// first most_lights lights of colour * strength * light_reach() / 65536.
+// first MOST_LIGHTS lights of colour * strength * light_reach() / 65536.
 std::array<std::uint32_t, 3> light_given(std::span<const Light> lights, std::int32_t x, std::int32_t y) {
     std::array<std::uint32_t, 3> given{};
 

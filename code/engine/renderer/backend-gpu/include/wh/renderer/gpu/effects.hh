@@ -47,11 +47,13 @@ struct Style {
 
 // What the effects read besides the pixels: the lights this frame shows
 // (the match view's, from the match's explosions and fires), in the target's
-// pixels, and the particles this frame shows (the match view's), oldest first,
-// in the target's 16ths of a pixel.
+// pixels; the particles this frame shows (the match view's), oldest first, in
+// the target's 16ths of a pixel; and the palette fade the frame applies, which
+// the particles follow as palette colours do.
 struct EffectInputs {
     std::vector<Light> lights{};
     std::vector<Particle> particles{};
+    FadeState fade{};
 };
 
 // The target in the palette's colours (to_rgba's layout, alpha 255) with the
@@ -63,7 +65,9 @@ struct EffectInputs {
 // - The lighting, after the drop shadow: light_at() multiplies each world
 //   pixel's channels by the light that reaches it.
 // - The particles, after the lighting: each particle over the world is drawn
-//   over what is under it or adds its light, in order.
+//   over what is under it or adds its light, in order, its colour whitened and
+//   darkened by the fade; a blending particle is left off the object layer so
+//   it never hides a worm.
 [[nodiscard]] RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, const Palette& palette,
                                  const Style& style = {}, const EffectInputs& inputs = {});
 

@@ -27,7 +27,8 @@ cbuffer Resolve : register(b0, space3)
     uint4 light_limits;        // the most a channel takes (256..1024), the lights (at most 32), whether it is on, 0
     int4 light_places[32];     // x, y (clamped to +-65536), radius (0..1024), strength (0..256)
     uint4 light_colours[32];   // red, green, blue, 0
-    int4 particle_count;       // the particles (at most 256), their strength in 256ths (0..256), 0, 0
+    int4 particle_count;       // the particles (at most 256), their strength in 256ths (0..256), the records' byte offset, 0
+    uint4 fade;                // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
 };
 
 // The index target, the layer that last drew each pixel and whether a caster
@@ -35,15 +36,20 @@ cbuffer Resolve : register(b0, space3)
 [[vk::binding(0, 2)]] Texture2D<uint> indices : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<uint> layers : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<uint> casts : register(t2, space2);
-// The particles (particles.hh's Particle), four words each: the centre's x and
-// y in 16ths (held to +-particle_centre_bound), the radius (1..8) in the low
-// byte with the blend (0 MIX, 1 ADD) in the next and the strength (0..256)
-// from bit 16, and the colour, red in the low byte, then green and blue.
+// The particles as a grid of 16-by-16 pixel tiles: each tile's uint4 header
+// holds its first entry and entry count in a flat word list, then the list of
+// particle indices, then the 16-byte records (particles.hh's Particle): the
+// centre's x and y in 16ths (held to +-PARTICLE_CENTRE_BOUND), the radius
+// (1..8) in the low byte with the blend (0 MIX, 1 ADD) in the next and the
+// strength (0..256) from bit 16, and the colour, red in the low byte, then
+// green and blue.
 [[vk::binding(3, 2)]] ByteAddressBuffer particle_words : register(t3, space2);
 
 static const uint WHOLE = 256u;
 static const uint LAYER_BACK = 0u;
+static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
+static const uint TILE = 16u;
 
 bool in_world(uint layer)
 {
@@ -102,20 +108,43 @@ uint particle_cover(int2 centre, int reach, int2 at)
     return uint(clamp((inside * 16) / reach, 0, 256));
 }
 
-// effects.hh's particles over `channels`, in the world, in order.
-uint3 scattered(int2 at, uint3 channels)
+// A particle's colour after the palette's fade (palette.cc's fade_toward():
+// white by the screen flash, then black by the fade to black).
+int3 faded_colour(int3 colour)
 {
-    for (int index = 0; index < particle_count.x; ++index) {
-        const uint4 words = particle_words.Load4(16u * uint(index));
+    colour += ((int3(255, 255, 255) - colour) * int(fade.x)) >> 16;
+    colour += ((int3(0, 0, 0) - colour) * int(fade.y)) >> 16;
+    return colour;
+}
+
+// effects.hh's particles over `channels`, in the world, in order: only the
+// particles whose tiles cover `at`, and never a blending particle over the
+// object layer (so a drop or dust never hides a worm).
+uint3 scattered(int2 at, uint layer, uint3 channels)
+{
+    const uint tiles_x = (uint(image.x) + TILE - 1u) / TILE;
+    const uint tiles_y = (uint(image.y) + TILE - 1u) / TILE;
+    const uint tile = ((uint(at.y) / TILE) * tiles_x) + (uint(at.x) / TILE);
+    const uint4 tile_range = particle_words.Load4(16u * tile);
+    const uint entries_offset_words = tiles_x * tiles_y * 4u;
+    for (uint slot = 0u; slot < tile_range.y; ++slot) {
+        const uint index = particle_words.Load((entries_offset_words + tile_range.x + slot) * 4u);
+        const uint4 words = particle_words.Load4(uint(particle_count.z) + (index * 16u));
+        const uint blend = (words.z >> 8) & 0xFFu;
+        if (layer == LAYER_OBJECT && blend == 0u) {
+            continue;
+        }
+
         const uint cover = particle_cover(int2(asint(words.x), asint(words.y)), int(words.z & 0xFFu) * 16, at);
         if (cover == 0u) {
             continue;
         }
 
         const int amount = (int(words.z >> 16) * int(cover) * particle_count.y) / 256;
-        const int3 colour = int3(int(words.w & 0xFFu), int((words.w >> 8) & 0xFFu), int((words.w >> 16) & 0xFFu));
+        const int3 colour =
+            faded_colour(int3(int(words.w & 0xFFu), int((words.w >> 8) & 0xFFu), int((words.w >> 16) & 0xFFu)));
         const int3 under = int3(channels);
-        if (((words.z >> 8) & 0xFFu) == 0u) {
+        if (blend == 0u) {
             channels = uint3(under + (((colour - under) * amount) / 65536));
         } else {
             channels = uint3(min(under + ((colour * amount) / 65536), int3(255, 255, 255)));
@@ -143,7 +172,7 @@ uint4 resolve_ps(Placed placed) : SV_Target0
     }
 
     if (particle_count.x != 0 && in_world(layer)) {
-        channels = scattered(at, channels);
+        channels = scattered(at, layer, channels);
     }
 
     return uint4(channels.x, channels.y, channels.z, 255u);

@@ -369,8 +369,8 @@ TEST_CASE("a match's look is WA's defaults with the drop shadow and effects on, 
     const auto [text, warnings] =
         GENERATE(std::pair("", 0U), std::pair("[match]\n", 0U),
                  std::pair("[match]\ndetail = 2.0\nsee_through_tags = 0\nreplay_info = \"no\"\ndrop_shadow = 1\n"
-                           "energy_bars = 0\n",
-                           5U));
+                           "energy_bars = 0\nlighting = 1\nparticles = \"yes\"\n",
+                           7U));
     CAPTURE(text);
     write(file, text);
     CHECK(Settings::load(file).match == defaults);

@@ -65,8 +65,28 @@ void light(RgbaImage& image, const LayerPlanes& planes, const Lighting& lighting
     }
 }
 
+// A channel moved toward `target` by `fraction` 16.16, clamped to 0..1, as
+// the palette's fade_toward() moves it.
+std::uint8_t toward_fade(std::uint8_t channel, std::uint8_t target, std::int32_t fraction) {
+    constexpr std::int32_t WHOLE_FRACTION = 0x10000;
+    constexpr std::int32_t FRACTION_SHIFT = 16;
+    const std::int32_t kept = std::clamp(fraction, 0, WHOLE_FRACTION);
+    const std::int32_t step = ((target - channel) * kept) >> FRACTION_SHIFT;
+    return static_cast<std::uint8_t>(channel + step);
+}
+
+assets::Rgb faded_particle(const Particle& particle, const FadeState& fade) {
+    const auto faded = [&fade](std::uint8_t channel) {
+        const std::uint8_t lit = toward_fade(channel, 255, fade.screen_flash);
+        return toward_fade(lit, 0, fade.to_black);
+    };
+    return {
+        .red = faded(particle.colour.red), .green = faded(particle.colour.green), .blue = faded(particle.colour.blue)};
+}
+
 // Each particle over the world's pixels it covers, in order.
-void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style, std::span<const Particle> particles) {
+void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style, std::span<const Particle> particles,
+             const FadeState& fade) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::int32_t FULL = 65536;
     const std::int32_t width = planes.width;
@@ -78,7 +98,8 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
         const std::int32_t centre_x = std::clamp(particle.x, -PARTICLE_CENTRE_BOUND, PARTICLE_CENTRE_BOUND) / 16;
         const std::int32_t centre_y = std::clamp(particle.y, -PARTICLE_CENTRE_BOUND, PARTICLE_CENTRE_BOUND) / 16;
         const auto strength = static_cast<std::int32_t>(std::min(particle.strength, WHOLE));
-        const std::array<std::int32_t, 3> colour{particle.colour.red, particle.colour.green, particle.colour.blue};
+        const assets::Rgb faded = faded_particle(particle, fade);
+        const std::array<std::int32_t, 3> colour{faded.red, faded.green, faded.blue};
         // The pixels the disc can cover, and one more each way for the
         // centre's division rounding toward 0.
         const std::int32_t around = radius + 2;
@@ -86,7 +107,8 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
             for (std::int32_t x = std::max(centre_x - around, 0); x <= std::min(centre_x + around, width - 1); ++x) {
                 const std::size_t pixel = offset_of(x, y, width);
                 const std::uint32_t cover = particle_cover(particle, x, y);
-                if (cover == 0 || !in_world(static_cast<Layer>(planes.layer.at(pixel)))) {
+                const Layer layer = static_cast<Layer>(planes.layer.at(pixel));
+                if (cover == 0 || !in_world(layer) || (particle.blend == Blend::MIX && layer == Layer::OBJECT)) {
                     continue;
                 }
 
@@ -142,7 +164,7 @@ RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, cons
         }
 
         if (style.particles) {
-            scatter(image, planes, *style.particles, inputs.particles);
+            scatter(image, planes, *style.particles, inputs.particles, inputs.fade);
         }
     }
 

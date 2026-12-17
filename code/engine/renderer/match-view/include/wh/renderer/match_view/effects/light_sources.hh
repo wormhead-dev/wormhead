@@ -4,11 +4,12 @@
 // fading over the steps after it, and the glow of each fire, flickering. It
 // is render-only: it reads the match and the step's explosions and never
 // writes them, and it draws no record, so the frames WA.exe draws are
-// untouched. Its flicker counts the steps it has seen, so a replay lights the
-// same way every time.
+// untouched. Its flicker counts the steps it has seen since the start or
+// reload, so a replay lights the same way every time.
 #pragma once
 
 #include <wh/assets/pictures/rgb.hh>
+#include <wh/math/fixed.hh>
 #include <wh/sim/events/explosion_effects.hh>
 #include <wh/sim/state/match_state.hh>
 
@@ -64,11 +65,12 @@ public:
     void after_step();
 
     // The lights now: the flashes, newest first, then the match's fires in
-    // its order.
-    [[nodiscard]] std::vector<SceneLight> lights(const sim::MatchState& match) const;
+    // its order, their places following the fires as they are drawn at
+    // `between_steps` (0..1) of the way to the next step.
+    [[nodiscard]] std::vector<SceneLight> lights(const sim::MatchState& match, math::Fixed between_steps = {}) const;
 
-    // The match starts over (the instant replay's reload): no flash is lit
-    // and no explosion waits.
+    // The match starts over (the instant replay's reload): no flash is lit,
+    // no explosion waits and the steps' flicker starts over.
     void clear();
 
 private:

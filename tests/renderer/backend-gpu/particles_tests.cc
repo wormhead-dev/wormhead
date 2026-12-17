@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <vector>
 
+using wh::renderer::FadeState;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
@@ -64,9 +65,10 @@ struct Scene {
 
 // The channel `channel` at (x, y) of the Scene's frame with the particles.
 std::uint8_t scattered(const Scene& scene, const std::vector<Particle>& particles, std::int32_t x, std::int32_t y,
-                       std::size_t channel, std::uint32_t strength = 256) {
-    const RgbaImage image = resolved(scene.target, scene.planes, scene.palette,
-                                     {.particles = Particles{.strength = strength}}, {.particles = particles});
+                       std::size_t channel, std::uint32_t strength = 256, const FadeState& fade = {}) {
+    const RgbaImage image =
+        resolved(scene.target, scene.planes, scene.palette, {.particles = Particles{.strength = strength}},
+                 {.particles = particles, .fade = fade});
     return image.pixels.at((static_cast<std::size_t>((y * 6) + x) * 4) + channel);
 }
 
@@ -94,6 +96,10 @@ TEST_CASE("a particle covers a soft disc of its radius round its centre", "[effe
     CHECK(particle_cover(two, 6, 5) == 256);
     CHECK(particle_cover(two, 6, 6) == 256);
     CHECK(particle_cover(two, 7, 5) == 0);
+    // A diagonal inside the bounding square but outside the disc is clamped
+    // to none; a diagonal inside the disc is whole.
+    CHECK(particle_cover({.x = 32, .y = 32, .radius = 2}, 0, 0) == 0);
+    CHECK(particle_cover({.x = 24, .y = 24, .radius = 2}, 0, 0) == 256);
     // The radius held to 1..most_particle_radius, the centre to its bound.
     CHECK(particle_cover({.x = 8, .y = 8, .radius = 0}, 0, 0) == 256);
     CHECK(particle_cover({.x = 8, .y = 8, .radius = 0}, 1, 0) == 0);
@@ -127,6 +133,36 @@ TEST_CASE("a particle is drawn over the world or adds its light, at its strength
     CHECK(scattered(scene, half, 0, 0, 0, 0) == 200);
     CHECK(scattered(scene, half, 0, 0, 0, 900) == 150);
     CHECK(scattered(scene, {on_pixel(0, 0, {.red = 100, .green = 100, .blue = 100}, 900)}, 0, 0, 0) == 100);
+    // A blending particle leaves the object layer alone, so it never hides
+    // a worm; an additive one still lights it.
+    const std::vector<Particle> over_object{on_pixel(1, 1, {.red = 0, .green = 0, .blue = 0})};
+    CHECK(scattered(scene, over_object, 1, 1, 0) == 10);
+    CHECK(scattered(scene, over_object, 1, 1, 1) == 20);
+    CHECK(scattered(scene, {on_pixel(1, 1, {.red = 100, .green = 0, .blue = 0}, 256, Blend::ADD)}, 1, 1, 0) == 110);
+    // The palette's flash whitens the particle and the fade darkens its
+    // colour before it blends.
+    const std::vector<Particle> grey{on_pixel(0, 0, {.red = 100, .green = 100, .blue = 100})};
+    CHECK(scattered(scene, grey, 0, 0, 0, 256, FadeState{.screen_flash = 0x10000}) == 255);
+    CHECK(scattered(scene, grey, 0, 0, 0, 256, FadeState{.to_black = 0x10000}) == 0);
+    CHECK(scattered(scene, grey, 0, 0, 0, 256, FadeState{.to_black = 0x8000}) == 50);
+    // Radius out of range is held to 1..most, and a centre far off the frame
+    // changes nothing.
+    CHECK(scattered(scene, {{.x = 24, .y = 24, .radius = 0, .colour = {.red = 0, .green = 0, .blue = 0}}}, 1, 1, 0) ==
+          scattered(scene, {on_pixel(1, 1, {.red = 0, .green = 0, .blue = 0})}, 1, 1, 0));
+    const Particle huge{.x = (2 * 16) + 8,
+                        .y = (2 * 16) + 8,
+                        .radius = MOST_PARTICLE_RADIUS + 42,
+                        .colour = {.red = 0, .green = 0, .blue = 0}};
+    const Particle widest{.x = huge.x,
+                          .y = huge.y,
+                          .radius = MOST_PARTICLE_RADIUS,
+                          .colour = huge.colour,
+                          .strength = huge.strength,
+                          .blend = huge.blend};
+    CHECK(scattered(scene, {huge}, 5, 4, 0) == scattered(scene, {widest}, 5, 4, 0));
+    CHECK(scattered(scene, {huge}, 5, 4, 0) == 0);
+    CHECK(scattered(scene, {{.x = 1 << 30, .y = -(1 << 30), .radius = 2, .colour = {.red = 0, .green = 0, .blue = 0}}},
+                    0, 0, 0) == 200);
     // Later particles over earlier ones.
     CHECK(scattered(scene,
                     {on_pixel(0, 0, {.red = 0, .green = 0, .blue = 0}),

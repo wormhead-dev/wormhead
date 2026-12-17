@@ -30,6 +30,20 @@ std::int32_t ahead(std::int32_t place, std::int32_t speed, std::int32_t between_
 
 }  // namespace
 
+FirePlace fire_place(const FireScene& fire) {
+    const std::int32_t x = ahead(fire.x.raw(), wrapping_add(fire.speed_x.raw(), fire.wind.raw()), fire.between_frames);
+    const std::int32_t y = ahead(
+        fire.y.raw(), wrapping_add(fire.speed_y.raw(), math::wrapping_mul(fire.gravity.raw(), 2)), fire.between_frames);
+    if (fire.blown) {
+        return {.x = Fixed::from_raw(x), .y = Fixed::from_raw(y)};
+    }
+
+    const std::int32_t jitter_x = fire.jitter_x.raw();
+    const std::int32_t jitter_y = fire.jitter_y.raw();
+    return {.x = Fixed::from_raw(wrapping_add(wrapping_sub(jitter_x, scaled(jitter_x, fire.between_frames)), x)),
+            .y = Fixed::from_raw(wrapping_add(wrapping_sub(jitter_y, scaled(jitter_y, fire.between_frames)), y))};
+}
+
 // A fire's message RENDER. A blown fire flies as petrol-4.spr (123) to petrol-1.spr
 // by a third of its speed, turned to its way; a resting one burns as
 // petrol6.spr (129) to petrol3.spr as it cools, shaking toward its jitter.
@@ -41,9 +55,9 @@ void draw_fire(const FireScene& fire, FireLook& look, renderer::DrawList& list) 
     constexpr std::int32_t SPEED_SHARE = 3;
     constexpr std::int32_t HEAT_STEPS = 4;
     constexpr std::uint32_t ANGLE_BITS = 0xFFFF;
-    const std::int32_t x = ahead(fire.x.raw(), wrapping_add(fire.speed_x.raw(), fire.wind.raw()), fire.between_frames);
-    const std::int32_t y = ahead(
-        fire.y.raw(), wrapping_add(fire.speed_y.raw(), math::wrapping_mul(fire.gravity.raw(), 2)), fire.between_frames);
+    const FirePlace place = fire_place(fire);
+    const std::int32_t x = place.x.raw();
+    const std::int32_t y = place.y.raw();
     const renderer::SortKey key{wrapping_add(fire.key, FIRST_KEY)};
 
     if (fire.blown) {
@@ -64,14 +78,12 @@ void draw_fire(const FireScene& fire, FireLook& look, renderer::DrawList& list) 
     }
 
     const std::int32_t cooled = math::wrapping_mul(fire.heat, HEAT_STEPS) >> Fixed::WHOLE_SHIFT;
-    const std::int32_t jitter_x = fire.jitter_x.raw();
-    const std::int32_t jitter_y = fire.jitter_y.raw();
-    static_cast<void>(list.push(renderer::WorldSprite{
-        .key = key,
-        .x = Fixed::from_raw(wrapping_add(wrapping_sub(jitter_x, scaled(jitter_x, fire.between_frames)), x)),
-        .y = Fixed::from_raw(wrapping_add(wrapping_sub(jitter_y, scaled(jitter_y, fire.between_frames)), y)),
-        .sprite = static_cast<std::uint32_t>(wrapping_sub(BURNING_SPRITE, cooled)),
-        .phase = fire.flicker}));
+    static_cast<void>(
+        list.push(renderer::WorldSprite{.key = key,
+                                        .x = place.x,
+                                        .y = place.y,
+                                        .sprite = static_cast<std::uint32_t>(wrapping_sub(BURNING_SPRITE, cooled)),
+                                        .phase = fire.flicker}));
 }
 
 }  // namespace wh::renderer::match_view

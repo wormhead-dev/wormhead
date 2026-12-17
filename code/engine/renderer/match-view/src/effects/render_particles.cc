@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/renderer/match_view/effects/render_particles.hh>
 
+#include <wh/ids/sound_ids.hh>
+
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -54,7 +56,7 @@ assets::Rgb mixed(const assets::Rgb& old, const assets::Rgb& young, std::int32_t
 
 }  // namespace
 
-RenderParticles::RenderParticles(std::uint32_t match_seed) : state_(match_seed ^ SEED_MIX) {}
+RenderParticles::RenderParticles(std::uint32_t match_seed) : seed_(match_seed), state_(match_seed ^ SEED_MIX) {}
 
 std::uint32_t RenderParticles::next() {
     // A splitmix-style step: an odd constant added, the bits stirred.
@@ -82,7 +84,10 @@ void RenderParticles::on_event(const sim::MatchEvent& event) {
         const auto* sample = std::get_if<ids::EffectSample>(&queued->sound);
         const bool placed = queued->source.from == sim::Heard::POINT || queued->source.from == sim::Heard::OBJECT;
         if (sample != nullptr && *sample == ids::EffectSample::SPLASH && placed) {
-            splashes_.push_back(Splash{.x = queued->source.x, .y = queued->source.y});
+            splashes_.push_back(
+                Splash{.x = queued->source.x,
+                       .y = queued->source.y,
+                       .object = queued->source.from == sim::Heard::OBJECT ? queued->source.object : sim::NO_OBJECT});
         }
     }
 }
@@ -157,11 +162,15 @@ void RenderParticles::splashed(const Splash& splash, std::int32_t water_line) {
     const std::int32_t y = std::min(splash.y.whole(), water_line) * PIXEL;
     const std::int32_t drops = between(LEAST_DROPS, MOST_DROPS);
     for (std::int32_t drop = 0; drop < drops; ++drop) {
-        const std::int32_t life = between(LEAST_LIFE, MOST_LIFE);
+        const std::int32_t rolled_life = between(LEAST_LIFE, MOST_LIFE);
         const std::int32_t from_x = x + between(-SPREAD, SPREAD);
         const std::int32_t speed_x = between(-SIDEWAYS, SIDEWAYS);
         const std::int32_t speed_y = -between(LEAST_RISE, MOST_RISE);
         const std::int32_t radius = next() % 3 == 0 ? 2 : 1;
+        // Never outlive the flight back to the surface: the drop's life is
+        // at least the step it turns and falls back on.
+        const std::int32_t flight = 1 + ((-speed_y + (DROP_FALL / 2) - 1) / (DROP_FALL / 2));
+        const std::int32_t life = std::max(rolled_life, flight);
         add(Moving{.kind = Kind::DROP,
                    .x = from_x,
                    .y = y,
@@ -200,8 +209,31 @@ void RenderParticles::after_step(const sim::MatchState& match) {
         thrown(blast);
     }
 
+    const auto splashed_object_still_afloat = [&match](sim::ObjectId id) {
+        if (id == sim::NO_OBJECT) {
+            return true;
+        }
+
+        const auto* node = match.objects.find(id);
+        if (node == nullptr || node->removed) {
+            return false;
+        }
+
+        return std::visit(
+            [](const auto& object) -> bool {
+                if constexpr (requires { object.entity.block.drowned; }) {
+                    return object.entity.block.drowned != 0;
+                } else {
+                    return false;
+                }
+            },
+            node->kind);
+    };
+
     for (const Splash& splash : std::exchange(splashes_, {})) {
-        splashed(splash, water_line);
+        if (splashed_object_still_afloat(splash.object)) {
+            splashed(splash, water_line);
+        }
     }
 
     for (const auto& node : match.objects) {
@@ -271,6 +303,7 @@ void RenderParticles::clear() {
     moving_.clear();
     blasts_.clear();
     splashes_.clear();
+    state_ = seed_ ^ SEED_MIX;
 }
 
 }  // namespace wh::renderer::match_view

@@ -21,7 +21,7 @@ enum class Blend : std::uint8_t {
 };
 
 // A particle on the target: its centre in 16ths of a pixel (held to
-// +-particle_centre_bound), its radius in pixels (1..most_particle_radius),
+// +-PARTICLE_CENTRE_BOUND), its radius in pixels (1..MOST_PARTICLE_RADIUS),
 // its colour, its strength in 256ths (at most 256) and its blend.
 struct Particle {
     std::int32_t x = 0;
@@ -36,7 +36,8 @@ struct Particle {
 
 inline constexpr std::int32_t MOST_PARTICLE_RADIUS = 8;
 inline constexpr std::int32_t PARTICLE_CENTRE_BOUND = 1 << 20;
-// The particles a frame shows: the first ones; the rest are left out.
+// The particles a frame shows: the first MOST_PARTICLES; the rest are left
+// out.
 inline constexpr std::size_t MOST_PARTICLES = 256;
 
 // The particles drawn at `strength` 256ths of their own (at most 256).

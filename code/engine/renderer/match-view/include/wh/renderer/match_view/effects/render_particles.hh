@@ -2,7 +2,7 @@
 // wh::renderer::match_view::RenderParticles -- the particles WORMHEAD's
 // effects draw, which WA.exe never draws: embers and dust thrown by each
 // explosion, embers rising from the fires, and drops thrown up where something
-// splashes into the water. They are render-only: they read the match and its
+// enters the water. They are render-only: they read the match and its
 // events and never write them, and they draw no record, so the frames WA.exe
 // draws are untouched. Their randomness is their own generator's, seeded from
 // the match seed through a fixed mix and never a draw of the match's
@@ -11,9 +11,9 @@
 #pragma once
 
 #include <wh/assets/pictures/rgb.hh>
-#include <wh/ids/sound.hh>
 #include <wh/math/fixed.hh>
 #include <wh/sim/events/match_event.hh>
+#include <wh/sim/stage/object_id.hh>
 #include <wh/sim/state/match_state.hh>
 
 #include <cstddef>
@@ -56,8 +56,9 @@ public:
     // where the next step moves them.
     [[nodiscard]] std::vector<SceneParticle> particles(math::Fixed between_steps) const;
 
-    // The match starts over (the instant replay's reload): none is left and
-    // nothing waits to be thrown; the generator goes on.
+    // The match starts over (the instant replay's reload): none is left,
+    // nothing waits to be thrown, and the generator starts over from the
+    // match seed.
     void clear();
 
 private:
@@ -82,6 +83,7 @@ private:
     struct Splash {
         math::Fixed x{};
         math::Fixed y{};
+        sim::ObjectId object{};
     };
 
     [[nodiscard]] std::uint32_t next();
@@ -91,6 +93,7 @@ private:
     void splashed(const Splash& splash, std::int32_t water_line);
     void add(const Moving& moving);
 
+    std::uint32_t seed_ = 0;
     std::uint32_t state_ = 0;
     std::vector<Moving> moving_;
     std::vector<sim::ExplosionEffects> blasts_;

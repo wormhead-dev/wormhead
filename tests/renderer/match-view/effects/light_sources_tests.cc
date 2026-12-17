@@ -3,6 +3,7 @@
 // blast's strength and its fading over the steps, the fires' flickering glow,
 // and what the instant replay's reload leaves lit.
 #include <wh/renderer/match_view/effects/light_sources.hh>
+#include <wh/renderer/match_view/objects/objects.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,7 +13,10 @@
 #include <vector>
 
 using wh::math::Fixed;
+using wh::renderer::match_view::fire_place;
 using wh::renderer::match_view::FireGlow;
+using wh::renderer::match_view::FirePlace;
+using wh::renderer::match_view::FireScene;
 using wh::renderer::match_view::FlashLook;
 using wh::renderer::match_view::LightSources;
 using wh::renderer::match_view::SceneLight;
@@ -141,4 +145,46 @@ TEST_CASE("the instant replay's reload puts every flash out", "[light-sources]")
     sources.clear();
     sources.after_step();
     CHECK(sources.lights(*fixture.match).empty());
+}
+
+TEST_CASE("a fire's light follows its drawn place between steps, and the reload starts its flicker over",
+          "[light-sources]") {
+    Fixture fixture;
+    const sim::ObjectId lit = fixture.fire(30, 40);
+    sim::Fire& fire = fixture.match->objects.get<sim::Fire>(lit);
+    fire.block.speed_x = Fixed::from_int(2);
+    fire.block.jitter_x = Fixed::from_int(6).raw();
+    fixture.match->world.water.wind = Fixed::from_int(4).raw();
+    LightSources sources;
+    sources.after_step();
+    const SceneLight steady = sources.lights(*fixture.match).front();
+    const Fixed half = Fixed::from_raw(0x8000);
+    const FireScene scene{.x = fire.block.x,
+                          .y = fire.block.y,
+                          .speed_x = fire.block.speed_x,
+                          .speed_y = fire.block.speed_y,
+                          .heat = fire.block.heat,
+                          .flicker = fire.block.flicker,
+                          .jitter_x = Fixed::from_raw(fire.block.jitter_x),
+                          .jitter_y = Fixed::from_raw(fire.block.jitter_y),
+                          .blown = fire.block.blown != 0,
+                          .key = static_cast<std::int32_t>(fire.sprite_key),
+                          .wind = Fixed::from_raw(fixture.match->world.water.wind),
+                          .gravity = Fixed::from_raw(fixture.match->world.water.gravity),
+                          .between_frames = half.raw()};
+    const FirePlace place = fire_place(scene);
+    const SceneLight between = sources.lights(*fixture.match, half).front();
+    CHECK(between.x == place.x.whole());
+    CHECK(between.y == place.y.whole());
+    CHECK(between.x != steady.x);
+
+    sources.after_step();
+    sources.after_step();
+    sources.clear();
+    LightSources fresh;
+    for (int step = 0; step < 10; ++step) {
+        sources.after_step();
+        fresh.after_step();
+        CHECK(sources.lights(*fixture.match).front().strength == fresh.lights(*fixture.match).front().strength);
+    }
 }

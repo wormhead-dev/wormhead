@@ -90,6 +90,8 @@ public:
     // What the match does reaches the view, the land and the camera.
     void on_event(const sim::MatchEvent& event) noexcept override;
     void after_step(const sim::MatchState& match);
+    // The instant replay's reload starts the view's render-only parts over.
+    void reloaded();
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);
 

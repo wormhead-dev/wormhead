@@ -219,6 +219,100 @@ TEST_CASE("the match's world is drawn in the screen's middle with black margins"
     }
 
     CHECK(world.land_shown() > 0);
+    // The margin fill is marked as front, so effects and particles never
+    // draw over the black margins.
+    REQUIRE_FALSE(world.world.layers().empty());
+    CHECK(world.world.layers().front() == LayerMark{.first_op = 0, .layer = Layer::FRONT});
+}
+
+TEST_CASE("a match's lights and particles stay inside the view, and its fractional camera follows whole pixels",
+          "[game]") {
+    // A view with a wide margin: an explosion there is culled.
+    {
+        constexpr std::int32_t WIDE = 2400;
+        constexpr std::int32_t TALL = 900;
+        World world(WIDE, TALL);
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const std::int32_t map_left = state.setup.map_left.whole();
+        wh::sim::ExplosionEffects margin{};
+        margin.blast.x = Fixed::from_int(map_left - 100);
+        margin.blast.y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
+        margin.blast.strength = 1;
+        world.world.on_event(margin);
+        world.world.after_step(state);
+        const wh::game::WorldFrame frame = world.world.frame(state, world.times);
+        CHECK(frame.effects.lights.empty());
+        CHECK(frame.effects.particles.empty());
+    }
+
+    // A fractional camera is floored to whole pixels, as the projection is:
+    // lights and particles stay on the world's pixels.
+    const auto effects_at = [](Fixed offset) {
+        World world;
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const Fixed centre_x = Fixed::from_int(state.setup.map_left.whole() + (state.setup.map_width / 2));
+        const Fixed centre_y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
+        world.world.place_camera({.target = {.x = centre_x + offset, .y = centre_y + offset},
+                                  .ticked = {.x = centre_x + offset, .y = centre_y + offset}});
+        wh::sim::ExplosionEffects burst{};
+        burst.blast.x = centre_x;
+        burst.blast.y = centre_y;
+        burst.blast.strength = 100;
+        world.world.on_event(burst);
+        world.world.after_step(state);
+        return world.world.frame(state, world.times).effects;
+    };
+    const auto whole = effects_at(Fixed{});
+    const auto half = effects_at(Fixed::from_raw(0x8000));
+    REQUIRE_FALSE(whole.lights.empty());
+    REQUIRE_FALSE(whole.particles.empty());
+    CHECK(half.lights == whole.lights);
+    CHECK(half.particles == whole.particles);
+}
+
+TEST_CASE("a match's world builds no effects when they are off or the CPU draws it", "[game]") {
+    const auto effects = [](DrawBackend backend, const wh::game::MatchLook& look) {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, look);
+        world.fade_in();
+        world.world.set_backend(backend);
+        const wh::sim::MatchState& state = world.match.built->state;
+        const std::int32_t centre_x = state.setup.map_left.whole() + (state.setup.map_width / 2);
+        const std::int32_t centre_y = state.setup.map_top.whole() + (state.setup.map_height / 2);
+        wh::sim::ExplosionEffects burst{};
+        burst.blast.x = Fixed::from_int(centre_x);
+        burst.blast.y = Fixed::from_int(centre_y);
+        burst.blast.strength = 100;
+        world.world.on_event(burst);
+        world.world.after_step(state);
+        return world.world.frame(state, world.times).effects;
+    };
+    const auto off = effects(DrawBackend::SDL, {.lighting = false, .particles = false});
+    CHECK(off.lights.empty());
+    CHECK(off.particles.empty());
+    const auto cpu = effects(DrawBackend::CPU, {});
+    CHECK(cpu.lights.empty());
+    CHECK(cpu.particles.empty());
+}
+
+TEST_CASE("a reload clears the world's lights and particles", "[game]") {
+    World world;
+    world.fade_in();
+    const wh::sim::MatchState& state = world.match.built->state;
+    wh::sim::ExplosionEffects burst{};
+    burst.blast.x = Fixed::from_int(state.setup.map_left.whole() + (state.setup.map_width / 2));
+    burst.blast.y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
+    burst.blast.strength = 100;
+    world.world.on_event(burst);
+    world.world.after_step(state);
+    const wh::game::WorldFrame before = world.world.frame(state, world.times);
+    REQUIRE_FALSE(before.effects.lights.empty());
+    REQUIRE_FALSE(before.effects.particles.empty());
+    world.world.reloaded();
+    const wh::game::WorldFrame after = world.world.frame(state, world.times);
+    CHECK(after.effects.lights.empty());
+    CHECK(after.effects.particles.empty());
 }
 
 TEST_CASE("a resized world draws for the new size, and a world that forgot sends its pictures again", "[game]") {
