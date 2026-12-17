@@ -40,6 +40,7 @@ add_library(wh-assets STATIC
     include/wh/assets/game_files/builtin_schemes.hh
     include/wh/assets/game_files/scheme.hh
     include/wh/assets/game_files/team.hh
+    include/wh/assets/game_files/wormhead_rules.hh
     include/wh/assets/landgen/island.hh
     include/wh/assets/landgen/land_builder.hh
     include/wh/assets/landgen/random_terrain.hh
@@ -87,6 +88,7 @@ add_library(wh-assets STATIC
     src/game_files/scheme_data.cc
     src/game_files/scheme_data.hh
     src/game_files/team.cc
+    src/game_files/wormhead_rules.cc
     src/landgen/fixed_math.cc
     src/landgen/fixed_math.hh
     src/landgen/generator.cc
