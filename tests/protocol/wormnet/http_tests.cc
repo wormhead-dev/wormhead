@@ -148,7 +148,11 @@ TEST_CASE("a cookie of a stored name replaces it", "[wormnet-http]") {
 
 TEST_CASE("a game's name as Game.asp takes it", "[wormnet-http]") {
     CHECK(http::encode_game_name("My Game") == "My\xA0Game");
-    CHECK(http::encode_game_name("piotrke's game") == "piotrke%12s\xA0game");
+    CHECK(http::encode_game_name("Ola's game") == "Ola%12s\xA0game");
+    CHECK(http::encode_game_name(" a  b ") ==
+          "\xA0"
+          "a\xA0\xA0"
+          "b\xA0");
     CHECK(http::encode_game_name("").empty());
     // The six bytes that stand for others, and the four escaped as themselves.
     CHECK(http::encode_game_name("\"&'<>\\") == "%10%11%12%13%14%15");
@@ -161,6 +165,10 @@ TEST_CASE("a game's name as Game.asp takes it", "[wormnet-http]") {
     CHECK(http::encode_game_name("%aF%") == "%25aF%");
     CHECK(http::encode_game_name("%4") == "%4");
     CHECK(http::encode_game_name("%4g") == "%4g");
+    CHECK(http::encode_game_name("% 1") ==
+          "%\xA0"
+          "1");
+    CHECK(http::encode_game_name("%1 ") == "%1\xA0");
     // A byte from 0x80 is no hex digit.
     const std::string high{'%', '\xB1', '1'};
     CHECK(http::encode_game_name(high) == high);
