@@ -85,6 +85,9 @@ constexpr std::string_view TAGS_ACTION = "settings:match:see-through-tags:";
 constexpr std::string_view REPLAY_INFO_ACTION = "settings:match:replay-info:";
 constexpr std::string_view DROP_SHADOW_ACTION = "settings:match:drop-shadow:";
 
+// The Match section's race input delay stepper's action, before the frames.
+constexpr std::string_view RACE_DELAY_ACTION = "settings:match:race-delay:";
+
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
 
@@ -212,6 +215,14 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("detail_less", detail <= 0 ? std::string() : detail_action(detail - 1));
     values.emplace("detail_more", most ? std::string() : detail_action(detail + 1));
     values.emplace("detail_next", detail_action(most ? 0 : detail + 1));
+    const std::int32_t delay = std::clamp(settings.race_delay, LEAST_RACE_DELAY, MOST_RACE_DELAY);
+    values.emplace("race_delay", std::to_string(delay));
+    values.emplace("race_delay_less",
+                   delay <= LEAST_RACE_DELAY ? std::string() : std::format("{}{}", RACE_DELAY_ACTION, delay - 1));
+    values.emplace("race_delay_more",
+                   delay >= MOST_RACE_DELAY ? std::string() : std::format("{}{}", RACE_DELAY_ACTION, delay + 1));
+    values.emplace("race_delay_next",
+                   std::format("{}{}", RACE_DELAY_ACTION, delay >= MOST_RACE_DELAY ? LEAST_RACE_DELAY : delay + 1));
     values.emplace("in_background", settings.sound.in_background);
     values.emplace("see_through_tags", settings.match.see_through_tags);
     values.emplace("replay_info", settings.match.replay_info);
@@ -437,6 +448,19 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
     }
 
     return std::nullopt;
+}
+
+std::optional<std::int32_t> race_delay_chosen(std::string_view action) {
+    if (!action.starts_with(RACE_DELAY_ACTION)) {
+        return std::nullopt;
+    }
+
+    const std::optional<int> delay = whole_number(action.substr(RACE_DELAY_ACTION.size()));
+    if (!delay || *delay < LEAST_RACE_DELAY || *delay > MOST_RACE_DELAY) {
+        return std::nullopt;
+    }
+
+    return *delay;
 }
 
 }  // namespace wh::app

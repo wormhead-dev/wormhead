@@ -4,6 +4,7 @@
 #include <wh/rmlui/page_values.hh>
 #include <wh/rmlui/ui.hh>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -19,15 +20,34 @@ inline constexpr std::string_view OPEN_GAME_ACTION = "host:open";
 // The page class of a game on the local network.
 inline constexpr std::string_view HOST_LOCAL_CLASS = "host-local";
 
+// How a hosted game plays: one team at a time as WA plays it, a race, or a
+// battle royale whose turns every team moves in hidden, kind A aiming and
+// firing together, kind B moving and shooting together.
+enum class HostMode : std::uint8_t {
+    TURN_BY_TURN,
+    RACE,
+    BATTLE_ROYALE_A,
+    BATTLE_ROYALE_B,
+};
+inline constexpr std::array HOST_MODES{HostMode::TURN_BY_TURN, HostMode::RACE, HostMode::BATTLE_ROYALE_A,
+                                       HostMode::BATTLE_ROYALE_B};
+
+// The mode's words on the page, and in the action that picks it.
+[[nodiscard]] std::string_view host_mode_name(HostMode mode);
+[[nodiscard]] std::string_view host_mode_key(HostMode mode);
+
 // What the page shows: the room the game is hosted in, as "#AnythingGoes",
 // or none on the local network; its fields' texts; whether a game in a room
-// goes through WormNAT2; and the port players connect to.
+// goes through WormNAT2; and the port players connect to, the game's mode and
+// whether its zone closes in.
 struct HostGameShown {
     std::optional<std::string_view> room;
     std::string_view name;
     std::string_view password;
     bool wormnat2 = true;
     std::uint16_t port = 0;
+    HostMode mode = HostMode::TURN_BY_TURN;
+    bool zone = false;
 };
 
 // The page's values: `room`, the room's name or LOCAL_NETWORK_NAME;
@@ -55,5 +75,10 @@ void show_host_game(rmlui::UI& ui, const HostGameShown& shown);
 // Whether the WormNAT2 switch was set on or off, from its action; none for
 // any other action.
 [[nodiscard]] std::optional<bool> wormnat2_chosen(std::string_view action);
+
+// The mode one of the Mode stepper's actions asks for, and whether the Zone
+// switch asks for on or off; none for any other action.
+[[nodiscard]] std::optional<HostMode> host_mode_chosen(std::string_view action);
+[[nodiscard]] std::optional<bool> host_zone_chosen(std::string_view action);
 
 }  // namespace wh::app

@@ -5,7 +5,7 @@
 </head>
 <!--
 How a match is drawn, from the data model "settings" (made by the app,
-pages/settings_page.cc), on four steppers. The detail level's: Left and
+pages/settings_page.cc), on five steppers. The detail level's: Left and
 Right step to the level under and over it, but at either end, and a press
 to the next one, from the most round to none. The name tags', the replay
 info's and the drop shadow's: Left asks for off and Right for on, each but
@@ -22,7 +22,7 @@ page opens with the focus on the detail level's.
 </div>
 <div class="window-drop beside-card" data-model="settings">
 <div class="window-face">
-<div class="window-head"><div class="window-title">Match</div><div class="note">4 settings</div></div>
+<div class="window-head"><div class="window-title">Match</div><div class="note">5 settings</div></div>
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Detail</div>
@@ -59,6 +59,17 @@ page opens with the focus on the detail level's.
 <div class="step-arrow" data-class-end="drop_shadow" data-attr-action="drop_shadow ? '' : 'settings:match:drop-shadow:on'" data-attr-sound="drop_shadow ? 'refused' : 'click'">›</div>
 </div>
 </div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Race input delay</div>
+<div class="note">Frames a race's input goes ahead</div>
+</div>
+<div id="race-delay" class="face stepper" focus-shows="settings.about=race-delay" data-attr-action="race_delay_next" data-attr-step-left="race_delay_less" data-attr-step-right="race_delay_more">
+<div class="step-arrow" data-class-end="race_delay_less == ''" data-attr-action="race_delay_less" data-attr-sound="race_delay_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ race_delay }}</div>
+<div class="step-arrow" data-class-end="race_delay_more == ''" data-attr-action="race_delay_more" data-attr-sound="race_delay_more == '' ? 'refused' : 'click'">›</div>
+</div>
+</div>
 </div>
 <div class="note window-foot">Settings are kept for the next run.</div>
 </div>
@@ -80,6 +91,10 @@ page opens with the focus on the detail level's.
 <div data-if="about == 'drop-shadow'">
 <div class="about-title">Drop shadow</div>
 <div class="about-text">The land, the worms and everything else in the world cast a shadow on the sky and the scenery behind them. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
+</div>
+<div data-if="about == 'race-delay'">
+<div class="about-title">Race input delay</div>
+<div class="about-text">How many frames a race player's keys go ahead of the step they belong to, from 0 to 2. More hides a little of the other players' lag; each machine keeps its own.</div>
 </div>
 </div>
 <div class="page-foot">

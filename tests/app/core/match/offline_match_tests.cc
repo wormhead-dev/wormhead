@@ -54,7 +54,8 @@ OfflineMatch two_team_match() {
         wh::game::LocalChoices{.scheme = wh::game::MatchScheme(wh::assets::test::made_builtin_schemes()),
                                .teams = std::move(teams),
                                .map = wh::game::seeded_map(FIRST_SEED),
-                               .rolling_seed = FIRST_SEED});
+                               .rolling_seed = FIRST_SEED,
+                               .wormhead_rules = {}});
 }
 
 // A round on the default scheme that ended as `outcome`, won by
