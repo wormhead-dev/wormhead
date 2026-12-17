@@ -38,11 +38,12 @@ namespace wh::app {
 // The game the player hosts in a WormNET room or on the local network: Host
 // a game's name, password and, in a room, whether the game goes through
 // WormNAT2 (pages/host-game.rml), then the game and its lobby
-// (pages/lobby.rml). The game opens as HOST GAME is pressed, and
-// stays while the menu keeps its lobby: it closes once the Game tab leaves
-// the lobby, by back, as the menu goes or as the app stops, and WormNET is
-// told so on the frames after.
-// A game that doesn't open says why on the lobby page, and once on a toast.
+// (pages/lobby.rml). The game opens as HOST GAME is pressed; while WormNAT2
+// or WormNET opens it, Host a game shows its opening window, then moves to
+// the lobby once the game opens. The game stays while the menu keeps its
+// lobby: it closes once the Game tab leaves the lobby, by back, as the menu
+// goes or as the app stops, and WormNET is told so on the frames after.
+// A game that doesn't open says why on a toast, and Host a game is back.
 // A player its lobby turns away is logged, and told of on a toast, with why.
 class HostGame final : public LobbyGame {
 public:
@@ -54,6 +55,9 @@ public:
     // "(player)'s game" by the `player`'s name, and the password typed last.
     // Names go without the spaces at their ends.
     void choose_place(const HostPlace& place, std::string_view player, rmlui::UI& ui);
+    // Closes an opening game before it enters the lobby, showing Host a game
+    // with no opening window again.
+    void cancel(rmlui::UI& ui);
     // What the name's field says as it is typed in, and the password's. A
     // blank name is none typed.
     void type_name(std::string_view name);
@@ -61,8 +65,9 @@ public:
     // Host a game's WormNAT2 switch set, which the page shows.
     void choose_wormnat2(bool wormnat2, rmlui::UI& ui);
     // HOST GAME: the game opens where it was chosen, by `player`'s name, at
-    // the app's time the last frame was at, and the lobby page shows it. Its
-    // lobby starts as WA.exe's host screen does, on the built-in
+    // the app's time the last frame was at. Host a game shows its opening
+    // window while the game opens; once it is open, the lobby page shows it.
+    // Its lobby starts as WA.exe's host screen does, on the built-in
     // Intermediate and an image landscape picked at random, whose seed is
     // picked from the machine's `random` bits by the map's table in the game
     // in `game_folder`, whose built-in schemes are `builtins`. A game hosted
@@ -168,11 +173,11 @@ public:
     // wins cleared, off the lists. The map gets a new seed, as open() picks
     // one.
     void back_to_lobby(const std::filesystem::path& game_folder, std::uint32_t random, rmlui::UI& ui);
-    // Once a frame, at `now_ms`; `kept` while the menu's Game tab is on the
-    // lobby, or a round of the game plays. The lobby page shows the lobby,
-    // but not while a round plays. What a toast says of a game that didn't
-    // open, the frame it fails, or else of the last player its lobby turned
-    // away that frame.
+    // Once a frame, at `now_ms`; `kept` while the menu keeps the game: its
+    // Game tab is on the lobby or on Host a game while the game opens, or a
+    // round of the game plays. The lobby page shows the lobby, but not while
+    // a round plays. What a toast says of a game that didn't open, the frame
+    // it fails, or else of the last player its lobby turned away that frame.
     [[nodiscard]] std::optional<Toast::Words> follow(rmlui::UI& ui, bool kept, std::uint64_t now_ms);
 
     // The round the game started, once its lobby hands it over, until it is
@@ -198,6 +203,11 @@ public:
     // A game on the local network is gone as it closes.
     [[nodiscard]] bool hosting() const { return lobby_ != nullptr || !closing_.empty(); }
 
+    // Whether the hosted game is still reaching WormNAT2 or listing on WormNET
+    // before the lobby opens, and whether it is open so its lobby shows.
+    [[nodiscard]] bool opening() const;
+    [[nodiscard]] bool opened() const;
+
 private:
     // Host a game for the place chosen.
     void show_choices(rmlui::UI& ui);
@@ -217,6 +227,7 @@ private:
 
     [[nodiscard]] std::optional<OpenTeam> opened_team() const;
     void close();
+    [[nodiscard]] std::optional<Toast::Words> fail_toast();
     // Logs each player the lobby turned away, and what a toast says of the
     // last.
     [[nodiscard]] std::optional<Toast::Words> tell_refused();
@@ -254,6 +265,7 @@ private:
     // Whether the log told the game is open, and the toast why it isn't.
     bool open_told_ = false;
     bool failure_told_ = false;
+    std::optional<wormnet::HostedStatus> opening_shown_;
     // The app's milliseconds at the last frame.
     std::uint64_t now_ms_ = 0;
     rmlui::PageValues shown_;

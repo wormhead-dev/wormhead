@@ -400,11 +400,13 @@ TEST_CASE("a WormNET game listed without joining its IRC channel warns in logs a
     HostGame game(hosting.options(), THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     std::optional<Toast::Words> said;
     REQUIRE(wh::test::until([&] {
         said = hosting.frame(game);
         return said.has_value();
     }));
+    CHECK_FALSE(game.opening());
     CHECK(said == Toast::Words{.heading = "Your game may not be listed",
                                .name = "Ola's game",
                                .reason = "Couldn't join the WormNET channel before listing it."});
@@ -474,11 +476,23 @@ TEST_CASE("the game closes once the menu leaves its lobby, and WormNET takes it 
     }
 
     Hosting hosting;
+    HostGame local(hosting.local_options(), THROUGH_WORMNAT2);
+    local.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    local.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK_FALSE(local.opening());
+    CHECK(local.opened());
+
     HostGame game(hosting.options(), THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     CHECK_FALSE(game.hosting());
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
+    CHECK_FALSE(game.opened());
     REQUIRE(hosting.run(game, [&] { return hosting.listed(); }));
+    REQUIRE(hosting.run(game, [&] { return !game.opening(); }));
+    CHECK(game.opened());
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.settle(game, ewa));
     REQUIRE(ewa.client().step() == lobby::Step::LOBBY);
@@ -507,11 +521,14 @@ TEST_CASE("a game that doesn't open says why once, on a toast", "[app]") {
     HostGame game(hosting.options(wh::test::free_port()), THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     std::optional<Toast::Words> said;
     REQUIRE(wh::test::until([&] {
         said = hosting.frame(game);
         return said.has_value();
     }));
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     CHECK(said == Toast::Words{.heading = "Your game didn't open",
                                .name = "Ola's game",
                                .reason = "Can't reach the WormNAT2 proxy."});
@@ -534,13 +551,73 @@ TEST_CASE("with no proxy named, a game hosted reaches nobody and says so", "[app
     HostGame game(wh::app::HostingOptions{}, THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     std::optional<Toast::Words> said;
     REQUIRE(wh::test::until([&] {
         said = hosting.frame(game);
         return said.has_value();
     }));
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
     CHECK(said.value_or(Toast::Words{}).reason == "Can't reach the WormNAT2 proxy.");
     CHECK(hosting.wormnet.logins == 0);
+}
+
+TEST_CASE("cancelling HostGame while opening stops the game before it enters the lobby", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    hosting.proxy.silent = true;
+    HostGame game(hosting.options(), THROUGH_WORMNAT2);
+    game.choose_place(IN_ROOM, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
+    REQUIRE(wh::test::until([&] {
+        std::ignore = hosting.frame(game);
+        return hosting.proxy.hosts == 1;
+    }));
+    CHECK(game.opening());
+
+    game.cancel(hosting.ui);
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
+    CHECK(hosting.wormnet.game_asked.empty());
+}
+
+TEST_CASE("cancelling HostGame while WormNET lists it takes the game off the list", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    HostGame game(hosting.options(), THROUGH_WORMNAT2);
+    game.choose_place(IN_ROOM, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    // Frames until WormNET has the Create request, leaving its answer unread.
+    REQUIRE(wh::test::until([&] {
+        hosting.wormnet.update();
+        hosting.proxy.update();
+        if (!hosting.wormnet.game_asked.empty()) {
+            return true;
+        }
+        std::ignore = game.follow(hosting.ui, true, hosting.now_ms);
+        hosting.now_ms += FRAME_MS;
+        return false;
+    }));
+    REQUIRE(hosting.wormnet.game_asked.size() == 1);
+    CHECK(hosting.wormnet.game_asked.front().starts_with("Cmd=Create&"));
+    CHECK(game.opening());
+
+    game.cancel(hosting.ui);
+    CHECK_FALSE(game.opening());
+    CHECK_FALSE(game.opened());
+    REQUIRE(hosting.run(game, [&] { return hosting.wormnet.game_asked.size() == 2; }));
+    CHECK(hosting.wormnet.game_asked.back().starts_with(std::format("Cmd=Close&GameID={}&", GAME_ID)));
+    REQUIRE(hosting.run(game, [&] { return !game.hosting(); }));
+    CHECK(logged(hosting.logs, "the game Ola's game closes") == 1);
+    CHECK(hosting.logs.warnings().empty());
 }
 
 TEST_CASE("a game hosted on the local network is found there by the player's name, and its players join it", "[app]") {
@@ -555,6 +632,9 @@ TEST_CASE("a game hosted on the local network is found there by the player's nam
     game.type_password("secret");
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
     CHECK(game.hosting());
+    // Cancelling only closes an opening game.
+    game.cancel(hosting.ui);
+    CHECK(game.opened());
 
     // It opens at once, and everyone on the local network is told of it.
     const lan::Game record{
@@ -727,8 +807,12 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.pressed(Key::RIGHT) == "host-wormnat2");
         CHECK(hosting.ui.take_actions() == std::vector<std::string>{"host:wormnat2:on"});
 
-        wh::app::show_host_game(
-            hosting.ui, {.room = "#AnythingGoes", .name = "Rope race", .password = {}, .wormnat2 = false, .port = 7});
+        wh::app::show_host_game(hosting.ui, {.room = "#AnythingGoes",
+                                             .name = "Rope race",
+                                             .password = {},
+                                             .wormnat2 = false,
+                                             .port = 7,
+                                             .opening = std::nullopt});
         hosting.ui.update({.width = WIDE, .height = TALL});
         const std::optional<wh::rmlui::PageBox> one_digit = hosting.ui.box("menu", "host-direct-port");
         REQUIRE(one_digit.has_value());
@@ -751,9 +835,11 @@ TEST_CASE(
     HostGame game(wh::app::HostingOptions(options), !THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     const wh::app::MenuScreen menu = hosting.lobby_page();
     REQUIRE(hosting.run(
         game, [&] { return logged(hosting.logs, "the game Ola's game is open in #AnythingGoes at 192.0.2.7") == 1; }));
+    CHECK_FALSE(game.opening());
     CHECK(logged(hosting.logs, "the game Ola's game opens in #AnythingGoes, hosted directly") == 1);
     CHECK(hosting.asked("Cmd=Create").contains(std::format("&HostIP=192.0.2.7:{}&", options.game_at.port)));
     CHECK(hosting.proxy.hosts == 0);
@@ -792,11 +878,13 @@ TEST_CASE("a game hosted directly with no address of this machine's picked takes
     HostGame game(std::move(options), !THROUGH_WORMNAT2);
     game.choose_place(IN_ROOM, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK(game.opening());
     std::optional<Toast::Words> said;
     REQUIRE(wh::test::until([&] {
         said = hosting.frame(game);
         return said.has_value();
     }));
+    CHECK_FALSE(game.opening());
     CHECK(said.value_or(Toast::Words{}).reason == "This computer has no address WormNET can list the game at.");
     CHECK(hosting.wormnet.logins == 1);
     CHECK(hosting.wormnet.game_asked.empty());

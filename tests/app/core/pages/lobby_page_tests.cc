@@ -526,6 +526,7 @@ TEST_CASE("the lobby's status line follows the game to WormNET, and says when it
     CHECK_FALSE(flag(values, "listed_privately"));
     CHECK(text(values, "room") == "#AnythingGoes");
     CHECK(text(values, "count_note") == "2 here, up to 7");
+    CHECK(text(values, "back_hint") == "Close the game");
 }
 
 TEST_CASE("the lobby of a game hosted directly says the address it is open at, where players connect", "[app]") {
@@ -720,7 +721,7 @@ TEST_CASE("until the lobby opens, the host is in it alone", "[app]") {
     CHECK(text(values, "ready_up") == "#player-0");
 }
 
-TEST_CASE("a game that didn't open says why, and back goes to try again", "[app]") {
+TEST_CASE("a game that didn't open says why, and back goes to the WormNET page", "[app]") {
     LobbyShown failed = shown(HostedStatus::FAILED);
     hosting(failed).error = HostedError::PROXY_UNREACHABLE;
     failed.players = {};
@@ -728,9 +729,9 @@ TEST_CASE("a game that didn't open says why, and back goes to try again", "[app]
     CHECK(text(values, "dot") == "down");
     CHECK(text(values, "status") == "Can't reach the WormNAT2 proxy.");
     CHECK(text(values, "count_note").empty());
-    CHECK(text(values, "help") == "Back goes to Host a game, to try again.");
+    CHECK(text(values, "help") == "Back goes to the WormNET page.");
     CHECK_FALSE(flag(values, "findable"));
-    CHECK(text(values, "back_hint") == "Back to Host a game");
+    CHECK(text(values, "back_hint") == "Back to WormNET");
     CHECK(std::get<PageRows>(values.at("rows")).empty());
     // With no players, Left from the teams and the Match panel goes nowhere.
     CHECK(std::get<std::string>(std::get<PageRows>(values.at("left_places")).front().at("left")) == "none");

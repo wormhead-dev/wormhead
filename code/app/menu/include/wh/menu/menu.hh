@@ -33,8 +33,9 @@ enum class MenuRequest : std::uint8_t {
 // goes there. The Team editor is behind Add a team and Your teams, and back
 // goes to the one that opened it.
 // Join a game is behind the Game page's WormNET row, and back goes there.
-// Host a game is behind it, and the lobby behind Host a game, or behind Join
-// a game for a game joined: back from each goes to the page before. Add a
+// Host a game is behind it, and the lobby behind Host a game or behind Join
+// a game for a game joined: back from either lobby goes back to Join a game,
+// while back from Host a game also goes to Join a game. Add a team, the
 // team, the scheme's rules and weapons, the Map editor and the Map library
 // are behind the lobby too, and back goes to the lobby; the Team editor
 // opens from none of the lobby's pages.
@@ -59,6 +60,11 @@ public:
     // rules or weapons, the Map library or the Map editor over it: the page
     // shown, or the one the tab was left on.
     [[nodiscard]] bool holds_lobby() const;
+
+    // Moves to `page_`, or the Game tab's saved page, from Host a game to
+    // the lobby once an opening game opens: returns whether Host a game was
+    // waiting to open.
+    bool open_hosted_lobby();
 
     // Moves to the page the action asks for, and says what it asks of the app.
     MenuRequest apply(const MenuAction& action);
@@ -95,12 +101,11 @@ private:
         return first;
     }();
     // The pages the Team editor, Add a team, the scheme's rules and weapons,
-    // the Map library and the Map editor, and the lobby go back to.
+    // the Map library and the Map editor go back to.
     MenuPage editor_from_ = MenuPage::ADD_TEAM;
     MenuPage add_from_ = MenuPage::MATCH_SETUP;
     MenuPage scheme_from_ = MenuPage::MATCH_SETUP;
     MenuPage map_from_ = MenuPage::MATCH_SETUP;
-    MenuPage lobby_from_ = MenuPage::HOST_GAME;
 };
 
 }  // namespace wh::menu

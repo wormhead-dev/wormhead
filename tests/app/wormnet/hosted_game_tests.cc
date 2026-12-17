@@ -926,3 +926,29 @@ TEST_CASE("a hosted WormNET game carries the host's country flag and code", "[wo
         CHECK(user_line == "USER Username hostname servername :49 0 SK 3.8.1 (Steam)");
     }
 }
+
+TEST_CASE("HostedGame::opening and is_opening hold only while reaching the proxy or listing", "[wormnet]") {
+    CHECK(wh::wormnet::is_opening(HostedStatus::REACHING_PROXY));
+    CHECK(wh::wormnet::is_opening(HostedStatus::LISTING));
+    CHECK_FALSE(wh::wormnet::is_opening(HostedStatus::OPEN));
+    CHECK_FALSE(wh::wormnet::is_opening(HostedStatus::STARTED));
+    CHECK_FALSE(wh::wormnet::is_opening(HostedStatus::FAILED));
+    CHECK_FALSE(wh::wormnet::is_opening(HostedStatus::CLOSED));
+
+    Hosting hosting;
+    {
+        const HostedGame local(hosting.local_game(), hosting.now);
+        CHECK_FALSE(local.opening());
+    }
+
+    hosting.proxy.silent = true;
+    HostedGame wormnet(hosting.wormnet_game(), hosting.now);
+    CHECK(wormnet.opening());
+    REQUIRE(hosting.run(wormnet, [&] { return hosting.proxy.hosts == 1; }));
+    CHECK(wormnet.opening());
+
+    hosting.proxy.silent = false;
+    hosting.proxy.tell_of(hosting.proxy.game_port());
+    REQUIRE(hosting.open(wormnet));
+    CHECK_FALSE(wormnet.opening());
+}

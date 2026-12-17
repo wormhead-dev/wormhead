@@ -583,7 +583,7 @@ TEST_CASE("Join a game opens from the Game page only, under the Game tab, and ba
     CHECK(elsewhere.page() == other);
 }
 
-TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and back goes the way they opened",
+TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and leaving either goes to the WormNET page",
           "[menu]") {
     Menu menu(MenuPage::JOIN_GAME);
     CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
@@ -605,11 +605,38 @@ TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and ba
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::LOBBY);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
-    CHECK(menu.page() == MenuPage::HOST_GAME);
+    CHECK(menu.page() == MenuPage::JOIN_GAME);
+
+    CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
     CHECK(menu.apply(NextSection{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::HOST_GAME);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::JOIN_GAME);
+}
+
+TEST_CASE("open_hosted_lobby moves Host a game to the lobby on the active or saved Game tab", "[menu]") {
+    Menu active(MenuPage::HOST_GAME);
+    CHECK(active.open_hosted_lobby());
+    CHECK(active.page() == MenuPage::LOBBY);
+    CHECK(active.holds_lobby());
+    CHECK(active.apply(GoBack{}) == MenuRequest::NONE);
+    CHECK(active.page() == MenuPage::JOIN_GAME);
+
+    // Switched to another tab while opening, it moves the Game tab's saved page.
+    Menu away(MenuPage::HOST_GAME);
+    CHECK(away.apply(ChooseTab{.tab = MenuTab::REPLAYS}) == MenuRequest::NONE);
+    REQUIRE(away.page() == MenuPage::REPLAYS);
+    CHECK(away.open_hosted_lobby());
+    CHECK(away.page() == MenuPage::REPLAYS);
+    CHECK(away.page_in(MenuTab::GAME) == MenuPage::LOBBY);
+    CHECK(away.holds_lobby());
+    CHECK(away.apply(ChooseTab{.tab = MenuTab::GAME}) == MenuRequest::NONE);
+    CHECK(away.page() == MenuPage::LOBBY);
+
+    // Does nothing when the Game tab is not on Host a game.
+    Menu on_join(MenuPage::JOIN_GAME);
+    CHECK_FALSE(on_join.open_hosted_lobby());
+    CHECK(on_join.page() == MenuPage::JOIN_GAME);
 }
 
 TEST_CASE("Add a team opens from the lobby too, back goes to the lobby, and the Game tab holds the lobby meanwhile",
@@ -661,11 +688,11 @@ TEST_CASE("the lobby of a game joined opens from the WormNET page, and back goes
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::JOIN_GAME);
 
-    // A game hosted after it goes back to Host a game again.
+    // A game hosted after it also goes back to the WormNET page.
     CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
     CHECK(menu.apply(OpenLobby{}) == MenuRequest::NONE);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
-    CHECK(menu.page() == MenuPage::HOST_GAME);
+    CHECK(menu.page() == MenuPage::JOIN_GAME);
 }
 
 TEST_CASE("Host a game opens from the WormNET page only, and the lobby from Host a game and the WormNET page only",

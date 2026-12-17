@@ -15,14 +15,18 @@ and the lobby with it.
 The card on the right, and the help under the page, tell about the lit
 control, which sets `about` as it takes the focus. The page opens with the
 focus on HOST GAME, so the game opens with the name it offers at one press.
+While a WormNET game is reaching WormNAT2 or listing on WormNET (`opening`),
+an opening window with a spinner shows its live `opening_status` and CANCEL
+over the page until the lobby opens (or fails to open); Enter, A, B or Esc
+cancels.
 -->
-<body template="menu" class="on-game on-host" open-focus="host-open">
+<body template="menu" class="on-game on-host" open-focus="host-open host-opening-cancel">
 <div class="page-head">
 <div class="page-name">
 <div class="page-title">Host a game</div>
 </div>
 </div>
-<div class="window-drop beside-card" data-model="host">
+<div class="window-drop beside-card" data-model="host" data-class-opening="opening">
 <div class="window-face">
 <div class="window-head"><div class="window-title">Your game</div><div class="note room-note">{{ room }}</div></div>
 <div class="well">
@@ -82,13 +86,35 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 <div class="about-text" data-if="local">Opens your game on your local network. Players there find it in their list and connect to this computer.</div>
 </div>
 </div>
+<div id="host-opening-window" class="menu-window-veil" data-model="host" data-if="opening">
+<div id="host-opening-card" class="drop menu-window-drop">
+<div class="menu-window-face">
+<div class="opening-head">
+<div class="spinner opening-spinner">
+<div class="spinner-dots">
+<div class="spinner-dot at-1"/><div class="spinner-dot at-2"/><div class="spinner-dot at-3"/>
+<div class="spinner-dot at-4"/><div class="spinner-dot at-5"/><div class="spinner-dot at-6"/>
+<div class="spinner-dot at-7"/><div class="spinner-dot at-8"/>
+</div>
+</div>
+<div id="host-opening-title" class="menu-window-title">Opening {{ opening_name }}</div>
+</div>
+<div id="host-opening-status" class="menu-window-line">{{ opening_status }}</div>
+<div class="menu-window-buttons">
+<div class="drop big-drop menu-window-button"><div id="host-opening-cancel" class="face cancel-face" action="host:cancel" sound="click"><div>CANCEL</div></div></div>
+</div>
+</div>
+</div>
+</div>
 <div class="page-foot" data-model="host">
-<div class="help" data-if="about == 'name'">Type the game's name.</div>
-<div class="help" data-if="about == 'password'">Type a password, or leave it empty.</div>
-<div class="help" data-if="about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
-<div class="help" data-if="about == 'open'">Your game opens, and its lobby shows the players who join.</div>
-<div class="hint" data-if="about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to WormNET</div></div>
+<div class="help" data-if="!opening &amp;&amp; about == 'name'">Type the game's name.</div>
+<div class="help" data-if="!opening &amp;&amp; about == 'password'">Type a password, or leave it empty.</div>
+<div class="help" data-if="!opening &amp;&amp; about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
+<div class="help" data-if="!opening &amp;&amp; about == 'open'">Your game opens, and its lobby shows the players who join.</div>
+<div id="host-opening-help" class="help" data-if="opening">A moment: the game is opening.</div>
+<div id="host-opening-hint" class="hint" data-if="opening"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Cancel</div></div>
+<div class="hint" data-if="!opening &amp;&amp; about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>
+<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div data-if="!opening">Back to WormNET</div><div id="host-opening-back" data-if="opening">Cancel</div></div>
 </div>
 </body>
 </rml>

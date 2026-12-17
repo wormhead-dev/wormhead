@@ -3470,6 +3470,10 @@ body {
     nav-down: #host-name;
 }
 
+.on-host.host-opening .tab {
+    nav-down: #host-opening-cancel;
+}
+
 /* On a narrow window the fields and the switch give up width, so their rows
    keep within the window. */
 .on-host .setting-field {
@@ -3937,6 +3941,42 @@ body {
     nav-down: none;
     nav-left: none;
     nav-right: none;
+}
+
+/* The host's opening window while WormNAT2 or WormNET opens the game: its
+   eight-dot spinner beside the game's name, its live status, and CANCEL with
+   the arrows kept on it. */
+.opening-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 14dp;
+}
+
+.opening-head .menu-window-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.opening-spinner {
+    flex: 0 0 auto;
+}
+
+#host-opening-cancel {
+    nav-up: none;
+    nav-down: none;
+    nav-left: none;
+    nav-right: none;
+}
+
+.on-host .window-drop.opening .face,
+.on-host .window-drop.opening .name-field {
+    focus: none;
+    tab-index: none;
+    nav: none;
 }
 
 /* Match setup's scheme window: a box for the name as the password
