@@ -1,6 +1,7 @@
 name: Something went wrong
 description: A problem while playing, watching a replay, online or in the menus.
 title: "[Problem] "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
