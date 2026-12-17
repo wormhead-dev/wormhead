@@ -125,6 +125,17 @@ enum class BarrierPhase : std::int32_t {
     WAITING = 2,
 };
 
+// WORMHEAD's own: what a client's session that rejoins a match under way
+// takes from the host's (Session::rejoining): each peer's next sequence
+// number as the host's session had it (the host's own next one out for the
+// host), and each peer's status.
+struct Rejoining {
+    std::vector<std::uint32_t> expected;
+    std::vector<PeerStatus> statuses;
+
+    friend bool operator==(const Rejoining&, const Rejoining&) = default;
+};
+
 struct SessionOptions {
     // The participants, host included, and this machine's slot (0 on the
     // host).
@@ -135,6 +146,9 @@ struct SessionOptions {
     // Each participant's logic version.
     std::vector<std::int32_t> peer_versions;
     std::size_t frame_capacity = session::FRAME_CAPACITY;
+    // A client that rejoins a match under way: the peers' sequences and
+    // statuses it starts from, one of each per participant.
+    std::optional<Rejoining> rejoining{};
 };
 
 enum class SetupError : std::uint8_t {
@@ -143,6 +157,7 @@ enum class SetupError : std::uint8_t {
     VERSIONS_MISMATCH,  // not one version per participant
     LINKS_MISMATCH,     // a host needs peers - 1 links, a client one
     NULL_LINK,
+    REJOINING_MISMATCH,  // a host rejoining, or not one sequence and status per participant
 };
 
 // Options and links checked for a session.
@@ -199,6 +214,16 @@ public:
     // `peer` leaves for `reason`. False for the local slot, or a peer already
     // leaving or gone.
     bool set_peer_state(std::size_t peer, LeaveReason reason);
+
+    // WORMHEAD's own, on the host: what the session of a client that rejoins
+    // as `peer` starts from, for take_back at once.
+    [[nodiscard]] Rejoining rejoining(std::size_t peer) const;
+    // WORMHEAD's own, on the host: `peer`, gone from the match, is back on
+    // `link` (on the game channel): playing again, its sequence from 1, its
+    // bit in the mask, and every other client told (PacketType::BACK), so
+    // what it sends from now on reaches every engine. False for the host's
+    // slot, one past the peers, or a peer not gone.
+    bool take_back(std::size_t peer, Link& link);
 
     // The send backlog of the link that serves `peer`, in percent of 4096
     // bytes, at least 1 while anything waits; 0 for the local slot or a peer
@@ -294,6 +319,7 @@ private:
     [[nodiscard]] std::optional<Received> client_receive();
     void control(PacketType type, std::uint32_t value, std::size_t sender);
     void leave_missing(std::uint32_t mask);
+    void peer_back(std::size_t peer);
     std::int32_t sink_leave(std::size_t peer, LeaveReason reason);
     void drop(std::size_t peer, LeaveReason reason);
     void check_host_links();

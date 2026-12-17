@@ -9,12 +9,14 @@ add_executable(wh-protocol-tests
     lobby/client_tests.cc
     lobby/host_tests.cc
     lobby/messages_tests.cc
+    lobby/rejoin_tests.cc
     lobby/version_info_tests.cc
     lzss_tests.cc
     session/block_queue_tests.cc
     session/packet_tests.cc
     session/session_tests.cc
     session/stream_link_tests.cc
+    sha256_tests.cc
     wagame_header_tests.cc
     wagame_tests.cc
     wormnat/control_tests.cc

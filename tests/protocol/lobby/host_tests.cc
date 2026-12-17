@@ -1761,6 +1761,18 @@ TEST_CASE("the start closes a join waiting for its password", "[lobby][host]") {
     CHECK(lobby.host.step(asking) == SlotStep::CLOSED);
 }
 
+TEST_CASE("the start closes a join waiting for its greeting answer", "[lobby][host]") {
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = hex("01 02 03");
+    Lobby lobby(options);
+    const std::size_t waiting = lobby.host.accept(LOOPBACK).value();
+    lobby.from(waiting, join("A"));
+    REQUIRE(lobby.host.step(waiting) == SlotStep::GREETED);
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    REQUIRE(lobby.host.start(5));
+    CHECK(lobby.host.step(waiting) == SlotStep::CLOSED);
+}
+
 TEST_CASE("from 121 the start sends no scheme again", "[lobby][host]") {
     lobby::HostOptions options = host_options();
     options.scheme.body[0x06] = 2;
@@ -2547,4 +2559,111 @@ TEST_CASE("a lobby::Client plays a match with the host", "[lobby][host]") {
     settle();
     CHECK(client.step() == lobby::Step::LOBBY);
     CHECK(lobby.host.stage() == HostStage::LOBBY);
+}
+
+TEST_CASE("a game with WORMHEAD rules gives each player a seat as a round starts, and takes a player back",
+          "[lobby][host][rejoin]") {
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = hex("57 48 01");
+    std::uint32_t draws = 40;
+    options.random = [&draws] { return ++draws; };
+    Lobby lobby(options);
+    lobby::Client client({.nick = "Me", .game_id = "extern", .password = {}, .flag = 1, .version = {}, .seed = 3},
+                         lobby.schemes, 0);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    const auto settle = [&lobby, &client, slot] {
+        for (int round = 0; round < 8; ++round) {
+            lobby.host.received(slot, client.take_outgoing());
+            lobby.host.pass(ALL_SENT);
+            client.received(lobby.host.take_outgoing(slot), 1);
+        }
+    };
+    client.connected(0);
+    settle();
+    REQUIRE(client.step() == lobby::Step::LOBBY);
+    REQUIRE(client.bring_team(0, stored_team("Robaki")));
+    REQUIRE(lobby.host.bring_team(0, stored_team("Hosts")));
+    settle();
+    REQUIRE(client.press_ready());
+    lobby.host.press_ready();
+    settle();
+    CHECK_FALSE(client.seat().has_value());
+    CHECK(lobby.host.seats() == lobby::Seats{});
+    CHECK_FALSE(lobby.host.take_rejoined(1).has_value());
+    // A seat too short to read is none.
+    client.received(framed(hex("4A 57 00 00")), 1);
+    CHECK_FALSE(client.seat().has_value());
+    REQUIRE(lobby.host.start(9));
+    settle();
+    REQUIRE(client.end() == lobby::End::STARTED);
+
+    // The player's seat, which the host keeps; none for the host's row.
+    const std::size_t row = static_cast<std::size_t>(client.own_row());
+    CHECK(client.seat() == lobby::Seat{.row = client.own_row(), .token = 41});
+    lobby::Seats seats{};
+    seats.at(row) = 41U;
+    CHECK(lobby.host.seats() == seats);
+
+    // Its connection lost while the round plays, it is back: its slot stays.
+    lobby.host.connection_lost(slot);
+    CHECK(lobby.host.take_rejoined(row) == slot);
+    CHECK_FALSE(lobby.host.take_rejoined(row + 1).has_value());
+    const lobby::RoundOver next{.end = RoundEnd::NEXT_ROUND, .winner_alliance = -1, .counted = false};
+    lobby.host.take_back(slot, lobby.host.hand_over(slot));
+    lobby.host.round_played(next);
+    client.round_played(client.hand_over(), next, 2);
+    settle();
+    REQUIRE(lobby.host.return_call());
+    settle();
+    CHECK(lobby.host.everyone_back());
+    CHECK(lobby.host.row_of(slot) == client.own_row());
+
+    // The next round once both are ready (the client's flag stood from the
+    // lobby, so its first press takes it back), a new seat.
+    CHECK_FALSE(lobby.host.start_next_round(10));
+    REQUIRE(client.press_ready());
+    settle();
+    CHECK(lobby.host.rows()[1][lobby::row::READY] == 0);
+    REQUIRE(client.press_ready());
+    settle();
+    CHECK(lobby.host.rows()[1][lobby::row::READY] == 1);
+    lobby.host.press_ready();
+    settle();
+    REQUIRE(lobby.host.start_next_round(10));
+    settle();
+    CHECK(client.seat() == lobby::Seat{.row = client.own_row(), .token = 42});
+}
+
+TEST_CASE("a game without WORMHEAD rules gives no seats", "[lobby][host][rejoin]") {
+    Match match;
+    CHECK(match.lobby.host.seats() == lobby::Seats{});
+    CHECK(match.lobby.host.take_rejoined(1) == match.a);
+}
+
+TEST_CASE("a game with WORMHEAD rules and nothing to draw tokens seats every player with token 0",
+          "[lobby][host][rejoin]") {
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = hex("57 48 01");
+    Lobby lobby(options);
+    lobby::Client client({.nick = "Me", .game_id = "extern", .password = {}, .flag = 1, .version = {}, .seed = 3},
+                         lobby.schemes, 0);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    const auto settle = [&lobby, &client, slot] {
+        for (int round = 0; round < 8; ++round) {
+            lobby.host.received(slot, client.take_outgoing());
+            lobby.host.pass(ALL_SENT);
+            client.received(lobby.host.take_outgoing(slot), 1);
+        }
+    };
+    client.connected(0);
+    settle();
+    REQUIRE(client.bring_team(0, stored_team("Robaki")));
+    REQUIRE(lobby.host.bring_team(0, stored_team("Hosts")));
+    settle();
+    REQUIRE(client.press_ready());
+    lobby.host.press_ready();
+    settle();
+    REQUIRE(lobby.host.start(9));
+    settle();
+    CHECK(client.seat() == lobby::Seat{.row = client.own_row(), .token = 0});
 }

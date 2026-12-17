@@ -726,3 +726,131 @@ TEST_CASE("the control commands", "[session]") {
     CHECK_FALSE(session::control_command(2));
     CHECK_FALSE(session::control_command(103));
 }
+
+TEST_CASE("a client gone from the match is taken back on a new connection, from the host's sequences",
+          "[session][rejoin]") {
+    // The new connection outlives the sessions that come to hold it.
+    Wire again;
+    Wire first;
+    Wire second;
+    session::Session host(setup(3, 0, {&first.host_end, &second.host_end}));
+    session::Session other(setup(3, 2, {&second.client_end}));
+
+    // Client 1 sends a frame, then its connection is lost and it is dropped.
+    first.host_end.inbox.emplace_back(data_packet(1, 1, hex("02")));
+    host.service();
+    other.service();
+    first.host_end.state = 0;
+    service(host, 25);
+    REQUIRE(host.status(1) == PeerStatus::GONE);
+    host.pop_inbound(1);
+    host.pop_inbound(1);
+    host.pop_inbound(1);
+    host.service();
+    other.service();
+    REQUIRE(other.status(1) == PeerStatus::GONE);
+    REQUIRE(host.mask() == 0xFFFFFFFD);
+
+    // The host and the other client go on: their sequences move.
+    std::deque<commands::Command> frame{command(commands::Id{2})};
+    host.flush(frame);
+    host.drain_now();
+    second.host_end.inbox.emplace_back(data_packet(2, 1, hex("02")));
+    second.host_end.inbox.emplace_back(data_packet(2, 2, hex("02")));
+    host.service();
+    host.service();
+    other.service();
+    other.service();
+
+    // Only a peer gone comes back, and never the host.
+    CHECK_FALSE(host.take_back(0, again.host_end));
+    CHECK_FALSE(host.take_back(2, again.host_end));
+    CHECK_FALSE(host.take_back(3, again.host_end));
+    CHECK_FALSE(other.take_back(1, again.host_end));
+
+    const session::Rejoining rejoining = host.rejoining(1);
+    CHECK(rejoining.expected == std::vector<std::uint32_t>{2, 1, 3});
+    CHECK(rejoining.statuses == std::vector<PeerStatus>(3, PeerStatus::PLAYING));
+    REQUIRE(host.take_back(1, again.host_end));
+    CHECK(again.host_end.channel == wh::protocol::framing::Channel::GAME);
+    CHECK(host.status(1) == PeerStatus::PLAYING);
+    CHECK(host.expected_sequence(1) == 1);
+    CHECK(host.mask() == 0xFFFFFFFF);
+    CHECK(second.host_end.sent.back() == control_packet(0, session::PacketType::BACK, 1));
+    CHECK_FALSE(host.take_back(1, again.host_end));
+
+    session::Session back(session::Setup::make({.peers = 3,
+                                                .local = 1,
+                                                .logic_version = VERSION,
+                                                .peer_versions = std::vector<std::int32_t>(3, VERSION),
+                                                .rejoining = rejoining},
+                                               {&again.client_end})
+                              .value());
+    CHECK(back.status(2) == PeerStatus::PLAYING);
+    CHECK(back.expected_sequence(0) == 2);
+    CHECK(back.expected_sequence(2) == 3);
+    CHECK(back.next_sequence() == 1);
+    // The BACK naming itself changes nothing.
+    back.service();
+    CHECK(blocks(back, 0).empty());
+
+    // The other client hears it is back: what it sends now reaches the
+    // other client in order, and the others' reach it with no gap.
+    other.service();
+    CHECK(other.status(1) == PeerStatus::PLAYING);
+    CHECK(other.expected_sequence(1) == 1);
+    std::deque<commands::Command> own{command(commands::Id{2})};
+    back.flush(own);
+    back.drain_now();
+    second.host_end.inbox.emplace_back(data_packet(2, 3, hex("02")));
+    host.service();
+    host.service();
+    other.service();
+    back.service();
+    CHECK(blocks(host, 1) == std::vector<Block>{{2, {}}});
+    CHECK(blocks(other, 1).back() == Block{2, {}});
+    CHECK(blocks(back, 2) == std::vector<Block>{{2, {}}});
+}
+
+TEST_CASE("a peer is back only on the host's word, for a peer of the match other than the client itself",
+          "[session][rejoin]") {
+    ScriptedLink link;
+    session::Session client(setup(3, 2, {&link}));
+    link.inbox.emplace_back(control_packet(0, session::PacketType::MASK, 0b101));
+    client.service();
+    REQUIRE(client.status(1) == PeerStatus::GONE);
+    link.inbox.emplace_back(control_packet(1, session::PacketType::BACK, 1));
+    link.inbox.emplace_back(control_packet(0, session::PacketType::BACK, 2));
+    link.inbox.emplace_back(control_packet(0, session::PacketType::BACK, 3));
+    client.service();
+    client.service();
+    client.service();
+    CHECK(client.status(1) == PeerStatus::GONE);
+    CHECK(client.status(3) == PeerStatus::LEAVING);
+    link.inbox.emplace_back(control_packet(0, session::PacketType::BACK, 1));
+    client.service();
+    CHECK(client.status(1) == PeerStatus::PLAYING);
+    // What it sent before it went stays.
+    CHECK(blocks(client, 1) == std::vector<Block>{{109, words({1, 1})}});
+}
+
+TEST_CASE("a rejoining client's setup needs one sequence and status per participant, and never the host's",
+          "[session][rejoin]") {
+    ScriptedLink link;
+    using session::SetupError;
+    const auto rejoining = [&](std::size_t local, std::size_t expected, std::size_t statuses) {
+        std::vector<session::Link*> links{&link};
+        return session::Setup::make(
+            {.peers = 2,
+             .local = local,
+             .logic_version = VERSION,
+             .peer_versions = std::vector<std::int32_t>(2, VERSION),
+             .rejoining = session::Rejoining{.expected = std::vector<std::uint32_t>(expected, 1),
+                                             .statuses = std::vector<PeerStatus>(statuses, PeerStatus::PLAYING)}},
+            std::move(links));
+    };
+    CHECK(rejoining(0, 2, 2).error() == SetupError::REJOINING_MISMATCH);
+    CHECK(rejoining(1, 1, 2).error() == SetupError::REJOINING_MISMATCH);
+    CHECK(rejoining(1, 2, 3).error() == SetupError::REJOINING_MISMATCH);
+    CHECK(rejoining(1, 2, 2).has_value());
+}

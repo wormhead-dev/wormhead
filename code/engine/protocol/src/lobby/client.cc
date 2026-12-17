@@ -311,6 +311,14 @@ bool Client::take_back_team(std::size_t slot) {
     return true;
 }
 
+std::optional<Seat> Client::seat() const {
+    if (!seat_token_.has_value()) {
+        return std::nullopt;
+    }
+
+    return Seat{.row = own_row_, .token = seat_token_.value()};
+}
+
 framing::Receiver Client::hand_over() { return std::exchange(receiver_, framing::Receiver(framing::Channel::LOBBY)); }
 
 // After the round: the end screen or the match-over screen, every row's back
@@ -796,6 +804,11 @@ void Client::base_message(std::span<const std::uint8_t> message, Opcode opcode) 
         take_map_file(message);
     } else if (opcode == Opcode::MAP_CHUNK) {
         take_map_chunk(message);
+    } else if (opcode == Opcode::WORMHEAD_SEAT) {
+        // WORMHEAD's own: this player's seat in the round about to start.
+        if (const auto token = read_word_message(message)) {
+            seat_token_ = static_cast<std::uint32_t>(*token);
+        }
     }
 }
 
