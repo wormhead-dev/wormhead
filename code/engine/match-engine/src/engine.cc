@@ -46,12 +46,14 @@ class StepListener final : public sim::MatchObserver {
 public:
     // `recorded`: the recording's queue, while the match is recorded and no
     // replay plays; else none. `session`: the network's, which a turn's start
-    // drains.
+    // drains. `events`: where the step's events are kept besides
+    // (EngineOptions::step_final), if anywhere.
     StepListener(sim::MatchObserver* next, std::vector<sim::Command>* recorded,
-                 protocol::session::Session* session = nullptr)
+                 protocol::session::Session* session = nullptr, std::vector<sim::MatchEvent>* events = nullptr)
         : next_(next)
         , recorded_(recorded)
-        , session_(session) {}
+        , session_(session)
+        , events_(events) {}
 
     void pushed(const sim::Command& command) noexcept override {
         if (recorded_ != nullptr) {
@@ -79,6 +81,10 @@ public:
             session_->drain_now();
         }
 
+        if (events_ != nullptr) {
+            events_->push_back(event);
+        }
+
         if (next_ != nullptr) {
             next_->on_event(event);
         }
@@ -90,6 +96,7 @@ private:
     sim::MatchObserver* next_;
     std::vector<sim::Command>* recorded_;
     protocol::session::Session* session_;
+    std::vector<sim::MatchEvent>* events_;
 };
 
 // A live source given no keys: this machine's teams make no commands.
@@ -152,6 +159,18 @@ EngineFrame Engine::frame() {
     }
 
     return recorded_frame(std::get<RecordedSteps>(source_));
+}
+
+std::unique_ptr<Engine> Engine::checkpoint(EngineOptions options) const {
+    auto copy = std::make_unique<Engine>(*this);
+    copy->options_ = std::move(options);
+    return copy;
+}
+
+void Engine::restore(const Engine& checkpoint) {
+    EngineOptions options = std::move(options_);
+    *this = checkpoint;
+    options_ = std::move(options);
 }
 
 std::size_t Engine::frame(LiveInput& input) {
@@ -476,10 +495,20 @@ std::size_t Engine::replay_steps(LiveInput& input) {
 std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay) {
     input.display_ticks = options_.tick_messages ? std::exchange(ticks_, 0) : 0;
     input.engine_frame_held = false;
-    const bool recording = options_.records && match_.transient.sync.replaying == 0;
-    StepListener listener(options_.observer, recording ? &recorded_ : nullptr, session());
+    std::vector<sim::Command>* const into = record_into_ != nullptr ? record_into_ : &recorded_;
+    // A step taken ahead keeps its events for when it is the match's for
+    // good; a live step is at once.
+    const bool final_now = events_into_ == nullptr && !replay && options_.step_final;
+    std::vector<sim::MatchEvent> events;
+    StepListener listener(options_.observer, recording() ? into : nullptr, session(),
+                          final_now ? &events : events_into_);
     const std::uint32_t frame = match_.data.frame.frame;
+    last_input_ = input;
     const std::size_t taken = sim::step(match_, commands, input, &listener);
+
+    if (record_into_ == nullptr && !replay) {
+        keep(commands.first(taken), input);
+    }
 
     // Over a network what the step leaves waits in its queue for the next.
     if (taken != commands.size() && session() == nullptr) {
@@ -504,7 +533,67 @@ std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::Local
 
     reloaded_ = false;
     snapshot_taken_ = false;
+
+    if (final_now) {
+        options_.step_final(match_, events);
+    }
+
     return taken;
+}
+
+void Engine::retake_step(std::span<const sim::Command> commands, const sim::LocalInput& input,
+                         std::vector<sim::Command>* recorded, std::vector<sim::MatchEvent>* events) {
+    StepListener listener(nullptr, recording() ? recorded : nullptr, session(), events);
+    static_cast<void>(sim::step(match_, commands, input, &listener));
+    replay_requested_ = listener.replay_requested;
+    // A step of the rule's always ends with its frame.
+    after_sync_point();
+    snapshot_taken_ = false;
+}
+
+void Engine::keep(std::span<const sim::Command> commands, const sim::LocalInput& input) {
+    if (options_.keeps_steps) {
+        kept_.push_back(KeptStep{.commands = {commands.begin(), commands.end()}, .input = input});
+    }
+}
+
+void Engine::take_kept(const KeptStep& step) {
+    // A sync check the step carries is the engine's, as commit_step records
+    // it before the step's other commands; sim::step does not record it.
+    if (recording()) {
+        for (const sim::Command& command : step.commands) {
+            if (command.id == sim::MessageId::SYNC_CHECKSUM) {
+                recorded_.push_back(command);
+            }
+        }
+    }
+
+    std::vector<sim::MatchEvent> events;
+    StepListener listener(nullptr, recording() ? &recorded_ : nullptr, session(), &events);
+    const std::uint32_t frame = match_.data.frame.frame;
+    last_input_ = step.input;
+    const std::size_t taken = sim::step(match_, step.commands, step.input, &listener);
+    keep(step.commands, step.input);
+    replay_requested_ = listener.replay_requested;
+
+    if (match_.data.frame.frame != frame) {
+        after_sync_point();
+    }
+
+    if (options_.after_step) {
+        options_.after_step(match_, TakenStep{.commands = step.commands,
+                                              .taken = taken,
+                                              .input = step.input,
+                                              .replay = false,
+                                              .reloaded = false,
+                                              .snapshot = snapshot_taken_});
+    }
+
+    snapshot_taken_ = false;
+
+    if (options_.step_final) {
+        options_.step_final(match_, events);
+    }
 }
 
 void Engine::after_sync_point() {

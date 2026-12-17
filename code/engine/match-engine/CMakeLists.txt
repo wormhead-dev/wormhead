@@ -8,12 +8,14 @@
 add_library(wh-match-engine STATIC
     include/wh/match_engine/engine.hh
     include/wh/match_engine/engine_options.hh
+    include/wh/match_engine/hidden_script.hh
     include/wh/match_engine/instant_replay.hh
     include/wh/match_engine/load_progress.hh
     include/wh/match_engine/network.hh
     include/wh/match_engine/playback.hh
     include/wh/match_engine/recorded_steps.hh
     include/wh/match_engine/recording.hh
+    include/wh/match_engine/rejoin_point.hh
     include/wh/match_engine/replay_checks.hh
     include/wh/match_engine/replay_steps.hh
     include/wh/match_engine/round_end.hh
@@ -24,8 +26,12 @@ add_library(wh-match-engine STATIC
     src/load_progress.cc
     src/network_frame.cc
     src/playback.cc
+    src/hidden_script.cc
+    src/network_commands.hh
     src/recorded_steps.cc
     src/recording.cc
+    src/realtime_frame.cc
+    src/rejoin_point.cc
     src/replay_checks.cc
     src/replay_steps.cc
     src/round_end.cc

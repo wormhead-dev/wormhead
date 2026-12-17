@@ -6,14 +6,17 @@
 // source (wh::match_engine::Engine).
 #pragma once
 
+#include <wh/match_engine/network.hh>
 #include <wh/match_engine/step_feed.hh>
 #include <wh/sim/command.hh>
+#include <wh/sim/events/match_event.hh>
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -25,6 +28,11 @@ namespace wh::match_engine {
 // WA.exe's is GetSystemTimeAsFileTime's 100 ns since 1601, divided as a double
 // by 156250; only its differences are reported.
 using Clock = std::function<std::uint64_t()>;
+
+// Under the realtime rule over a network, the frames this machine's part of
+// a step goes out before the step, unless the front end sets otherwise
+// (EngineOptions::realtime_delay; a race's player sets 0 to 2).
+inline constexpr std::int32_t DEFAULT_REALTIME_DELAY = 2;
 
 // A step the engine is about to take.
 struct StepAhead {
@@ -75,6 +83,22 @@ struct EngineOptions {
     std::function<void(const sim::MatchState&, const StepAhead&)> before_step{};
     // Told after every step and the engine's work at its sync point.
     std::function<void(const sim::MatchState&, const TakenStep&)> after_step{};
+    // Told after every live step (not the instant replay's) once it is the
+    // match's for good, with the match after it and the events it raised:
+    // at once, but under the realtime rule over a network a step taken ahead
+    // of its peers' parts as its last part comes, as last taken. A front end
+    // keeps what the steps ahead may take back (its landscape's art) from
+    // these.
+    std::function<void(const sim::MatchState&, std::span<const sim::MatchEvent>)> step_final{};
+    // Told under the realtime rule once the match went back for a peer's
+    // part not guessed and took its steps since again, quietly, and once a
+    // hidden move's merged steps took the place of this machine's own copy
+    // (HiddenMove): what the front end drew of those steps did not happen
+    // (its landscape's art, its sounds). `ahead` is every step now taken
+    // ahead, in order, each with its events and the match after it (none
+    // after a hidden move): the front end's art is that of the last final
+    // step's (step_final) with theirs.
+    std::function<void(const sim::MatchState&, const std::deque<AheadStep>& ahead)> after_rollback{};
     // Told after the instant replay's reload, before the replay's first
     // step: a front end puts back its landscape's art as it kept it at the
     // last snapshot (TakenStep::snapshot), and its camera. A recorded match
@@ -103,6 +127,22 @@ struct EngineOptions {
     // Off for the recordings of WA.exe's matches before format 7, which carry
     // what the ticks did between the steps instead.
     bool tick_messages = true;
+    // Under the realtime rule over a network: the frames this machine's part
+    // goes out before the step it is in.
+    std::int32_t realtime_delay = DEFAULT_REALTIME_DELAY;
+    // The steps this machine may take ahead of the parts of its peers', each
+    // missing part guessed; at 0 every step waits for every part.
+    std::int32_t realtime_window = 8;
+    // The machine's random bits, as the front end's platform gives them:
+    // the salt of this machine's commit to its script of each hidden move
+    // (hidden_script.hh) is drawn from them. None leaves the salt zeros, with
+    // which a peer could find a short script from its commit: for tests.
+    std::function<std::uint32_t()> random{};
+    // Under the battle royale's turns over a network, on the host: the
+    // engine keeps every step that is the match's for good, with the keys it
+    // was taken with, for a player who rejoins the match (network.hh,
+    // Engine::take_back).
+    bool keeps_steps = false;
 };
 
 }  // namespace wh::match_engine
