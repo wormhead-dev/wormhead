@@ -17,6 +17,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,9 +34,11 @@ namespace wh::game {
 
 // The round set up on the game's files as the lobby's start leaves it: the
 // match as recording starts, then what the lobby sets before the match runs,
-// the Escape menu's bytes, which the start checksum doesn't cover.
+// the Escape menu's bytes, which the start checksum doesn't cover, and the
+// game's WORMHEAD rules block, which the match turns on after its setup.
 [[nodiscard]] std::expected<match_setup::SetUpMatch, sim::setup::SetupStop> set_up_online(
-    const match_setup::OnlineRequest& launch, const filesystem::GameFolder& folder, match_setup::SetupTrace& trace);
+    const match_setup::OnlineRequest& launch, std::span<const std::uint8_t> wormhead_rules,
+    const filesystem::GameFolder& folder, match_setup::SetupTrace& trace);
 
 // The round's session on the round's `links`, for this machine's player
 // among the round's participants as the settings count them.

@@ -579,7 +579,7 @@ TEST_CASE("an online round's Escape menu is the lobby's, which the start checksu
     const auto set_up_with = [&](const wh::match_setup::OnlineMenu& menu) {
         launch->menu = menu;
         wh::match_setup::SetupTrace trace;
-        auto set_up = wh::game::set_up_online(launch.value(), machines.game.folder(), trace);
+        auto set_up = wh::game::set_up_online(launch.value(), {}, machines.game.folder(), trace);
         REQUIRE(set_up);
         // The pre-match as the land left it, for counting the round.
         CHECK(trace.launched != nullptr);
