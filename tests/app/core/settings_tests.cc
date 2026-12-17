@@ -75,13 +75,15 @@ TEST_CASE(
                       .energy_bars = false,
                       .drop_shadow = false,
                       .lighting = false,
-                      .particles = false};
+                      .particles = false,
+                      .bloom = false};
 
     REQUIRE(settings.save(file).has_value());
     CHECK(contents(file) ==
           "[game]\nfolder = \"\"\n\n"
           "[hosting]\nwormnat2 = false\n\n"
-          "[match]\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nlighting = false\nparticles = false\n"
+          "[match]\nbloom = false\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nlighting = false\nparticles = "
+          "false\n"
           "replay_info = true\nsee_through_tags = false\n\n"
           "[player]\nname = \"Skipper\"\n\n"
           "[sound]\ngame_music = 60\ngame_volume = 20\nin_background = true\nui_audio = 40\nui_music = 30\n\n"
@@ -365,12 +367,13 @@ TEST_CASE("a match's look is WA's defaults with the drop shadow and effects on, 
     CHECK(defaults.drop_shadow);
     CHECK(defaults.lighting);
     CHECK(defaults.particles);
+    CHECK(defaults.bloom);
     const CapturedLogs logs;
     const auto [text, warnings] =
         GENERATE(std::pair("", 0U), std::pair("[match]\n", 0U),
                  std::pair("[match]\ndetail = 2.0\nsee_through_tags = 0\nreplay_info = \"no\"\ndrop_shadow = 1\n"
-                           "energy_bars = 0\nlighting = 1\nparticles = \"yes\"\n",
-                           7U));
+                           "energy_bars = 0\nlighting = 1\nparticles = \"yes\"\nbloom = 1\n",
+                           8U));
     CAPTURE(text);
     write(file, text);
     CHECK(Settings::load(file).match == defaults);
@@ -427,8 +430,12 @@ TEST_CASE(
                        .modern_loading = false};
     settings.ui.scale = Scale::X2;
     settings.sound = {.ui_audio = 10, .ui_music = 20, .game_volume = 30, .game_music = 40, .in_background = true};
-    settings.match = {
-        .detail = 2, .see_through_tags = true, .replay_info = false, .lighting = false, .particles = false};
+    settings.match = {.detail = 2,
+                      .see_through_tags = true,
+                      .replay_info = false,
+                      .lighting = false,
+                      .particles = false,
+                      .bloom = false};
 
     Settings wanted;
     wanted.game = settings.game;
