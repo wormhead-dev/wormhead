@@ -27,7 +27,7 @@ TEST_CASE("the primary monitor's path is Windows' device path for it, the same e
         SKIP("Windows gives the primary monitor no device path");
     }
 
-    CHECK(path->starts_with(R"(\\?\)"));
+    CHECK(path.value().starts_with(R"(\\?\)"));
     CHECK(monitor_path(primary) == path);
 }
 

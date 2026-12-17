@@ -9,6 +9,7 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/realtime.hh>
+#include <objects/crate.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <worms/idle_animations.hh>
@@ -21,6 +22,7 @@
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/reload.hh>
+#include <wh/sim/state/event_listener.hh>
 #include <wh/sim/state/projectile.hh>
 #include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/rules.hh>
@@ -1151,6 +1153,54 @@ TEST_CASE("the move's end gives out its crates and moves apart the worms it left
     CHECK(world.state.realtime.value().claims.empty());
     CHECK(pixel(world, 1) == std::pair{20, 20});
     CHECK(pixel(world, 2) == std::pair{23, 20});
+}
+
+TEST_CASE("a hidden move gives a claimed crate to the first standing team's worm, by tie order", "[realtime]") {
+    TestWorld world({1, 1, 1, 1, 1});
+    world.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    world.state.settings.fixed_wind = true;
+    world.state.settings.turn_seconds = 45;
+    EventListener listener{};
+    listener.keys = {.first = 0, .second = 25};
+    static_cast<void>(world.state.objects.add(world.root, listener));
+    world.state.data.handles.free_slots[0] = 9;
+    world.state.data.handles.free_slots[1] = 10;
+    world.state.data.handles.free_slot_count = 2;
+    world.state.setup.shapes[5] = wh::sim::testing::solid_shape(1, 1);
+    enable_realtime(world.state, KIND_A_RULE);
+    start(world, 1);
+    world.state.realtime.value().tie_first = 2;
+    world.record(4, 1).health = 0;
+    world.state.data.teams.teams[4].active_worm = 0;
+
+    const auto spawn = [&](std::int32_t x) {
+        CrateContents contents{};
+        contents.kind = CrateKind::HEALTH;
+        contents.health = 10;
+        contents.drop_x = px(x);
+        contents.drop_y = px(20);
+        ObjectId id = NO_OBJECT;
+        world.with_delivery([&](MatchDelivery& delivery) { id = spawn_crate(delivery, contents, CrateEntry::PLACED); });
+        return id;
+    };
+    const ObjectId one = spawn(20);
+    const ObjectId two = spawn(30);
+    REQUIRE(one != NO_OBJECT);
+    REQUIRE(two != NO_OBJECT);
+    const ObjectId missing{.value = 999};
+
+    // On `one`: a team with no worm, a dead team, then team 1 and a later
+    // team 2; on `two`: one frame's claims, team 1 overtaken by the tie order
+    // and team 3 after it. A missing crate has no first standing claim.
+    RealtimeState& state = world.state.realtime.value();
+    state.claims = {{.crate = missing, .team = 5, .frame = 1}, {.crate = one, .team = 5, .frame = 2},
+                    {.crate = one, .team = 4, .frame = 3},     {.crate = one, .team = 1, .frame = 5},
+                    {.crate = one, .team = 2, .frame = 6},     {.crate = two, .team = 1, .frame = 10},
+                    {.crate = two, .team = 2, .frame = 10},    {.crate = two, .team = 3, .frame = 10}};
+    world.call(world.root, [](auto&, MatchDelivery& delivery) { give_claimed_crates(delivery); });
+    CHECK(state.claims.empty());
+    CHECK(world.state.objects.at(one).removed);
+    CHECK(world.state.objects.at(two).removed);
 }
 
 TEST_CASE("the aim's time running out starts the fire, which gives the held keys on their frames in team order",

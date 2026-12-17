@@ -46,7 +46,7 @@ TEST_CASE("a game's WORMHEAD rules become the simulation's realtime rule and zon
         const Bytes block = wh::match_setup::write_wormhead_rules(rules);
         const auto read = wh::match_setup::read_wormhead_rules(block);
         REQUIRE(read.has_value());
-        CHECK(*read == rules);
+        CHECK(read.value() == rules);
     }
 
     CHECK_FALSE(wh::match_setup::any_rule(WormheadRules{}));
@@ -79,13 +79,14 @@ TEST_CASE("the rules block a WORMHEAD game writes is the assets block", "[wormhe
 }
 
 TEST_CASE("applying a game's WORMHEAD rules turns them on and takes the start checksum again", "[wormhead][rules]") {
-    wh::match_setup::SetUpMatch untouched{.built = std::make_unique<sim::setup::BuiltMatch>(),
-                                          .start_checksum = 0x12345678};
+    wh::match_setup::SetUpMatch untouched{
+        .built = std::make_unique<sim::setup::BuiltMatch>(), .start_checksum = 0x12345678, .land_dat = {}};
     wh::match_setup::apply_wormhead_rules(untouched, {});
     CHECK(untouched.start_checksum == 0x12345678);
 
     wh::testing::SyntheticMatch match;
-    wh::match_setup::SetUpMatch set_up{.built = std::move(match.built), .start_checksum = match.start_checksum};
+    wh::match_setup::SetUpMatch set_up{
+        .built = std::move(match.built), .start_checksum = match.start_checksum, .land_dat = {}};
     const std::uint32_t before = set_up.start_checksum;
     const sim::RealtimeRule realtime{.mode = sim::RealtimeMode::MOVE_AND_SHOOT, .finish = FINISH};
     wh::match_setup::apply_wormhead_rules(set_up, {.realtime = realtime, .zone = ZONE});
@@ -93,9 +94,9 @@ TEST_CASE("applying a game's WORMHEAD rules turns them on and takes the start ch
     const sim::MatchState& state = set_up.built->state;
     CHECK(state.settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     REQUIRE(state.realtime.has_value());
-    CHECK(state.realtime->rule == realtime);
+    CHECK(state.realtime.value().rule == realtime);
     REQUIRE(state.zone.has_value());
-    CHECK(state.zone->rule == ZONE);
+    CHECK(state.zone.value().rule == ZONE);
     CHECK(set_up.start_checksum == sim::match_checksum(state));
     CHECK(set_up.start_checksum != before);
 }

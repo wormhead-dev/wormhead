@@ -7,6 +7,7 @@
 #include <worms/worm.hh>
 
 #include <wh/math/random.hh>
+#include <wh/sim/state/realtime.hh>
 
 #include <support/test_match.hh>
 
@@ -125,6 +126,15 @@ bool replay_requested(const TestMatch& match) {
 }
 
 }  // namespace
+
+TEST_CASE("WORMHEAD's hidden move takes no instant replay", "[turn end]") {
+    TestMatch match = replay_match();
+    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
+    match.state.data.teams.turn_kills = 1;
+    request(match);
+    CHECK_FALSE(replay_requested(match));
+    CHECK(match.state.transient.sync.snapshot_taken == 1);
+}
 
 TEST_CASE("a turn's end tells the team and clears the turn", "[turn end]") {
     TestMatch match({1, 1});
