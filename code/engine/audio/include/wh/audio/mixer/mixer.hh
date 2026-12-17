@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -77,7 +78,7 @@ private:
     std::uint32_t output_rate_;
     VoiceId next_id_ = 1;
     std::vector<Voice> voices_;
-    std::optional<Voice> music_;
+    std::unique_ptr<Voice> music_;
 };
 
 }  // namespace wh::audio
