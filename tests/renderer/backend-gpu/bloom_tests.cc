@@ -39,7 +39,17 @@ struct Picture {
     Picture(std::int32_t width, std::int32_t height, std::uint8_t level)
         : image{.width = width,
                 .height = height,
-                .pixels = std::vector<std::uint8_t>(static_cast<std::size_t>(width * height) * 4, level)}
+                .pixels =
+                    [&] {
+                        std::vector<std::uint8_t> pixels(
+                            static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 255);
+                        for (std::size_t at = 0; at < pixels.size(); at += 4) {
+                            pixels.at(at) = level;
+                            pixels.at(at + 1) = level;
+                            pixels.at(at + 2) = level;
+                        }
+                        return pixels;
+                    }()}
         , planes(width, height) {}
 
     void set(std::int32_t x, std::int32_t y, std::array<std::uint8_t, 3> colour) {
@@ -78,7 +88,7 @@ std::uint32_t red_of(const GlowGrid& grid, std::int32_t column, std::int32_t row
 
 }  // namespace
 
-TEST_CASE("a grid has the cells that cover the target, the last one partly", "[glow]") {
+TEST_CASE("a grid has the cells that cover the target, the last one partly", "[effects]") {
     CHECK(grid_cells(0, 4) == 0);
     CHECK(grid_cells(-3, 4) == 0);
     CHECK(grid_cells(4, 0) == 0);
@@ -88,7 +98,8 @@ TEST_CASE("a grid has the cells that cover the target, the last one partly", "[g
     CHECK(grid_cells(640, 1) == 640);
 }
 
-TEST_CASE("a pixel's centre lies between two cells' centres, the edge cells standing for those past them", "[glow]") {
+TEST_CASE("a pixel's centre lies between two cells' centres, the edge cells standing for those past them",
+          "[effects]") {
     // Cells of 4: the centres at 2, 6, 10.
     CHECK(between(2, 0, 4, 3) == Between{.first = 0, .second = 1, .on = 32});
     CHECK(between(5, 0, 4, 3) == Between{.first = 0, .second = 1, .on = 224});
@@ -105,7 +116,7 @@ TEST_CASE("a pixel's centre lies between two cells' centres, the edge cells stan
     CHECK(between(2, 0, -4, 3) == Between{});
 }
 
-TEST_CASE("a grid blurs along its rows then down its columns, by a tent of its radius", "[glow]") {
+TEST_CASE("a grid blurs along its rows then down its columns, by a tent of its radius", "[effects]") {
     const GlowGrid grid = one_red(3, 1, 1, 1, 0, 100);
     // Across: 25, 50, 25; then down a single row, each kept 2 / 4 of.
     const GlowGrid once = blurred(grid, 1);
@@ -131,7 +142,7 @@ TEST_CASE("a grid blurs along its rows then down its columns, by a tent of its r
     CHECK(blurred(GlowGrid{}, 2).channels.empty());
 }
 
-TEST_CASE("a pixel reads the grid between the centres of the cells around it", "[glow]") {
+TEST_CASE("a pixel reads the grid between the centres of the cells around it", "[effects]") {
     GlowGrid grid = one_red(2, 1, 4, 1, 0, 200);
     // Before the first centre: the first cell's alone.
     CHECK(grid_at(grid, 1, 0) == std::array<std::uint32_t, 3>{0, 0, 0});
@@ -141,15 +152,81 @@ TEST_CASE("a pixel reads the grid between the centres of the cells around it", "
     // Down a column.
     const GlowGrid tall = one_red(1, 2, 4, 0, 1, 200);
     CHECK(grid_at(tall, 0, 3).at(0) == 75);
-    // No cells, nothing.
+    // All four cells around a pixel, weighed on both axes: (160/256,
+    // 96/256) across and down, truncated after the whole sum.
+    const GlowGrid square{.cell = 4, .columns = 2, .rows = 2, .channels = {100, 0, 0, 200, 0, 0, 300, 0, 0, 400, 0, 0}};
+    CHECK(grid_at(square, 3, 3) == std::array<std::uint32_t, 3>{212, 0, 0});
+    // No cells, nothing: no dimensions or a non-positive cell.
     CHECK(grid_at(GlowGrid{}, 0, 0) == std::array<std::uint32_t, 3>{});
     CHECK(grid_at(GlowGrid{.cell = 1, .columns = 1, .rows = 0, .channels = {}}, 0, 0) ==
           std::array<std::uint32_t, 3>{});
     CHECK(grid_at(GlowGrid{.cell = 1, .columns = 0, .rows = 1, .channels = {}}, 0, 0) ==
           std::array<std::uint32_t, 3>{});
+    CHECK(grid_at(GlowGrid{.cell = 0, .columns = 1, .rows = 1, .channels = {200, 0, 0}}, 0, 0) ==
+          std::array<std::uint32_t, 3>{});
+    CHECK(grid_at(GlowGrid{.cell = -4, .columns = 1, .rows = 1, .channels = {200, 0, 0}}, 0, 0) ==
+          std::array<std::uint32_t, 3>{});
 }
 
-TEST_CASE("the bloom's source is what of the world is brighter than the threshold, a cell's mean", "[glow]") {
+TEST_CASE("the bloom's source weighs each channel by its luma and a partial cell still has its full area",
+          "[effects]") {
+    Picture weights(3, 1, 0);
+    weights.set(0, 0, {255, 0, 0});
+    weights.set(1, 0, {0, 255, 0});
+    weights.set(2, 0, {0, 0, 255});
+    const GlowGrid made = bloom_source(weights.image, weights.planes, Bloom{.threshold = 0, .cell = 1});
+    // Luma weights 77, 150 and 29: 76, 149 and 28 (all whole); at threshold
+    // 0 each channel's own brightness is that luma when its channel is 255.
+    CHECK(made.channels.at(0) == 76);
+    CHECK(made.channels.at(4) == 149);
+    CHECK(made.channels.at(8) == 28);
+
+    // A 3x1 image at cell 2 has a second cell two pixels square, holding one
+    // white pixel: 255 over 2 * 2, not over the pixels the cell covers.
+    Picture part(3, 1, 0);
+    part.set(2, 0, {255, 255, 255});
+    const GlowGrid cell2 = bloom_source(part.image, part.planes, Bloom{.threshold = 200, .cell = 2});
+    CHECK(cell2.columns == 2);
+    CHECK(cell2.rows == 1);
+    CHECK(red_of(cell2, 1, 0) == 63);
+
+    // Luma exactly at the threshold does not glow; one below it does.
+    Picture edge(1, 1, 200);
+    CHECK(bloom_source(edge.image, edge.planes, Bloom{.threshold = 200, .cell = 1}).channels.at(0) == 0);
+    CHECK(bloom_source(edge.image, edge.planes, Bloom{.threshold = 199, .cell = 1}).channels.at(0) == 3);
+
+    // A 1x1 target still gets its cell, and an empty target has none.
+    Picture tiny(1, 1, 0);
+    tiny.set(0, 0, {255, 255, 255});
+    const GlowGrid one = bloom_source(tiny.image, tiny.planes, Bloom{.threshold = 200, .cell = 4});
+    CHECK(one.columns == 1);
+    CHECK(one.rows == 1);
+    CHECK(red_of(one, 0, 0) == 15);
+    Picture none(0, 0, 0);
+    const GlowGrid empty = bloom_source(none.image, none.planes, Bloom{.threshold = 0, .cell = 1});
+    CHECK(empty.columns == 0);
+    CHECK(empty.rows == 0);
+    CHECK(empty.channels.empty());
+    bloom(none.image, none.planes, Bloom{});
+}
+
+TEST_CASE("the bloom leaves front pixels, readable marks, the HUD and alpha alone", "[effects]") {
+    Picture picture(4, 1, 100);
+    picture.set(3, 0, {255, 255, 255});
+    picture.planes.wrote(0, 0, Layer::FRONT);
+    picture.planes.wrote(1, 0, Layer::HUD);
+    picture.planes.wrote(2, 0, Layer::READABLE);
+    bloom(picture.image, picture.planes, Bloom{.threshold = 200, .cell = 1, .radius = 0, .strength = 256});
+    CHECK(picture.channel(0, 0, 0) == 100);
+    CHECK(picture.channel(1, 0, 0) == 100);
+    CHECK(picture.channel(2, 0, 0) == 100);
+    CHECK(picture.channel(3, 0, 0) == 255);
+    for (std::int32_t x = 0; x < 4; ++x) {
+        CHECK(picture.channel(x, 0, 3) == 255);
+    }
+}
+
+TEST_CASE("the bloom's source is what of the world is brighter than the threshold, a cell's mean", "[effects]") {
     Picture picture(3, 2, 0);
     picture.set(0, 0, {255, 255, 255});
     picture.set(1, 0, {210, 210, 210});
@@ -184,7 +261,7 @@ TEST_CASE("the bloom's source is what of the world is brighter than the threshol
     CHECK(bloom_source(picture.image, short_plane.planes, Bloom{.threshold = 0}).columns == 0);
 }
 
-TEST_CASE("the bloom adds the bright part, spread, to the world around it and leaves the HUD", "[glow]") {
+TEST_CASE("the bloom adds the bright part, spread, to the world around it and leaves the HUD", "[effects]") {
     Picture picture(9, 1, 100);
     picture.set(4, 0, {255, 255, 255});
     picture.hud(8, 0);
@@ -227,7 +304,7 @@ TEST_CASE("the bloom adds the bright part, spread, to the world around it and le
     CHECK(short_plane.image.pixels == unchanged.pixels);
 }
 
-TEST_CASE("the frame takes the bloom after the drop shadow", "[glow]") {
+TEST_CASE("the frame takes the bloom after the drop shadow", "[effects]") {
     IndexedSurface target(6, 5);
     for (std::int32_t y = 0; y < 5; ++y) {
         target.fill_run(0, y, 6, 1);

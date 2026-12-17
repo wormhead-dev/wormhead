@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 namespace wh::renderer::gpu {
@@ -95,7 +96,7 @@ GlowGrid blurred(const GlowGrid& grid, std::int32_t radius) {
 }
 
 std::array<std::uint32_t, 3> grid_at(const GlowGrid& grid, std::int32_t x, std::int32_t y) {
-    if (grid.columns <= 0 || grid.rows <= 0) {
+    if (grid.cell <= 0 || grid.columns <= 0 || grid.rows <= 0) {
         return {};
     }
 
