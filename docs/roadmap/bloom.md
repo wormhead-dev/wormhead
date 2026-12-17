@@ -47,9 +47,10 @@ Bloom switch.
 ## Settings
 
 `game::MatchLook::bloom` starts on. Settings > Match has an "Effects" row
-(Off, Some, All) with the Bloom switch under it; the row and the switch say
-"Needs an SDL renderer" when the CPU renderer is chosen. The file keeps it as
-`match.bloom`. A missing or bad value falls back to on.
+(Off or All with one effect, Some when effects are mixed) with the Bloom
+switch under it; the row and the switch say "Needs an SDL renderer" when the
+CPU renderer is chosen. The file keeps it as `match.bloom`. A missing or bad
+value falls back to on.
 
 ## Rules it keeps
 

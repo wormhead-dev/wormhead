@@ -146,8 +146,8 @@ constexpr std::uint8_t OPAQUE = 255;
 constexpr std::uint64_t FADED_IN_MS = 1000;
 // A zoom moved by a few notches has settled well within half a second.
 constexpr std::uint64_t EASED_MS = 25 * FrameClock::FRAME_MS;
-// The pictures drawn on the CPU have no drop shadow, so the screens shown
-// beside them have none either.
+// The look used to keep the drop shadow and the bloom out of a screen's
+// other tests.
 constexpr MatchLook UNSHADED{.drop_shadow = false, .bloom = false};
 // The detail level whose sky is the gradient's colours in bands.
 constexpr std::int32_t BANDED_SKY = 2;
@@ -1477,7 +1477,6 @@ void check_app_shadow(bool on) {
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
     const std::string said = on ? "match: drop shadow on" : "match: drop shadow off";
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
-    CHECK(std::ranges::count(logs.logged(), "match: bloom on", &wh::testing::Logged::text) == 1);
 }
 
 // Whether an app whose settings keep the bloom `on` says so as it shows its

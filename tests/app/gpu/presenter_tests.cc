@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The presenter shows the renderer's target, or a CPU picture's, through the
-// palette: each pixel of the placed rectangle the colour of the index under
-// it, nearest, and the rest of the screen as it was, with the pixels under a
-// clear index, and the background the drop shadow falls on darker, read back
-// on every GPU driver the machine has. Without a GPU the tests skip.
+// The presenter shows the renderer's target, resolved with its drop shadow
+// and bloom, or a CPU picture's directly through the palette: each pixel of
+// the placed rectangle, and the rest of the screen as it was, with the
+// pixels under a clear index left as they were, read back on every GPU driver
+// the machine has. Without a GPU the tests skip.
 #include <wh/assets/pictures/rgb.hh>
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
@@ -623,7 +624,8 @@ TEST_CASE("the presenter's bloom matches resolved() byte for byte over random sc
     constexpr std::int32_t WIDTH = 13;
     constexpr std::int32_t HEIGHT = 11;
     constexpr ClipRect PLACE{.left = 2, .top = 1, .right = 21, .bottom = 15};
-    constexpr std::array<Bloom, 5> LOOKS{{
+    constexpr std::array<std::optional<Bloom>, 6> LOOKS{{
+        std::nullopt,
         Bloom{},
         Bloom{.threshold = 0, .cell = 1, .radius = 0, .strength = 256},
         Bloom{.threshold = 254, .cell = 16, .radius = 16, .strength = 512},
@@ -687,12 +689,26 @@ TEST_CASE("the presenter's bloom matches resolved() byte for byte over random sc
 
         for (const SDL_GPUTextureFormat format : FORMATS) {
             const Presenter presenter = must(Presenter::create(gpu.device, format));
-            for (const Bloom& bloom : LOOKS) {
+            for (const std::optional<Bloom>& bloom : LOOKS) {
                 const Style style{.drop_shadow = seed == 2 ? std::optional(DropShadow{}) : std::nullopt,
                                   .bloom = bloom};
                 const RgbaImage image = resolved(target, planes, palette, style);
-                INFO("seed " << seed << ", format " << static_cast<int>(format) << ", bloom " << bloom.threshold << ", "
-                             << bloom.cell << ", " << bloom.radius << ", " << bloom.strength);
+                if (!bloom) {
+                    // The scenes have white world pixels: with bloom on the
+                    // resolved picture differs, so this case proves the
+                    // presenter does not bloom when bloom is off.
+                    const RgbaImage default_bloom =
+                        resolved(target, planes, palette, Style{.drop_shadow = style.drop_shadow, .bloom = Bloom{}});
+                    INFO("seed " << seed << ", format " << static_cast<int>(format));
+                    CHECK(default_bloom.pixels != image.pixels);
+                }
+
+                INFO("seed " << seed << ", format " << static_cast<int>(format) << ", bloom "
+                             << (bloom ? "on" : "off"));
+                if (bloom) {
+                    INFO("bloom threshold " << bloom->threshold << ", cell " << bloom->cell << ", radius "
+                                            << bloom->radius << ", strength " << bloom->strength);
+                }
                 const std::vector<std::uint8_t> shown =
                     presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, PLACE, renderer, palette, style);

@@ -61,8 +61,8 @@ the match view, as described below.
    shadow. The rope and laser sight's line stay in the object layer.
 2. **A resolve pass, for the GPU's world picture only.** Built: the index
    target becomes a full-colour game image with the drop shadow, and effects
-   run after it in a fixed order. Bloom runs first; water, land shading,
-   lighting, particles and fog of war join it later.
+   run after it in a fixed order. Bloom is built and runs last; water, land
+   shading, lighting, particles and fog of war join it later.
 3. **The palette presenter stays** for the CPU renderer's picture (rule 8)
    and for the HUD's own picture. Built.
 4. **Each pixel's layer decides what an effect may touch.** The world (back,

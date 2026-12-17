@@ -222,8 +222,10 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("see_through_tags", settings.match.see_through_tags);
     values.emplace("replay_info", settings.match.replay_info);
     values.emplace("drop_shadow", settings.match.drop_shadow);
-    const bool any_effects = settings.match.bloom;
-    const bool all_effects = settings.match.bloom;
+    constexpr std::array<bool game::MatchLook::*, 1> EFFECT_SWITCHES{&game::MatchLook::bloom};
+    const auto effect_on = [&](bool game::MatchLook::* effect) { return settings.match.*effect; };
+    const bool any_effects = std::ranges::any_of(EFFECT_SWITCHES, effect_on);
+    const bool all_effects = std::ranges::all_of(EFFECT_SWITCHES, effect_on);
     values.emplace("effects", all_effects ? "ALL" : any_effects ? "SOME" : "OFF");
     values.emplace("effects_less", any_effects ? std::string(EFFECTS_OFF_ACTION) : std::string());
     values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
