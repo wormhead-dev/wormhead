@@ -67,8 +67,14 @@ RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, cons
                    const Style& style) {
     RgbaImage image = to_rgba(target.view(), palette);
 
-    if (style.drop_shadow && planes.width == target.width() && planes.height == target.height()) {
-        shade(image, planes, *style.drop_shadow);
+    if (planes.width == target.width() && planes.height == target.height()) {
+        if (style.drop_shadow) {
+            shade(image, planes, *style.drop_shadow);
+        }
+
+        if (style.bloom) {
+            bloom(image, planes, *style.bloom);
+        }
     }
 
     return image;
