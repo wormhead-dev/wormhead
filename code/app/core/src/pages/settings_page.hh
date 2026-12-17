@@ -171,4 +171,8 @@ struct RendererChosen {
 // range.
 [[nodiscard]] std::optional<game::MatchLook> look_chosen(std::string_view action, const game::MatchLook& now);
 
+// The frames a race player's input goes ahead of its step, 0 to 2, the Match
+// section's stepper asks for; none for any other action.
+[[nodiscard]] std::optional<std::int32_t> race_delay_chosen(std::string_view action);
+
 }  // namespace wh::app

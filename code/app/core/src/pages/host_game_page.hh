@@ -5,6 +5,7 @@
 #include <wh/rmlui/ui.hh>
 #include <wh/wormnet/hosted_game.hh>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -31,10 +32,27 @@ struct HostOpening {
     wormnet::HostedStatus status = wormnet::HostedStatus::REACHING_PROXY;
 };
 
+// How a hosted game plays: one team at a time as WA plays it, a race, or a
+// battle royale whose turns every team moves in hidden, kind A aiming and
+// firing together, kind B moving and shooting together.
+enum class HostMode : std::uint8_t {
+    TURN_BY_TURN,
+    RACE,
+    BATTLE_ROYALE_A,
+    BATTLE_ROYALE_B,
+};
+inline constexpr std::array HOST_MODES{HostMode::TURN_BY_TURN, HostMode::RACE, HostMode::BATTLE_ROYALE_A,
+                                       HostMode::BATTLE_ROYALE_B};
+
+// The mode's words on the page, and in the action that picks it.
+[[nodiscard]] std::string_view host_mode_name(HostMode mode);
+[[nodiscard]] std::string_view host_mode_key(HostMode mode);
+
 // What the page shows: the room the game is hosted in, as "#AnythingGoes",
 // or none on the local network; its fields' texts; whether a game in a room
-// goes through WormNAT2; the port players connect to; and `opening` while a
-// hosted game is reaching WormNAT2 or listing on WormNET.
+// goes through WormNAT2; the port players connect to; `opening` while a
+// hosted game is reaching WormNAT2 or listing on WormNET; the game's mode and
+// whether its zone closes in.
 struct HostGameShown {
     std::optional<std::string_view> room;
     std::string_view name;
@@ -42,6 +60,8 @@ struct HostGameShown {
     bool wormnat2 = true;
     std::uint16_t port = 0;
     std::optional<HostOpening> opening;
+    HostMode mode = HostMode::TURN_BY_TURN;
+    bool zone = false;
 };
 
 // The page's values: `room`, the room's name or LOCAL_NETWORK_NAME;
@@ -72,5 +92,10 @@ void show_host_game(rmlui::UI& ui, const HostGameShown& shown);
 // Whether the WormNAT2 switch was set on or off, from its action; none for
 // any other action.
 [[nodiscard]] std::optional<bool> wormnat2_chosen(std::string_view action);
+
+// The mode one of the Mode stepper's actions asks for, and whether the Zone
+// switch asks for on or off; none for any other action.
+[[nodiscard]] std::optional<HostMode> host_mode_chosen(std::string_view action);
+[[nodiscard]] std::optional<bool> host_zone_chosen(std::string_view action);
 
 }  // namespace wh::app

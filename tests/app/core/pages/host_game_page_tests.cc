@@ -14,6 +14,11 @@
 
 using wh::app::game_name_typed;
 using wh::app::host_game_values;
+using wh::app::host_mode_chosen;
+using wh::app::host_mode_key;
+using wh::app::host_mode_name;
+using wh::app::host_zone_chosen;
+using wh::app::HostMode;
 using wh::app::password_typed;
 using wh::app::wormnat2_chosen;
 using wh::rmlui::PageValues;
@@ -33,7 +38,12 @@ TEST_CASE("Host a game shows where the game is hosted, its fields as they were t
                                                                     {"port", std::string("17011")},
                                                                     {"opening", false},
                                                                     {"opening_name", std::string()},
-                                                                    {"opening_status", std::string()}});
+                                                                    {"opening_status", std::string()},
+                                                                    {"mode", std::string("Turn by turn")},
+                                                                    {"mode_less", std::string()},
+                                                                    {"mode_more", std::string("host:mode:race")},
+                                                                    {"mode_next", std::string("host:mode:race")},
+                                                                    {"zone", false}});
     // With no room the game is on the local network, which the page names.
     CHECK(host_game_values({.room = std::nullopt,
                             .name = "Ola's game",
@@ -48,7 +58,12 @@ TEST_CASE("Host a game shows where the game is hosted, its fields as they were t
                                                                     {"port", std::string("17011")},
                                                                     {"opening", false},
                                                                     {"opening_name", std::string()},
-                                                                    {"opening_status", std::string()}});
+                                                                    {"opening_status", std::string()},
+                                                                    {"mode", std::string("Turn by turn")},
+                                                                    {"mode_less", std::string()},
+                                                                    {"mode_more", std::string("host:mode:race")},
+                                                                    {"mode_next", std::string("host:mode:race")},
+                                                                    {"zone", false}});
 }
 
 TEST_CASE("Host a game's opening values reflect whether the game is connecting or already finished", "[app]") {
@@ -99,6 +114,57 @@ TEST_CASE("Host a game's opening values reflect whether the game is connecting o
         CHECK(std::get<std::string>(values.at("opening_name")).empty());
         CHECK(std::get<std::string>(values.at("opening_status")).empty());
     }
+}
+
+TEST_CASE(
+    "Host a game's Mode stepper steps through the four ways a turn is played, and a press from the last goes "
+    "round",
+    "[app]") {
+    using enum HostMode;
+    CHECK(host_mode_name(TURN_BY_TURN) == "Turn by turn");
+    CHECK(host_mode_name(RACE) == "Race");
+    CHECK(host_mode_name(BATTLE_ROYALE_A) == "Battle royale A");
+    CHECK(host_mode_name(BATTLE_ROYALE_B) == "Battle royale B");
+
+    const auto values = [](HostMode mode) {
+        wh::app::HostGameShown shown{};
+        shown.mode = mode;
+        return host_game_values(shown);
+    };
+    const auto shown = [&](HostMode mode) { return values(mode).at("mode"); };
+    CHECK(shown(TURN_BY_TURN) == wh::rmlui::PageValue{std::string("Turn by turn")});
+    CHECK(shown(RACE) == wh::rmlui::PageValue{std::string("Race")});
+    CHECK(shown(BATTLE_ROYALE_A) == wh::rmlui::PageValue{std::string("Battle royale A")});
+    CHECK(shown(BATTLE_ROYALE_B) == wh::rmlui::PageValue{std::string("Battle royale B")});
+
+    for (const HostMode mode : wh::app::HOST_MODES) {
+        const PageValues page = values(mode);
+        const auto next = std::get<std::string>(page.at("mode_next"));
+        CAPTURE(next);
+        const std::optional<HostMode> chosen = host_mode_chosen(next);
+        REQUIRE(chosen.has_value());
+        CHECK(chosen != mode);
+    }
+
+    CHECK(host_mode_chosen("host:mode:turn") == TURN_BY_TURN);
+    CHECK(host_mode_chosen("host:mode:race") == RACE);
+    CHECK(host_mode_chosen("host:mode:battle-a") == BATTLE_ROYALE_A);
+    CHECK(host_mode_chosen("host:mode:battle-b") == BATTLE_ROYALE_B);
+    CHECK_FALSE(host_mode_chosen("host:mode:").has_value());
+    CHECK_FALSE(host_mode_chosen("host:mode:other").has_value());
+    CHECK_FALSE(host_mode_chosen("host:zone:on").has_value());
+    CHECK(host_mode_key(RACE) == "race");
+}
+
+TEST_CASE("Host a game's Zone switch asks for on or off", "[app]") {
+    CHECK(host_zone_chosen("host:zone:on") == true);
+    CHECK(host_zone_chosen("host:zone:off") == false);
+    CHECK_FALSE(host_zone_chosen("host:zone").has_value());
+    CHECK_FALSE(host_zone_chosen("host:zone:maybe").has_value());
+    CHECK_FALSE(host_zone_chosen("host:mode:race").has_value());
+    wh::app::HostGameShown shown{};
+    shown.zone = true;
+    CHECK(host_game_values(shown).at("zone") == wh::rmlui::PageValue{true});
 }
 
 TEST_CASE("Host a game's fields say what they hold as they are typed in", "[app]") {

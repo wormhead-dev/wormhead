@@ -5,6 +5,7 @@
 #include <online/host_place.hh>
 #include <online/lobby_game.hh>
 #include <overlays/toast.hh>
+#include <pages/host_game_page.hh>
 
 #include <wh/app/hosting_options.hh>
 #include <wh/assets/game_files/builtin_schemes.hh>
@@ -64,6 +65,10 @@ public:
     void type_password(std::string_view password);
     // Host a game's WormNAT2 switch set, which the page shows.
     void choose_wormnat2(bool wormnat2, rmlui::UI& ui);
+    // Host a game's mode and whether its land closes in, which the page
+    // shows and the game carries to its players as its WORMHEAD rules.
+    void choose_mode(HostMode mode, rmlui::UI& ui);
+    void choose_zone(bool zone, rmlui::UI& ui);
     // HOST GAME: the game opens where it was chosen, by `player`'s name, at
     // the app's time the last frame was at. Host a game shows its opening
     // window while the game opens; once it is open, the lobby page shows it.
@@ -245,6 +250,8 @@ private:
     std::string name_field_;
     std::string password_;
     bool wormnat2_ = true;
+    HostMode mode_ = HostMode::TURN_BY_TURN;
+    bool zone_ = false;
     // The game hosted, by its name, and how many players its lobby takes.
     std::unique_ptr<wormnet::HostedLobby> lobby_;
     std::string name_;

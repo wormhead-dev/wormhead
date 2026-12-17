@@ -139,6 +139,21 @@ int window_side(const toml::table& table, std::string_view path, int fallback) {
     return fallback;
 }
 
+std::int32_t race_delay_setting(const toml::table& table, std::string_view path, std::int32_t fallback) {
+    if (missing(table, path, fallback)) {
+        return fallback;
+    }
+
+    const std::optional<std::int64_t> value = table.at_path(path).value_exact<std::int64_t>();
+    if (value && *value >= LEAST_RACE_DELAY && *value <= MOST_RACE_DELAY) {
+        return static_cast<std::int32_t>(*value);
+    }
+
+    spdlog::warn("settings: {} should be a whole number from {} to {}; using {}", path, LEAST_RACE_DELAY,
+                 MOST_RACE_DELAY, fallback);
+    return fallback;
+}
+
 std::int32_t detail(const toml::table& table, std::string_view path, std::int32_t fallback) {
     if (missing(table, path, fallback)) {
         return fallback;
@@ -398,6 +413,7 @@ Settings Settings::load(const std::filesystem::path& file) {
     settings.match.particles = flag(table, "match.particles", look.particles);
     settings.match.bloom = flag(table, "match.bloom", look.bloom);
     settings.match.energy_bars = flag(table, "match.energy_bars", look.energy_bars);
+    settings.race_delay = race_delay_setting(table, "match.race_delay", MOST_RACE_DELAY);
     settings.controls.bindings = bindings(table);
     return settings;
 }
@@ -463,6 +479,7 @@ std::expected<void, std::string> Settings::save(const std::filesystem::path& fil
                 {"particles", match.particles},
                 {"bloom", match.bloom},
                 {"energy_bars", match.energy_bars},
+                {"race_delay", race_delay},
             },
         },
     };

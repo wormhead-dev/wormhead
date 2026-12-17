@@ -424,6 +424,7 @@ private:
     // A match drawn with `look` from the next one played, kept, saved and
     // shown.
     void set_match_look(const game::MatchLook& look);
+    void set_race_delay(std::int32_t delay);
     // Settings::reset carried out: the window leaves fullscreen, and each
     // setting is set as its own control sets it.
     void reset_settings();

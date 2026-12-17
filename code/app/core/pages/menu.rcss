@@ -3512,11 +3512,21 @@ hint-glyph {
 
 #host-password {
     nav-up: #host-name;
+    nav-down: #host-mode;
+}
+
+#host-mode {
+    nav-up: #host-password;
+    nav-down: #host-zone;
+}
+
+#host-zone {
+    nav-up: #host-mode;
     nav-down: #host-wormnat2;
 }
 
 #host-wormnat2 {
-    nav-up: #host-password;
+    nav-up: #host-zone;
     nav-down: #host-open;
 }
 
@@ -3528,12 +3538,12 @@ hint-glyph {
 }
 
 /* On the local network there is no WormNAT2 switch to stop at. */
-.host-local #host-password {
+.host-local #host-zone {
     nav-down: #host-open;
 }
 
 .host-local #host-open {
-    nav-up: #host-password;
+    nav-up: #host-zone;
 }
 
 /* The lobby: its four panels on the page at once, side by side between the

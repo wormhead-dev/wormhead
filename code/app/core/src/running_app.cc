@@ -1028,7 +1028,8 @@ void RunningApp::start_match() {
         offline_.emplace(game::LocalChoices{.scheme = choices.scheme,
                                             .teams = choices.teams,
                                             .map = choices.map.value_or(game::seeded_map(sdl::random_bits())),
-                                            .rolling_seed = sdl::random_bits()});
+                                            .rolling_seed = sdl::random_bits(),
+                                            .wormhead_rules = {}});
     }
 
     const OfflineMatch& offline = offline_.value();
@@ -1036,9 +1037,11 @@ void RunningApp::start_match() {
     std::optional<game::PlayedRound> previous = next_round ? std::optional(*last) : std::nullopt;
     load_match(
         [local = offline.choices(), before = std::move(previous), played = offline.played(), folder = game_folder_,
-         builtins = *game_schemes, bindings = settings_.controls.bindings](const game::MatchLoadSteps& steps) {
-            return before ? game::Match::start_next(local, *before, played, folder, builtins, bindings, steps)
-                          : game::Match::start(local, folder, builtins, bindings, steps);
+         builtins = *game_schemes, bindings = settings_.controls.bindings,
+         race_delay = settings_.race_delay](const game::MatchLoadSteps& steps) {
+            return before
+                       ? game::Match::start_next(local, *before, played, folder, builtins, bindings, steps, race_delay)
+                       : game::Match::start(local, folder, builtins, bindings, steps, race_delay);
         },
         {.replay_row = std::nullopt, .next_round = next_round});
 }
@@ -1425,7 +1428,7 @@ std::expected<game::Match, std::string> RunningApp::round_match(const wormnet::L
                                       .links = round.links,
                                       .before = std::move(before),
                                       .rounds_before = round.rounds_before},
-                                     game_folder_, *builtins, settings_.controls.bindings);
+                                     game_folder_, *builtins, settings_.controls.bindings, settings_.race_delay);
 }
 
 LobbyGame& RunningApp::lobby_game() {
@@ -2046,6 +2049,11 @@ void RunningApp::handle_ui_requests() {
             continue;
         }
 
+        if (const auto delay = race_delay_chosen(action)) {
+            set_race_delay(*delay);
+            continue;
+        }
+
         if (const auto asked = control_asked(action)) {
             ask_control(*asked);
             continue;
@@ -2093,6 +2101,16 @@ void RunningApp::handle_ui_requests() {
 
         if (const auto wormnat2 = wormnat2_chosen(action)) {
             set_wormnat2(*wormnat2);
+            continue;
+        }
+
+        if (const auto mode = host_mode_chosen(action)) {
+            host_game_.choose_mode(*mode, ui_);
+            continue;
+        }
+
+        if (const auto zone = host_zone_chosen(action)) {
+            host_game_.choose_zone(*zone, ui_);
             continue;
         }
 
@@ -2911,6 +2929,13 @@ void RunningApp::set_wormnat2(bool wormnat2) {
     settings_.hosting.wormnat2 = wormnat2;
     settings_changed_ = true;
     host_game_.choose_wormnat2(wormnat2, ui_);
+}
+
+void RunningApp::set_race_delay(std::int32_t delay) {
+    spdlog::info("race input delay {} frame{}", delay, delay == 1 ? "" : "s");
+    settings_.race_delay = delay;
+    settings_changed_ = true;
+    show_settings(ui_, shown_settings());
 }
 
 void RunningApp::set_match_look(const game::MatchLook& look) {

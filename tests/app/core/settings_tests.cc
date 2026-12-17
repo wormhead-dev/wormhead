@@ -77,6 +77,7 @@ TEST_CASE(
                       .lighting = false,
                       .particles = false,
                       .bloom = false};
+    settings.race_delay = 1;
 
     REQUIRE(settings.save(file).has_value());
     CHECK(contents(file) ==
@@ -84,7 +85,7 @@ TEST_CASE(
           "[hosting]\nwormnat2 = false\n\n"
           "[match]\nbloom = false\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nlighting = false\nparticles = "
           "false\n"
-          "replay_info = true\nsee_through_tags = false\n\n"
+          "race_delay = 1\nreplay_info = true\nsee_through_tags = false\n\n"
           "[player]\nname = \"Skipper\"\n\n"
           "[sound]\ngame_music = 60\ngame_volume = 20\nin_background = true\nui_audio = 40\nui_music = 30\n\n"
           "[ui]\nscale = \"2.5x\"\n\n"
@@ -220,6 +221,41 @@ TEST_CASE(
     CHECK(loaded.backend == DrawBackend::SDL);
     CHECK(loaded.gpu_driver.empty());
     CHECK(logs.warnings().size() == warnings);
+}
+
+TEST_CASE("a race input delay missing, of the wrong type or out of range takes the default", "[app]") {
+    const TempFolder temp("wh-app-core-tests");
+    const std::filesystem::path file = temp.root() / FILE_NAME;
+    const CapturedLogs logs;
+    using wh::app::MOST_RACE_DELAY;
+
+    SECTION("missing") {
+        write(file, "[match]\n");
+        CHECK(Settings::load(file).race_delay == MOST_RACE_DELAY);
+        CHECK(logs.warnings().empty());
+    }
+
+    SECTION("valid") {
+        for (std::int32_t delay = 0; delay <= MOST_RACE_DELAY; ++delay) {
+            write(file, std::format("[match]\nrace_delay = {}\n", delay));
+            CHECK(Settings::load(file).race_delay == delay);
+        }
+        CHECK(logs.warnings().empty());
+    }
+
+    SECTION("of the wrong type") {
+        write(file, "[match]\nrace_delay = \"two\"\n");
+        CHECK(Settings::load(file).race_delay == MOST_RACE_DELAY);
+        CHECK(logs.warnings().size() == 1);
+    }
+
+    SECTION("out of range or not whole") {
+        const char* value = GENERATE("3", "-1", "2.5");
+        CAPTURE(value);
+        write(file, std::format("[match]\nrace_delay = {}\n", value));
+        CHECK(Settings::load(file).race_delay == MOST_RACE_DELAY);
+        CHECK(logs.warnings().size() == 1);
+    }
 }
 
 TEST_CASE("a game folder missing or of the wrong type is none", "[app]") {

@@ -8,6 +8,7 @@
 #include <screens/menu_screen.hh>
 
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/game/rounds/online_round.hh>
@@ -114,6 +115,33 @@ protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
     return hosted;
 }
 
+// The game's WORMHEAD rules block: none for a game WA.exe plays (turn by
+// turn, no zone), else its mode and zone, with the zone's defaults.
+std::vector<std::uint8_t> hosted_rules(HostMode mode, bool zone) {
+    assets::WormheadRules rules;
+    switch (mode) {
+    case HostMode::TURN_BY_TURN:
+        break;
+    case HostMode::RACE:
+        rules.realtime = assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::RACE, .finish = {}};
+        break;
+    case HostMode::BATTLE_ROYALE_A:
+        rules.realtime =
+            assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::MOVE_AIM_FIRE, .finish = {}};
+        break;
+    case HostMode::BATTLE_ROYALE_B:
+        rules.realtime =
+            assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::MOVE_AND_SHOOT, .finish = {}};
+        break;
+    }
+
+    if (zone) {
+        rules.zone = assets::WormheadZoneRule{};
+    }
+
+    return assets::any_rule(rules) ? assets::write_wormhead_rules(rules) : std::vector<std::uint8_t>{};
+}
+
 }  // namespace
 
 HostGame::HostGame(HostingOptions&& hosting, bool wormnat2)
@@ -138,6 +166,16 @@ void HostGame::type_password(std::string_view password) { password_ = password; 
 
 void HostGame::choose_wormnat2(bool wormnat2, rmlui::UI& ui) {
     wormnat2_ = wormnat2;
+    show_choices(ui);
+}
+
+void HostGame::choose_mode(HostMode mode, rmlui::UI& ui) {
+    mode_ = mode;
+    show_choices(ui);
+}
+
+void HostGame::choose_zone(bool zone, rmlui::UI& ui) {
+    zone_ = zone;
     show_choices(ui);
 }
 
@@ -180,6 +218,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     schemes_->use(builtins);
     options.lobby = lobby_start(*schemes_, sdl::random_bits());
     scheme_ = game::MatchScheme(options.lobby.scheme.builtin, options.lobby.scheme.modified, options.lobby.scheme.body);
+    options.lobby.wormhead_rules = hosted_rules(mode_, zone_);
     map_seed_ = picked_seed(options.lobby.map, game_folder, random);
     // A new game has no map file made yet: WORMHEAD keeps no
     // data\current.thm from one game to the next.
@@ -705,13 +744,14 @@ void HostGame::show_choices(rmlui::UI& ui) {
     const std::optional<wormnet::HostedStatus> status =
         opening() ? std::optional(lobby_->game().status()) : std::nullopt;
     opening_shown_ = status;
-    show_host_game(ui,
-                   {.room = room_of(place_),
-                    .name = name_field_,
-                    .password = password_,
-                    .wormnat2 = wormnat2_,
-                    .port = hosting_.game_at.port,
-                    .opening = status ? std::optional(HostOpening{.name = name_, .status = *status}) : std::nullopt});
+    show_host_game(ui, {.room = room_of(place_),
+                        .name = name_field_,
+                        .password = password_,
+                        .wormnat2 = wormnat2_,
+                        .port = hosting_.game_at.port,
+                        .opening = status ? std::optional(HostOpening{.name = name_, .status = *status}) : std::nullopt,
+                        .mode = mode_,
+                        .zone = zone_});
 }
 
 std::string HostGame::own_address() const {
