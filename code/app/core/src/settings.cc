@@ -394,6 +394,7 @@ Settings Settings::load(const std::filesystem::path& file) {
     settings.match.see_through_tags = flag(table, "match.see_through_tags", look.see_through_tags);
     settings.match.replay_info = flag(table, "match.replay_info", look.replay_info);
     settings.match.drop_shadow = flag(table, "match.drop_shadow", look.drop_shadow);
+    settings.match.bloom = flag(table, "match.bloom", look.bloom);
     settings.match.energy_bars = flag(table, "match.energy_bars", look.energy_bars);
     settings.controls.bindings = bindings(table);
     return settings;
@@ -456,6 +457,7 @@ std::expected<void, std::string> Settings::save(const std::filesystem::path& fil
                 {"see_through_tags", match.see_through_tags},
                 {"replay_info", match.replay_info},
                 {"drop_shadow", match.drop_shadow},
+                {"bloom", match.bloom},
                 {"energy_bars", match.energy_bars},
             },
         },

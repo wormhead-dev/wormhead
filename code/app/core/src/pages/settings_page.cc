@@ -84,6 +84,12 @@ constexpr std::string_view DETAIL_ACTION = "settings:match:detail:";
 constexpr std::string_view TAGS_ACTION = "settings:match:see-through-tags:";
 constexpr std::string_view REPLAY_INFO_ACTION = "settings:match:replay-info:";
 constexpr std::string_view DROP_SHADOW_ACTION = "settings:match:drop-shadow:";
+constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
+
+// The Match section's Effects stepper's actions, turning every effect off or
+// all of them on.
+constexpr std::string_view EFFECTS_OFF_ACTION = "settings:match:effects:off";
+constexpr std::string_view EFFECTS_ALL_ACTION = "settings:match:effects:all";
 
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
@@ -216,6 +222,13 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("see_through_tags", settings.match.see_through_tags);
     values.emplace("replay_info", settings.match.replay_info);
     values.emplace("drop_shadow", settings.match.drop_shadow);
+    const bool any_effects = settings.match.bloom;
+    const bool all_effects = settings.match.bloom;
+    values.emplace("effects", all_effects ? "ALL" : any_effects ? "SOME" : "OFF");
+    values.emplace("effects_less", any_effects ? std::string(EFFECTS_OFF_ACTION) : std::string());
+    values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
+    values.emplace("effects_next", all_effects ? std::string(EFFECTS_OFF_ACTION) : std::string(EFFECTS_ALL_ACTION));
+    values.emplace("bloom", settings.match.bloom);
     values.emplace("cpu_draws", settings.window.backend == game::DrawBackend::CPU);
     return values;
 }
@@ -433,6 +446,21 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
 
     if (const auto shadow = switched(action, DROP_SHADOW_ACTION)) {
         look.drop_shadow = *shadow;
+        return look;
+    }
+
+    if (const auto bloom = switched(action, BLOOM_ACTION)) {
+        look.bloom = *bloom;
+        return look;
+    }
+
+    if (action == EFFECTS_OFF_ACTION) {
+        look.bloom = false;
+        return look;
+    }
+
+    if (action == EFFECTS_ALL_ACTION) {
+        look.bloom = true;
         return look;
     }
 

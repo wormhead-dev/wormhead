@@ -658,8 +658,8 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
     }
 
     // The detail level, at the most, steps down only, as Enter goes round to
-    // none; the tags, off, to on only, and the replay info and the drop
-    // shadow, on, to off only.
+    // none; the tags, off, to on only; the replay info, the drop shadow, the
+    // effects and the bloom, on, to off only.
     SettingsArrows::check(
         "section:match",
         {{{}, {"settings:match:detail:0"}},
@@ -674,7 +674,13 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:drop-shadow:off", "settings:match:drop-shadow:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:effects:off", "settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:bloom:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:bloom:off", "settings:match:bloom:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:bloom:off"}},
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }
 

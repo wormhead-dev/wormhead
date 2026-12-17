@@ -56,8 +56,8 @@ using wh::utils::utf8_text;
 
 TEST_CASE(
     "by default the Settings sections show no game folder, no name, a window not fullscreen with vsync and the "
-    "modern loading screen, half the sound, off in the background, and a match with all its detail, solid tags and "
-    "replay info",
+    "modern loading screen, half the sound, off in the background, and a match with all its detail, solid tags, "
+    "replay info, drop shadow, all effects and bloom",
     "[app]") {
     CHECK(settings_values(Settings{}) == PageValues{{"game_folder", std::string()},
                                                     {"has_game_folder", false},
@@ -87,6 +87,11 @@ TEST_CASE(
                                                     {"see_through_tags", false},
                                                     {"replay_info", true},
                                                     {"drop_shadow", true},
+                                                    {"effects", std::string("ALL")},
+                                                    {"effects_less", std::string("settings:match:effects:off")},
+                                                    {"effects_more", std::string()},
+                                                    {"effects_next", std::string("settings:match:effects:off")},
+                                                    {"bloom", true},
                                                     {"cpu_draws", false}});
 }
 
@@ -325,7 +330,7 @@ TEST_CASE("the Renderer stepper asks for the CPU or SDL on a GPU driver, and no 
     CHECK_FALSE(renderer_chosen(other));
 }
 
-TEST_CASE("the Match section says the CPU draws the worlds, which have no drop shadow there", "[app]") {
+TEST_CASE("the Match section says the CPU draws the worlds, which have no drop shadow or effects there", "[app]") {
     Settings settings;
     settings.window.backend = DrawBackend::CPU;
     CHECK(settings_values(settings).at("cpu_draws") == PageValue{true});
@@ -360,15 +365,23 @@ TEST_CASE("the Match section's detail steps from 0 to 5, and a press from 5 goes
     CHECK(values.at("detail_next") == PageValue{std::string("settings:match:detail:4")});
 }
 
-TEST_CASE("the Match section shows the tags see-through, and the replay info and the drop shadow off", "[app]") {
+TEST_CASE(
+    "the Match section shows the tags see-through, and the replay info, the drop shadow, the effects and bloom off",
+    "[app]") {
     Settings settings;
     settings.match.see_through_tags = true;
     settings.match.replay_info = false;
     settings.match.drop_shadow = false;
+    settings.match.bloom = false;
     const PageValues values = settings_values(settings);
     CHECK(values.at("see_through_tags") == PageValue{true});
     CHECK(values.at("replay_info") == PageValue{false});
     CHECK(values.at("drop_shadow") == PageValue{false});
+    CHECK(values.at("effects") == PageValue{std::string("OFF")});
+    CHECK(values.at("effects_less") == PageValue{std::string()});
+    CHECK(values.at("effects_more") == PageValue{std::string("settings:match:effects:all")});
+    CHECK(values.at("effects_next") == PageValue{std::string("settings:match:effects:all")});
+    CHECK(values.at("bloom") == PageValue{false});
 }
 
 TEST_CASE("each of the Match section's steppers asks for the look with its own setting changed", "[app]") {
@@ -384,7 +397,13 @@ TEST_CASE("each of the Match section's steppers asks for the look with its own s
         std::pair("settings:match:replay-info:off", now),
         std::pair("settings:match:drop-shadow:off",
                   MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .drop_shadow = false}),
-        std::pair("settings:match:drop-shadow:on", now));
+        std::pair("settings:match:drop-shadow:on", now),
+        std::pair("settings:match:bloom:off",
+                  MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .bloom = false}),
+        std::pair("settings:match:bloom:on", now),
+        std::pair("settings:match:effects:off",
+                  MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .bloom = false}),
+        std::pair("settings:match:effects:all", now));
     CAPTURE(action);
     CHECK(look_chosen(action, now) == wanted);
 }
@@ -405,7 +424,9 @@ TEST_CASE("no other action, and no detail level out of range, is a look", "[app]
         "settings:match:detail:6", "settings:match:detail:-1", "settings:match:detail:", "settings:match:detail:2x",
         "settings:match:detail", "settings:match:tags:on",
         "settings:match:see-through-tags:", "settings:match:see-through-tags:ON", "settings:match:replay-info:yes",
-        "settings:match:drop-shadow:", "settings:match:", "settings:ui-scale:2x", "match:rules", "");
+        "settings:match:drop-shadow:", "settings:match:bloom:", "settings:match:bloom:ON",
+        "settings:match:effects:", "settings:match:effects:some", "settings:match:effects:ALL",
+        "settings:match:", "settings:ui-scale:2x", "match:rules", "");
     CAPTURE(action);
     CHECK_FALSE(look_chosen(action, MatchLook{}));
 }
@@ -485,7 +506,7 @@ TEST_CASE(
     "[app]") {
     const auto [file_name, controls] =
         GENERATE(std::pair("settings-sound.rml", Settings::Sound::VOLUMES.size() + 1),
-                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{4}),
+                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{6}),
                  std::pair("settings-general.rml", std::size_t{3}));
     CAPTURE(file_name);
     const auto base = wh::sdl::base_folder();
