@@ -1230,6 +1230,7 @@ bool Host::start(std::int32_t seed) {
         }
     }
 
+    give_seats();
     send_all(start_game({.seed = seed, .logic_version = plan.logic_version}));
 
     for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
@@ -1244,6 +1245,40 @@ bool Host::start(std::int32_t seed) {
     logic_version_ = plan.logic_version;
     round_alliances_ = alliances();
     return true;
+}
+
+// WORMHEAD's own: each player of a game with WORMHEAD rules is given its
+// seat for the round before its start.
+void Host::give_seats() {
+    seats_ = {};
+    if (options_.wormhead_rules.empty()) {
+        return;
+    }
+
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        if (in_lobby(slot)) {
+            const std::uint32_t token = options_.random ? options_.random() : 0;
+            seats_.at(static_cast<std::size_t>(slots_.at(slot).row)) = token;
+            send(slot, word_message(Opcode::WORMHEAD_SEAT, static_cast<std::int32_t>(token)));
+        }
+    }
+}
+
+// WORMHEAD's own
+std::optional<std::size_t> Host::take_rejoined(std::size_t row) {
+    if (stage_ != HostStage::PLAYING) {
+        return std::nullopt;
+    }
+
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        Slot& back = slots_.at(slot);
+        if (back.step == SlotStep::LOBBY && std::cmp_equal(back.row, row)) {
+            back.lost = false;
+            return slot;
+        }
+    }
+
+    return std::nullopt;
 }
 
 framing::Receiver Host::hand_over(std::size_t slot) {
@@ -1468,6 +1503,7 @@ bool Host::start_next_round(std::int32_t seed) {
         return false;
     }
 
+    give_seats();
     send_all(start_game({.seed = seed, .logic_version = logic_version_}));
     stage_ = HostStage::PLAYING;
     calling_back_ = false;

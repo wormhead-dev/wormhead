@@ -22,7 +22,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 namespace {
 
-constexpr auto PROTOCOLS = std::to_array<std::int32_t>({-7, -2, -1, 0, 2, 3, 0x10, 0x11, 0x1C, 0x1D, 0x78, 0x79, 500});
+constexpr auto PROTOCOLS =
+    std::to_array<std::int32_t>({-7, -2, -1, 0, 2, 3, 0x10, 0x11, 0x1C, 0x1D, 0x78, 0x79, 500, 0x10000});
 constexpr auto FORMATS =
     std::to_array<std::int32_t>({0, 4, 5, 6, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14});
 constexpr auto MODES = std::to_array<std::int32_t>({-3, -2, -1, 0, 1, 5});
