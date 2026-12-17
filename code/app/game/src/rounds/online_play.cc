@@ -5,6 +5,7 @@
 #include <wh/match_engine/tell_loading.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/match_setup.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/sim/setup/built_match.hh>
 #include <wh/sim/setup/next_round.hh>
 #include <wh/sim/state/match_state.hh>
@@ -84,13 +85,24 @@ std::expected<match_setup::OnlineRequest, sim::setup::SetupStop> online_launch(c
     return match_setup::next_online_request(round.choices, builtins, before.counted, before.launched, before.results);
 }
 
-std::expected<match_setup::SetUpMatch, sim::setup::SetupStop> set_up_online(const match_setup::OnlineRequest& launch,
-                                                                            const filesystem::GameFolder& folder,
-                                                                            match_setup::SetupTrace& trace) {
+std::expected<match_setup::SetUpMatch, sim::setup::SetupStop> set_up_online(
+    const match_setup::OnlineRequest& launch, std::span<const std::uint8_t> wormhead_rules,
+    const filesystem::GameFolder& folder, match_setup::SetupTrace& trace) {
     auto set_up =
         match_setup::set_up_match(launch.live.request, launch.live.land, folder, match_setup::GfxArchive::GFX, &trace);
-    if (set_up) {
-        set_menu(*set_up->built, launch.menu);
+    if (!set_up) {
+        return set_up;
+    }
+
+    set_menu(*set_up->built, launch.menu);
+    if (!wormhead_rules.empty()) {
+        const auto rules = match_setup::read_wormhead_rules(wormhead_rules);
+        if (!rules) {
+            return std::unexpected(sim::setup::SetupStop{.blocker = sim::setup::SetupBlocker::RULES_UNREADABLE,
+                                                         .detail = "a game's WORMHEAD rules do not read"});
+        }
+
+        match_setup::apply_wormhead_rules(*set_up, *rules);
     }
 
     return set_up;

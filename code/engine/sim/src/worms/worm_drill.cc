@@ -3,6 +3,7 @@
 
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <weapons/melee.hh>
 #include <weapons/weapon_settings.hh>
@@ -81,7 +82,7 @@ void tick_drill(Worm& worm, MatchDelivery& delivery) {
     std::int32_t x = entity.x.raw();
     const std::int32_t y = entity.y.raw();
     std::int32_t ground_y = y;
-    bool bites = (draw_match_random(match) & BITE_BITS) < BITE_BELOW;
+    bool bites = (draw_team_random(match, worm.block.team) & BITE_BITS) < BITE_BELOW;
 
     // The physics asks for a bite at once (-1) when the drilling worm runs
     // into something (worm_physics.cc).
@@ -93,10 +94,11 @@ void tick_drill(Worm& worm, MatchDelivery& delivery) {
     const std::int32_t carried = match.settings.drill_push_carries_speed ? entity.speed_x.raw() : 0;
 
     if (bites) {
-        const auto across = static_cast<std::int32_t>(draw_match_random(match) & 0xFFFF) - 0x8000;
+        const auto across = static_cast<std::int32_t>(draw_team_random(match, worm.block.team) & 0xFFFF) - 0x8000;
         x = wrapping_sub(wrapping_add(x, wrapping_mul(JITTER_SCALE, across)),
                          static_cast<std::int32_t>(static_cast<std::uint32_t>(block.facing) << BEHIND_SHIFT));
-        const std::int32_t bite_y = wrapping_add(static_cast<std::int32_t>(draw_match_random(match) & 0xFFFF), y);
+        const std::int32_t bite_y =
+            wrapping_add(static_cast<std::int32_t>(draw_team_random(match, worm.block.team) & 0xFFFF), y);
         ground_y = bite_y;
         cut_landscape(delivery, BITE_CUT, x >> 16, bite_y >> 16);
         // The push along the weapon's angle (in degrees) at its strength
@@ -104,7 +106,7 @@ void tick_drill(Worm& worm, MatchDelivery& delivery) {
         const ToolSettings drill = weapon_settings<ToolSettings>(held_definition(worm, match));
         const std::int32_t strength = drill.strength;
         const math::Angle angle{static_cast<std::uint16_t>(Fixed::from_int(drill.degrees).raw() / 360)};
-        const std::int32_t way = (draw_match_random(match) & PUSH_LEFT_BIT) != 0 ? -1 : 1;
+        const std::int32_t way = (draw_team_random(match, worm.block.team) & PUSH_LEFT_BIT) != 0 ? -1 : 1;
         const std::uint8_t control = match.setup.control_rules;
         const std::uint32_t layers = (control >= 8 ? 0x10U : 0U) | (control >= 3 ? 0x20U : 0U) | STRUCK_LAYERS;
         const bool struck = strike(

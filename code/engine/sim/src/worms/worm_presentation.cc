@@ -3,6 +3,7 @@
 // eased values, which the idle call-out reads.
 #include <worms/worm_presentation.hh>
 
+#include <match/realtime.hh>
 #include <weapons/traits.hh>
 #include <world/entity_sound.hh>
 #include <worms/worm.hh>
@@ -100,12 +101,19 @@ void present_worm(Worm& worm, MatchDelivery& delivery) {
     ease_value(shown.aim_fade);
     ease_value(shown.aim_grow);
 
-    if (!idle_with_turn(worm, match) || block.idle_ticks < IDLE_CALL_TICKS ||
+    if (realtime_active(match) || !idle_with_turn(worm, match) || block.idle_ticks < IDLE_CALL_TICKS ||
         (shown.aim_fade.value != 0 && shown.tag_fade.value != 0)) {
         return;
     }
 
     call_out(worm, delivery);
+}
+
+void idle_call_out(Worm& worm, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    if (realtime_active(match) && idle_with_turn(worm, match) && worm.block.idle_ticks >= IDLE_CALL_TICKS) {
+        call_out(worm, delivery);
+    }
 }
 
 }  // namespace wh::sim

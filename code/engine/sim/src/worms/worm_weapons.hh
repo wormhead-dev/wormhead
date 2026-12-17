@@ -19,6 +19,12 @@ namespace wh::sim {
 // in step with the weapon's kind).
 [[nodiscard]] const WeaponDef* weapon_in_hand(const Worm& worm, const MatchState& match);
 
+// The states in which the fire key uses the weapon in hand: from the aim, in
+// the air, and hanging on the jet pack, rope, bungee or parachute. The fire
+// key that stops a drill or a torch, or throws the rope again while flung, is
+// not among them.
+[[nodiscard]] bool fire_uses_weapon(WormState state);
+
 // The weapon's status line on the message
 // board.
 void post_weapon_status(Worm& worm, MatchDelivery& delivery);

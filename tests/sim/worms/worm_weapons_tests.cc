@@ -4214,3 +4214,13 @@ TEST_CASE("a girder refused at the fire key or when it is about to land beeps at
     REQUIRE(started.size() == 1);
     CHECK(beeps_at(started[0], Heard::POINT));
 }
+
+TEST_CASE("a worm in every state that can fire would use its weapon on fire", "[worm frame]") {
+    for (const WormState state :
+         {WormState::AWAITING_SPAWN, WormState::IDLE, WormState::WALKING, WormState::AIMING, WormState::IDLE_BLOCKED,
+          WormState::JUMP_WIND_UP, WormState::JUMPING, WormState::LANDING, WormState::FALLING, WormState::STUCK,
+          WormState::JET_PACK, WormState::NINJA_ROPE, WormState::BUNGEE, WormState::PARACHUTE}) {
+        CAPTURE(state);
+        CHECK(fire_uses_weapon(state));
+    }
+}

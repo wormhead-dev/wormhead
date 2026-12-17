@@ -10,6 +10,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -320,7 +321,8 @@ void frame(Mine& mine, const Message& message, MatchDelivery& delivery) {
     const Fixed y = entity.y;
     const Fixed speed_y = entity.speed_y;
     const bool checks = checks_this_frame(mine, match);
-    const bool senses = block.proximity_on != 0;
+    // WORMHEAD's hidden move sets no mine off.
+    const bool senses = block.proximity_on != 0 && !hidden_move(match);
     if (block.arm_ms < 0) {
         // At rest (WA.exe also asks that both speeds be 0, which being at
         // rest implies).

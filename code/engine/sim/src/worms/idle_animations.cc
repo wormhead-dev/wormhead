@@ -3,6 +3,7 @@
 
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <teams/team_records.hh>
 #include <worms/animation.hh>
 #include <worms/worm.hh>
@@ -120,7 +121,7 @@ std::optional<std::uint32_t> pick_idle_animation(Worm& worm, MatchState& match) 
         return std::nullopt;
     }
 
-    block.idle_animation_cooldown = static_cast<std::uint16_t>(draw_match_random(match)) % 100 + 200;
+    block.idle_animation_cooldown = static_cast<std::uint16_t>(draw_team_random(match, worm.block.team)) % 100 + 200;
 
     struct Choice {
         std::int32_t glyph;
@@ -162,7 +163,8 @@ std::optional<std::uint32_t> pick_idle_animation(Worm& worm, MatchState& match) 
 
     // The first choice whose share of the weights passes the roll; the roll
     // is drawn even when there is nothing to choose.
-    const auto roll = static_cast<std::int32_t>(static_cast<std::uint16_t>(draw_match_random(match) >> 8));
+    const auto roll =
+        static_cast<std::int32_t>(static_cast<std::uint16_t>(draw_team_random(match, worm.block.team) >> 8));
     std::int32_t total = 0;
 
     for (std::size_t index = 0; index < count; ++index) {
@@ -184,7 +186,7 @@ std::optional<std::uint32_t> pick_idle_animation(Worm& worm, MatchState& match) 
         touch_handle(match, block.handle_slot);
 
         if (fidget == 0xB6) {
-            return draw_match_random(match);  // the cough's sound
+            return draw_team_random(match, worm.block.team);  // the cough's sound
         }
 
         return std::nullopt;

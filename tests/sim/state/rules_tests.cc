@@ -272,6 +272,8 @@ constexpr std::array FROM_RULES{
     From{"done_worm_blocks_next_worm", &Rules::done_worm_blocks_next_worm, 487},
     From{"no_next_worm_no_error", &Rules::no_next_worm_no_error, 491},
     From{"timeout_takes_owed_ammo", &Rules::timeout_takes_owed_ammo, 487},
+    // Wormhead.
+    From{"wormhead", &Rules::wormhead, WORMHEAD_LOGIC_VERSION},
     // World: moving and colliding.
     From{"probe_by_collision", &Rules::probe_by_collision, 24},
     From{"slide_saturates", &Rules::slide_saturates, 196},
