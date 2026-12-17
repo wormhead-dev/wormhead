@@ -120,11 +120,9 @@ public:
     // a generated map's file (data\current.thm), its scheme the built-in one
     // of `builtins` it was stepped from (live_request). The player plays with
     // `bindings`. `steps` hears its loading.
-    [[nodiscard]] static std::expected<Match, std::string> start(const LocalChoices& choices,
-                                                                 const std::filesystem::path& game_folder,
-                                                                 const assets::BuiltinSchemes& builtins,
-                                                                 const controls::BindingSet& bindings,
-                                                                 const MatchLoadSteps& steps = {});
+    [[nodiscard]] static std::expected<Match, std::string> start(
+        const LocalChoices& choices, const std::filesystem::path& game_folder, const assets::BuiltinSchemes& builtins,
+        const controls::BindingSet& bindings, const MatchLoadSteps& steps = {}, std::int32_t race_delay = 2);
 
     // The next round of the offline match whose round `before` the match goes
     // on from, the match's `rounds_before`-th round, as WA's offline screen
@@ -136,7 +134,7 @@ public:
     [[nodiscard]] static std::expected<Match, std::string> start_next(
         const LocalChoices& choices, const PlayedRound& before, std::int32_t rounds_before,
         const std::filesystem::path& game_folder, const assets::BuiltinSchemes& builtins,
-        const controls::BindingSet& bindings, const MatchLoadSteps& steps = {});
+        const controls::BindingSet& bindings, const MatchLoadSteps& steps = {}, std::int32_t race_delay = 2);
 
     // A round of an online match, set up with the game's files in
     // `game_folder` and its built-in schemes, `builtins`, as WA's lobby
@@ -148,7 +146,8 @@ public:
     [[nodiscard]] static std::expected<Match, std::string> start_online(const OnlineRound& round,
                                                                         const std::filesystem::path& game_folder,
                                                                         const assets::BuiltinSchemes& builtins,
-                                                                        const controls::BindingSet& bindings);
+                                                                        const controls::BindingSet& bindings,
+                                                                        std::int32_t race_delay = 2);
 
     Match(Match&&) noexcept;
     Match& operator=(Match&&) noexcept;
@@ -315,7 +314,7 @@ private:
     [[nodiscard]] static std::expected<Match, std::string> start_local(
         const LocalChoices& choices, const PlayedRound* before, std::int32_t rounds_before,
         const std::filesystem::path& game_folder, const assets::BuiltinSchemes& builtins,
-        const controls::BindingSet& bindings, const MatchLoadSteps& steps);
+        const controls::BindingSet& bindings, const MatchLoadSteps& steps, std::int32_t race_delay);
 
     std::unique_ptr<Playing> playing_;
     bool keeps_colour_ = false;

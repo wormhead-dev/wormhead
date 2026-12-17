@@ -14,6 +14,7 @@
 #include <wh/game/match/match_look.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
+#include <wh/match_engine/network.hh>
 #include <wh/renderer/driver/display_driver.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
@@ -33,6 +34,7 @@
 #include <wh/sim/state/settings_block.hh>
 
 #include <cstdint>
+#include <deque>
 #include <expected>
 #include <optional>
 #include <span>
@@ -55,6 +57,8 @@ struct FrameTimes {
     std::int32_t replay_armed_frame = 0;
     std::int32_t round_end_fade = 0;
     std::int32_t replay_fade = 0;
+    // The machine waits for the other machines' steps.
+    bool waiting_for_others = false;
 };
 
 // A frame of a match's world as its backend drew its pictures: the world's,
@@ -92,6 +96,14 @@ public:
     void after_step(const sim::MatchState& match);
     // The instant replay's reload starts the view's render-only parts over.
     void reloaded();
+
+    // Under the realtime rule (EngineOptions::step_final): a step that is the
+    // match's for good carves the land a rollback goes back to.
+    void step_final(const sim::MatchState& after, std::span<const sim::MatchEvent> events);
+    // The match went back and took its steps ahead again
+    // (EngineOptions::after_rollback): the land as the last final step left
+    // it, carved by the steps now ahead, all of it to restore.
+    void rolled_back(const std::deque<match_engine::AheadStep>& ahead);
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);
 
@@ -274,6 +286,10 @@ private:
     WorldRaster hud_raster_;
     renderer::DisplayDriver hud_driver_;
     MatchLand land_;
+    // Under the realtime rule: the land as the steps final left it
+    // (step_final), which a rollback puts back before the steps ahead carve
+    // it again.
+    std::optional<renderer::match_view::LandView> land_final_;
     renderer::match_view::MatchView view_;
     renderer::match_view::ScreenFade fade_;
     renderer::match_view::CameraView camera_view_;

@@ -119,6 +119,7 @@ struct MatchLoading::Parts {
         , peers(std::move(tell))
         // The thread moves the match out, so that only the loading's result
         // holds it.
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the capture owns the match
         , job([shared = told, held = std::make_shared<Match>(std::move(set_up)), width] {
             return load_set_up(shared, std::move(*held), width);
         }) {}

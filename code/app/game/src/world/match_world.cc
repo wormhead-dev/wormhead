@@ -69,18 +69,20 @@ constexpr std::int32_t EVEN = ~1;
 constexpr std::int32_t BLACK = 0;
 
 // The frame's parts the view can refuse to draw, as a warning names them.
-constexpr std::size_t PARTS = 15;
+constexpr std::size_t PARTS = 16;
 constexpr std::array<std::string_view, PARTS> PART_NAMES{
-    "the turn's timer", "the board",        "the replay's clock", "the teams' panel", "a line of the board",
-    "the land's view",  "the land",         "the wind bar",       "the objects",      "the shots",
-    "the worms",        "the worms' icons", "the teams' strip",   "the ready prompt", "the pop-ups"};
+    "the turn's timer",    "the board",        "the replay's clock", "the teams' panel",
+    "a line of the board", "the land's view",  "the land",           "the wind bar",
+    "the objects",         "the shots",        "the worms",          "the worms' icons",
+    "the teams' strip",    "the ready prompt", "the pop-ups",        "WORMHEAD's round HUD"};
 
 std::array<bool, PARTS> refused_parts(const match_view::FrameRefusals& refusals) {
     return {refusals.turn_timer.has_value(),  refusals.board.has_value(),        refusals.replay_clock.has_value(),
             refusals.team_panel.has_value(),  refusals.board_line.has_value(),   refusals.landscape_view.has_value(),
             refusals.landscape.has_value(),   refusals.wind_bar.has_value(),     refusals.objects.has_value(),
             refusals.projectiles.has_value(), refusals.worms.has_value(),        refusals.worm_icons.has_value(),
-            refusals.team_strip.has_value(),  refusals.ready_prompt.has_value(), refusals.popups.has_value()};
+            refusals.team_strip.has_value(),  refusals.ready_prompt.has_value(), refusals.popups.has_value(),
+            refusals.wormhead_hud.has_value()};
 }
 
 // Every camera record starts on the map's centre.
@@ -217,6 +219,10 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
              .lighting = backend == DrawBackend::SDL && look.lighting,
              .particles = backend == DrawBackend::SDL && look.particles})
     , camera_view_(map_centre(match)) {
+    if (match.realtime) {
+        land_final_.emplace(resources.art().land, match);
+    }
+
     const match_view::CameraPoint centre = map_centre(match);
     camera_ = {.x = centre.x, .y = centre.y, .anchor_x = centre.x, .anchor_y = centre.y};
     // The cursor starts in the map's middle too, where a worm still to place
@@ -394,6 +400,37 @@ void MatchWorld::after_step(const sim::MatchState& match) {
 
 void MatchWorld::reloaded() { view_.reloaded(); }
 
+void MatchWorld::step_final(const sim::MatchState& after, std::span<const sim::MatchEvent> events) {
+    if (!land_final_) {
+        return;
+    }
+
+    for (const sim::MatchEvent& event : events) {
+        static_cast<void>(MatchLand::apply_event(resources_.art(), *land_final_, event));
+    }
+
+    land_final_->after_step(after);
+    static_cast<void>(land_final_->take_changes());
+}
+
+void MatchWorld::rolled_back(const std::deque<match_engine::AheadStep>& ahead) {
+    if (!land_final_) {
+        return;
+    }
+
+    land_.put_back(land_final_->keep());
+
+    for (const match_engine::AheadStep& step : ahead) {
+        for (const sim::MatchEvent& event : step.events) {
+            land_.apply(event);
+        }
+
+        land_.step(step.after);
+    }
+
+    land_.queue_changes();
+}
+
 void MatchWorld::display_tick(const sim::MatchState& match) {
     view_.presentation(match);
     fade_.tick(false);
@@ -483,7 +520,8 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
         .drawn_part = times.toward_next,
         .camera = camera_,
         .cursor = cursor_,
-        .weapon_panel = resources_.panel_scene()};
+        .weapon_panel = resources_.panel_scene(),
+        .waiting_for_others = times.waiting_for_others};
     std::ranges::copy(resources_.art().ui, input.look.palette.begin());
     input.look.view_width = hud.width;
     input.look.view_height = hud.height;

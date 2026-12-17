@@ -29,6 +29,17 @@ public:
     void on_event(const sim::MatchEvent& event);
     // The step's changes wait for the frame's end.
     void after_step(const sim::MatchState& match);
+
+    // Applies `event` to `view`, a crater, cut, zone cut or landed picture:
+    // false when a landed picture doesn't fit its rows and is left out.
+    static bool apply_event(const renderer::MatchArt& art, renderer::match_view::LandView& view,
+                            const sim::MatchEvent& event);
+    // The live view put back as `snapshot` kept it, all of it to restore, and
+    // `event` applied to it, neither queued for the display until queue_changes.
+    void put_back(const renderer::match_view::LandSnapshot& snapshot);
+    void apply(const sim::MatchEvent& event);
+    void step(const sim::MatchState& match);
+    void queue_changes();
     // After a frame is drawn: the changes waiting reach the driver's landscape.
     void show_changes();
 
@@ -36,7 +47,6 @@ public:
     [[nodiscard]] const renderer::match_view::LandView& view() const { return land_; }
 
 private:
-    void land_picture(const sim::LandImaged& landed);
     void restore(std::span<const renderer::match_view::LandRect> changes);
     void warn_once(const std::expected<void, renderer::RasterError>& done);
 
