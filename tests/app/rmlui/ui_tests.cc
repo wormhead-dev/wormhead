@@ -779,6 +779,26 @@ TEST_CASE("the first of the names in open-focus that takes the focus gets it, wi
     CHECK(ui.take_actions() == std::vector<std::string>{"first"});
 }
 
+TEST_CASE("a missing name in open-focus is skipped for the next that takes the focus", "[ui]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Screen screen = hidden_screen();
+    const CapturedLogs logs;
+    UI ui = must(UI::create(screen.device, screen.swapchain));
+    must(ui.load_font(font_file()));
+    must(ui.show("named", page_file("fallback_focus_missing.rml"), PageLayer::MENU));
+    const auto warned = std::ranges::any_of(logs.logged(), [](const Logged& entry) {
+        return entry.level == spdlog::level::warn && entry.text.find("missing") != std::string::npos;
+    });
+    CHECK(warned);
+
+    lay_out(ui);
+    press_enter(ui);
+    CHECK(ui.take_actions() == std::vector<std::string>{"first"});
+}
+
 TEST_CASE("an element that takes the focus sets the text its focus-shows names", "[ui]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

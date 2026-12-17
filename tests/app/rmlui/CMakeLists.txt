@@ -17,6 +17,7 @@ wh_rmlui_pages(wh-app-rmlui-tests ${CMAKE_CURRENT_SOURCE_DIR}/pages/title.rml ${
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/actions.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/round.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/named_focus.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/wrong_focus.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/fallback_focus.rml
+               ${CMAKE_CURRENT_SOURCE_DIR}/pages/fallback_focus_missing.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/unfocusable_focus.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/values.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/rows.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/rows_past_end.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/rows_size.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/rows_wrong_field.rml

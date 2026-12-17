@@ -103,7 +103,7 @@ void focus_named(Rml::ElementDocument& page) {
         Rml::Element* named = page.GetElementById(name);
         if (named == nullptr) {
             spdlog::warn("the page {} names no element {} to take the focus", page.GetSourceURL(), name);
-            return;
+            continue;
         }
 
         if (named->Focus(true)) {
