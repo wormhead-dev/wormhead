@@ -77,6 +77,17 @@ TEST_CASE("Host a game's opening values reflect whether the game is connecting o
     CHECK(std::get<std::string>(listing.at("opening_name")) == "Custom name");
     CHECK(std::get<std::string>(listing.at("opening_status")) == "Listing the game in #AnythingGoes…");
 
+    const PageValues local_listing =
+        host_game_values({.room = std::nullopt,
+                          .name = "Ola's game",
+                          .password = "",
+                          .wormnat2 = false,
+                          .port = 17011,
+                          .opening = HostOpening{.name = "Custom name", .status = HostedStatus::LISTING}});
+    CHECK(std::get<bool>(local_listing.at("opening")));
+    CHECK(std::get<std::string>(local_listing.at("opening_name")) == "Custom name");
+    CHECK(std::get<std::string>(local_listing.at("opening_status")) == "Listing the game…");
+
     for (const HostedStatus done : {HostedStatus::OPEN, HostedStatus::FAILED, HostedStatus::CLOSED}) {
         const PageValues values = host_game_values({.room = "#AnythingGoes",
                                                     .name = "Ola's game",
