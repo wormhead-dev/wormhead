@@ -7,6 +7,7 @@
 
 #include <wh/assets/game_files/team.hh>
 #include <wh/game/match/match_teams.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/protocol/lan/discovery.hh>
 #include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/wormnet/irc.hh>
@@ -19,6 +20,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,6 +44,12 @@ constexpr std::string_view AWAY_NOTICE = "You're away: you are ready whenever th
 // local network's.
 std::string game_id(const wormnet::ListedGame& game) {
     return game.local_network ? std::string(protocol::lan::GAME_ID) : std::format("{}", game.id);
+}
+
+// WORMHEAD's own: whether a game's WORMHEAD rules block is one this build
+// can play.
+bool plays_wormhead_rules(std::span<const std::uint8_t> rules) {
+    return match_setup::read_wormhead_rules(rules).has_value();
 }
 
 }  // namespace
@@ -72,15 +80,17 @@ std::optional<Toast::Words> JoinedGame::join(const wormnet::ListedGame& game, st
     password_.clear();
     shown_.clear();
     spdlog::info("joining the game {} of {} at {}:{} as {}", game_.name, game_.host, game_.address, game_.port, nick_);
-    lobby_ = std::make_unique<wormnet::JoinedLobby>(wormnet::JoinedLobbyOptions{.address = game_.address,
-                                                                                .port = game_.port,
-                                                                                .join = {.nick = nick_,
-                                                                                         .game_id = game_id(game_),
-                                                                                         .password = std::nullopt,
-                                                                                         .flag = 1,
-                                                                                         .version = {},
-                                                                                         .seed = seed}},
-                                                    *schemes_, static_cast<std::int64_t>(now_ms_));
+    lobby_ = std::make_unique<wormnet::JoinedLobby>(
+        wormnet::JoinedLobbyOptions{.address = game_.address,
+                                    .port = game_.port,
+                                    .join = {.nick = nick_,
+                                             .game_id = game_id(game_),
+                                             .password = std::nullopt,
+                                             .flag = 1,
+                                             .version = {},
+                                             .seed = seed,
+                                             .plays_wormhead_rules = plays_wormhead_rules}},
+        *schemes_, static_cast<std::int64_t>(now_ms_));
     show(ui);
     return std::nullopt;
 }

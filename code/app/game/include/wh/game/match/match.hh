@@ -61,6 +61,9 @@ struct LocalChoices {
     // start from: the machine's random bits. A map of the map library takes its
     // own seed instead (LibraryMap::seed).
     std::uint32_t rolling_seed = 0;
+    // WORMHEAD's own: the match's WORMHEAD rules (wh/assets/game_files/
+    // wormhead_rules.hh), empty for a match as WA.exe plays it.
+    std::vector<std::uint8_t> wormhead_rules;
 };
 
 // The choices an offline match's next round starts on: `played`'s, with
