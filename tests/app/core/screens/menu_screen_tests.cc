@@ -7274,6 +7274,46 @@ TEST_CASE(
     CHECK(logs.warnings().empty());
 }
 
+TEST_CASE("a failed host attempt on another tab preserves Settings focus until the player returns to Game", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    must(wh::app::add_host_game_model(ui));
+    const auto choose = [&](std::string_view action) {
+        REQUIRE(screen.apply_action(action, ui) != ScreenRequest::QUIT);
+        ui.update({.width = WIDE, .height = TALL});
+    };
+
+    choose("game:join");
+    choose("join:host");
+    wh::app::HostGameShown host{.room = "#AnythingGoes", .name = "Ola's game"};
+    host.opening = wh::app::HostOpening{.name = host.name, .status = wh::wormnet::HostedStatus::LISTING};
+    wh::app::show_host_game(ui, host);
+    screen.follow_opening_window(true, ui);
+    REQUIRE(MenuScreen::focused(ui) == "host-opening-cancel");
+
+    choose("tab:settings");
+    choose("section:sound");
+    REQUIRE(MenuScreen::focus(ui, "ui-music"));
+    choose("tab:replays");
+    host.opening.reset();
+    wh::app::show_host_game(ui, host);
+    screen.follow_opening_window(false, ui);
+
+    choose("tab:settings");
+    REQUIRE(screen.page() == MenuPage::SETTINGS_SOUND);
+    CHECK(MenuScreen::focused(ui) == "ui-music");
+    choose("tab:game");
+    screen.follow_opening_window(false, ui);
+    REQUIRE(screen.page() == MenuPage::HOST_GAME);
+    CHECK(MenuScreen::focused(ui) == "host-open");
+}
+
 TEST_CASE("while a hosted game opens, Host a game shows its opening window on CANCEL until open or cancelled",
           "[app]") {
     if (!gpu_available()) {

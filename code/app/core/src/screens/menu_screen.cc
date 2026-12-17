@@ -1215,7 +1215,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     // list again.
     const std::string& lit = lit_on_.at(menu::tab_index(menu::tab_of(menu_.page())));
     if (menu::tab_of(menu_.page()) != menu::tab_of(before) && menu_.page() != menu::MenuPage::REPLAYS && !lit.empty() &&
-        !opening_focus_) {
+        !(menu_.page() == menu::MenuPage::HOST_GAME && opening_focus_)) {
         ui.refresh();
         if (!focus(ui, lit)) {
             spdlog::debug("the menu's {} takes no focus", lit);
