@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -144,14 +145,14 @@ Layer layer_at(std::int32_t x, std::int32_t y) {
         Layer layer = Layer::BACK;
     };
 
-    // (1, 1) shades the water at (3, 3), (2, 1) and (4, 0) shade the
-    // background, (5, 2) casts past the image, and the front pixel and the
-    // HUD cast nothing.
+    // (1, 1) shades the water behind the land at (3, 3), (2, 1) and (4, 0)
+    // shade the background, (5, 2) casts past the image, and the front pixel
+    // and the HUD cast nothing.
     constexpr std::array<Placed, 7> PLACED{{{.x = 1, .y = 1, .layer = Layer::LAND},
                                             {.x = 2, .y = 1, .layer = Layer::LAND},
                                             {.x = 4, .y = 0, .layer = Layer::OBJECT},
                                             {.x = 5, .y = 2, .layer = Layer::LAND},
-                                            {.x = 3, .y = 3, .layer = Layer::WATER},
+                                            {.x = 3, .y = 3, .layer = Layer::WATER_SHADOW},
                                             {.x = 0, .y = 0, .layer = Layer::FRONT},
                                             {.x = 6, .y = 0, .layer = Layer::HUD}}};
     for (const Placed& placed : PLACED) {
@@ -191,10 +192,11 @@ GPURenderer drawn_shadowed_image(const GPU& gpu) {
 
 // Whether the shadow falls on the image's pixel (x, y).
 bool shaded(std::int32_t x, std::int32_t y, const DropShadow& shadow) {
-    const std::int32_t from_x = x - shadow.right;
-    const std::int32_t from_y = y - shadow.down;
+    const std::int64_t from_x = static_cast<std::int64_t>(x) - shadow.right;
+    const std::int64_t from_y = static_cast<std::int64_t>(y) - shadow.down;
     return shadow_falls_on(layer_at(x, y)) && from_x >= 0 && from_x < IMAGE_WIDTH && from_y >= 0 &&
-           from_y < IMAGE_HEIGHT && casts_shadow(layer_at(from_x, from_y));
+           from_y < IMAGE_HEIGHT &&
+           casts_shadow(layer_at(static_cast<std::int32_t>(from_x), static_cast<std::int32_t>(from_y)));
 }
 
 // A screen of `format` holding BEFORE.
@@ -446,11 +448,15 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
     }
 
     constexpr ClipRect PLACE{.left = 3, .top = 2, .right = 17, .bottom = 12};
-    // The usual shadow, others, and one that keeps more than the whole
-    // colour, which keeps the whole.
-    constexpr std::array<DropShadow, 4> SHADOWS{DropShadow{}, DropShadow{.right = 1, .down = 0, .kept = 200},
-                                                DropShadow{.right = -1, .down = 1, .kept = 64},
-                                                DropShadow{.right = 2, .down = 2, .kept = 300}};
+    // The usual shadow, others, one that keeps more than the whole colour,
+    // and offsets at the ends of the 32-bit range that point past the image.
+    constexpr std::array<DropShadow, 6> SHADOWS{
+        DropShadow{},
+        DropShadow{.right = 1, .down = 0, .kept = 200},
+        DropShadow{.right = -1, .down = 1, .kept = 64},
+        DropShadow{.right = 2, .down = 2, .kept = 300},
+        DropShadow{.right = std::numeric_limits<std::int32_t>::min(), .down = 0},
+        DropShadow{.right = 0, .down = std::numeric_limits<std::int32_t>::max()}};
 
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);

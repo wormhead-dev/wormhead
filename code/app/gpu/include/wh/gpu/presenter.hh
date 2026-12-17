@@ -81,20 +81,25 @@ private:
         const GPURenderer& renderer, const renderer::Palette& palette,
         const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
 
+    // Makes the full-colour path's pipelines the first time a GPU world
+    // picture needs them, so a presenter for a CPU picture never asks the
+    // GPU for the integer game image's format or pipelines.
+    [[nodiscard]] std::expected<void, std::string> ensure_resolve() const;
+
     // The game image texture is `width` by `height` pixels, made again when
     // it was another size; an error when it can't be made.
     [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height) const;
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
-              wh::sdl::GPUPipeline resolve, wh::sdl::GPUPipeline present_image, std::optional<std::uint8_t> clear)
+              std::optional<std::uint8_t> clear)
         : device_(device)
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
-        , resolve_(std::move(resolve))
-        , present_image_(std::move(present_image))
         , clear_(clear) {}
 
     SDL_GPUDevice* device_ = nullptr;
+    // The screen format the full-colour path's present pipeline draws into.
+    SDL_GPUTextureFormat format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     // Draws the palette's colours: over the screen's own, or added to them
     // when there is a clear index.
     wh::sdl::GPUPipeline pipeline_;
@@ -102,9 +107,11 @@ private:
     // picture is not clear.
     wh::sdl::GPUPipeline cover_;
     // The full-colour path: the index target resolved with the drop shadow,
-    // then the game image placed on the screen.
-    wh::sdl::GPUPipeline resolve_;
-    wh::sdl::GPUPipeline present_image_;
+    // then the game image placed on the screen. Made on the first resolved
+    // draw; a failure is kept and returned again.
+    mutable wh::sdl::GPUPipeline resolve_;
+    mutable wh::sdl::GPUPipeline present_image_;
+    mutable std::optional<std::string> resolve_error_;
     // The integer game image: R16G16B16A16_UINT, drawn and read as a storage
     // texture.
     mutable wh::sdl::GPUTexture image_;

@@ -10,7 +10,7 @@ using wh::renderer::gpu::in_world;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::shadow_falls_on;
 
-TEST_CASE("only the land and the things in the world cast the shadow", "[layers]") {
+TEST_CASE("the land, the things in the world and readable marks cast the shadow", "[layers]") {
     CHECK(casts_shadow(Layer::LAND));
     CHECK(casts_shadow(Layer::OBJECT));
     CHECK(casts_shadow(Layer::READABLE));

@@ -9,11 +9,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include <vector>
 
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
@@ -165,9 +164,19 @@ TEST_CASE(
         resolved(target, planes, palette, {.drop_shadow = DropShadow{.right = 1, .down = 1, .kept = 300}});
     CHECK(channel(whole, 2, 2, 0) == 200);
 
-    // A shadow pointing off the picture leaves every pixel as it is.
+    // A shadow pointing off the picture leaves every pixel as it is,
+    // including offsets at the ends of the integer range, whose subtraction
+    // must not wrap into the picture.
+    const RgbaImage unchanged = to_rgba(target.view(), palette);
+    constexpr std::int32_t LEAST = std::numeric_limits<std::int32_t>::min();
+    constexpr std::int32_t MOST = std::numeric_limits<std::int32_t>::max();
     const RgbaImage off = resolved(target, planes, palette, {.drop_shadow = DropShadow{.right = 9, .down = 0}});
-    CHECK(off.pixels == to_rgba(target.view(), palette).pixels);
+    CHECK(off.pixels == unchanged.pixels);
+    for (const DropShadow extremes : {DropShadow{.right = LEAST, .down = 0}, DropShadow{.right = MOST, .down = 0},
+                                      DropShadow{.right = 0, .down = LEAST}, DropShadow{.right = 0, .down = MOST},
+                                      DropShadow{.right = LEAST, .down = MOST}}) {
+        CHECK(resolved(target, planes, palette, {.drop_shadow = extremes}).pixels == unchanged.pixels);
+    }
 
     // A shadow pointing left or up falls on the left or upper neighbour.
     const RgbaImage left = resolved(target, planes, palette, {.drop_shadow = DropShadow{.right = -1, .down = 0}});

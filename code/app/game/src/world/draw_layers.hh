@@ -12,9 +12,11 @@ namespace wh::game {
 // is the land; the water's body, the waves and the band behind the land are
 // water; between the water and the HUD the things in the world, then what
 // is drawn in front of the water; the HUD's keys are 0x10 and under. A
-// readable draw (a label, a figure, the crosshair, the arrow, the word over
-// an explosion) is READABLE whatever its key, so it keeps casting the drop
-// shadow but never takes the effects.
+// readable draw that would otherwise be an object (a label, a figure, the
+// arrow, the word over an explosion) becomes READABLE, so it keeps casting
+// the drop shadow but never takes the effects. A readable draw in front of
+// the water or in the HUD (the crosshair, a pointer) keeps its non-casting
+// layer.
 [[nodiscard]] renderer::gpu::Layer layer_of(renderer::SortKey key, bool readable = false);
 
 }  // namespace wh::game

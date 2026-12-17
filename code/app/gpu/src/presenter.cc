@@ -170,25 +170,42 @@ std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice
         }
     }
 
-    GPUPipeline resolve{nullptr, {.device = gpu}};
-    GPUPipeline present_image{nullptr, {.device = gpu}};
-    if (!clear) {
-        if (!SDL_GPUTextureSupportsFormat(gpu, GAME_IMAGE_FORMAT, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE)) {
-            return std::unexpected("the GPU cannot draw and read the integer game image");
-        }
+    // The full-colour path's pipelines are made on the first resolved draw,
+    // so a CPU picture does not need the integer game image's format.
+    Presenter made(gpu, std::move(pipeline), std::move(cover), clear);
+    made.format_ = format;
+    return made;
+}
 
-        resolve = make_pipeline(gpu, shaders::QUAD_VS, shaders::RESOLVE_PS, GAME_IMAGE_FORMAT);
-        if (!resolve) {
-            return std::unexpected(last_error());
-        }
-
-        present_image = make_pipeline(gpu, shaders::QUAD_VS, shaders::PRESENT_IMAGE_PS, format);
-        if (!present_image) {
-            return std::unexpected(last_error());
-        }
+std::expected<void, std::string> Presenter::ensure_resolve() const {
+    if (resolve_) {
+        return {};
     }
 
-    return Presenter(gpu, std::move(pipeline), std::move(cover), std::move(resolve), std::move(present_image), clear);
+    if (resolve_error_) {
+        return std::unexpected(*resolve_error_);
+    }
+
+    if (!SDL_GPUTextureSupportsFormat(device_, GAME_IMAGE_FORMAT, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE)) {
+        resolve_error_ = "the GPU cannot draw and read the integer game image";
+        return std::unexpected(*resolve_error_);
+    }
+
+    GPUPipeline resolve = make_pipeline(device_, shaders::QUAD_VS, shaders::RESOLVE_PS, GAME_IMAGE_FORMAT);
+    if (!resolve) {
+        resolve_error_ = last_error();
+        return std::unexpected(*resolve_error_);
+    }
+
+    GPUPipeline present_image = make_pipeline(device_, shaders::QUAD_VS, shaders::PRESENT_IMAGE_PS, format_);
+    if (!present_image) {
+        resolve_error_ = last_error();
+        return std::unexpected(*resolve_error_);
+    }
+
+    resolve_ = std::move(resolve);
+    present_image_ = std::move(present_image);
+    return {};
 }
 
 std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height) const {
@@ -240,6 +257,10 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
                                                           const std::optional<DropShadow>& shadow) const {
     if (screen.texture == nullptr || place.right <= place.left || place.bottom <= place.top) {
         return {};
+    }
+
+    if (auto ready = ensure_resolve(); !ready) {
+        return ready;
     }
 
     const std::int32_t width = renderer.width();

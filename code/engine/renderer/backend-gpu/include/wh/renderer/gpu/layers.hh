@@ -16,8 +16,10 @@ namespace wh::renderer::gpu {
 // keep the effects' two views apart:
 // - WATER_SHADOW is water for effects, and still takes the drop shadow as
 //   the water behind the land does;
-// - READABLE is readable text and marks for effects (front), and still casts
-//   the drop shadow as the things in the world do.
+// - READABLE is readable text and marks that would otherwise be objects, for
+//   effects (front), and still casts the drop shadow as the things in the
+//   world do. Readable draws already in front of the water or in the HUD
+//   keep their FRONT or HUD layer and cast nothing.
 enum class Layer : std::uint8_t {
     BACK,
     LAND,

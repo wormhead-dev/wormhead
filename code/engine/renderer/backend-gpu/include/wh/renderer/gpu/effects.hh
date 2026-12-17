@@ -39,8 +39,6 @@ struct LayerPlanes {
 // The effects on: none is WA.exe's own look.
 struct Style {
     std::optional<DropShadow> drop_shadow{};
-
-    friend bool operator==(const Style&, const Style&) = default;
 };
 
 // The target in the palette's colours (to_rgba's layout, alpha 255) with the
