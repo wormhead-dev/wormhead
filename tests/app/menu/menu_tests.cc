@@ -583,7 +583,7 @@ TEST_CASE("Join a game opens from the Game page only, under the Game tab, and ba
     CHECK(elsewhere.page() == other);
 }
 
-TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and back goes the way they opened",
+TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and leaving either goes to the WormNET page",
           "[menu]") {
     Menu menu(MenuPage::JOIN_GAME);
     CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
@@ -605,7 +605,9 @@ TEST_CASE("Host a game opens from the WormNET page and the lobby from it, and ba
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::LOBBY);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
-    CHECK(menu.page() == MenuPage::HOST_GAME);
+    CHECK(menu.page() == MenuPage::JOIN_GAME);
+
+    CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
     CHECK(menu.apply(NextSection{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::HOST_GAME);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
@@ -618,7 +620,7 @@ TEST_CASE("open_hosted_lobby moves Host a game to the lobby on the active or sav
     CHECK(active.page() == MenuPage::LOBBY);
     CHECK(active.holds_lobby());
     CHECK(active.apply(GoBack{}) == MenuRequest::NONE);
-    CHECK(active.page() == MenuPage::HOST_GAME);
+    CHECK(active.page() == MenuPage::JOIN_GAME);
 
     // Switched to another tab while opening, it moves the Game tab's saved page.
     Menu away(MenuPage::HOST_GAME);
@@ -686,11 +688,11 @@ TEST_CASE("the lobby of a game joined opens from the WormNET page, and back goes
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
     CHECK(menu.page() == MenuPage::JOIN_GAME);
 
-    // A game hosted after it goes back to Host a game again.
+    // A game hosted after it also goes back to the WormNET page.
     CHECK(menu.apply(OpenHostGame{}) == MenuRequest::NONE);
     CHECK(menu.apply(OpenLobby{}) == MenuRequest::NONE);
     CHECK(menu.apply(GoBack{}) == MenuRequest::NONE);
-    CHECK(menu.page() == MenuPage::HOST_GAME);
+    CHECK(menu.page() == MenuPage::JOIN_GAME);
 }
 
 TEST_CASE("Host a game opens from the WormNET page only, and the lobby from Host a game and the WormNET page only",

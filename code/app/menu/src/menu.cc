@@ -61,14 +61,12 @@ void Menu::forget(MenuTab tab) { left_on_.at(tab_index(tab)) = page_of(tab); }
 
 bool Menu::open_hosted_lobby() {
     if (page_ == MenuPage::HOST_GAME) {
-        lobby_from_ = page_;
         page_ = MenuPage::LOBBY;
         return true;
     }
 
     MenuPage& game_page = left_on_.at(tab_index(MenuTab::GAME));
     if (game_page == MenuPage::HOST_GAME) {
-        lobby_from_ = MenuPage::HOST_GAME;
         game_page = MenuPage::LOBBY;
         return true;
     }
@@ -133,7 +131,7 @@ MenuRequest Menu::take(const GoBack& /*back*/) {
         page_ = MenuPage::JOIN_GAME;
         break;
     case MenuPage::LOBBY:
-        page_ = lobby_from_;
+        page_ = MenuPage::JOIN_GAME;
         break;
     default:
         // From another tab, its way back is the Game tab's own.
@@ -252,7 +250,6 @@ MenuRequest Menu::take(const OpenHostGame& /*open*/) {
 
 MenuRequest Menu::take(const OpenLobby& /*open*/) {
     if (page_ == MenuPage::HOST_GAME || page_ == MenuPage::JOIN_GAME) {
-        lobby_from_ = page_;
         page_ = MenuPage::LOBBY;
     }
 

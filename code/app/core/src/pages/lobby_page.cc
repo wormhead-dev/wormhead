@@ -463,7 +463,7 @@ bool findable(const LobbyHosting& hosting) {
 
 std::string help(const LobbyHosting& hosting) {
     if (failed(hosting)) {
-        return "Back goes to Host a game, to try again.";
+        return "Back goes to the WormNET page.";
     }
 
     if (hosting.status == wormnet::HostedStatus::STARTED) {
@@ -639,7 +639,7 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
         {"findable", findable(hosting)},
         {"direct", !hosting.listed_at.empty()},
         {"listed_privately", listed_privately(hosting)},
-        {"back_hint", std::string(failed(hosting) ? "Back to Host a game" : "Close the game")},
+        {"back_hint", std::string(failed(hosting) ? "Back to WormNET" : "Close the game")},
         {"hosting", true},
         {"scheme_changes", changes},
         {"map_action", std::string(changes ? MAP_WINDOW_ACTION : "")},

@@ -6501,7 +6501,7 @@ TEST_CASE("between rounds back on the lobby asks before the game closes, and bac
     CHECK_FALSE(shows(ui, "lobby-close-help"));
     std::ignore = screen.take_sounds();
     std::ignore = enter();
-    CHECK(screen.page() == MenuPage::HOST_GAME);
+    CHECK(screen.page() == MenuPage::JOIN_GAME);
     CHECK(screen.take_sounds().empty());
     CHECK(screen.apply_action("host:lobby", ui) == ScreenRequest::NONE);
     REQUIRE(screen.page() == MenuPage::LOBBY);
@@ -6722,7 +6722,7 @@ TEST_CASE("Y or F5 on the lobby goes to Say, Enter sends its line, and Back goes
     REQUIRE(MenuScreen::focus(ui, "lobby-say"));
     CHECK(back(escape_down, escape_up) == "tab-game");
     CHECK(back(escape_down, escape_up) != "lobby-say");
-    CHECK(screen.page() == MenuPage::HOST_GAME);
+    CHECK(screen.page() == MenuPage::JOIN_GAME);
     CHECK(logs.warnings().empty());
 }
 
@@ -7375,6 +7375,8 @@ TEST_CASE("while a hosted game opens, Host a game shows its opening window on CA
     REQUIRE(screen.page() == MenuPage::LOBBY);
     CHECK(screen.apply_action("lobby:leave", ui) == ScreenRequest::NONE);
     CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
+    REQUIRE(screen.page() == MenuPage::JOIN_GAME);
+    CHECK(screen.apply_action("join:host", ui) == ScreenRequest::NONE);
     REQUIRE(screen.page() == MenuPage::HOST_GAME);
 
     // On a 640x480 window with a 29-character unbroken name, the opening

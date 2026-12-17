@@ -6299,10 +6299,10 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
 
-    // Escape is Host a game again, and the game closes: its player's
-    // connection ends and WormNET takes it off.
+    // Escape goes back to the WormNET page, and the game closes: its
+    // player's connection ends and WormNET takes it off.
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.page() == MenuPage::JOIN_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone() && hosting.wormnet.game_asked.size() == 2; }));
     CHECK(hosting.wormnet.game_asked.back().starts_with("Cmd=Close&GameID=3410&"));
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
@@ -6347,12 +6347,15 @@ TEST_CASE(
     REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     CHECK(hosting.wormnet.game_asked.size() == 1);
 
-    // Leaving and immediately hosting again opens on CANCEL, which Enter or Esc
-    // cancels while staying on Host a game with HOST GAME focused.
+    // Leaving the lobby goes back to the WormNET page on the room's head;
+    // opening Host a game and hosting again opens on CANCEL, which Enter or
+    // Esc cancels while staying on Host a game with HOST GAME focused.
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
+    REQUIRE(hosting.page() == MenuPage::JOIN_GAME);
     REQUIRE(hosting.run([&] { return hosting.wormnet.game_asked.size() == 2; }));
 
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::HOST_GAME);
     hosting.proxy.silent = true;
     hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
     REQUIRE(hosting.page() == MenuPage::HOST_GAME);
@@ -6474,7 +6477,7 @@ TEST_CASE(
     REQUIRE(hosting.run([&] { return ewa.client().teams().empty(); }));
     CHECK(logged(hosting.logs, "the team 2-UP leaves the game Ola's game") == 1);
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.page() == MenuPage::JOIN_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone(); }));
     // The game folder made here has no sounds.
     CHECK(std::ranges::all_of(hosting.logs.warnings(), [](const wh::testing::Logged& warning) {
@@ -6863,9 +6866,9 @@ TEST_CASE("the local network's head on the WormNET page hosts a game there, whic
     CHECK(hosting.wormnet.game_asked.empty());
     CHECK(hosting.proxy.hosts == 0);
 
-    // Escape is Host a game again, and the game closes at once.
+    // Escape is the WormNET page again, and the game closes at once.
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.page() == MenuPage::JOIN_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone(); }));
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
     CHECK(hosting.logs.warnings().empty());
@@ -6903,11 +6906,12 @@ TEST_CASE(
     CHECK(heard.from == "Ola");
     CHECK(heard.text == "gg: again?");
 
-    // Escape leaves Say, and the game stays; again, it closes.
+    // Escape leaves Say, and the game stays; again, it closes and goes to
+    // the WormNET page.
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
     CHECK(hosting.page() == MenuPage::LOBBY);
     hosting.keys({{SDL_SCANCODE_ESCAPE, SDLK_ESCAPE}});
-    CHECK(hosting.page() == MenuPage::HOST_GAME);
+    CHECK(hosting.page() == MenuPage::JOIN_GAME);
     REQUIRE(hosting.run([&] { return ewa.gone(); }));
     CHECK(ewa.client().chat().size() == 1);
     CHECK(hosting.logs.warnings().empty());
@@ -7919,8 +7923,8 @@ TEST_CASE("Escape in the round of the game hosted quits it: the game closes, and
     }));
     CHECK(ended_as_left.has_value());
 
-    // The round didn't end: the game closes, and Host a game shows again.
-    CHECK(hosted.hosting.page() == MenuPage::HOST_GAME);
+    // The round didn't end: the game closes, and the WormNET page shows again.
+    CHECK(hosted.hosting.page() == MenuPage::JOIN_GAME);
     CHECK(logged(hosted.hosting.logs, "a round of the game Ola's game didn't end") == 1);
     CHECK(AppAccess::toast(hosted.hosting.app).shown());
     REQUIRE(hosted.play_both(devices));
@@ -7966,9 +7970,9 @@ TEST_CASE("a round the app can't play closes the game it hosts, and a toast says
     REQUIRE(hosting.run([&] { return ewa.client().own_ready() && ewa.client().rows()[0][lobby::row::READY] != 0; }));
 
     // F7: the round comes, and goes back as one that didn't end; the game
-    // closes, and Host a game shows again with a toast that says why.
+    // closes, and the WormNET page shows again with a toast that says why.
     hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
-    REQUIRE(hosting.play([&] { return hosting.page() == MenuPage::HOST_GAME; }));
+    REQUIRE(hosting.play([&] { return hosting.page() == MenuPage::JOIN_GAME; }));
     CHECK(logged(hosting.logs, "the round doesn't start: the game's files don't set the round up") == 1);
     CHECK(logged(hosting.logs, "a round of the game Ola's game didn't end") == 1);
     CHECK(AppAccess::toast(hosting.app).shown());

@@ -75,7 +75,7 @@ left to give it (`password_time`), and CANCEL and JOIN. The app gives the
 box the focus as the window opens, and the arrows stay in the window. Enter
 in the box, A or JOIN gives the password to the host, and an empty one
 nothing; CANCEL, B or Esc leave the game, as back does.
-Back goes to Host a game, and closes the game unless it failed; in a game
+Back goes to the WormNET page, and closes the game unless it failed; in a game
 joined, back leaves it and goes to the WormNET page (`back_hint`). Between
 rounds back asks first, as a leave ends the match: a window over the panels
 (`leave_asked`, which the app sets) says what leaving does (`leave_title`,
