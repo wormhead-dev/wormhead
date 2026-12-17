@@ -11,6 +11,7 @@ add_library(wh-protocol STATIC
     include/wh/protocol/lobby/client.hh
     include/wh/protocol/lobby/host.hh
     include/wh/protocol/lobby/messages.hh
+    include/wh/protocol/lobby/rejoin.hh
     include/wh/protocol/lobby/round_over.hh
     include/wh/protocol/lobby/version_info.hh
     include/wh/protocol/lzss.hh
@@ -18,6 +19,7 @@ add_library(wh-protocol STATIC
     include/wh/protocol/session/packet.hh
     include/wh/protocol/session/session.hh
     include/wh/protocol/session/stream_link.hh
+    include/wh/protocol/sha256.hh
     include/wh/protocol/wagame.hh
     include/wh/protocol/wagame_header.hh
     include/wh/protocol/wormnat/control.hh
@@ -34,12 +36,14 @@ add_library(wh-protocol STATIC
     src/lobby/client.cc
     src/lobby/host.cc
     src/lobby/messages.cc
+    src/lobby/rejoin.cc
     src/lobby/version_info.cc
     src/lzss.cc
     src/session/block_queue.cc
     src/session/packet.cc
     src/session/session.cc
     src/session/stream_link.cc
+    src/sha256.cc
     src/wagame.cc
     src/wagame_header.cc
     src/wormnat/control.cc

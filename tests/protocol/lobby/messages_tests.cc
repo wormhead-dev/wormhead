@@ -719,3 +719,25 @@ TEST_CASE("the messages after a round: an opcode and a word, and the rows back",
     CHECK(lobby::read_returned_rows(hex("26 00 01 00 00 00 00 00 00 00 00 00 00 00 01")).error() ==
           MessageError::TOO_SHORT);
 }
+
+TEST_CASE("WORMHEAD's seat is a word, and a rejoin names a row and its token", "[lobby][messages]") {
+    CHECK(lobby::word_message(Opcode::WORMHEAD_SEAT, -2) == hex("4A 57 00 00 FE FF FF FF"));
+    CHECK(lobby::wormhead_rejoin({.row = 3, .token = 0x01020304}) == hex("4B 57 00 00 03 00 00 00 04 03 02 01"));
+    CHECK(lobby::read_wormhead_rejoin(hex("4B 57 00 00 03 00 00 00 04 03 02 01 FF")).value() ==
+          lobby::Seat{.row = 3, .token = 0x01020304});
+    CHECK(lobby::read_wormhead_rejoin(hex("4B 57 00 00 03 00 00 00 04 03 02")).error() == MessageError::TOO_SHORT);
+}
+
+TEST_CASE("a piece of WORMHEAD's point reaches no further than the whole", "[lobby][messages]") {
+    const lobby::PointPiece piece{.total = 5, .offset = 2, .bytes = {7, 8, 9}};
+    CHECK(lobby::wormhead_point(piece) == hex("4C 57 00 00 05 00 00 00 02 00 00 00 07 08 09"));
+    CHECK(lobby::read_wormhead_point(lobby::wormhead_point(piece)).value() == piece);
+    CHECK(lobby::read_wormhead_point(hex("4C 57 00 00 00 00 00 00 00 00 00 00")).value() == lobby::PointPiece{});
+    CHECK(lobby::read_wormhead_point(hex("4C 57 00 00 05 00 00 00 02 00 00")).error() == MessageError::TOO_SHORT);
+
+    // Past the whole, a whole past the most, a piece that starts past it.
+    CHECK(lobby::read_wormhead_point(hex("4C 57 00 00 05 00 00 00 03 00 00 00 07 08 09")).error() ==
+          MessageError::OUT_OF_RANGE);
+    CHECK(lobby::read_wormhead_point(hex("4C 57 00 00 01 00 00 04 00 00 00 00")).error() == MessageError::OUT_OF_RANGE);
+    CHECK(lobby::read_wormhead_point(hex("4C 57 00 00 05 00 00 00 06 00 00 00")).error() == MessageError::OUT_OF_RANGE);
+}
