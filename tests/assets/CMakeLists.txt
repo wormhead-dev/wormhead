@@ -7,6 +7,7 @@ add_executable(wh-assets-tests
     game_files/mission_tests.cc
     game_files/scheme_tests.cc
     game_files/team_tests.cc
+    game_files/wormhead_rules_tests.cc
     landgen/fixed_math_tests.cc
     landgen/generator_tests.cc
     landgen/island_tests.cc
