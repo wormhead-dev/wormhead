@@ -27,25 +27,19 @@ one as `* subject` with its body. So write every message as if it will be read
 on `main`, because it will be.
 
 ```
-<area>: <what is true after this commit>
+<what is true after this commit>
 
 <Why, and anything a reader of the code would not see at once. Wrapped at
 about 76 columns. Optional for a small commit.>
 ```
 
-- **The area** is the library's name without `wh-`: `sim`, `protocol`,
-  `filesystem`, `app-core`, `app-wormnet`. Use `app` for a commit across
-  several app libraries, or list two (`app-wormnet, app-core:`). Use `build`,
-  `ci` and `docs` for those.
-- **A commit that changes only tests** says so: `tests: ...`,
-  `app-core tests: ...`, `protocol fuzz: ...`.
 - **The subject says what the code does now**, in the present tense, in the
   game's and the player's words:
 
   ```
-  filesystem: GameFolder::remove takes a file away by its path in any case
-  app-core: Match setup's scheme steps through the player's saved schemes
-  app-game tests: a scheme file's bytes are read each as a byte, as MSVC wants
+  GameFolder::remove takes a file away by its path in any case
+  Match setup's scheme steps through the player's saved schemes
+  A scheme file's bytes are read each as a byte, as MSVC wants
   ```
 
 - **No history of the work.** Not "fix review comments", "address feedback",
@@ -76,14 +70,16 @@ you changed.
 
 ## Opening the pull request
 
-- **The title** follows the commit subject format: the area first, then what
-  the change does. It becomes the subject of the commit on `main`. (For a
-  pull request with a single commit, GitHub uses that commit's subject, so
-  make the two the same.)
+- **The title** says what the change does, in one plain sentence. It becomes
+  the subject of the commit on `main`. (For a pull request with a single
+  commit, GitHub uses that commit's subject, so make the two the same.)
 
   ```
-  app-core: Match setup's SAVE AS and DELETE save and delete the player's schemes
+  Match setup's SAVE AS and DELETE save and delete the player's schemes
   ```
+
+- **The labels** come from the files the pull request changes, set by the
+  labels workflow. You don't choose them.
 
 - **The description** follows the template
   (`.github/pull_request_template.md`): what it does, how it was checked

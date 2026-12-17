@@ -1,6 +1,6 @@
 <!--
-Title: <area>: <what the change does>, for example
-"protocol: the lobby's chat line is cut at 500 bytes, as the game cuts it".
+Title: what the change does, for example
+"The lobby's chat line is cut at 500 bytes, as the game cuts it".
 docs/pull-requests.md has the whole guide. Delete any section that does not apply.
 -->
 

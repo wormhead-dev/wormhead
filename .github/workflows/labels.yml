@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Gives a pull request the theme labels of the files it changes: sim, data,
+# network, graphics, audio, app, docs and infra. The labels are synced, so one
+# whose files are no longer changed is removed; labels outside the eight are
+# left alone. Files outside every theme (some shared test helpers) add no
+# label.
+#
+# It runs from the base branch (pull_request_target) and never checks out or
+# runs the pull request's code. It reads the changed files through the GitHub
+# API and writes only labels.
+name: Labels
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  label:
+    name: Label by changed files
+    if: github.repository == 'wormhead-dev/wormhead'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Sync the theme labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # A library's tests and fuzz targets follow the library. The more
+          # specific app libraries come before code/app/* and tests/app/*.
+          theme_of() {
+            case "$1" in
+              docs/*|README.md|CONTRIBUTING.md|NOTICE.md|TRADEMARK.md|CLAUDE.md)
+                echo docs ;;
+              .github/*|.clang-format|.clang-tidy|.gitattributes|.gitignore|\
+              CMakeLists.txt|CMakePresets.json|cmake/*|scripts/*|\
+              tests/CMakeLists.txt|fuzz/CMakeLists.txt)
+                echo infra ;;
+              code/engine/renderer/*|tests/renderer/*|fuzz/renderer/*|\
+              code/app/gpu/*|tests/app/gpu/*|tests/support/gpu/*|branding/*)
+                echo graphics ;;
+              code/engine/protocol/*|tests/protocol/*|fuzz/protocol/*|\
+              code/app/network/*|tests/app/network/*|\
+              code/app/wormnet/*|tests/app/wormnet/*|tests/support/wormnet/*)
+                echo network ;;
+              code/engine/audio/*|tests/audio/*|fuzz/audio/*|\
+              code/app/sound/*|tests/app/sound/*)
+                echo audio ;;
+              code/engine/assets/*|tests/assets/*|fuzz/assets/*|\
+              code/engine/filesystem/*|tests/filesystem/*|fuzz/filesystem/*)
+                echo data ;;
+              code/engine/sim/*|tests/sim/*|fuzz/sim/*|\
+              code/engine/match-engine/*|tests/match-engine/*|fuzz/match-engine/*|\
+              code/engine/match-setup/*|tests/match-setup/*|fuzz/match-setup/*|\
+              code/engine/controls/*|tests/controls/*|fuzz/controls/*|\
+              code/engine/highlights/*|tests/highlights/*|fuzz/highlights/*|\
+              code/engine/math/*|tests/math/*|fuzz/math/*|\
+              code/engine/ids/*|tests/ids/*|fuzz/ids/*|\
+              code/tools/*|tests/support/fixtures/*)
+                echo sim ;;
+              code/app/*|tests/app/*|tests/deps/*|tests/support/rmlui/*)
+                echo app ;;
+            esac
+          }
+
+          want=$(
+            gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' |
+              while IFS= read -r path; do
+                theme_of "$path"
+              done | sort -u
+          )
+
+          have=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/labels?per_page=100" --jq '.[].name')
+
+          for theme in sim data network graphics audio app docs infra; do
+            if grep -qx "$theme" <<< "$want"; then
+              if ! grep -qx "$theme" <<< "$have"; then
+                echo "Adding $theme"
+                gh api --silent -X POST "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=$theme"
+              fi
+            elif grep -qx "$theme" <<< "$have"; then
+              echo "Removing $theme"
+              gh api --silent -X DELETE "repos/$GH_REPO/issues/$PR_NUMBER/labels/$theme"
+            fi
+          done
