@@ -532,7 +532,7 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
             if (const renderer::gpu::Layer next = layer_of(keys.at(at), readable.at(at) != 0);
                 !on_hud && next != layer) {
                 layer = next;
-                // The CPU draws as WA.exe does: no layers, so no drop shadow.
+                // The CPU draws as WA.exe does: no layers, so no effects.
                 if (const std::optional<std::size_t> first_op = raster_.start_op()) {
                     layers_.push_back({.first_op = *first_op, .layer = layer});
                 }

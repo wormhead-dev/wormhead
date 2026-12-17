@@ -39,6 +39,9 @@ SHADERS = [
     ('present_ps', 'present.hlsl', 'fragment'),
     ('resolve_ps', 'resolve.hlsl', 'fragment'),
     ('present_image_ps', 'present_image.hlsl', 'fragment'),
+    ('bloom_source_ps', 'bloom_source.hlsl', 'fragment'),
+    ('blur_ps', 'blur.hlsl', 'fragment'),
+    ('bloom_ps', 'bloom.hlsl', 'fragment'),
     ('lens_ps', 'lens.hlsl', 'fragment'),
 ]
 

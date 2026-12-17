@@ -27,21 +27,22 @@
 
 namespace wh::app {
 
-// The layer each of a frame's ops draws, the drop shadow, lighting and
-// particles the frame is drawn with, if any, and the lights and particles
-// they read in the picture's pixels. The inputs are borrowed and outlive the
-// draw.
+// The layer each of a frame's ops draws, the effects it is drawn with, and
+// the lights and particles they read. The inputs are borrowed and outlive
+// the draw.
 struct WorldEffects {
     std::span<const renderer::gpu::LayerMark> layers;
     std::optional<renderer::gpu::DropShadow> shadow;
     std::optional<renderer::gpu::Lighting> lighting;
     std::optional<renderer::gpu::Particles> particles;
+    std::optional<renderer::gpu::Bloom> bloom;
     const renderer::gpu::EffectInputs* inputs = nullptr;
 };
 
 // The picture a screen's world is drawn into, a match, the menu's sky or its
 // stage, and its showing over the screen in colour: by the GPU from the SDL
-// backend's ops, or copied from the CPU backend's pixels.
+// backend's ops, with the effects the shadow asks for, or copied from the CPU
+// backend's pixels.
 class WorldPicture {
 public:
     // A picture `size` pixels on `device` for `backend`'s frames, shown on

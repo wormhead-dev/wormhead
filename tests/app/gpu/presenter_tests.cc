@@ -68,6 +68,7 @@ using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
 using wh::renderer::gpu::Blend;
+using wh::renderer::gpu::Bloom;
 using wh::renderer::gpu::casts_shadow;
 using wh::renderer::gpu::DropShadow;
 using wh::renderer::gpu::EffectInputs;
@@ -656,7 +657,7 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
     }
 }
 
-TEST_CASE("the presenter fits the game image again for a target of another size", "[gpu]") {
+TEST_CASE("the presenter fits the game image and bloom grid again for a target of another size", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -668,7 +669,7 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
     const Palette palette = make_palette();
     const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
 
-    // Grow past both tile sizes, then shrink with both effects still active.
+    // Grow past both tile sizes, then shrink with all three effects still active.
     for (const std::int32_t side : {5, 69, 11}) {
         const std::int32_t shown_side = std::min(side, SCREEN_HEIGHT);
         const ClipRect place{.left = 0, .top = 0, .right = shown_side, .bottom = shown_side};
@@ -696,7 +697,9 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
             }
         }
 
-        const Style style{.lighting = Lighting{}, .particles = Particles{}};
+        const Style style{.lighting = Lighting{},
+                          .particles = Particles{},
+                          .bloom = Bloom{.threshold = 100, .cell = 2, .radius = 1, .strength = 256}};
         // The last displayed pixel samples (64, 64) in the larger image.
         const std::int32_t last = ((shown_side - 1) * side) / shown_side;
         const EffectInputs inputs{
@@ -718,8 +721,9 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
     }
 }
 
-TEST_CASE("the presenter's lighting and particles match resolved() byte for byte over scenes, settings and limits",
-          "[gpu]") {
+TEST_CASE(
+    "the presenter's lighting, particles and bloom match resolved() byte for byte over scenes, settings and limits",
+    "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -729,7 +733,7 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
     constexpr std::int32_t WIDTH = 25;
     constexpr std::int32_t HEIGHT = 19;
     constexpr ClipRect PLACE{.left = 2, .top = 1, .right = 21, .bottom = 15};
-    constexpr std::array<Style, 5> STYLES{{
+    constexpr std::array<Style, 10> STYLES{{
         Style{},
         Style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}},
         Style{.lighting = Lighting{}, .particles = std::nullopt},
@@ -737,6 +741,13 @@ TEST_CASE("the presenter's lighting and particles match resolved() byte for byte
         Style{.drop_shadow = DropShadow{},
               .lighting = Lighting{.ambient = {150, 200, 250}, .back_share = 40, .most = 600},
               .particles = Particles{.strength = 0}},
+        Style{.bloom = Bloom{}},
+        Style{.lighting = Lighting{}, .particles = Particles{}, .bloom = Bloom{}},
+        Style{.bloom = Bloom{.threshold = 0, .cell = 1, .radius = 0, .strength = 256}},
+        Style{.drop_shadow = DropShadow{}, .bloom = Bloom{.threshold = 254, .cell = 16, .radius = 16, .strength = 512}},
+        Style{.lighting = Lighting{},
+              .particles = Particles{},
+              .bloom = Bloom{.threshold = 999, .cell = 0, .radius = -4, .strength = 999}},
     }};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
@@ -905,7 +916,68 @@ TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many ligh
     CHECK(read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS) == amb.pixels);
 }
 
-TEST_CASE("a clear presenter ignores the lighting, particles and fade inputs", "[gpu]") {
+TEST_CASE("the presenter's bloom takes overbright lights and particles through the full resolve", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 21;
+    constexpr std::int32_t HEIGHT = 13;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    Palette palette{};
+    palette[1] = {.red = 255, .green = 100, .blue = 0};
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = PLACE, .colour = 0});
+    frame.ops.emplace_back(Pixels{.pixels = {{.x = 2, .y = 2, .colour = 1}}});
+    CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(scene_commands.get(), frame));
+    must(scene_commands.submit());
+
+    IndexedSurface target(WIDTH, HEIGHT);
+    target.put_pixel(2, 2, 1);
+    const LayerPlanes planes(WIDTH, HEIGHT);
+    const Particle ember{.x = (15 * 16) + 8,
+                         .y = (7 * 16) + 8,
+                         .radius = 3,
+                         .colour = {.red = 255, .green = 255, .blue = 255},
+                         .strength = 256,
+                         .blend = Blend::ADD};
+    EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 1}}, .particles = std::vector<Particle>(260, ember)};
+    inputs.particles.push_back(Particle{.x = ember.x,
+                                        .y = ember.y,
+                                        .radius = 1,
+                                        .colour = {.red = 0, .green = 0, .blue = 0},
+                                        .strength = 128,
+                                        .blend = Blend::MIX});
+    const Style plain{.lighting = Lighting{.back_share = 256, .most = 512}, .particles = Particles{}};
+    const RgbaImage without_bloom = resolved(target, planes, palette, plain, inputs);
+    Style glow = plain;
+    glow.bloom = Bloom{.threshold = 200, .cell = 2, .radius = 1, .strength = 256};
+    const RgbaImage with_bloom = resolved(target, planes, palette, glow, inputs);
+    // Both the light (below the threshold when clipped) and the particles
+    // reach a black pixel outside their own footprint.
+    constexpr std::size_t NEAR_LIGHT = ((2 * WIDTH) + 3) * CHANNELS;
+    constexpr std::size_t NEAR_PARTICLES = ((7 * WIDTH) + 18) * CHANNELS;
+    CHECK(without_bloom.pixels.at(NEAR_LIGHT) == 0);
+    CHECK(with_bloom.pixels.at(NEAR_LIGHT) > 0);
+    CHECK(without_bloom.pixels.at(NEAR_PARTICLES) == 0);
+    CHECK(with_bloom.pixels.at(NEAR_PARTICLES) > 0);
+    for (const SDL_GPUTextureFormat format : FORMATS) {
+        const Presenter presenter = must(Presenter::create(gpu.device, format));
+        const std::vector<std::uint8_t> shown =
+            presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                      wh::gpu::FrameEffects{.style = glow, .inputs = &inputs});
+            });
+        CHECK(first_difference(shown, expected_resolved_screen(with_bloom, PLACE), format) == "");
+    }
+}
+
+TEST_CASE("a clear presenter ignores the lighting, particles, bloom and fade inputs", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -920,7 +992,7 @@ TEST_CASE("a clear presenter ignores the lighting, particles and fade inputs", "
         .lights = {Light{.x = 3, .y = 2, .radius = 8}},
         .particles = {Particle{.x = (3 * 16) + 8, .y = (2 * 16) + 8, .radius = 2, .blend = Blend::MIX}},
         .fade = FadeState{.to_black = 0x8000}};
-    const Style style{.lighting = Lighting{}, .particles = Particles{}};
+    const Style style{.lighting = Lighting{}, .particles = Particles{}, .bloom = Bloom{.threshold = 0}};
     for (const SDL_GPUTextureFormat format : FORMATS) {
         const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
         const std::vector<std::uint8_t> shown =

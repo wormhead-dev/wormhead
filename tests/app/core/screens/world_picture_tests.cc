@@ -46,6 +46,7 @@ using wh::renderer::ClipRect;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::gpu::Blend;
+using wh::renderer::gpu::Bloom;
 using wh::renderer::gpu::DropShadow;
 using wh::renderer::gpu::EffectInputs;
 using wh::renderer::gpu::Fill;
@@ -55,6 +56,7 @@ using wh::renderer::gpu::LayerMark;
 using wh::renderer::gpu::Lighting;
 using wh::renderer::gpu::Particle;
 using wh::renderer::gpu::Particles;
+using wh::renderer::gpu::Pixels;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
 using wh::sdl::GPUTexture;
@@ -92,13 +94,17 @@ std::array<std::uint8_t, 3> shown_at(const std::optional<DropShadow>& shadow, st
     const std::vector<LayerMark> marks{{.first_op = 1, .layer = Layer::LAND}};
 
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(picture.draw(
-        commands,
-        {.texture = screen.get(),
-         .width = static_cast<std::uint32_t>(SIZE.width),
-         .height = static_cast<std::uint32_t>(SIZE.height)},
-        WHOLE, frame, make_palette(),
-        {.layers = marks, .shadow = shadow, .lighting = std::nullopt, .particles = std::nullopt, .inputs = nullptr}));
+    must(picture.draw(commands,
+                      {.texture = screen.get(),
+                       .width = static_cast<std::uint32_t>(SIZE.width),
+                       .height = static_cast<std::uint32_t>(SIZE.height)},
+                      WHOLE, frame, make_palette(),
+                      {.layers = marks,
+                       .shadow = shadow,
+                       .lighting = std::nullopt,
+                       .particles = std::nullopt,
+                       .bloom = std::nullopt,
+                       .inputs = nullptr}));
     must(commands.submit());
     const std::vector<std::uint8_t> bytes = read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
     const auto at = static_cast<std::size_t>((y * SIZE.width) + x) * CHANNELS;
@@ -143,6 +149,7 @@ std::expected<std::vector<std::uint8_t>, std::string> shown(const GPU& gpu, Worl
                       .shadow = DropShadow{},
                       .lighting = std::nullopt,
                       .particles = std::nullopt,
+                      .bloom = std::nullopt,
                       .inputs = nullptr});
     must(commands.submit());
     if (!done) {
@@ -197,8 +204,12 @@ TEST_CASE("a world's picture lights and draws particles only when its effects ar
 
     const std::vector<std::uint8_t> plain = draw({});
     CHECK(colour_at(plain, 8, 4) == std::array<std::uint8_t, 3>{200, 100, 51});
-    const std::vector<std::uint8_t> lit = draw(
-        {.layers = {}, .shadow = std::nullopt, .lighting = Lighting{}, .particles = std::nullopt, .inputs = nullptr});
+    const std::vector<std::uint8_t> lit = draw({.layers = {},
+                                                .shadow = std::nullopt,
+                                                .lighting = Lighting{},
+                                                .particles = std::nullopt,
+                                                .bloom = std::nullopt,
+                                                .inputs = nullptr});
     CHECK(lit != plain);
     CHECK(colour_at(lit, 8, 4) == std::array<std::uint8_t, 3>{162, 81, 44});
     const EffectInputs particles{
@@ -208,9 +219,58 @@ TEST_CASE("a world's picture lights and draws particles only when its effects ar
                                                       .shadow = std::nullopt,
                                                       .lighting = std::nullopt,
                                                       .particles = Particles{},
+                                                      .bloom = std::nullopt,
                                                       .inputs = &particles});
     CHECK(scattered != plain);
     CHECK(colour_at(scattered, 8, 4) == std::array<std::uint8_t, 3>{0, 0, 0});
+}
+
+TEST_CASE("a world's picture blooms the world's bright pixels on the GPU when asked", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::uint8_t BRIGHT = 2;
+    const GPU gpu = make_gpu();
+    WorldPicture picture = must(WorldPicture::create(gpu.device, FORMAT, SIZE, DrawBackend::SDL));
+    Palette palette = make_palette();
+    palette.at(BRIGHT) = {.red = 255, .green = 255, .blue = 255};
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = WHOLE, .colour = SKY});
+    Pixels pixel;
+    pixel.pixels.push_back({.x = 8, .y = 4, .colour = BRIGHT});
+    frame.ops.emplace_back(std::move(pixel));
+    const auto drawn_with = [&](std::optional<Bloom> bloom) {
+        const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(picture.draw(commands,
+                          {.texture = screen.get(),
+                           .width = static_cast<std::uint32_t>(SIZE.width),
+                           .height = static_cast<std::uint32_t>(SIZE.height)},
+                          WHOLE, frame, palette,
+                          {.layers = {},
+                           .shadow = std::nullopt,
+                           .lighting = std::nullopt,
+                           .particles = std::nullopt,
+                           .bloom = bloom}));
+        must(commands.submit());
+        return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
+    };
+    const auto pixel_at = [](const std::vector<std::uint8_t>& bytes, std::int32_t x, std::int32_t y) {
+        const auto at = static_cast<std::size_t>((y * SIZE.width) + x) * CHANNELS;
+        return std::array<std::uint8_t, 3>{bytes.at(at), bytes.at(at + 1), bytes.at(at + 2)};
+    };
+
+    const std::vector<std::uint8_t> plain = drawn_with(std::nullopt);
+    const std::vector<std::uint8_t> bloomed =
+        drawn_with(Bloom{.threshold = 200, .cell = 1, .radius = 1, .strength = 256});
+    CHECK(pixel_at(plain, 8, 4) == std::array<std::uint8_t, 3>{255, 255, 255});
+    CHECK(pixel_at(plain, 9, 4) == std::array<std::uint8_t, 3>{200, 100, 51});
+    CHECK(pixel_at(bloomed, 8, 4) == std::array<std::uint8_t, 3>{255, 255, 255});
+    const std::array<std::uint8_t, 3> next = pixel_at(bloomed, 9, 4);
+    CHECK(next.at(0) > 200);
+    CHECK(next.at(1) > 100);
+    CHECK(next.at(2) > 51);
 }
 
 TEST_CASE("a world's picture that takes the CPU's frames shows them as the GPU's, with no drop shadow", "[app]") {

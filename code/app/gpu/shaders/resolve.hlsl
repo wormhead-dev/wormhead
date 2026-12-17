@@ -4,7 +4,7 @@
 // shadow the layers and casters marked, lights the world with the ambient
 // light and the frame's explosion and fire lights, and draws the frame's
 // particles over it or adds their light. The result is the integer game image
-// the present pass reads.
+// the bloom or present pass reads.
 //
 // lighting.hh's light_at() and particles.hh's particle_cover() are here in
 // whole numbers, matching resolved() byte for byte.
@@ -20,7 +20,7 @@ struct Placed
 
 cbuffer Resolve : register(b0, space3)
 {
-    int4 image;                // the game image's width and height, 0, 0
+    int4 image;                // the game image's width and height, channel cap, 0
     int4 shadow;               // right, down, the colour kept in 256ths, 1 when the shadow is on
     uint4 palette[64];         // the 256 colours, red in the low byte, then green and blue
     uint4 light_rig;           // the ambient red, green and blue (128..256), the background's share (0..256)
@@ -117,7 +117,7 @@ uint3 lit(int2 at, uint layer, uint3 channels)
         added = (added * light_rig.w) / WHOLE;
     }
     const uint3 taken = min(light_rig.xyz + added, light_limits.xxx);
-    return min((channels * taken) / WHOLE, uint3(255u, 255u, 255u));
+    return min((channels * taken) / WHOLE, uint(image.z));
 }
 
 // particles.hh's particle_cover(): `reach` the radius in 16ths.
@@ -169,9 +169,14 @@ uint3 scattered(int2 at, uint layer, uint3 channels)
             faded_colour(int3(int(words.w & 0xFFu), int((words.w >> 8) & 0xFFu), int((words.w >> 16) & 0xFFu)));
         const int3 under = int3(channels);
         if (blend == 0u) {
-            channels = uint3(under + (((colour - under) * amount) / 65536));
+            const int3 difference = colour - under;
+            // A 16-bit channel times a 16.16 amount fits unsigned but not
+            // signed 32 bits. Apply the direction after dividing.
+            const int3 up = int3((uint3(max(difference, 0)) * uint(amount)) / 65536u);
+            const int3 down = int3((uint3(max(-difference, 0)) * uint(amount)) / 65536u);
+            channels = uint3(under + up - down);
         } else {
-            channels = uint3(min(under + ((colour * amount) / 65536), int3(255, 255, 255)));
+            channels = uint3(min(under + ((colour * amount) / 65536), image.z));
         }
     }
 

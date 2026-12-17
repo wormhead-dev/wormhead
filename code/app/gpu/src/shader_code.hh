@@ -35,9 +35,16 @@ extern const ShaderCode BLIT_PS;
 extern const ShaderCode PRESENT_PS;
 
 // resolve.hlsl: the index target in the palette's colours with the drop
-// shadow, and that game image shown on the screen.
+// shadow; present_image.hlsl: that game image shown on the screen.
 extern const ShaderCode RESOLVE_PS;
 extern const ShaderCode PRESENT_IMAGE_PS;
+
+// bloom_source.hlsl: the bright part of the world on the bloom's grid;
+// blur.hlsl: one pass of the grid's tent blur; bloom.hlsl: the blurred glow
+// added back to the world.
+extern const ShaderCode BLOOM_SOURCE_PS;
+extern const ShaderCode BLUR_PS;
+extern const ShaderCode BLOOM_PS;
 
 // lens.hlsl: a pixel of a colour picture shown through a lens.
 extern const ShaderCode LENS_PS;

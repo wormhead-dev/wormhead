@@ -44,8 +44,8 @@ class MatchScreen {
 public:
     // `match` shown on a screen of `size` pixels and drawn on `device`, for
     // screens of `format` (sdl::swapchain_format), with the player's `look`,
-    // the drop shadow too when it has it, by the backend the match has. A
-    // match whose art doesn't build is no screen, and says why.
+    // the drop shadow and bloom too when it has them, by the backend the match
+    // has. A match whose art doesn't build is no screen, and says why.
     [[nodiscard]] static std::expected<MatchScreen, std::string> create(game::Match&& match,
                                                                         const sdl::GpuDevice& device,
                                                                         SDL_GPUTextureFormat format,
@@ -145,7 +145,8 @@ public:
 private:
     MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
                 std::optional<renderer::gpu::DropShadow> shadow, std::optional<renderer::gpu::Lighting> lighting,
-                std::optional<renderer::gpu::Particles> particles, const sdl::PixelSize& screen);
+                std::optional<renderer::gpu::Particles> particles, std::optional<renderer::gpu::Bloom> bloom,
+                const sdl::PixelSize& screen);
 
     // The sizes the match draws for: its picture's, and with it the HUD's
     // own when `zoomed`.
@@ -172,6 +173,7 @@ private:
     std::optional<renderer::gpu::DropShadow> shadow_;
     std::optional<renderer::gpu::Lighting> lighting_;
     std::optional<renderer::gpu::Particles> particles_;
+    std::optional<renderer::gpu::Bloom> bloom_;
     MatchZoom zoom_;
     // The screen drawn on last.
     sdl::PixelSize screen_;

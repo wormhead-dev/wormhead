@@ -5,6 +5,7 @@
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
@@ -189,8 +190,10 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
             return std::unexpected(std::move(done.error()));
         }
 
-        const renderer::gpu::Style style{
-            .drop_shadow = effects.shadow, .lighting = effects.lighting, .particles = effects.particles};
+        const renderer::gpu::Style style{.drop_shadow = effects.shadow,
+                                         .lighting = effects.lighting,
+                                         .particles = effects.particles,
+                                         .bloom = effects.bloom};
         const gpu::FrameEffects frame_effects{.style = style, .inputs = effects.inputs};
         return presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
     }

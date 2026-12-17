@@ -4,9 +4,9 @@
 // buffer: each pixel of a placed rectangle of the screen takes the palette's
 // colour of the index under it, nearest, so the frame may be shown at any
 // size. The GPU world picture is first resolved into an integer full-colour
-// game image with the drop shadow, lighting and particles, and that image is
-// shown; the CPU picture and the HUD's clear picture keep the direct palette
-// path.
+// game image with the drop shadow, lighting and particles. Bloom runs over
+// that image before it is shown. The CPU picture and the HUD's clear picture
+// keep the direct palette path.
 #pragma once
 
 #include <wh/gpu/cpu_picture.hh>
@@ -55,11 +55,11 @@ public:
                                                                       std::optional<std::uint8_t> clear = std::nullopt);
 
     // The GPU renderer's target resolved into the full-colour game image with
-    // `effects`' drop shadow, lighting and particles, and the image shown over
+    // `effects`' drop shadow, lighting, particles and bloom, and the image shown over
     // `place` of the screen, recorded into `commands`; the rest of the screen
     // keeps what it holds. With a `clear` index the target is shown directly
     // through the palette instead, as the HUD's own clear picture needs, which
-    // keeps the drop shadow and does not run lighting and particles. A screen
+    // keeps the drop shadow. A screen
     // without a texture (a minimised window's) or a place without pixels
     // draws nothing. A presenter with a clear index leaves the screen's alpha
     // as it is.
@@ -70,7 +70,7 @@ public:
                                                         const FrameEffects& effects = {}) const;
 
     // The same for a picture the CPU drew, as uploaded last. The CPU marks no
-    // layers, so the picture has no drop shadow, lighting or particles.
+    // layers, so the picture has no effects.
     [[nodiscard]] std::expected<void, std::string> draw(SDL_GPUCommandBuffer* commands,
                                                         const wh::sdl::SwapchainTexture& screen,
                                                         const renderer::ClipRect& place, const CPUPicture& picture,
@@ -100,10 +100,13 @@ private:
     // picture needs them, so a presenter for a CPU picture never asks the
     // GPU for the integer game image's format or pipelines.
     [[nodiscard]] std::expected<void, std::string> ensure_resolve() const;
+    [[nodiscard]] std::expected<void, std::string> ensure_bloom() const;
 
-    // The game image texture is `width` by `height` pixels, made again when
-    // it was another size; an error when it can't be made.
-    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height) const;
+    // The game image is made again when it was another size.
+    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom) const;
+
+    // The bloom's `columns` by `rows` grid textures.
+    [[nodiscard]] std::expected<void, std::string> fit_grid(std::int32_t columns, std::int32_t rows) const;
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
               std::optional<std::uint8_t> clear)
@@ -126,17 +129,28 @@ private:
     // picture is not clear.
     wh::sdl::GPUPipeline cover_;
     // The full-colour path: the index target resolved with the drop shadow,
-    // lighting and particles, then the game image placed on the screen. Made
-    // on the first resolved draw; a failure keeps this presenter on the
-    // palette path.
+    // lighting and particles, optionally bloomed, then placed on the screen.
+    // The pipelines are made when needed; a preparation failure keeps this
+    // presenter on the palette path.
     mutable wh::sdl::GPUPipeline resolve_;
     mutable wh::sdl::GPUPipeline present_image_;
+    mutable wh::sdl::GPUPipeline bloom_source_;
+    mutable wh::sdl::GPUPipeline blur_;
+    mutable wh::sdl::GPUPipeline bloom_;
     mutable std::optional<std::string> resolve_error_;
-    // The integer game image: R16G16B16A16_UINT, drawn and read as a storage
-    // texture.
+    // The integer game images: R16G16B16A16_UINT, drawn and read as storage
+    // textures. `image_` holds the resolved picture and `bloomed_` its
+    // bloomed copy.
     mutable wh::sdl::GPUTexture image_;
+    mutable wh::sdl::GPUTexture bloomed_;
     mutable std::int32_t image_width_ = 0;
     mutable std::int32_t image_height_ = 0;
+    // The bloom's grid: R32G32B32A32_UINT, its bright source and blurred
+    // result in `grid_`, the blur's first pass in `grid_other_`.
+    mutable wh::sdl::GPUTexture grid_;
+    mutable wh::sdl::GPUTexture grid_other_;
+    mutable std::int32_t grid_width_ = 0;
+    mutable std::int32_t grid_height_ = 0;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
