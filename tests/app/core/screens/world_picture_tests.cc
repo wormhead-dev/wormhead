@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A world's picture draws its ops by the layers they mark, and shows the drop
-// shadow the land and the things cast on the background when asked. Once it
-// takes the CPU's frames it shows them as it shows the GPU's, with no shadow,
-// and it refuses a frame of the other backend's. Pictures of one world switch
-// together. Without a GPU the tests skip.
+// A world's picture draws its ops by the layers they mark, shows the drop
+// shadow the land and the things cast on the background and blooms the
+// world's bright pixels when asked. Once it takes the CPU's frames it shows
+// them as it shows the GPU's, with no shadow or bloom, and it refuses a frame
+// of the other backend's. Pictures of one world switch together. Without a
+// GPU the tests skip.
 #include <screens/world_picture.hh>
 
 #include <wh/game/world/draw_backend.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/gpu/ops.hh>
@@ -280,7 +282,7 @@ TEST_CASE("a world's picture that takes the CPU's frames shows them as the GPU's
 
     const GPU gpu = make_gpu();
     WorldPicture on_gpu = must(WorldPicture::create(gpu.device, FORMAT, SIZE, DrawBackend::SDL));
-    // The GPU's frame without its shadow: the frame shown is the CPU's.
+    // The GPU's frame without its shadow or bloom: the frame shown is the CPU's.
     const std::vector<std::uint8_t> unshaded = [&] {
         const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
         CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));

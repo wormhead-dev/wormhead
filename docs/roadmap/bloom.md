@@ -24,7 +24,7 @@ game image (`R16G16B16A16_UINT`, so values stay whole):
 1. **Bright part.** Each world pixel's luma is
    `(77 red + 150 green + 29 blue) / 256`. If it is over the threshold
    (200 out of the box), each channel contributes
-   `channel * (luma - threshold) / max(luma - threshold, 255 - threshold)`
+   `channel * (luma - threshold) / (255 - threshold)`
    (whole numbers) to the
    cell of the grid it lies in. A cell's colour is the sum of its pixels over
    the cell's area, so the last cells of a picture may be partly covered.
@@ -48,9 +48,9 @@ Bloom switch.
 ## Settings
 
 `game::MatchLook::bloom` starts on. Settings > Match has an "Effects" row
-(Off, Some, All) with the Lighting, Particles and Bloom switches underneath;
-the row and the switches say
-"Needs an SDL renderer" when the CPU renderer is chosen. The file keeps it as
+(Off, Some, All) with the Lighting, Particles and Bloom switches underneath.
+The row shows Some when only some of those switches are on. The row and the
+switches say "Needs an SDL renderer" when the CPU renderer is chosen. The file keeps it as
 `match.bloom`. A missing or bad value falls back to on.
 
 ## Rules it keeps

@@ -38,8 +38,8 @@ The presenter then shows three kinds of picture:
   through the frame's palette (fades included), applies the drop shadow, and
   then the lighting (ambient plus the frame's explosion and fire lights) and
   the frame's particles, in that fixed order. Bloom works on that image last,
-  before the finished image is placed
-  and scaled on the screen or zoom canvas by `present_image_ps`, nearest;
+  before `present_image_ps` places and scales it on the screen or zoom canvas,
+  nearest;
 - the CPU renderer's picture keeps the palette presenter, as it is WA.exe's
   picture pixel for pixel (rule 8);
 - the HUD's own clear picture, shown over the world while zoomed, keeps the

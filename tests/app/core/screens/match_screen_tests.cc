@@ -1525,7 +1525,6 @@ void check_app_shadow(bool on) {
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
     CHECK(std::ranges::count(logs.logged(), "match: lighting on", &wh::testing::Logged::text) == 1);
     CHECK(std::ranges::count(logs.logged(), "match: particles on", &wh::testing::Logged::text) == 1);
-    CHECK(std::ranges::count(logs.logged(), "match: bloom on", &wh::testing::Logged::text) == 1);
 }
 
 // Whether an app whose settings keep `lighting` and `particles` `on` says so

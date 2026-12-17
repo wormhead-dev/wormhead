@@ -92,6 +92,7 @@ constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
 // all of them on.
 constexpr std::string_view EFFECTS_OFF_ACTION = "settings:match:effects:off";
 constexpr std::string_view EFFECTS_ALL_ACTION = "settings:match:effects:all";
+constexpr std::array EFFECT_SWITCHES{&game::MatchLook::lighting, &game::MatchLook::particles, &game::MatchLook::bloom};
 
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
@@ -224,9 +225,9 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("see_through_tags", settings.match.see_through_tags);
     values.emplace("replay_info", settings.match.replay_info);
     values.emplace("drop_shadow", settings.match.drop_shadow);
-    const std::array<bool, 3> effects{settings.match.lighting, settings.match.particles, settings.match.bloom};
-    const bool any_effects = std::ranges::any_of(effects, [](bool on) { return on; });
-    const bool all_effects = std::ranges::all_of(effects, [](bool on) { return on; });
+    const auto effect_on = [&](bool game::MatchLook::* effect) { return settings.match.*effect; };
+    const bool any_effects = std::ranges::any_of(EFFECT_SWITCHES, effect_on);
+    const bool all_effects = std::ranges::all_of(EFFECT_SWITCHES, effect_on);
     values.emplace("effects", all_effects ? "ALL" : any_effects ? "SOME" : "OFF");
     values.emplace("effects_less", any_effects ? std::string(EFFECTS_OFF_ACTION) : std::string());
     values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
@@ -469,17 +470,11 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
         return look;
     }
 
-    if (action == EFFECTS_OFF_ACTION) {
-        look.lighting = false;
-        look.particles = false;
-        look.bloom = false;
-        return look;
-    }
-
-    if (action == EFFECTS_ALL_ACTION) {
-        look.lighting = true;
-        look.particles = true;
-        look.bloom = true;
+    if (action == EFFECTS_OFF_ACTION || action == EFFECTS_ALL_ACTION) {
+        const bool on = action == EFFECTS_ALL_ACTION;
+        for (const auto effect : EFFECT_SWITCHES) {
+            look.*effect = on;
+        }
         return look;
     }
 

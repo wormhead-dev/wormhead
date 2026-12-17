@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The presenter shows the renderer's target, or a CPU picture's, through the
-// palette: each pixel of the placed rectangle the colour of the index under
-// it, nearest, and the rest of the screen as it was, with the pixels under a
-// clear index, and the background the drop shadow falls on darker, read back
-// on every GPU driver the machine has. Without a GPU the tests skip.
+// The presenter shows the renderer's target resolved with its effects, or
+// a CPU picture directly through the palette. Read back the placed rectangle
+// and the rest of the screen on every available GPU driver. Without a GPU
+// the tests skip.
 #include <wh/assets/pictures/rgb.hh>
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
@@ -966,14 +966,19 @@ TEST_CASE("the presenter's bloom takes overbright lights and particles through t
     CHECK(with_bloom.pixels.at(NEAR_LIGHT) > 0);
     CHECK(without_bloom.pixels.at(NEAR_PARTICLES) == 0);
     CHECK(with_bloom.pixels.at(NEAR_PARTICLES) > 0);
+    Style zero_strength = glow;
+    zero_strength.bloom->strength = 0;
     for (const SDL_GPUTextureFormat format : FORMATS) {
         const Presenter presenter = must(Presenter::create(gpu.device, format));
-        const std::vector<std::uint8_t> shown =
-            presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                return presenter.draw(commands, screen, PLACE, renderer, palette,
-                                      wh::gpu::FrameEffects{.style = glow, .inputs = &inputs});
-            });
-        CHECK(first_difference(shown, expected_resolved_screen(with_bloom, PLACE), format) == "");
+        for (const Style& style : {glow, plain, zero_strength}) {
+            const RgbaImage& expected = style.bloom && style.bloom->strength > 0 ? with_bloom : without_bloom;
+            const std::vector<std::uint8_t> shown =
+                presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                          wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
+                });
+            CHECK(first_difference(shown, expected_resolved_screen(expected, PLACE), format) == "");
+        }
     }
 }
 
