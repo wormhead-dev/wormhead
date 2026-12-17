@@ -46,10 +46,11 @@ struct Between {
 
 [[nodiscard]] Between between(std::int32_t pixel, std::int32_t origin, std::int32_t cell, std::int32_t count);
 
-// The grid blurred `radius` cells each way (0..most_glow_radius), along the
-// rows and then down the columns: each cell the sum of the cells around it
-// weighed radius + 1 - steps away, over (radius + 1)^2 (whole), the cells
-// past the grid's edge none.
+// The grid blurred `radius` cells each way (0..MOST_GLOW_RADIUS). It is two
+// separable passes, first along the rows and then down the columns: each
+// pass sums the cells around it weighed radius + 1 - steps away, divides by
+// (radius + 1)^2 (whole) and truncates, and the next pass reads those
+// results. Cells past the grid's edge count as none.
 inline constexpr std::int32_t MOST_GLOW_RADIUS = 16;
 [[nodiscard]] GlowGrid blurred(const GlowGrid& grid, std::int32_t radius);
 
@@ -60,9 +61,10 @@ inline constexpr std::int32_t MOST_GLOW_RADIUS = 16;
 [[nodiscard]] std::array<std::uint32_t, 3> grid_at(const GlowGrid& grid, std::int32_t x, std::int32_t y);
 
 // How the bloom glows: what of a pixel is brighter than `threshold` (luma,
-// 0..254), on a grid of `cell` pixels (1..most_bloom_cell), blurred
-// `radius` cells each way (0..most_glow_radius), added back at `strength`
-// 256ths (0..most_bloom_strength).
+// 0..MOST_BLOOM_THRESHOLD), on a grid of `cell` pixels
+// (1..MOST_BLOOM_CELL), blurred `radius` cells each way
+// (0..MOST_GLOW_RADIUS), added back at `strength` 256ths
+// (0..MOST_BLOOM_STRENGTH).
 struct Bloom {
     std::uint32_t threshold = 200;
     std::int32_t cell = 4;
@@ -78,9 +80,10 @@ inline constexpr std::uint32_t MOST_BLOOM_STRENGTH = 512;
 
 // The bright part of the image's world pixels on the bloom's grid: each
 // world pixel (in_world()) with luma y = (77 red + 150 green + 29 blue) / 256
-// and t the threshold gives c * (y - t) / (255 - t) of each channel when
-// y > t, others nothing; a cell is the sum of its pixels over cell * cell
-// (whole). Empty when the planes are not the image's size.
+// and t the threshold gives c * (y - t) / (255 - t) of each channel, truncated
+// whole for each pixel and channel when y > t, and nothing otherwise; a cell
+// is the sum of its pixels over cell * cell (whole). Empty when the planes
+// are not the image's size.
 [[nodiscard]] GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom);
 
 // The image with the bloom: the bright part (bloom_source()) blurred

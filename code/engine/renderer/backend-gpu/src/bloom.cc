@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 namespace wh::renderer::gpu {
@@ -36,7 +37,8 @@ GlowGrid empty_like(const GlowGrid& grid) {
 // One pass of blurred(): along the rows (`across`) or down the columns.
 GlowGrid blurred_along(const GlowGrid& grid, std::int32_t radius, bool across) {
     GlowGrid made = empty_like(grid);
-    const auto total = static_cast<std::uint64_t>((radius + 1) * (radius + 1));
+    const auto peak_weight = static_cast<std::uint64_t>(radius) + 1;
+    const std::uint64_t total = peak_weight * peak_weight;
 
     for (std::int32_t row = 0; row < grid.rows; ++row) {
         for (std::int32_t column = 0; column < grid.columns; ++column) {
@@ -49,7 +51,7 @@ GlowGrid blurred_along(const GlowGrid& grid, std::int32_t radius, bool across) {
                     continue;
                 }
 
-                const auto weight = static_cast<std::uint64_t>(radius + 1 - std::abs(step));
+                const std::uint64_t weight = peak_weight - static_cast<std::uint64_t>(std::abs(step));
                 const std::size_t from = cell_of(from_column, from_row, grid.columns);
 
                 for (std::size_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
@@ -95,7 +97,7 @@ GlowGrid blurred(const GlowGrid& grid, std::int32_t radius) {
 }
 
 std::array<std::uint32_t, 3> grid_at(const GlowGrid& grid, std::int32_t x, std::int32_t y) {
-    if (grid.columns <= 0 || grid.rows <= 0) {
+    if (grid.cell <= 0 || grid.columns <= 0 || grid.rows <= 0) {
         return {};
     }
 
@@ -161,7 +163,7 @@ GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const B
         }
     }
 
-    const auto area = static_cast<std::uint64_t>(cell * cell);
+    const std::uint64_t area = static_cast<std::uint64_t>(cell) * static_cast<std::uint64_t>(cell);
 
     for (std::size_t index = 0; index < sums.size(); ++index) {
         grid.channels.at(index) = static_cast<std::uint32_t>(sums.at(index) / area);
