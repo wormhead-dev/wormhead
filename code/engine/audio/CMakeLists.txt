@@ -16,6 +16,7 @@ add_library(wh-audio STATIC
     include/wh/audio/director/listener.hh
     include/wh/audio/director/match_view.hh
     include/wh/audio/director/renumbering.hh
+    include/wh/audio/director/rollback_sounds.hh
     include/wh/audio/frontend/button_sounds.hh
     include/wh/audio/frontend/menu_loop.hh
     include/wh/audio/frontend/previews.hh
@@ -33,6 +34,7 @@ add_library(wh-audio STATIC
     src/classic/voice_pool.cc
     src/director/match_view.cc
     src/director/renumbering.cc
+    src/director/rollback_sounds.cc
     src/frontend/button_sounds.cc
     src/frontend/menu_loop.cc
     src/frontend/previews.cc
