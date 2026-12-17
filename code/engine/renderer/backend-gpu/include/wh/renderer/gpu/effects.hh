@@ -8,6 +8,7 @@
 #pragma once
 
 #include <wh/renderer/frame/indexed_frame.hh>
+#include <wh/renderer/gpu/bloom.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
@@ -39,6 +40,7 @@ struct LayerPlanes {
 // The effects on: none is WA.exe's own look.
 struct Style {
     std::optional<DropShadow> drop_shadow{};
+    std::optional<Bloom> bloom{};
 
     friend bool operator==(const Style&, const Style&) = default;
 };
@@ -49,6 +51,8 @@ struct Style {
 // - The drop shadow: a pixel the shadow falls on (shadow_falls_on()) keeps
 //   `kept` 256ths of each channel when a caster wrote the pixel `right` and
 //   `down` before it, at most 256.
+// - The bloom, after the drop shadow: bloom() adds the bright part of the
+//   world, blurred on the coarse grid.
 [[nodiscard]] RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, const Palette& palette,
                                  const Style& style = {});
 
