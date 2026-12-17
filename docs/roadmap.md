@@ -3,8 +3,9 @@
 What comes after the compatible game. The list is not in order and has no dates.
 Each item links to its research page in [roadmap/](roadmap/): what the
 player sees, how it would work, where it goes, how it is tested, and what is
-still to decide. Nothing here is built yet, apart from a few hooks that the
-pages name. The other names on the pages are proposals.
+still to decide. The [effects pipeline](roadmap/effects-pipeline.md) and
+[bloom](roadmap/bloom.md) are built, and their pages say what is; the other
+names on the pages are proposals.
 
 Every item here is WORMHEAD's own, beyond what the original game does, so the
 rules for such features hold for all of them ([rules.md](rules.md)):
@@ -20,17 +21,17 @@ rules for such features hold for all of them ([rules.md](rules.md)):
 
 ## Graphics
 
-The effects get a section of their own on Settings > Match: one "Effects"
-row (Off, Some, All), with a switch per effect under it, as the drop shadow
-has today. Fog of war is the exception: it is chosen with the game, so every
-player in a match plays under it or nobody does.
+The effects have a section of their own on Settings > Match: one "Effects"
+row (Off, Some, All), with a switch per effect under it, beside the drop
+shadow's switch. Fog of war is the exception: it is chosen with the game, so
+every player in a match plays under it or nobody does.
 
-- **[Effects pipeline](roadmap/effects-pipeline.md).** The base for the
-  effects below. The GPU turns the game's palette picture into a full-colour
-  picture in a pass of its own, knowing which layer drew each pixel: the
-  sky and scenery, the land, the objects, the water, what is in front of
-  the water (names and rain), or the HUD. Each effect is a step of that
-  pass. With every effect off, the picture is the original's.
+- **[Effects pipeline](roadmap/effects-pipeline.md).** Built. The base for
+  the effects below: the GPU turns the game's palette picture into a
+  full-colour picture, knowing which layer drew each pixel: the sky and
+  scenery, the land, the objects, the water, what is in front of the water
+  (names and rain), or the HUD. Each effect is a step after that pass. With
+  every effect off, the picture is the original's.
 - **[Water](roadmap/water.md).** The waves' edges shimmer a pixel either way,
   row by row, and a worm, mine or barrel that has sunk wobbles with them
   and takes the water's tint.
@@ -44,9 +45,9 @@ player in a match plays under it or nobody does.
   smoke, explosions and fires throw a few soft glowing embers, and drops
   splash up where something falls in the water. They are only drawn, never
   part of the match, and a replay shows the same ones each time.
-- **[Bloom](roadmap/bloom.md).** The brightest parts of the world glow over
-  what is around them: flashes, fires and embers. The pixel art under the
-  glow stays sharp.
+- **[Bloom](roadmap/bloom.md).** Built. The brightest parts of the world
+  glow over what is around them: flashes, fires and embers. The pixel art
+  under the glow stays sharp.
 - **[Global lighting](roadmap/global-lighting.md).** Caves, overhangs and pits
   get less of the sky's light, and a light's colour bounces off the land
   around it. A blast near brown earth lights its surroundings brown.
