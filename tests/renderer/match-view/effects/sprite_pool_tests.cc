@@ -97,3 +97,16 @@ TEST_CASE("the pool holds 64 sprites", "[effects][pool]") {
     CHECK_FALSE(pool.add(flying(1, 0x10000)));
     CHECK(pool.sprites().size() == SpritePool::CAPACITY);
 }
+
+TEST_CASE("a pool sprite marked readable is drawn as a readable record, others not", "[effects][pool]") {
+    SpritePool pool;
+    REQUIRE(pool.add(flying(1, 0x10000)));
+    PoolSprite word = flying(2, 0x10000);
+    word.readable = true;
+    REQUIRE(pool.add(word));
+    wh::renderer::DrawList list;
+    pool.draw(0, list);
+    REQUIRE(list.readable().size() == 2);
+    CHECK(list.readable()[0] == 0);
+    CHECK(list.readable()[1] == 1);
+}

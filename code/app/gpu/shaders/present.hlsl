@@ -27,6 +27,7 @@ cbuffer Present : register(b0, space3)
 
 static const float CHANNEL = 255.0;
 static const uint LAYER_BACK = 0u;
+static const uint LAYER_WATER_SHADOW = 4u;
 static const uint WHOLE = 256u;
 
 float4 present_ps(Placed placed) : SV_Target0
@@ -38,8 +39,9 @@ float4 present_ps(Placed placed) : SV_Target0
     const uint colour = palette[index / 4][index % 4];
     uint3 channels = uint3(colour & 0xFFu, (colour >> 8) & 0xFFu, (colour >> 16) & 0xFFu);
     const int2 caster = at - shadow.xy;
-    if (shadow.w != 0 && layers[uint2(at)] == LAYER_BACK && all(caster >= 0) && caster.x < image.x &&
-        caster.y < image.y && casts[uint2(caster)] != 0u) {
+    const uint layer = layers[uint2(at)];
+    if (shadow.w != 0 && (layer == LAYER_BACK || layer == LAYER_WATER_SHADOW) && all(caster >= 0) &&
+        caster.x < image.x && caster.y < image.y && casts[uint2(caster)] != 0u) {
         channels = (channels * uint(shadow.z)) / WHOLE;
     }
 

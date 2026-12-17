@@ -154,6 +154,8 @@ TEST_CASE("a team marks its worm and draws its cursor around the target", "[team
     wh::renderer::DrawList list;
     CHECK(wh::renderer::match_view::draw_team_cursor(team, list) == 200);
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 1);
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x18001}, .x = px(10), .y = px(20), .sprite = 40, .phase = 9});
     CHECK(sprite_at(list, 1) ==
@@ -190,6 +192,8 @@ TEST_CASE("Teleport outlines the worm, a girder shows its preview", "[teams][cur
     wh::renderer::DrawList list;
     CHECK(wh::renderer::match_view::draw_team_cursor(team, list) == -200);
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 1);
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x40001}, .x = px(100), .y = px(200), .sprite = 0xB9, .phase = 10});
     team.logic_version = -3;

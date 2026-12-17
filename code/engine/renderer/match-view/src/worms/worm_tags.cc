@@ -58,7 +58,8 @@ std::expected<void, WormDrawError> tag(WormTextPictures& texts, WormText picture
                                    .image = drawn->image,
                                    .source_right = drawn->width,
                                    .source_bottom = drawn->height,
-                                   .blit_flags = flags});
+                                   .blit_flags = flags},
+              true);
     return {};
 }
 
@@ -269,7 +270,8 @@ std::expected<void, WormDrawError> draw_off_map(const WormScene& worm, WormTextP
                                     .x = Fixed::from_raw(marker_x),
                                     .y = Fixed::from_raw(marker_y),
                                     .sprite = static_cast<std::uint32_t>(worm.team_colour) + MARKERS,
-                                    .phase = turned});
+                                    .phase = turned},
+              true);
 
     Fixed away_x = Fixed::from_raw(wrapping_sub(x, marker_x));
     Fixed away_y = Fixed::from_raw(wrapping_sub(y, marker_y));

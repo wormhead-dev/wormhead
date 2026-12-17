@@ -48,6 +48,12 @@ struct wh::app::test::AppAccess {
 
     [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
 
+    static void queue_fallback_behind_notice(App& app) {
+        auto& running = *app.running_;
+        running.toast_.show(running.ui_, {.heading = "Another notice", .name = {}, .reason = {}});
+        running.fallback_pending_ = true;
+    }
+
     [[nodiscard]] static const MatchMark& match_mark(const App& app) { return app.running_->match_mark_; }
 
     [[nodiscard]] static ResetStep reset_step(const App& app) { return app.running_->reset_step(); }

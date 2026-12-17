@@ -3,7 +3,9 @@
 // picture's, shown in colour, as WA.exe's display driver shows its back
 // buffer: each pixel of a placed rectangle of the screen takes the palette's
 // colour of the index under it, nearest, so the frame may be shown at any
-// size, with the GPU renderer's drop shadow if asked.
+// size. The GPU world picture is first resolved into an integer full-colour
+// game image with the drop shadow, and that image is shown; the CPU picture
+// and the HUD's clear picture keep the direct palette path.
 #pragma once
 
 #include <wh/gpu/cpu_picture.hh>
@@ -26,9 +28,13 @@
 
 namespace wh::gpu {
 
+namespace testing {
+struct PresenterAccess;
+}  // namespace testing
+
 class Presenter {
 public:
-    // The pass on `device`, which outlives it, for screens of `format` (the
+    // The passes on `device`, which outlives it, for screens of `format` (the
     // swapchain's, SDL_GetGPUSwapchainTextureFormat): B8G8R8A8_UNORM or
     // R8G8B8A8_UNORM, those of SDL's SDR swapchains. Other formats are
     // refused. With a `clear` index, the pixels of that index show nothing:
@@ -38,12 +44,14 @@ public:
                                                                       SDL_GPUTextureFormat format,
                                                                       std::optional<std::uint8_t> clear = std::nullopt);
 
-    // The renderer's target shown through `palette` over `place` of the
-    // screen, recorded into `commands`; the rest of the screen keeps what it
-    // holds. A screen without a texture (a minimised window's) or a place
-    // without pixels draws nothing. A presenter with a clear index leaves
-    // the screen's alpha as it is. With a `shadow`, the background pixels
-    // the frame's casters shade keep its part of their colour.
+    // The GPU renderer's target resolved into the full-colour game image and
+    // shown over `place` of the screen, recorded into `commands`; the rest of
+    // the screen keeps what it holds. With a `clear` index the target is shown
+    // directly through the palette instead, as the HUD's own clear picture
+    // needs. A screen without a texture (a minimised window's) or a place
+    // without pixels draws nothing. A presenter with a clear index leaves the
+    // screen's alpha as it is. With a `shadow`, the pixels the shadow falls on
+    // keep its part of their colour.
     [[nodiscard]] std::expected<void, std::string> draw(
         SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
         const GPURenderer& renderer, const renderer::Palette& palette,
@@ -56,9 +64,15 @@ public:
                                                         const renderer::ClipRect& place, const CPUPicture& picture,
                                                         const renderer::Palette& palette) const;
 
+    // A world picture uses the palette directly if its full-colour pass
+    // cannot be prepared. The drop shadow still works on that path.
+    [[nodiscard]] const std::optional<std::string>& fallback_reason() const { return resolve_error_; }
+
 private:
-    // What the shader reads, `width` by `height` pixels: the indices, the
-    // layer of each and whether a caster drew it.
+    friend struct testing::PresenterAccess;
+
+    // What the palette shader reads, `width` by `height` pixels: the indices,
+    // the layer of each and whether a caster drew it.
     struct Planes {
         std::array<SDL_GPUTexture*, 3> textures{};
         std::int32_t width = 0;
@@ -70,17 +84,49 @@ private:
         const Planes& planes, const renderer::Palette& palette,
         const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
 
-    Presenter(wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover, std::optional<std::uint8_t> clear)
-        : pipeline_(std::move(pipeline))
+    // The resolve pass and the full-colour present pass, for the GPU world
+    // picture. `renderer` must be a target without a clear index.
+    [[nodiscard]] std::expected<void, std::string> draw_resolved(
+        SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
+        const GPURenderer& renderer, const renderer::Palette& palette,
+        const std::optional<wh::renderer::gpu::DropShadow>& shadow) const;
+
+    // Makes the full-colour path's pipelines the first time a GPU world
+    // picture needs them, so a presenter for a CPU picture never asks the
+    // GPU for the integer game image's format or pipelines.
+    [[nodiscard]] std::expected<void, std::string> ensure_resolve() const;
+
+    // The game image texture is `width` by `height` pixels, made again when
+    // it was another size; an error when it can't be made.
+    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height) const;
+
+    Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
+              std::optional<std::uint8_t> clear)
+        : device_(device)
+        , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
         , clear_(clear) {}
 
+    SDL_GPUDevice* device_ = nullptr;
+    // The screen format the full-colour path's present pipeline draws into.
+    SDL_GPUTextureFormat format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     // Draws the palette's colours: over the screen's own, or added to them
     // when there is a clear index.
     wh::sdl::GPUPipeline pipeline_;
     // With a clear index, the pass before: the screen blacked out where the
     // picture is not clear.
     wh::sdl::GPUPipeline cover_;
+    // The full-colour path: the index target resolved with the drop shadow,
+    // then the game image placed on the screen. Made on the first resolved
+    // draw; a failure keeps this presenter on the palette path.
+    mutable wh::sdl::GPUPipeline resolve_;
+    mutable wh::sdl::GPUPipeline present_image_;
+    mutable std::optional<std::string> resolve_error_;
+    // The integer game image: R16G16B16A16_UINT, drawn and read as a storage
+    // texture.
+    mutable wh::sdl::GPUTexture image_;
+    mutable std::int32_t image_width_ = 0;
+    mutable std::int32_t image_height_ = 0;
     std::optional<std::uint8_t> clear_;
 };
 

@@ -215,7 +215,8 @@ private:
 
 std::expected<std::vector<driver::Call>, DrainError> drain(const DrawList& list, const Camera& camera,
                                                            std::vector<SortKey>* call_keys,
-                                                           std::vector<RecordType>* call_types) {
+                                                           std::vector<RecordType>* call_types,
+                                                           std::vector<std::uint8_t>* call_readable) {
     const std::span<const Record> records = list.records();
     std::vector<SortKey> keys(records.size());
     std::ranges::transform(records, keys.begin(), [](const Record& record) { return sort_key(record); });
@@ -233,6 +234,10 @@ std::expected<std::vector<driver::Call>, DrainError> drain(const DrawList& list,
         call_types->clear();
     }
 
+    if (call_readable != nullptr) {
+        call_readable->clear();
+    }
+
     const RecordDrain record_drain(camera, calls);
 
     for (const std::size_t index : order | std::views::reverse) {
@@ -247,6 +252,10 @@ std::expected<std::vector<driver::Call>, DrainError> drain(const DrawList& list,
 
         if (call_types != nullptr) {
             call_types->resize(calls.size(), record_type(records[index]));
+        }
+
+        if (call_readable != nullptr) {
+            call_readable->resize(calls.size(), list.readable()[index]);
         }
     }
 

@@ -87,7 +87,8 @@ std::expected<void, TextImageError> draw_score_popup(const ScorePopup& popup, st
                                                      .image = drawn->image,
                                                      .source_right = drawn->width,
                                                      .source_bottom = drawn->height,
-                                                     .blit_flags = 0}));
+                                                     .blit_flags = 0},
+                                true));
     return {};
 }
 

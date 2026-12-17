@@ -480,6 +480,10 @@ public:
                                                         const sdl::CommandBuffer& commands,
                                                         const sdl::SwapchainTexture& screen);
 
+    [[nodiscard]] std::optional<std::string> fallback_reason() const {
+        return world_ ? world_->fallback_reason() : std::nullopt;
+    }
+
 private:
     // The tests' way to Match setup's choices without its pages.
     friend struct test::AppAccess;

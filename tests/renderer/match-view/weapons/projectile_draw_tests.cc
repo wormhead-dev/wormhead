@@ -96,6 +96,7 @@ TEST_CASE("a shell is drawn turned toward where it flies", "[weapons][projectile
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_projectile(shell(), look, pictures, list).has_value());
     REQUIRE(list.records().size() == 1);
+    CHECK(list.readable()[0] == 0);
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x50007}, .x = px(100), .y = px(200), .sprite = 50, .phase = 0x2000});
     CHECK(look.phase == 0x2000);
@@ -182,6 +183,8 @@ TEST_CASE("the fuse is shown under its threshold or with the precise readouts", 
     shot.fuse_shown_ms = 5000;
     REQUIRE(wh::renderer::match_view::draw_projectile(shot, look, pictures, list).has_value());
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 0);
     CHECK(std::get<WorldImage>(list.records()[0]) == WorldImage{.key = SortKey{0x50006},
                                                                 .x = px(82),
                                                                 .y = px(182),
@@ -313,6 +316,8 @@ TEST_CASE("a shot off the map is pointed at from 48 pixels in", "[weapons][proje
     wh::renderer::DrawList list;
     REQUIRE(wh::renderer::match_view::draw_projectile_pointer(shot, pictures, list).has_value());
     REQUIRE(list.records().size() == 2);
+    CHECK(list.readable()[0] == 1);
+    CHECK(list.readable()[1] == 1);
     // Up: atan2(0, 3) = 0, faced back half a turn.
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x50009}, .x = px(500), .y = px(48), .sprite = 36, .phase = 0x8000});

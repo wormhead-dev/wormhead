@@ -91,6 +91,10 @@ public:
 
     [[nodiscard]] std::int32_t height() const;
 
+    [[nodiscard]] std::optional<std::string> fallback_reason() const {
+        return backend() == game::DrawBackend::SDL ? presenter_.fallback_reason() : std::nullopt;
+    }
+
 private:
     // What a frame is drawn into: the GPU's target, or the CPU's copied.
     using Target = std::variant<gpu::GPURenderer, gpu::CPUPicture>;

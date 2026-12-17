@@ -89,7 +89,8 @@ std::expected<void, ProjectileDrawError> draw_projectile(const ProjectileScene& 
                                                          .image = drawn->image,
                                                          .source_right = drawn->width,
                                                          .source_bottom = drawn->height,
-                                                         .blit_flags = 0}));
+                                                         .blit_flags = 0},
+                                    true));
     }
 
     if (shot.flight == sim::Flight::WALKING) {
@@ -234,7 +235,8 @@ std::expected<void, ProjectileDrawError> draw_projectile_pointer(const Projectil
                                             .x = Fixed::from_raw(edge_x),
                                             .y = Fixed::from_raw(edge_y),
                                             .sprite = sprite_of(wrapping_add(shot.team_marker, TEAM_MARKERS)),
-                                            .phase = facing}));
+                                            .phase = facing},
+                      true));
     }
 
     Fixed away_x = Fixed::from_raw(wrapping_sub(x, edge_x));
@@ -261,7 +263,8 @@ std::expected<void, ProjectileDrawError> draw_projectile_pointer(const Projectil
                                                      .image = drawn->image,
                                                      .source_right = drawn->width,
                                                      .source_bottom = drawn->height,
-                                                     .blit_flags = 0}));
+                                                     .blit_flags = 0},
+                                true));
     return {};
 }
 

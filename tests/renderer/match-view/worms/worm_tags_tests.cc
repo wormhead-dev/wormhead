@@ -342,3 +342,33 @@ TEST_CASE("a worm's pictures are owned through their interface", "[worm-tags]") 
                        {.text = "a", .slot = 0, .background = 0, .border = 0, .alpha = 0x10000})
               ->image == opaque(1));
 }
+
+TEST_CASE("worm tags, damage figures and off-map markers are readable marks", "[worm-tags]") {
+    WormTexts pictures = texts();
+    TestDriver driver;
+    WormScene worm = tagged();
+
+    renderer::DrawList tags;
+    wh::renderer::match_view::WormTextImages tag_images(pictures, driver);
+    REQUIRE(wh::renderer::match_view::draw_tags(worm, tag_images, tags).has_value());
+    REQUIRE(!tags.records().empty());
+    for (const std::uint8_t readable : tags.readable()) {
+        CHECK(readable == 1);
+    }
+
+    worm.damage_showing = true;
+    worm.damage_progress = 0x4000;
+    renderer::DrawList damage;
+    wh::renderer::match_view::WormTextImages damage_images(pictures, driver);
+    REQUIRE(wh::renderer::match_view::draw_damage(worm, damage_images, damage).has_value());
+    REQUIRE(damage.records().size() == 1);
+    CHECK(damage.readable()[0] == 1);
+
+    worm.x = Fixed::from_int(-17);
+    renderer::DrawList off_map;
+    wh::renderer::match_view::WormTextImages off_map_images(pictures, driver);
+    REQUIRE(wh::renderer::match_view::draw_off_map(worm, off_map_images, off_map).has_value());
+    REQUIRE(off_map.records().size() == 2);
+    CHECK(off_map.readable()[0] == 1);
+    CHECK(off_map.readable()[1] == 1);
+}

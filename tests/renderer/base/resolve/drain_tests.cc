@@ -79,6 +79,26 @@ TEST_CASE("each call can be told its record's key", "[drain]") {
     CHECK(keys == std::vector<SortKey>{SortKey{0xF0000}, SortKey{0xE0000}, SortKey{0xE0000}, SortKey{1}});
 }
 
+TEST_CASE("each call can be told whether its record is readable", "[drain]") {
+    const auto vertex = [](std::int32_t x) { return wh::renderer::PolylineVertex{.x = pixels(x), .y = pixels(0)}; };
+    DrawList list;
+    REQUIRE(list.push(wh::renderer::WorldImage{.key = SortKey{5}}));
+    REQUIRE(list.push(wh::renderer::WorldSprite{.key = SortKey{3}}, true));
+    REQUIRE(list.push(wh::renderer::Polyline{.vertices = {vertex(0), vertex(1)}}, true));
+    std::vector<std::uint8_t> readable{9};
+    const auto calls = wh::renderer::drain(list, {}, nullptr, nullptr, &readable);
+    REQUIRE(calls.has_value());
+    // The polyline draws first (its own key 0xE0000), then the sprite, then
+    // the image; the readable marks follow the drawn calls.
+    CHECK(readable == std::vector<std::uint8_t>{1, 0, 1});
+    CHECK(std::vector<std::uint8_t>(list.readable().begin(), list.readable().end()) ==
+          std::vector<std::uint8_t>{0, 1, 1});
+
+    // Clearing the list clears the marks too.
+    list.clear();
+    CHECK(list.readable().empty());
+}
+
 TEST_CASE("each call can be told its record's type, and whether it is placed on the screen", "[drain]") {
     using wh::renderer::RecordType;
     const auto vertex = [](std::int32_t x) { return wh::renderer::PolylineVertex{.x = pixels(x), .y = pixels(0)}; };

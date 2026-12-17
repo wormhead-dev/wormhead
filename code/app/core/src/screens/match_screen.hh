@@ -139,6 +139,8 @@ public:
 
     [[nodiscard]] std::optional<std::int32_t> take_volume() { return match_.take_volume(); }
 
+    [[nodiscard]] std::optional<std::string> fallback_reason() const { return picture_.fallback_reason(); }
+
 private:
     MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
                 std::optional<renderer::gpu::DropShadow> shadow, const sdl::PixelSize& screen);

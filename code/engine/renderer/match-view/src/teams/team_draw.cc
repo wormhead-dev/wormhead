@@ -148,7 +148,8 @@ std::int32_t draw_team_cursor(const TeamCursorScene& team, renderer::DrawList& l
                                   .x = team.mark_x,
                                   .y = team.mark_y,
                                   .sprite = static_cast<std::uint32_t>(wrapping_add(team.colour, MARK_SPRITES)),
-                                  .phase = team.mark_phase}));
+                                  .phase = team.mark_phase},
+            true));
     }
 
     if (!team.aiming && !team.placing) {
@@ -164,7 +165,8 @@ std::int32_t draw_team_cursor(const TeamCursorScene& team, renderer::DrawList& l
                                                               .x = team.cursor_x,
                                                               .y = team.cursor_y,
                                                               .sprite = flags | WORM_TARGET,
-                                                              .phase = team.mark_phase / QUARTER_PHASE}));
+                                                              .phase = team.mark_phase / QUARTER_PHASE},
+                                        true));
         }
     } else if (team.weapon == ids::Weapon::GIRDER || team.weapon == ids::Weapon::BRIDGEKIT) {
         static_cast<void>(list.push(renderer::WorldImage{.key = renderer::SortKey{TARGET_KEY},
@@ -173,7 +175,8 @@ std::int32_t draw_team_cursor(const TeamCursorScene& team, renderer::DrawList& l
                                                          .image = team.picture.image,
                                                          .source_right = team.picture.width,
                                                          .source_bottom = team.picture.height,
-                                                         .blit_flags = flags}));
+                                                         .blit_flags = flags},
+                                    true));
 
         if (team.preview == 0) {
             return leaned;
@@ -189,7 +192,8 @@ std::int32_t draw_team_cursor(const TeamCursorScene& team, renderer::DrawList& l
                               .x = Fixed::from_raw(wrapping_sub(team.cursor_x.raw(), out(math::sine(angle)))),
                               .y = Fixed::from_raw(wrapping_sub(team.cursor_y.raw(), out(math::cosine(angle)))),
                               .sprite = flags | static_cast<std::uint32_t>(wrapping_add(team.colour, CURSOR_SPRITES)),
-                              .phase = team.angle}));
+                              .phase = team.angle},
+        true));
     return leaned;
 }
 

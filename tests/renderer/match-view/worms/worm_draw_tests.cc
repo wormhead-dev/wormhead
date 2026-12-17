@@ -319,3 +319,23 @@ TEST_CASE("the turn arrow eases toward its height between steps, in its team's c
     worm.shadowed_arrows = true;
     CHECK(arrow(0x10000, 0x10000).sprite == 0x1C);
 }
+
+TEST_CASE("the turn arrow is a readable mark, the worm body and lock cloud are not", "[worm-draw]") {
+    WormScene worm = standing();
+    worm.arrow_factor = 0x10000;
+    worm.arrow_target = 0x10000;
+    worm.between_steps = 0x10000;
+    renderer::DrawList arrow;
+    wh::renderer::match_view::draw_turn_arrow(worm, arrow);
+    REQUIRE(arrow.readable().size() == 1);
+    CHECK(arrow.readable()[0] == 1);
+
+    worm.lock_state = wh::sim::PositionLock::ARMED;
+    worm.lock_progress = 1;
+    renderer::DrawList world;
+    wh::renderer::match_view::draw_lock_cloud(worm, world);
+    REQUIRE(wh::renderer::match_view::draw_body(worm, world).has_value());
+    REQUIRE(world.readable().size() == 2);
+    CHECK(world.readable()[0] == 0);
+    CHECK(world.readable()[1] == 0);
+}

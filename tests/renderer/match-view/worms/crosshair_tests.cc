@@ -69,6 +69,7 @@ TEST_CASE("the crosshair is drawn 94 pixels out along the aim", "[worms][crossha
     wh::renderer::DrawList list;
     wh::renderer::match_view::draw_crosshair(aiming_up(), look, open, list);
     REQUIRE(list.records().size() == 1);
+    CHECK(list.readable()[0] == 1);
     CHECK(sprite_at(list, 0) ==
           WorldSprite{.key = SortKey{0x10000}, .x = px(100), .y = px(6), .sprite = 0x2040005, .phase = 0});
     CHECK(look.eased_from == 0x8000);
@@ -145,6 +146,9 @@ TEST_CASE("charging draws the power trail along the aim", "[worms][crosshair]") 
     wh::renderer::DrawList list;
     wh::renderer::match_view::draw_crosshair(worm, look, open, list);
     REQUIRE(list.records().size() == 4);
+    for (const std::uint8_t readable : list.readable()) {
+        CHECK(readable == 1);
+    }
     CHECK(sprite_at(list, 0).key == SortKey{0xC0001});
     CHECK(sprite_at(list, 2).key == SortKey{0xC0003});
     CHECK(sprite_at(list, 0).sprite == 619);
@@ -167,6 +171,9 @@ TEST_CASE("a gun's laser sight dots the aim to the water", "[worms][crosshair]")
     wh::renderer::match_view::draw_crosshair(worm, look, open, list);
     // 5, 25 .. 85 pixels below 100: past 200 the water.
     REQUIRE(list.records().size() == 5);
+    for (const std::uint8_t readable : list.readable()) {
+        CHECK(readable == 0);
+    }
     CHECK(dot_at(list, 0) ==
           OutlinedDot{.key = SortKey{0x160000}, .fill_colour = 7, .outline_colour = 8, .x = px(100), .y = px(105)});
     CHECK(dot_at(list, 4).y == px(185));

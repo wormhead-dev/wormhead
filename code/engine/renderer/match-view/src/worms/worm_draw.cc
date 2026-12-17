@@ -407,12 +407,13 @@ void draw_turn_arrow(const WormScene& worm, renderer::DrawList& list) {
     const std::int32_t height = wrapping_add(worm.arrow_factor, scaled(step, worm.between_steps));
     const std::int32_t y = wrapping_sub(scaled(wrapping_add(worm.y.raw(), BASE_HEIGHT), height), RAISE);
     const std::int32_t phase = Fixed::from_int(worm.frame_count).raw() / FRAMES_PER_SECOND;
-    list.push(renderer::WorldSprite{
-        .key = ARROW_KEY,
-        .x = worm.x,
-        .y = Fixed::from_raw(y),
-        .sprite = static_cast<std::uint32_t>(worm.team_colour) + ARROWS + (worm.shadowed_arrows ? SHADOWED : 0),
-        .phase = phase});
+    list.push(renderer::WorldSprite{.key = ARROW_KEY,
+                                    .x = worm.x,
+                                    .y = Fixed::from_raw(y),
+                                    .sprite = static_cast<std::uint32_t>(worm.team_colour) + ARROWS +
+                                              (worm.shadowed_arrows ? SHADOWED : 0),
+                                    .phase = phase},
+              true);
 }
 
 }  // namespace wh::renderer::match_view
