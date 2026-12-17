@@ -1,7 +1,6 @@
 name: Idea or request
 description: Something you'd like WORMHEAD to have or do differently.
 title: "[Idea] "
-labels: ["enhancement"]
 body:
   - type: markdown
     attributes:

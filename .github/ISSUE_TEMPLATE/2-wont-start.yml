@@ -1,7 +1,6 @@
 name: WORMHEAD won't start or can't find the game
 description: WORMHEAD doesn't open, closes at once, shows a black screen, or can't find Worms Armageddon.
 title: "[Setup] "
-labels: ["bug"]
 body:
   - type: markdown
     attributes:
