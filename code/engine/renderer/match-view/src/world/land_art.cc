@@ -391,4 +391,29 @@ LandRect flood_land_row(LandArt& land, std::int32_t water_level) {
     return {.left = 0, .top = water_level, .right = width, .bottom = below};
 }
 
+std::optional<LandRect> cut_land_columns(LandArt& land, std::int32_t left, std::int32_t right) {
+    const LandRect cut{.left = std::max(left, land.clip_left),
+                       .top = land.clip_top,
+                       .right = std::min(right, land.width),
+                       .bottom = land.height};
+    if (cut.left >= cut.right || cut.top >= cut.bottom) {
+        return std::nullopt;
+    }
+
+    renderer::fill_rect_clipped(*land.art, cut.left, cut.top, cut.right, cut.bottom, 0);
+
+    if (land.layer_art != nullptr) {
+        renderer::fill_rect_clipped(*land.layer_art, cut.left, cut.top, cut.right, cut.bottom, 0);
+    }
+
+    for (std::int32_t y = std::max(cut.top, 0); y < std::min(cut.bottom, land.collision.height); ++y) {
+        for (std::int32_t x = std::max(cut.left, 0); x < std::min(cut.right, land.collision.width); ++x) {
+            land.collision.set(x, y, false);
+            land.display.set(x, y, false);
+        }
+    }
+
+    return cut;
+}
+
 }  // namespace wh::renderer::match_view

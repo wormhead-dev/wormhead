@@ -275,6 +275,39 @@ TEST_CASE("the rising water clears its row of art and land", "[world][land]") {
     CHECK(wh::renderer::match_view::flood_land_row(art, -1).top == -1);
 }
 
+TEST_CASE("the zone's columns are cut from both arts and both masks, inside the clip", "[world][land]") {
+    Land land;
+    IndexedSurface layer(64, 48);
+    layer.put_pixel(20, 10, 3);
+    LandArt art = land.view();
+    art.layer_art = &layer;
+    art.clip_left = 8;
+    art.clip_top = 4;
+    art.frozen = true;
+    CHECK(wh::renderer::match_view::cut_land_columns(art, 0, 24) ==
+          LandRect{.left = 8, .top = 4, .right = 24, .bottom = 48});
+    CHECK(land.art.at(8, 4) == 0);
+    CHECK(land.art.at(23, 47) == 0);
+    CHECK(layer.at(20, 10) == 0);
+    CHECK_FALSE(land.collision.mask().at(8, 4));
+    CHECK_FALSE(land.display.mask().at(23, 47));
+    // Left of the clip, above it and right of the columns, the land stays.
+    CHECK(land.art.at(7, 10) == 9);
+    CHECK(land.collision.mask().at(10, 3));
+    CHECK(land.display.mask().at(24, 10));
+
+    // Columns past the land's edge reach only to it; none inside the clip,
+    // nothing.
+    art.layer_art = nullptr;
+    CHECK(wh::renderer::match_view::cut_land_columns(art, 60, 90) ==
+          LandRect{.left = 60, .top = 4, .right = 64, .bottom = 48});
+    CHECK_FALSE(land.collision.mask().at(63, 40));
+    CHECK_FALSE(wh::renderer::match_view::cut_land_columns(art, 0, 8).has_value());
+    CHECK_FALSE(wh::renderer::match_view::cut_land_columns(art, 70, 90).has_value());
+    art.clip_top = art.height;
+    CHECK_FALSE(wh::renderer::match_view::cut_land_columns(art, 0, 30).has_value());
+}
+
 TEST_CASE("a picture lands framed by its recoloured twin when there is one", "[world][land]") {
     IndexedSurface art(8, 8);
     IndexedSurface layer_art(8, 8);
