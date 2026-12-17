@@ -52,7 +52,7 @@ constexpr std::string_view CREATED =
     "\r\n";
 constexpr std::string_view SCHEME_PATH = "RequestChannelScheme.asp?Channel=AnythingGoes";
 constexpr std::string_view CREATE_PATH =
-    "Game.asp?Cmd=Create&Name=Rope%20race&HostIP=192.168.1.10&Nick=Worm&Pwd=1&Chan=AnythingGoes&Loc=-1&Type="
+    "Game.asp?Cmd=Create&Name=Rope\xA0race&HostIP=192.168.1.10&Nick=Worm&Pwd=1&Chan=AnythingGoes&Loc=-1&Type="
     "1686568960";
 
 std::vector<std::uint8_t> bytes(std::string_view text) {
@@ -146,7 +146,7 @@ TEST_CASE("a game listed via IRC join, then taken off at the start", "[wormnet-l
     CHECK(listing.step() == ListingStep::ENDED);
     CHECK(listing.error() == ListingError::NONE);
     CHECK(listing.take_requests() ==
-          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope\xA0race&HostID=&GuestID=&GameType=0")});
     listing.http_answered(bytes(EMPTY_OK), LOCAL_ADDRESS, 400);
     listing.close_game();
     listing.leave();
@@ -159,7 +159,7 @@ TEST_CASE("a listed game left from its lobby", "[wormnet-listing]") {
     listing.leave();
     CHECK(listing.step() == ListingStep::ENDED);
     CHECK(listing.take_requests() ==
-          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope\xA0race&HostID=&GuestID=&GameType=0")});
 
     // Whether the server took it off is not looked at.
     listing.http_failed(300);
@@ -176,7 +176,7 @@ TEST_CASE("the game's own address, and the port beside it", "[wormnet-listing]")
     // The loopback address the login came from does not matter.
     join_and_create(listing, "127.0.0.1");
     CHECK(listing.take_requests() ==
-          Requests{get("Game.asp?Cmd=Create&Name=Rope%20race&HostIP=no.address.for.you:17012&Nick=Worm&Pwd=1&Chan="
+          Requests{get("Game.asp?Cmd=Create&Name=Rope\xA0race&HostIP=no.address.for.you:17012&Nick=Worm&Pwd=1&Chan="
                        "AnythingGoes&Loc=-1&Type=1686568960")});
 }
 
@@ -250,7 +250,7 @@ TEST_CASE("IRC nick collisions and erroneous nicks retry and update the listed n
     CHECK(listing.nick() == "Worm3");
     CHECK(listing.take_requests() ==
           Requests{IrcSend{"JOIN #AnythingGoes\r\n"},
-                   get("Game.asp?Cmd=Create&Name=Rope%20race&HostIP=192.168.1.10&Nick=Worm3&Pwd=1&Chan=AnythingGoes&"
+                   get("Game.asp?Cmd=Create&Name=Rope\xA0race&HostIP=192.168.1.10&Nick=Worm3&Pwd=1&Chan=AnythingGoes&"
                        "Loc=-1&Type=1686568960")});
 }
 
@@ -460,7 +460,7 @@ TEST_CASE("a game left or timed out before its Create came back is taken off", "
     left.http_answered(bytes(CREATED), LOCAL_ADDRESS, 200);
     CHECK(left.step() == ListingStep::ENDED);
     CHECK(left.take_requests() ==
-          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope\xA0race&HostID=&GuestID=&GameType=0")});
 
     Listing late(options());
     join_and_create(late);
@@ -470,7 +470,7 @@ TEST_CASE("a game left or timed out before its Create came back is taken off", "
     CHECK(late.take_requests() == Requests{IrcSend{"QUIT\r\n"}, IrcClose{}});
     late.http_answered(bytes(CREATED), LOCAL_ADDRESS, 40'000);
     CHECK(late.take_requests() ==
-          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
+          Requests{get("Game.asp?Cmd=Close&GameID=1234&Name=Rope\xA0race&HostID=&GuestID=&GameType=0")});
 
     // One whose Create got no id is not taken off.
     for (const std::string_view answer : {"HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\nSetGameId: : \r\n\r\n"}) {
@@ -538,5 +538,5 @@ TEST_CASE("a game id of 40 bytes is listed as none", "[wormnet-listing]") {
     CHECK(listing.take_requests() == Requests{IrcSend{"QUIT :Hosting a game: Rope race\r\n"}, IrcClose{}});
     listing.close_game();
     CHECK(listing.take_requests() ==
-          Requests{get("Game.asp?Cmd=Close&GameID=&Name=Rope%20race&HostID=&GuestID=&GameType=0")});
+          Requests{get("Game.asp?Cmd=Close&GameID=&Name=Rope\xA0race&HostID=&GuestID=&GameType=0")});
 }

@@ -57,12 +57,14 @@ letters) and the password (16), and Game.asp's Create goes out:
     Game.asp?Cmd=Create&Name=<name>&HostIP=<address>[:<port>]&Nick=<nick>
         [&Pwd=1]&Chan=<channel, one '#' left out>&Loc=<flag>&Type=<type>
 
-The port is left out when it is 17011. In the name, bytes 0x01 to 0x20, '#', '+'
-and a '%' before two hex digits go as "%XX" of themselves; '"', '&', the
-apostrophe, '<', '>' and '\\' as "%10" to "%15"; every other byte raw. The other
-values go raw. Loc is the flag's WormNET index (-1 for none), Type 0x64870000
-plus the country's two letters read as a little-endian word. The password is
-never sent, only whether there is one.
+The port is left out when it is 17011. In the name, the host-game dialog turns
+ASCII spaces (0x20) into non-breaking spaces (0xA0), which go raw so Game.asp
+does not strip them; bytes 0x01 to 0x1F, '#', '+' and a '%' before two hex
+digits go as "%XX" of themselves; '"', '&', the apostrophe, '<', '>' and '\\'
+as "%10" to "%15"; every other byte raw. The other values go raw. Loc is the
+flag's WormNET index (-1 for none), Type 0x64870000 plus the country's two
+letters read as a little-endian word. The password is never sent, only whether
+there is one.
 
 Every 500 ms the host then looks for the answer: an Error or ServerInformation
 header refuses the game; a SetGameId header lists it, and the host keeps the id

@@ -35,6 +35,7 @@ constexpr std::int32_t NO_STATUS = 1000;
 constexpr int DECIMAL_BASE = 10;
 constexpr std::size_t STATUS_DIGITS = 3;
 constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
+constexpr std::uint8_t NO_BREAK_SPACE = 0xA0;
 constexpr unsigned BYTE_BITS = 8;
 constexpr std::size_t ISO2_LENGTH = 2;
 // By Edition.
@@ -185,7 +186,7 @@ std::optional<std::uint8_t> escaped(std::string_view name, std::size_t at) {
 
         return std::nullopt;
     default:
-        if (byte <= static_cast<std::uint8_t>(' ')) {
+        if (byte < FIRST_PRINTABLE) {
             return byte;
         }
 
@@ -255,6 +256,11 @@ std::string encode_game_name(std::string_view name) {
     encoded.reserve(name.size() * 3);
 
     for (std::size_t at = 0; at < name.size(); ++at) {
+        if (name[at] == ' ') {
+            encoded += static_cast<char>(NO_BREAK_SPACE);
+            continue;
+        }
+
         const std::optional<std::uint8_t> value = escaped(name, at);
         if (!value) {
             encoded += name[at];

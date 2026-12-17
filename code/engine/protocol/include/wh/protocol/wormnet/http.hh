@@ -138,10 +138,11 @@ struct CloseGame {
     friend bool operator==(const CloseGame&, const CloseGame&) = default;
 };
 
-// The game's name as Game.asp takes it, up to its first NUL: bytes 0x01 to
-// 0x20, '#', '+' and a '%' before two hex digits as "%XX" of themselves, and
-// '"', '&', the apostrophe, '<', '>' and '\' as "%10" to "%15"; every other
-// byte raw.
+// The game's name as Game.asp takes it, up to its first NUL: ASCII spaces
+// (0x20) go as raw 0xA0 (non-breaking space, as WA.exe's host-game dialog
+// turns them into so Game.asp does not strip them), bytes 0x01 to 0x1F, '#',
+// '+' and a '%' before two hex digits as "%XX" of themselves, and '"', '&',
+// the apostrophe, '<', '>' and '\' as "%10" to "%15"; every other byte raw.
 std::string encode_game_name(std::string_view name);
 
 // The Create path, the Close path, and Game.asp's Failed (when a client

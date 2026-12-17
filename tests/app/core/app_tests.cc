@@ -6294,7 +6294,7 @@ TEST_CASE("a room's head on the WormNET page hosts a game in the room, whose lob
     REQUIRE(hosting.page() == MenuPage::LOBBY);
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     const std::string& created = hosting.wormnet.game_asked.front();
-    CHECK(created.starts_with("Cmd=Create&Name=Ola%12s%20game&"));
+    CHECK(created.starts_with("Cmd=Create&Name=Ola%12s\xA0game&"));
     CHECK(created.contains("&Chan=AnythingGoes&"));
     LobbyPlayer& ewa = hosting.join("Ewa");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
@@ -7934,7 +7934,7 @@ TEST_CASE("the name and the password typed on Host a game are the game's", "[app
     REQUIRE(hosting.page() == MenuPage::LOBBY);
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     const std::string& created = hosting.wormnet.game_asked.front();
-    CHECK(created.starts_with("Cmd=Create&Name=Ola%12s%20game!&"));
+    CHECK(created.starts_with("Cmd=Create&Name=Ola%12s\xA0game!&"));
     CHECK(created.contains("&Pwd=1&"));
     LobbyPlayer& ewa = hosting.join("Ewa", "secret");
     REQUIRE(hosting.run([&] { return ewa.client().step() == wh::protocol::lobby::Step::LOBBY; }));
