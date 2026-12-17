@@ -128,6 +128,37 @@ TEST_CASE("each row the water rises over floods", "[land-view]") {
     CHECK(view.take_changes().size() == 1);
 }
 
+TEST_CASE("the zone closing cuts away the clip outside it, frozen land too", "[land-view]") {
+    auto match = whole_land();
+    match->landscape.clip_left = 2;
+    match->landscape.clip_top = 1;
+    match->landscape.clip_right = 30;
+    match->landscape.clip_bottom = 31;
+    match->landscape.indestructible = true;
+    LandView view(land(), *match);
+    static_cast<void>(view.take_changes());
+    view.on_event(wh::sim::ZoneCut{.left = 10, .right = 20});
+    CHECK(view.take_changes() == std::vector<LandRect>{{.left = 2, .top = 1, .right = 10, .bottom = 31},
+                                                       {.left = 20, .top = 1, .right = 30, .bottom = 31}});
+
+    for (const std::int32_t x : {2, 9, 20, 29}) {
+        CHECK(view.art().at(x, 16) == 0);
+        CHECK_FALSE(view.collision().at(x, 16));
+        CHECK_FALSE(view.display().at(x, 16));
+    }
+
+    // Inside the zone, and outside the clip, the land stays.
+    for (const auto& [x, y] : {std::pair{10, 16}, std::pair{19, 16}, std::pair{1, 16}, std::pair{30, 16},
+                               std::pair{5, 0}, std::pair{5, 31}}) {
+        CHECK(view.art().at(x, y) == GROUND);
+        CHECK(view.collision().at(x, y));
+    }
+
+    // A zone as wide as the clip cuts nothing.
+    view.on_event(wh::sim::ZoneCut{.left = 2, .right = 30});
+    CHECK(view.take_changes().empty());
+}
+
 TEST_CASE("a cut shape carves with its rim; a landed picture becomes land", "[land-view]") {
     auto match = whole_land();
     // Cut 2: a 1-pixel hole with the 5-pixel border around it, hotspot on it.
