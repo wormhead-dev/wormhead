@@ -674,7 +674,12 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:drop-shadow:off", "settings:match:drop-shadow:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:race-delay:0"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:race-delay:1", "settings:match:race-delay:0"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::RIGHT}, {"settings:match:race-delay:0"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:race-delay:0"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }
 

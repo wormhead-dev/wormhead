@@ -20,6 +20,7 @@
 
 #include <wh/app/settings.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/filesystem/game_folder.hh>
@@ -413,6 +414,44 @@ TEST_CASE("a WormNET game listed without joining its IRC channel warns in logs a
                  "not see it on WormNET") == 1);
 }
 
+TEST_CASE("Host a game's mode and zone become its WORMHEAD rules, which its players are greeted with", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Hosting hosting;
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+
+    std::vector<std::uint8_t> expected;
+    SECTION("turn by turn, no zone: WA.exe's game, with no rules") {}
+    SECTION("race with the zone") {
+        game.choose_mode(wh::app::HostMode::RACE, hosting.ui);
+        game.choose_zone(true, hosting.ui);
+        wh::assets::WormheadRules rules;
+        rules.realtime = wh::assets::WormheadRealtimeRule{.mode = wh::assets::WormheadRealtimeMode::RACE, .finish = {}};
+        rules.zone = wh::assets::WormheadZoneRule{};
+        expected = wh::assets::write_wormhead_rules(rules);
+    }
+    SECTION("battle royale B with the zone") {
+        game.choose_mode(wh::app::HostMode::BATTLE_ROYALE_B, hosting.ui);
+        game.choose_zone(true, hosting.ui);
+        wh::assets::WormheadRules rules;
+        rules.realtime =
+            wh::assets::WormheadRealtimeRule{.mode = wh::assets::WormheadRealtimeMode::MOVE_AND_SHOOT, .finish = {}};
+        rules.zone = wh::assets::WormheadZoneRule{};
+        expected = wh::assets::write_wormhead_rules(rules);
+    }
+
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    LobbyPlayer& ewa = hosting.join_locally("Ewa", options.game_at.port, std::nullopt);
+    REQUIRE(hosting.settle(game, ewa));
+    CHECK(ewa.client().step() == lobby::Step::LOBBY);
+    CHECK(ewa.client().wormhead_rules() == expected);
+    CHECK(hosting.logs.warnings().empty());
+}
+
 TEST_CASE("the name and the password typed are the game's, and an emptied name offers the player's again", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -679,11 +718,16 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         const wh::app::MenuScreen menu = hosting.host_game_page();
         CHECK(hosting.shows("host-local-note"));
         CHECK_FALSE(hosting.shows("host-wormnet-note"));
-        // No switch to stop at between the password and HOST GAME.
+        // No switch to stop at between the password and HOST GAME; the mode
+        // and the zone are.
         CHECK_FALSE(hosting.shows("host-wormnat2"));
+        CHECK(hosting.shows("host-mode"));
+        CHECK(hosting.shows("host-zone"));
         REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-password"));
+        CHECK(hosting.pressed(Key::DOWN) == "host-mode");
+        CHECK(hosting.pressed(Key::DOWN) == "host-zone");
         CHECK(hosting.pressed(Key::DOWN) == "host-open");
-        CHECK(hosting.pressed(Key::UP) == "host-password");
+        CHECK(hosting.pressed(Key::UP) == "host-zone");
     }
 
     SECTION("in a room") {
@@ -695,12 +739,20 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.shows("host-wormnat2-note"));
         CHECK_FALSE(hosting.shows("host-direct-note"));
         REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-password"));
+        CHECK(hosting.pressed(Key::DOWN) == "host-mode");
+        CHECK(hosting.pressed(Key::DOWN) == "host-zone");
         CHECK(hosting.pressed(Key::DOWN) == "host-wormnat2");
         CHECK(hosting.pressed(Key::DOWN) == "host-open");
         // The card on HOST GAME says the players come through the proxy.
         CHECK(hosting.shows("host-about-through"));
         CHECK_FALSE(hosting.shows("host-about-direct"));
+        CHECK(hosting.shows("host-wormnat2"));
         CHECK(hosting.pressed(Key::UP) == "host-wormnat2");
+        CHECK(hosting.pressed(Key::UP) == "host-zone");
+        CHECK(hosting.pressed(Key::UP) == "host-mode");
+        CHECK(hosting.pressed(Key::DOWN) == "host-zone");
+        CHECK(hosting.pressed(Key::DOWN) == "host-wormnat2");
+        CHECK(hosting.shows("host-about-wormnat2-off"));
         // A name typed, as the app hears it from the field, stays in the
         // field as the switch shows the page again.
         game.type_name("Rope race");
@@ -723,6 +775,8 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.ui.apply(wh::ui::TextTyped{.text = "!"}));
         CHECK(hosting.ui.take_actions() == std::vector<std::string>{"host:name:Rope race!"});
         CHECK(hosting.pressed(Key::DOWN) == "host-password");
+        CHECK(hosting.pressed(Key::DOWN) == "host-mode");
+        CHECK(hosting.pressed(Key::DOWN) == "host-zone");
         CHECK(hosting.pressed(Key::DOWN) == "host-wormnat2");
         CHECK(hosting.pressed(Key::RIGHT) == "host-wormnat2");
         CHECK(hosting.ui.take_actions() == std::vector<std::string>{"host:wormnat2:on"});

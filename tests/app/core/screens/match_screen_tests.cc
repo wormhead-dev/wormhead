@@ -190,7 +190,8 @@ struct Recorded {
         LocalChoices chosen{.scheme = wh::game::MatchScheme(wh::assets::test::made_builtin_schemes()),
                             .teams = {},
                             .map = wh::game::seeded_map(MAP_SEED),
-                            .rolling_seed = 1};
+                            .rolling_seed = 1,
+                            .wormhead_rules = {}};
         for (std::int8_t team = 0; team < 2; ++team) {
             wh::assets::Team saved;
             saved.name = wh::assets::make_team_name(std::format("Team {}", team));
