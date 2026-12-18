@@ -7398,6 +7398,7 @@ TEST_CASE("while a hosted game opens, Host a game shows its opening window on CA
     CHECK(screen.page() == MenuPage::HOST_GAME);
     show_opening(wh::wormnet::HostedStatus::CLOSED);
     CHECK_FALSE(shows(ui, "host-opening-window"));
+    CHECK_FALSE(shows(ui, "host-opening-hint"));
     CHECK(MenuScreen::focused(ui) == "host-open");
 
     // Clicking CANCEL emits host:cancel, and re-opening still lands on CANCEL.

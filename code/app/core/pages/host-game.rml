@@ -101,7 +101,7 @@ cancels.
 </div>
 <div id="host-opening-status" class="menu-window-line">{{ opening_status }}</div>
 <div class="menu-window-buttons">
-<div class="drop big-drop menu-window-button"><div id="host-opening-cancel" class="face cancel-face" action="host:cancel" action-hint="Cancel" sound="click"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="host-opening-cancel" class="face cancel-face" action="host:cancel" action-hint="Cancel" action-hint-id="host-opening-hint" sound="click"><div>CANCEL</div></div></div>
 </div>
 </div>
 </div>
@@ -112,7 +112,7 @@ cancels.
 <div class="help" data-if="!opening &amp;&amp; about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'open'">Your game opens, and its lobby shows the players who join.</div>
 <div id="host-opening-help" class="help" data-if="opening">A moment: the game is opening.</div>
-<div id="host-opening-hint" class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
 <div class="hint"><hint-glyph key="back"/><div data-if="!opening">Back to WormNET</div><div id="host-opening-back" data-if="opening">Cancel</div></div>
 </div>
 </body>
