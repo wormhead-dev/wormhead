@@ -100,8 +100,9 @@ public:
     // start over.
     void hidden_replay_started();
     // The match went back and took its steps ahead again
-    // (EngineOptions::after_rollback): the land as the last final step left
-    // it, carved by the steps now ahead, all of it to restore.
+    // (EngineOptions::after_rollback): the view's children start over and the
+    // land is the last final step's, carved by the steps now ahead, all of it
+    // to restore.
     void rolled_back(const std::deque<match_engine::AheadStep>& ahead);
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);

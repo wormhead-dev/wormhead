@@ -131,6 +131,12 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
 }
 
 bool round_over(const Manager& manager, const MatchState& match) {
+    // A hidden move's private copy sees only this machine's script: the
+    // shared merged replay alone decides whether the round is over.
+    if (match.transient.realtime_private) {
+        return false;
+    }
+
     if (match.data.random.game_state != GameState::PLAYING) {
         return true;
     }

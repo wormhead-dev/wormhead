@@ -279,6 +279,8 @@ void time_up(Manager& manager, MatchDelivery& delivery) {
 // holds take effect: Damage x2 and the Crate Spy set a bit in the team's
 // flags, Double Time gives more turn time, and the Crate Shower. Stacking
 // utilities count down instead of being used up.
+// In a hidden turn only the holder's team runs this for its alliance; other
+// alliances' utilities wait for a turn they hold.
 void use_utilities(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;

@@ -338,6 +338,8 @@ void MatchWorld::rolled_back(const std::deque<match_engine::AheadStep>& ahead) {
         return;
     }
 
+    match_view::MatchPictures pictures = resources_.for_frame();
+    view_.rewound(pictures);
     land_.put_back(land_final_->keep());
 
     for (const match_engine::AheadStep& step : ahead) {

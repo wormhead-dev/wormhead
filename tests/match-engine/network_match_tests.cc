@@ -3410,6 +3410,7 @@ TEST_CASE("the host waits through a Double Time extension for a late hidden scri
     const std::size_t client_own = race.client.engine->hidden_move().value().own.size();
     CHECK(host_own < 500U);
     CHECK(client_own >= 1000U);
+    CHECK(client_own > 600U + static_cast<std::size_t>(HIDDEN_DEADLINE));
 
     for (int frame = 0;
          frame < 5000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
@@ -3425,4 +3426,52 @@ TEST_CASE("the host waits through a Double Time extension for a late hidden scri
     CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
     CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
     CHECK(finals_compared(finals, start) > 500U);
+}
+
+TEST_CASE("in a race turn with a finish both copies run hidden until the merged finish ends the turn",
+          "[network][realtime]") {
+    Race race([](sim::MatchState& state) {
+        sim::FinishZone zone{};
+
+        for (const auto& node : state.objects) {
+            const auto* worm = std::get_if<sim::Worm>(&node.kind);
+            if (worm != nullptr && !node.removed && worm->block.team == 1 && worm->block.slot == 1) {
+                const std::int32_t x = worm->entity.block.x.whole();
+                const std::int32_t y = worm->entity.block.y.whole();
+                zone = sim::FinishZone{.left = x - 100, .top = y - 100, .right = x - 1, .bottom = y + 100};
+                break;
+            }
+        }
+
+        sim::enable_realtime(state, sim::RealtimeRule{.mode = sim::RealtimeMode::RACE, .finish = zone});
+        state.settings.turn_seconds = 2;
+    });
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+
+    for (int frame = 0; frame < 1000 && !(moved(race.host) && moved(race.client)); ++frame) {
+        race.frame();
+    }
+
+    REQUIRE(moved(race.host));
+    REQUIRE(moved(race.client));
+    const std::size_t host_own = race.host.engine->hidden_move().value().own.size();
+    const std::size_t client_own = race.client.engine->hidden_move().value().own.size();
+    CHECK(host_own >= 90U);
+    CHECK(client_own >= 90U);
+
+    for (int frame = 0;
+         frame < 1000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
+        race.frame();
+    }
+
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
+    CHECK(race.host.engine->confirmed_match().realtime.value().winner == 1u);
+    CHECK(race.client.engine->confirmed_match().realtime.value().winner == 1u);
+    CHECK(race.host.engine->confirmed_match().data.teams.teams[1].eliminated == 1);
+    CHECK(race.client.engine->confirmed_match().data.teams.teams[1].eliminated == 1);
+    CHECK(race.host.frames() < start + 100U);
 }

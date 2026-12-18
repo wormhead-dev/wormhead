@@ -140,7 +140,7 @@ TEST_CASE("a hidden replay's rewind drops the preview's children and shake", "[m
     crate.entity.block.state = 101;
     crate.block.contents.kind = sim::CrateKind::HEALTH;
     crate.block.contents.health = 25;
-    static_cast<void>(fixture.base.match->objects.add(fixture.base.match->objects.root(), crate));
+    const sim::ObjectId crate_id = fixture.base.match->objects.add(fixture.base.match->objects.root(), crate);
     sim::EventListener effects{};
     effects.keys = {.first = 0, .second = 0x18};
     static_cast<void>(fixture.base.match->objects.add(fixture.base.match->objects.root(), effects));
@@ -157,12 +157,21 @@ TEST_CASE("a hidden replay's rewind drops the preview's children and shake", "[m
     REQUIRE_FALSE(pictures.popups.pictures.empty());
     view.rewound(pictures.match);
     CHECK(pictures.popups.forgotten == std::vector<std::uint32_t>{0});
-    CHECK_FALSE(pictures.store.forgotten.empty());
+    CHECK(pictures.store.forgotten == std::vector<sim::ObjectId>{crate_id});
+    CHECK(pictures.popups.pictures.empty());
     CHECK_FALSE(view.landscape().has_value());
     CHECK(view.effects().effects().empty());
     CHECK(view.effects().bubbles() == 0);
     CHECK(view.sprites().sprites().empty());
     CHECK(view.shake().amount() == 0);
+    view.on_event(
+        sim::DamageFigureRises{
+            .x = Fixed::from_int(50), .y = Fixed::from_int(300), .text = {'9'}, .colour = 2, .handle = 3},
+        fixture.base.texts);
+    wh::renderer::DrawList reused;
+    static_cast<void>(view.frame(*fixture.base.match, fakes::input(), pictures.match, reused));
+    REQUIRE(pictures.popups.pictures.contains(0));
+    CHECK(pictures.popups.pictures.at(0).texts == std::vector<std::string>{"9"});
     view.presentation(*fixture.base.match);
     REQUIRE(view.landscape().has_value());
     CHECK(view.landscape().value().steps == 1);
