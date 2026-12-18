@@ -184,7 +184,7 @@ TEST_CASE("a splash cue from something leaving the water throws no drops, and a 
     const auto object_splash = [&] {
         auto cue = heard(EffectSample::SPLASH, sim::Heard::OBJECT, 100, 500);
         cue.source.object = object;
-        return sim::MatchEvent{std::move(cue)};
+        return sim::MatchEvent{cue};
     };
 
     RenderParticles particles(7);
