@@ -255,9 +255,9 @@ public:
     void reloaded();
     // The merged replay of a hidden move replaces this machine's private
     // copy: effects, sprites, chips, landscape steps, shake, queued sounds,
-    // the object-keyed looks and the pictures `pictures` keeps for this
-    // view's children start over, while the HUD's board and slides keep to
-    // the restored match.
+    // the object-keyed looks, the preview's cursor and crate reports, and the
+    // pictures `pictures` keeps for this view's children start over, while the
+    // HUD's board and slides keep to the restored match.
     void rewound(MatchPictures& pictures);
     // The match's objects were numbered anew (a frontend that takes another
     // program's match over): the looks kept by object are forgotten, and

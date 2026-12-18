@@ -260,8 +260,9 @@ struct HiddenVerdict {
 // order (a gone player's teams' surrender in the first), an empty part past a
 // script's end, until the shared match leaves the move. A step inside this
 // machine's captured inputs keeps their keys and display ticks; a step past
-// them takes a clean local input with the current peers and display ticks
-// from tick_messages; events reach the front end and are told final. Before the replay starts the front end's landscape art and
+// them takes a clean local input with the current peers and its display ticks
+// set to tick_messages' one or zero; events reach the front end and are told
+// final. Before the replay starts the front end's landscape art and
 // children are reset to the move's start (EngineOptions::hidden_replay_started)
 // and its held sounds are reconciled to that base (after_rollback with no steps
 // ahead); one-shots already heard from the preview play again with the merged
