@@ -1568,8 +1568,10 @@ TEST_CASE("a private hidden copy ignores a round over its local moves caused", "
     match.manager().turn.turn_time_left_ms = FRAME_MS;
     update(match);
     CHECK(match.manager().turn.team == 0u);
+    match.state.data.frame.physics_countdown = 0;
     update(match);
     CHECK(match.manager().turn.round_over == 0u);
+    CHECK(match.manager().turn.standing_cursor == 0u);
 
     TestMatch shared = teams({1, 1});
     enable_realtime(shared.state, RealtimeRule{.mode = RealtimeMode::RACE, .finish = {}});
@@ -1587,15 +1589,14 @@ TEST_CASE("a hidden turn applies the holder alliance's utilities, not the other 
         inventory.counts.at(MORE_TIME) = 1;
     }
 
-    start(match, 1);
+    start(match, 2);
     update(match);
-    std::size_t unchanged = 0;
 
-    for (const AllianceInventory& inventory : match.state.data.teams.inventories) {
-        unchanged += inventory.counts.at(MORE_TIME) == 1 ? 1U : 0U;
+    for (std::size_t slot = 0; slot < match.state.data.teams.inventories.size(); ++slot) {
+        CAPTURE(slot);
+        CHECK(match.state.data.teams.inventories.at(slot).counts.at(MORE_TIME) == (slot == 1 ? 0 : 1));
     }
 
-    CHECK(unchanged == 5U);
     CHECK(match.manager().turn.turn_time_doublings == 1u);
     CHECK(match.manager().turn.turn_time_left_ms > 45000);
 }
