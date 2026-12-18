@@ -16,7 +16,14 @@ namespace wh::sim {
 // the tags' targets drop, the aim display eases; then a worm idle with its turn for
 // 500 frames whose aim display or tags have faded out shows them again, and unless
 // its turn is ending or its charge is held it calls out and its idle count starts
-// over.
+// over. Under WORMHEAD's realtime rule the call-out comes with the worm's frame
+// instead (idle_call_out): each machine's display ticks at its own pace, and
+// every machine's match must step alike.
 void present_worm(Worm& worm, MatchDelivery& delivery);
+
+// The worm's frame under WORMHEAD's realtime rule: a worm idle with its turn
+// for 500 frames shows its tags and calls out as present_worm's would,
+// whatever its tags show. Nothing without the rule.
+void idle_call_out(Worm& worm, MatchDelivery& delivery);
 
 }  // namespace wh::sim

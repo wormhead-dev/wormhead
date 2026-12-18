@@ -9,6 +9,7 @@
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <world/physics.hh>
@@ -31,6 +32,7 @@
 #include <wh/sim/messages/turn_time_extended.hh>
 #include <wh/sim/messages/utility_effect.hh>
 #include <wh/sim/messages/water_rise.hh>
+#include <wh/sim/messages/weapon_choice.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/messages/weapon_used.hh>
 
@@ -219,6 +221,12 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
 
+    // WORMHEAD's realtime race and hidden turns: the turn stays as it is.
+    if (realtime_keeps_turn(match)) {
+        delivery.forward(message);
+        return;
+    }
+
     const auto used = decode<WeaponUsed>(message);
     const Weapon weapon = used.weapon;
     if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
@@ -277,6 +285,14 @@ void weapon_done(Manager& manager, const Message& message, MatchDelivery& delive
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
+
+    // WORMHEAD's realtime race and hidden turns: no retreat starts; in the
+    // move and shoot mode's move the team's own does.
+    if (realtime_keeps_turn(match)) {
+        start_hidden_retreat(match, decode<WeaponPutAway>(message));
+        delivery.forward(message);
+        return;
+    }
 
     const Weapon weapon = decode<WeaponPutAway>(message).weapon;
     if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
@@ -525,7 +541,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::END_TURN:
-        if (turn.team == 0) {
+        // Nothing ends a turn of WORMHEAD's realtime race or hidden turns.
+        if (turn.team == 0 || realtime_keeps_turn(match)) {
             return;
         }
 
@@ -541,9 +558,10 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn.turn_end_phase = 1;
         return;
     case MessageId::SURRENDER: {
-        // A team surrenders; when it has the turn, the turn ends too.
+        // A team surrenders; when it has the turn, the turn ends too, but
+        // for WORMHEAD's hidden modes.
         const std::int32_t team = decode<Surrender>(message).team;
-        const bool has_turn = team == static_cast<std::int32_t>(turn.team);
+        const bool has_turn = team == static_cast<std::int32_t>(turn.team) && !hidden_turn(match);
         receive_base(manager, message, delivery);
 
         if (has_turn) {
@@ -560,7 +578,9 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::SELECT_WEAPON:
-        if (turn.retreat_active != 0 && settings.rules().retreat_blocks_weapon_select()) {
+        // And a team's own retreat in WORMHEAD's move and shoot mode.
+        if ((turn.retreat_active != 0 && settings.rules().retreat_blocks_weapon_select()) ||
+            hidden_retreat_begun(match, decode<SelectWeapon>(message).team)) {
             return;
         }
 

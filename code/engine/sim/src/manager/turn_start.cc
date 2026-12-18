@@ -4,6 +4,7 @@
 #include <manager/lines.hh>
 #include <manager/turn.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
@@ -424,6 +425,9 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     if (!worm_awaits_placement(match)) {
         turn.setup_queue_call_pending = 0;
     }
+
+    // Under WORMHEAD's realtime rule every other team plays too.
+    start_realtime_turns(manager, delivery);
 }
 
 }  // namespace wh::sim

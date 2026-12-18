@@ -113,6 +113,17 @@ void LandView::on_event(const sim::MatchEvent& event) {
         return;
     }
 
+    if (const auto* const zone = std::get_if<sim::ZoneCut>(&event)) {
+        LandArt land = edit();
+        for (const auto& [from, to] : {std::pair{clip_left_, zone->left}, std::pair{zone->right, clip_right_}}) {
+            if (const auto changed = cut_land_columns(land, from, to)) {
+                changes_.push_back(*changed);
+            }
+        }
+
+        return;
+    }
+
     const auto* const blast = std::get_if<sim::ExplosionEffects>(&event);
     if (blast == nullptr) {
         return;

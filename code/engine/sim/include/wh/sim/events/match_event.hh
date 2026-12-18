@@ -41,10 +41,10 @@ using MatchEvent =
                  CratePinged, CursorTaken, CursorReleased, CursorPlaced, CursorTurned, CursorKeptInView,
                  LocalRequestTaken, WeaponChosen, CrateCollected, SoundQueued, SoundStarted, SoundHeld, SoundLevelSet,
                  SoundStopped, SoundSlotReleased, MusicTurnStarted, MusicTrackLooped, PanelKeptOut, CratesShown,
-                 CratesShownUpdated, LandCut, LandImaged, CameraFocusReset, CameraHold, DetonateQueued, EmbersThrown,
-                 SmokeThrown, ParticlesShed, DustPuffed, ImpactPuffed, RainPuffed, TargetSparkled, TrailLeft,
-                 SparkThrown, CaseEjected, ShotSpun, BubbleReleased, DamageFigureRises, FireSmoked, PlacementSparkled,
-                 StrikePuffed, FlameSparked, ChipThrown, DudSmoked, ReplayRequested, SessionDrain>;
+                 CratesShownUpdated, LandCut, LandImaged, ZoneCut, CameraFocusReset, CameraHold, DetonateQueued,
+                 EmbersThrown, SmokeThrown, ParticlesShed, DustPuffed, ImpactPuffed, RainPuffed, TargetSparkled,
+                 TrailLeft, SparkThrown, CaseEjected, ShotSpun, BubbleReleased, DamageFigureRises, FireSmoked,
+                 PlacementSparkled, StrikePuffed, FlameSparked, ChipThrown, DudSmoked, ReplayRequested, SessionDrain>;
 
 static_assert(std::is_trivially_copyable_v<MatchEvent>, "events are values: nothing points back into the match");
 

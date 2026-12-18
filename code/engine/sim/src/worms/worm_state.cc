@@ -3,6 +3,7 @@
 // does to the worm, and what leaving one undoes.
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <weapons/launch.hh>
@@ -374,7 +375,7 @@ void set_state(Worm& worm, WormState state, MatchDelivery& delivery) {
         if (block.hard_landing != 0) {
             queue_animation(worm.animation, 292, match);
             // One of the six twangs, by the draw's low byte.
-            const std::uint32_t twang = (draw_match_random(match) & 0xFFU) % 6;
+            const std::uint32_t twang = (draw_team_random(match, worm.block.team) & 0xFFU) % 6;
             restart_voice(worm, delivery, static_cast<EffectSample>(std::to_underlying(EffectSample::TWANG1) + twang),
                           UNIT_SOUND, WORM_VOICE_PRIORITY);
         } else if (previous == WormState::SLIDING) {

@@ -938,6 +938,21 @@ std::vector<std::uint8_t> chat(std::string_view line) {
 
 std::vector<std::uint8_t> bare(Opcode opcode) { return blank(opcode, OPCODE_SIZE); }
 
+std::vector<std::uint8_t> wormhead_greeting(std::span<const std::uint8_t> rules) {
+    auto message = blank(Opcode::WORMHEAD_GREETING, HEADER_SIZE + rules.size());
+    std::ranges::copy(rules, std::next(message.begin(), static_cast<std::ptrdiff_t>(HEADER_SIZE)));
+    return message;
+}
+
+Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message) {
+    if (message.size() <= HEADER_SIZE) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    const auto rules = message.subspan(HEADER_SIZE);
+    return std::vector<std::uint8_t>(rules.begin(), rules.end());
+}
+
 // The end screen's and the match-over screen's word messages, the client's and
 // the host's
 std::vector<std::uint8_t> word_message(Opcode opcode, std::int32_t word) {

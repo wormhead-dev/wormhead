@@ -28,6 +28,7 @@ add_executable(wh-sim-tests
     match/instant_replay_tests.cc
     match/local_request_tests.cc
     match/presence_tests.cc
+    match/realtime_tests.cc
     match/recorded_matches_tests.cc
     match/recording_tests.cc
     match/registry_tests.cc
@@ -36,6 +37,7 @@ add_executable(wh-sim-tests
     match/setup_recordings_tests.cc
     match/spawn_keys_tests.cc
     match/step_tests.cc
+    match/zone_tests.cc
     messages/payload_tests.cc
     objects/crate_tests.cc
     objects/mine_tests.cc
