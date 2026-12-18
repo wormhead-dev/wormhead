@@ -24,9 +24,9 @@ On a tab with more than one page, its sections, from the data model
 <div id="page"/>
 <div id="section-line" data-model="sections" data-if="has_sections">
 <div class="sections">
-<div class="glyph pad-only">LT</div><div class="glyph key-only">Q</div>
+<hint-glyph key="prev-section"/>
 <div class="section" data-for="section : sections" data-class-shown="section.shown" data-attr-action="section.action" sound="click">{{ section.title }}</div>
-<div class="glyph pad-only">RT</div><div class="glyph key-only">E</div>
+<hint-glyph key="next-section"/>
 </div>
 </div>
 <div id="tab-bar">
@@ -35,13 +35,11 @@ On a tab with more than one page, its sections, from the data model
 <div id="build-version" data-model="version">{{ version }}</div>
 </div>
 <div id="tabs">
-<div class="glyph tab-glyph pad-only">LB</div>
-<div class="glyph tab-glyph key-only">PgUp</div>
+<hint-glyph key="prev-tab"/>
 <div id="tab-game" class="tab" action="tab:game">GAME</div>
 <div id="tab-replays" class="tab" action="tab:replays">REPLAYS</div>
 <div id="tab-settings" class="tab" action="tab:settings">SETTINGS</div>
-<div class="glyph tab-glyph pad-only">RB</div>
-<div class="glyph tab-glyph key-only">PgDn</div>
+<hint-glyph key="next-tab"/>
 </div>
 <div id="quit-place">
 <div class="quit" action="quit"><div class="quit-ring"/><div class="quit-gap"/><div class="quit-bar"/></div>

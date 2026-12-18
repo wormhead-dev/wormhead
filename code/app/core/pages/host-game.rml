@@ -59,7 +59,7 @@ cancels.
 </div>
 </div>
 <div class="host-foot">
-<div class="drop big-drop host-drop"><div id="host-open" class="face play-face" action="host:open" sound="click" focus-shows="host.about=open"><div>HOST GAME</div></div></div>
+<div class="drop big-drop host-drop"><div id="host-open" class="face play-face" action="host:open" action-hint="Host the game" sound="click" focus-shows="host.about=open"><div>HOST GAME</div></div></div>
 </div>
 </div>
 </div>
@@ -101,7 +101,7 @@ cancels.
 </div>
 <div id="host-opening-status" class="menu-window-line">{{ opening_status }}</div>
 <div class="menu-window-buttons">
-<div class="drop big-drop menu-window-button"><div id="host-opening-cancel" class="face cancel-face" action="host:cancel" sound="click"><div>CANCEL</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="host-opening-cancel" class="face cancel-face" action="host:cancel" action-hint="Cancel" action-hint-id="host-opening-hint" sound="click"><div>CANCEL</div></div></div>
 </div>
 </div>
 </div>
@@ -112,9 +112,8 @@ cancels.
 <div class="help" data-if="!opening &amp;&amp; about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'open'">Your game opens, and its lobby shows the players who join.</div>
 <div id="host-opening-help" class="help" data-if="opening">A moment: the game is opening.</div>
-<div id="host-opening-hint" class="hint" data-if="opening"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Cancel</div></div>
-<div class="hint" data-if="!opening &amp;&amp; about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div data-if="!opening">Back to WormNET</div><div id="host-opening-back" data-if="opening">Cancel</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint"><hint-glyph key="back"/><div data-if="!opening">Back to WormNET</div><div id="host-opening-back" data-if="opening">Cancel</div></div>
 </div>
 </body>
 </rml>

@@ -54,8 +54,8 @@ first. Back goes to the page that opened it (`back_hint`).
 </div>
 <div class="page-foot" data-model="library">
 <div class="help">Up and down pick a map. The card on the right follows.</div>
-<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use this map</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ back_hint }}</div></div>
+<div class="hint"><hint-glyph key="accept"/><div>Use this map</div></div>
+<div class="hint"><hint-glyph key="back"/><div>{{ back_hint }}</div></div>
 </div>
 </body>
 </rml>

@@ -18,6 +18,10 @@ inline constexpr std::string_view PAD_CLASS = "pad";
 // The pages' hints show the gamepad's buttons when `pad`, else the keys.
 void show_hints(rmlui::UI& ui, bool pad);
 
+// Registers the menu's <hint-glyph> caps on `ui` (accept, back, alternate,
+// extra, menu, step, rs, esc, and the frame's tab/section caps).
+void add_menu_hints(rmlui::UI& ui);
+
 // Whether `event` came from a gamepad (true) or from the keyboard or the
 // mouse (false). None for one that says neither: typed text, which a gamepad
 // can type too through an on-screen keyboard, and the pointer moving or

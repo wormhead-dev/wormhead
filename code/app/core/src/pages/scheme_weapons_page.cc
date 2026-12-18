@@ -176,10 +176,12 @@ rmlui::PageValues scheme_weapons_values(const game::MatchScheme& scheme, WeaponV
             [&bytes, weapon](WeaponValue value) { return match_setup::super_weapon_value(bytes, weapon, value); }));
     }
 
+    const bool off = tile_off(scheme, lit);
     return {
         {"shown", std::string(name_of(shown).key)},
         {"about", std::string(lit)},
-        {"lit_off", tile_off(scheme, lit)},
+        {"lit_off", off},
+        {"lit_tile", tile_named(lit).has_value() && !off},
         {"scheme_name", scheme.name()},
         {"back_hint", std::string(over_lobby ? "Back to the lobby" : "Back to Match setup")},
         {"team_weapons", on_off(match_setup::team_weapons_allowed(bytes))},
@@ -205,7 +207,9 @@ void show_scheme_weapons(rmlui::UI& ui, const game::MatchScheme& scheme, WeaponV
 }
 
 void show_lit_weapon(rmlui::UI& ui, const game::MatchScheme& scheme, std::string_view lit) {
-    const rmlui::PageValues values{{"about", std::string(lit)}, {"lit_off", tile_off(scheme, lit)}};
+    const bool off = tile_off(scheme, lit);
+    const rmlui::PageValues values{
+        {"about", std::string(lit)}, {"lit_off", off}, {"lit_tile", tile_named(lit).has_value() && !off}};
     for (const auto& [name, value] : values) {
         if (const auto set = ui.set_value(SCHEME_WEAPONS_MODEL, name, value); !set) {
             spdlog::error("the scheme's weapons can't light {}: {}", name, set.error());

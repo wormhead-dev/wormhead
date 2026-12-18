@@ -80,15 +80,15 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="lock-line" data-if="between"><div class="game-lock"><div class="lock-bow"/><div class="lock-case"/></div><div id="setup-lock-line" class="lock-words">{{ lock_line }}</div></div>
 <div class="well" data-if="!between">
-<div id="new-map" class="face team-row first" action="map:new" focus-shows="match.about=new-map">
+<div id="new-map" class="face team-row first" action="map:new" action-hint="New map" focus-shows="match.about=new-map">
 <div class="team-text"><div class="team-name">New random map</div></div>
 <div class="team-arrow">›</div>
 </div>
-<div id="map-library" class="face team-row" action="match:map-library" focus-shows="match.about=map-library">
+<div id="map-library" class="face team-row" action="match:map-library" action-hint="Map library" focus-shows="match.about=map-library">
 <div class="team-text"><div class="team-name">Map library</div></div>
 <div class="team-arrow">›</div>
 </div>
-<div id="map-editor" class="face team-row" action="match:map-editor" focus-shows="match.about=map-editor">
+<div id="map-editor" class="face team-row" action="match:map-editor" action-hint="Map editor" focus-shows="match.about=map-editor">
 <div class="team-text"><div class="team-name">Map editor</div></div>
 <div class="team-arrow">›</div>
 </div>
@@ -111,7 +111,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Turn time</div>
-<div id="turn-time" class="face stepper" focus-shows="match.about=turn-time" data-attr-action="between ? '' : 'scheme:turn-time:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:turn-time:down'" data-attr-step-right="between ? '' : 'scheme:turn-time:up'">
+<div id="turn-time" class="face stepper" focus-shows="match.about=turn-time" action-hint="Change" data-attr-action="between ? '' : 'scheme:turn-time:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:turn-time:down'" data-attr-step-right="between ? '' : 'scheme:turn-time:up'">
 <div class="step-arrow" data-if="!between" action="scheme:turn-time:down">‹</div>
 <div class="step-value">{{ turn_time }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:turn-time:up">›</div>
@@ -119,7 +119,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Round time</div>
-<div id="round-time" class="face stepper" focus-shows="match.about=round-time" data-attr-action="between ? '' : 'scheme:round-time:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:round-time:down'" data-attr-step-right="between ? '' : 'scheme:round-time:up'">
+<div id="round-time" class="face stepper" focus-shows="match.about=round-time" action-hint="Change" data-attr-action="between ? '' : 'scheme:round-time:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:round-time:down'" data-attr-step-right="between ? '' : 'scheme:round-time:up'">
 <div class="step-arrow" data-if="!between" action="scheme:round-time:down">‹</div>
 <div class="step-value">{{ round_time }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:round-time:up">›</div>
@@ -127,7 +127,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Wins needed</div>
-<div id="wins" class="face stepper" focus-shows="match.about=wins" data-attr-action="between ? '' : 'scheme:wins:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:wins:down'" data-attr-step-right="between ? '' : 'scheme:wins:up'">
+<div id="wins" class="face stepper" focus-shows="match.about=wins" action-hint="Change" data-attr-action="between ? '' : 'scheme:wins:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:wins:down'" data-attr-step-right="between ? '' : 'scheme:wins:up'">
 <div class="step-arrow" data-if="!between" action="scheme:wins:down">‹</div>
 <div class="step-value">{{ wins }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:wins:up">›</div>
@@ -135,7 +135,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm select</div>
-<div id="worm-select" class="face stepper" focus-shows="match.about=worm-select" data-attr-action="between ? '' : 'scheme:worm-select:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:worm-select:down'" data-attr-step-right="between ? '' : 'scheme:worm-select:up'">
+<div id="worm-select" class="face stepper" focus-shows="match.about=worm-select" action-hint="Change" data-attr-action="between ? '' : 'scheme:worm-select:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:worm-select:down'" data-attr-step-right="between ? '' : 'scheme:worm-select:up'">
 <div class="step-arrow" data-if="!between" action="scheme:worm-select:down">‹</div>
 <div class="step-value">{{ worm_select }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:worm-select:up">›</div>
@@ -143,7 +143,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worm energy</div>
-<div id="worm-energy" class="face stepper" focus-shows="match.about=worm-energy" data-attr-action="between ? '' : 'scheme:worm-energy:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:worm-energy:down'" data-attr-step-right="between ? '' : 'scheme:worm-energy:up'">
+<div id="worm-energy" class="face stepper" focus-shows="match.about=worm-energy" action-hint="Change" data-attr-action="between ? '' : 'scheme:worm-energy:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:worm-energy:down'" data-attr-step-right="between ? '' : 'scheme:worm-energy:up'">
 <div class="step-arrow" data-if="!between" action="scheme:worm-energy:down">‹</div>
 <div class="step-value">{{ worm_energy }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:worm-energy:up">›</div>
@@ -151,7 +151,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Placing worms</div>
-<div id="placing-worms" class="face stepper" focus-shows="match.about=placing-worms" data-attr-action="between ? '' : 'scheme:placing-worms:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:placing-worms:down'" data-attr-step-right="between ? '' : 'scheme:placing-worms:up'">
+<div id="placing-worms" class="face stepper" focus-shows="match.about=placing-worms" action-hint="Change" data-attr-action="between ? '' : 'scheme:placing-worms:up'" data-attr-sound="between ? 'refused' : 'click'" data-attr-step-left="between ? '' : 'scheme:placing-worms:down'" data-attr-step-right="between ? '' : 'scheme:placing-worms:up'">
 <div class="step-arrow" data-if="!between" action="scheme:placing-worms:down">‹</div>
 <div class="step-value">{{ placing_worms }}</div>
 <div class="step-arrow" data-if="!between" action="scheme:placing-worms:up">›</div>
@@ -159,20 +159,20 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 </div>
 <div class="well scheme-pages" data-if="!between">
-<div id="weapons" class="face team-row" action="match:weapons" focus-shows="match.about=weapons">
+<div id="weapons" class="face team-row" action="match:weapons" action-hint="Weapons" focus-shows="match.about=weapons">
 <div class="team-text"><div class="team-name">Weapons</div></div>
 <div class="row-note">Ammo, power, delay, crates</div>
 <div class="team-arrow">›</div>
 </div>
-<div id="all-rules" class="face team-row" action="match:rules" focus-shows="match.about=all-rules">
+<div id="all-rules" class="face team-row" action="match:rules" action-hint="All rules" focus-shows="match.about=all-rules">
 <div class="team-text"><div class="team-name">All rules</div></div>
 <div class="row-note">Time, crates, objects and more</div>
 <div class="team-arrow">›</div>
 </div>
 </div>
 <div class="scheme-buttons" data-if="!between">
-<div class="drop scheme-button"><div id="save-scheme" class="face cancel-face" action="scheme:save-as" sound="click" focus-shows="match.about=save-scheme"><div>SAVE AS</div></div></div>
-<div class="drop scheme-button"><div id="delete-scheme" class="face cancel-face" data-class-off="!can_delete" action="scheme:delete" data-attr-sound="can_delete ? 'click' : 'refused'" focus-shows="match.about=delete-scheme"><div>DELETE</div></div></div>
+<div class="drop scheme-button"><div id="save-scheme" class="face cancel-face" action="scheme:save-as" action-hint="Save as" action-hint-id="save-scheme-hint" sound="click" focus-shows="match.about=save-scheme"><div>SAVE AS</div></div></div>
+<div class="drop scheme-button"><div id="delete-scheme" class="face cancel-face" data-class-off="!can_delete" action="scheme:delete" data-attr-action-hint="can_delete ? 'Delete' : ''" action-hint-id="delete-scheme-hint" data-attr-sound="can_delete ? 'click' : 'refused'" focus-shows="match.about=delete-scheme"><div>DELETE</div></div></div>
 </div>
 </div>
 </div>
@@ -185,13 +185,13 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div class="banner-score" data-if="banner_score != ''"><div id="setup-banner-score" class="banner-count">{{ banner_score }}</div></div>
 </div>
 <div class="well team-list">
-<div class="face team-row" data-for="team : teams" data-attr-id="'team-' + it_index" data-class-first="it_index == 0" data-class-open="team.open" data-class-winner="team.winner" data-attr-action="team.action" data-attr-sound="team.action == '' ? 'refused' : 'click'" data-style-nav-down="team.down" focus-shows="match.about=team">
+<div class="face team-row" data-for="team : teams" data-attr-id="'team-' + it_index" data-class-first="it_index == 0" data-class-open="team.open" data-class-winner="team.winner" data-attr-action="team.action" action-hint="Show or hide" data-attr-sound="team.action == '' ? 'refused' : 'click'" data-style-nav-down="team.down" focus-shows="match.about=team">
 <div data-attr-class="'team-swatch ' + team.colour"></div>
 <div class="team-text"><div class="team-name">{{ team.name }}</div><div class="team-line">{{ team.line }}</div></div>
 <div class="team-arrow" data-if="!team.open &amp;&amp; team.action != ''">›</div>
 <div class="team-wins" data-if="team.wins != ''"><div class="pips" data-if="team.pips"><div data-if="team.pip_0 != ''" data-attr-class="'pip ' + team.pip_0">{{ team.pip_0 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_1 != ''" data-attr-class="'pip ' + team.pip_1">{{ team.pip_1 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_2 != ''" data-attr-class="'pip ' + team.pip_2">{{ team.pip_2 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_3 != ''" data-attr-class="'pip ' + team.pip_3">{{ team.pip_3 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_4 != ''" data-attr-class="'pip ' + team.pip_4">{{ team.pip_4 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_5 != ''" data-attr-class="'pip ' + team.pip_5">{{ team.pip_5 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_6 != ''" data-attr-class="'pip ' + team.pip_6">{{ team.pip_6 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_7 != ''" data-attr-class="'pip ' + team.pip_7">{{ team.pip_7 == 'won' ? '●' : '○' }}</div><div data-if="team.pip_8 != ''" data-attr-class="'pip ' + team.pip_8">{{ team.pip_8 == 'won' ? '●' : '○' }}</div></div><div class="wins-text">{{ team.wins }}</div></div>
 </div>
-<div id="add-team" class="face team-row add-row" data-if="can_add &amp;&amp; !between" data-class-first="no_teams" data-style-nav-down="add_down" action="match:add-team" focus-shows="match.about=add-team">
+<div id="add-team" class="face team-row add-row" data-if="can_add &amp;&amp; !between" data-class-first="no_teams" data-style-nav-down="add_down" action="match:add-team" action-hint="Choose a team" focus-shows="match.about=add-team">
 <div class="add-mark">+</div>
 <div class="team-text"><div class="team-name">Add a team</div></div>
 <div class="team-arrow">›</div>
@@ -201,7 +201,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div class="well team-controls" data-if="team_open">
 <div class="setting" focus-lights="">
 <div class="setting-text">Colour</div>
-<div id="team-colour" class="face stepper" data-style-nav-up="open_row" focus-shows="match.about=team-colour" action="team:colour:up" step-left="team:colour:down" step-right="team:colour:up">
+<div id="team-colour" class="face stepper" data-style-nav-up="open_row" focus-shows="match.about=team-colour" action="team:colour:up" action-hint="Change" step-left="team:colour:down" step-right="team:colour:up">
 <div class="step-arrow" action="team:colour:down">‹</div>
 <div class="step-value">{{ open_colour }}</div>
 <div class="step-arrow" action="team:colour:up">›</div>
@@ -209,7 +209,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Worms</div>
-<div id="team-worms" class="face stepper" focus-shows="match.about=team-worms" data-attr-action="most_worms ? '' : 'team:worms:up'" data-attr-step-left="fewest_worms ? '' : 'team:worms:down'" data-attr-step-right="most_worms ? '' : 'team:worms:up'">
+<div id="team-worms" class="face stepper" focus-shows="match.about=team-worms" action-hint="Change" data-attr-action="most_worms ? '' : 'team:worms:up'" data-attr-step-left="fewest_worms ? '' : 'team:worms:down'" data-attr-step-right="most_worms ? '' : 'team:worms:up'">
 <div class="step-arrow" data-class-end="fewest_worms" data-attr-action="fewest_worms ? '' : 'team:worms:down'" data-attr-sound="fewest_worms ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ open_worms }}</div>
 <div class="step-arrow" data-class-end="most_worms" data-attr-action="most_worms ? '' : 'team:worms:up'" data-attr-sound="most_worms ? 'refused' : 'click'">›</div>
@@ -217,16 +217,16 @@ between rounds, End the match ends it, as B or Esc lights it.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Handicap</div>
-<div id="team-handicap" class="face stepper" focus-shows="match.about=team-handicap" action="team:handicap:up" step-left="team:handicap:down" step-right="team:handicap:up">
+<div id="team-handicap" class="face stepper" focus-shows="match.about=team-handicap" action="team:handicap:up" action-hint="Change" step-left="team:handicap:down" step-right="team:handicap:up">
 <div class="step-arrow" action="team:handicap:down">‹</div>
 <div class="step-value">{{ open_handicap }}</div>
 <div class="step-arrow" action="team:handicap:up">›</div>
 </div>
 </div>
-<div class="setting remove-line"><div id="team-remove" class="face small-face remove-face" action="team:remove" focus-shows="match.about=team-remove">Take {{ open_name }} out</div></div>
+<div class="setting remove-line"><div id="team-remove" class="face small-face remove-face" action="team:remove" action-hint="Take out" focus-shows="match.about=team-remove">Take {{ open_name }} out</div></div>
 </div>
 <div class="drop big-drop start-drop"><div id="start-match" class="face play-face save-face" data-class-long="start_long" data-attr-action="start_action" focus-shows="match.about=start-match"><div id="start-match-words">{{ start_text }}</div></div></div>
-<div id="end-match" class="face back-face" data-if="between &amp;&amp; !match_over" action="match:end" sound="click" focus-shows="match.about=end-match">End the match</div>
+<div id="end-match" class="face back-face" data-if="between &amp;&amp; !match_over" action="match:end" action-hint="End the match" sound="click" focus-shows="match.about=end-match">End the match</div>
 </div>
 </div>
 <div class="menu-window-veil scheme-veil" data-model="match" data-if="scheme_window != ''">
@@ -234,11 +234,11 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div class="menu-window-face" data-if="scheme_window == 'save'">
 <div class="menu-window-title">Save the scheme</div>
 <div class="password-label">Name</div>
-<input id="scheme-name" class="name-field password-field" type="text" maxlength="32" data-attr-value="save_name" action="scheme:name" send-action="scheme:save" send-keeps="" focus-shows="match.about=save-name"/>
+<input id="scheme-name" class="name-field password-field" type="text" maxlength="32" data-attr-value="save_name" action="scheme:name" send-action="scheme:save" send-keeps="" data-attr-action-hint="save_hint" action-hint-id="save-window-hint" focus-shows="match.about=save-name"/>
 <div id="save-note" class="note" data-class-refused="save_refused">{{ save_note }}</div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="save-cancel" class="face cancel-face" action="scheme:cancel" sound="click" focus-shows="match.about=window-cancel"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="save-confirm" class="face play-face" action="scheme:save" sound="click" focus-shows="match.about=save-name"><div>{{ save_button }}</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="save-confirm" class="face play-face" action="scheme:save" data-attr-action-hint="save_hint" action-hint-id="save-window-hint" sound="click" focus-shows="match.about=save-name"><div>{{ save_button }}</div></div></div>
 </div>
 </div>
 <div class="menu-window-face" data-if="scheme_window == 'delete'">
@@ -246,7 +246,7 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div id="delete-line" class="menu-window-line"><span class="password-name">{{ delete_name }}</span> goes from the game's Schemes folder, for Worms Armageddon too.</div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="delete-cancel" class="face cancel-face" action="scheme:cancel" sound="click" focus-shows="match.about=window-cancel"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="delete-confirm" class="face cancel-face" action="scheme:delete-file" sound="click" focus-shows="match.about=delete-file"><div>DELETE</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="delete-confirm" class="face cancel-face" action="scheme:delete-file" action-hint="Delete" action-hint-id="delete-window-hint" sound="click" focus-shows="match.about=delete-file"><div>DELETE</div></div></div>
 </div>
 </div>
 </div>
@@ -280,23 +280,10 @@ between rounds, End the match ends it, as B or Esc lights it.
 <div id="start-match-help" class="help" data-if="about == 'start-match'">{{ start_help }}</div>
 <div id="end-match-help" class="help" data-if="about == 'end-match'">The match ends here, every team's wins cleared, and Match setup opens for the next match.</div>
 <div class="help" data-if="about == '' &amp;&amp; !between">Left and right change the lit option.</div>
-<div class="hint" data-if="!between &amp;&amp; about != 'save-scheme' &amp;&amp; about != 'delete-scheme' &amp;&amp; about != 'save-name' &amp;&amp; about != 'delete-file' &amp;&amp; about != 'window-cancel' &amp;&amp; about != 'team' &amp;&amp; about != 'add-team' &amp;&amp; about != 'team-remove' &amp;&amp; about != 'start-match' &amp;&amp; about != 'all-rules' &amp;&amp; about != 'weapons' &amp;&amp; about != 'new-map' &amp;&amp; about != 'map-library' &amp;&amp; about != 'map-editor'"><div class="glyph">‹ ›</div><div>Change</div></div>
-<div class="hint" data-if="!between &amp;&amp; about != 'scheme' &amp;&amp; about != 'save-scheme' &amp;&amp; about != 'delete-scheme' &amp;&amp; about != 'save-name' &amp;&amp; about != 'delete-file' &amp;&amp; about != 'window-cancel' &amp;&amp; about != 'team' &amp;&amp; about != 'add-team' &amp;&amp; about != 'team-remove' &amp;&amp; about != 'start-match' &amp;&amp; about != 'all-rules' &amp;&amp; about != 'weapons' &amp;&amp; about != 'new-map' &amp;&amp; about != 'map-library' &amp;&amp; about != 'map-editor' &amp;&amp; (about != 'team-worms' || !most_worms)"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
-<div class="hint" data-if="about == 'team' &amp;&amp; !between"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Show or hide</div></div>
-<div class="hint" data-if="about == 'new-map'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>New map</div></div>
-<div class="hint" data-if="about == 'map-library'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Map library</div></div>
-<div class="hint" data-if="about == 'map-editor'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Map editor</div></div>
-<div class="hint" data-if="about == 'all-rules'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>All rules</div></div>
-<div class="hint" data-if="about == 'weapons'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Weapons</div></div>
-<div class="hint" data-if="about == 'add-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose a team</div></div>
-<div class="hint" data-if="about == 'end-match'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>End the match</div></div>
-<div class="hint" data-if="about == 'team-remove'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take out</div></div>
-<div id="save-scheme-hint" class="hint" data-if="about == 'save-scheme'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Save as</div></div>
-<div id="delete-scheme-hint" class="hint" data-if="about == 'delete-scheme' &amp;&amp; can_delete"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete</div></div>
-<div id="save-window-hint" class="hint" data-if="about == 'save-name'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>{{ save_hint }}</div></div>
-<div id="delete-window-hint" class="hint" data-if="about == 'delete-file'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete</div></div>
-<div id="start-hint" class="hint pressable" extra="" action="match:start" sound="click" data-if="scheme_window == '' &amp;&amp; !match_over"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>{{ start_hint }}</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div data-if="scheme_window == '' &amp;&amp; !between">Back to Game</div><div id="end-match-back" data-if="between &amp;&amp; !match_over">End the match</div><div id="match-over-back" data-if="match_over">Match setup</div><div id="scheme-window-back" data-if="scheme_window != ''">Cancel</div></div>
+<div class="hint step-hint"><hint-glyph key="step"/><div>Change</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div id="start-hint" class="hint pressable" extra="" action="match:start" sound="click" data-if="scheme_window == '' &amp;&amp; !match_over"><hint-glyph key="extra"/><div>{{ start_hint }}</div></div>
+<div class="hint"><hint-glyph key="back"/><div data-if="scheme_window == '' &amp;&amp; !between">Back to Game</div><div id="end-match-back" data-if="between &amp;&amp; !match_over">End the match</div><div id="match-over-back" data-if="match_over">Match setup</div><div id="scheme-window-back" data-if="scheme_window != ''">Cancel</div></div>
 </div>
 </body>
 </rml>

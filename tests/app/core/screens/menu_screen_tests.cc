@@ -3,6 +3,7 @@
 #include <match/match_rounds.hh>
 #include <pages/add_team_page.hh>
 #include <pages/controls_page.hh>
+#include <pages/hints_page.hh>
 #include <pages/host_game_page.hh>
 #include <pages/join_game_page.hh>
 #include <pages/lobby_page.hh>
@@ -7397,6 +7398,7 @@ TEST_CASE("while a hosted game opens, Host a game shows its opening window on CA
     CHECK(screen.page() == MenuPage::HOST_GAME);
     show_opening(wh::wormnet::HostedStatus::CLOSED);
     CHECK_FALSE(shows(ui, "host-opening-window"));
+    CHECK_FALSE(shows(ui, "host-opening-hint"));
     CHECK(MenuScreen::focused(ui) == "host-open");
 
     // Clicking CANCEL emits host:cancel, and re-opening still lands on CANCEL.
@@ -8567,4 +8569,190 @@ TEST_CASE("the match's teams dropped for another game folder's end an offline ma
     MenuScreen screen = between_rounds(ui, first_round_won());
     screen.drop_teams();
     CHECK_FALSE(screen.rounds().has_value());
+}
+
+TEST_CASE("Match setup's footer hints follow the focused control, its stepper capability, and its active action",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto foot_words = [&ui] { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+    const auto focus_control = [&ui](std::string_view id) {
+        REQUIRE(MenuScreen::focus(ui, id));
+        ui.update({.width = WIDE, .height = TALL});
+    };
+    static constexpr std::string_view STEP_CAPS = "\xE2\x80\xB9 \xE2\x80\xBA";
+
+    // #scheme is a stepper with no Enter action: shows ‹ › Change, no Enter Change.
+    REQUIRE(MenuScreen::focused(ui) == "scheme");
+    const std::string scheme_words = foot_words();
+    CHECK(scheme_words.contains(std::format("{} Change", STEP_CAPS)));
+    CHECK_FALSE(scheme_words.contains("Enter Change"));
+
+    // #turn-time is an active stepper with an Enter action.
+    focus_control("turn-time");
+    const std::string turn_words = foot_words();
+    CHECK(turn_words.contains(std::format("{} Change", STEP_CAPS)));
+    CHECK(turn_words.contains("Enter Change"));
+
+    // #new-map is a plain button: shows Enter New map, no stepper hint.
+    focus_control("new-map");
+    const std::string map_words = foot_words();
+    CHECK_FALSE(map_words.contains(std::format("{} Change", STEP_CAPS)));
+    CHECK(map_words.contains("Enter New map"));
+
+    // Built-in scheme: #delete-scheme hides its action hint.
+    focus_control("delete-scheme");
+    CHECK_FALSE(shows(ui, "delete-scheme-hint"));
+    CHECK_FALSE(foot_words().contains("Enter Delete"));
+
+    // Switching to gamepad mode updates <hint-glyph> caps in the footer.
+    wh::app::show_hints(ui, true);
+    ui.update({.width = WIDE, .height = TALL});
+    focus_control("new-map");
+    CHECK(foot_words().contains("A New map"));
+    CHECK_FALSE(foot_words().contains("Enter New map"));
+}
+
+TEST_CASE("Map editor's footer hints drop stepper and New map when a picture map disables them", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    static constexpr std::string_view STEP_CAPS = "\xE2\x80\xB9 \xE2\x80\xBA";
+    const auto foot_words = [](const UI& ui) { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+
+    {
+        UI ui = must(UI::create(window.device, window.swapchain));
+        load_fonts(ui);
+        MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+        CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+        ui.update({.width = WIDE, .height = TALL});
+        CHECK(screen.apply_action("match:map-editor", ui) == ScreenRequest::NONE);
+        ui.update({.width = WIDE, .height = TALL});
+
+        // Generated mode: #map-shape has both ‹ › Change and Enter New map.
+        REQUIRE(MenuScreen::focused(ui) == "map-shape");
+        const std::string generated = foot_words(ui);
+        CHECK(generated.contains(std::format("{} Change", STEP_CAPS)));
+        CHECK(generated.contains("Enter New map"));
+
+        // #map-theme has stepper hint without Enter hint.
+        REQUIRE(MenuScreen::focus(ui, "map-theme"));
+        ui.update({.width = WIDE, .height = TALL});
+        const std::string theme_words = foot_words(ui);
+        CHECK(theme_words.contains(std::format("{} Change", STEP_CAPS)));
+        CHECK_FALSE(theme_words.contains("Enter"));
+    }
+
+    // Picture mode disables shape/bridges/objects steppers and New map.
+    wh::assets::MapHeader drawn = wh::game::MapEdit(wh::game::seeded_map(0)).map();
+    const wh::assets::MapPicture picture = colour_picture(drawn, 2);
+    const auto picture_thm = wh::assets::write_png_thm(picture);
+    REQUIRE(picture_thm);
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen lobby = lobby_screen(ui);
+    lobby.follow_lobby_map(
+        LobbyMap{.name = "", .seed = std::nullopt, .own = wh::game::MapFile{.thm = picture_thm.value()}});
+    const std::vector<wh::wormnet::LobbyPlayer> players{{.nick = "Ola", .host = true, .ready = false}};
+    wh::rmlui::PageValues values;
+    wh::app::LobbyHosting hosting;
+    hosting.status = wh::wormnet::HostedStatus::OPEN;
+    wh::app::LobbyShown shown{.name = "Ola's game",
+                              .room = "#AnythingGoes",
+                              .host = "Ola",
+                              .players = players,
+                              .teams = {},
+                              .can_add = true,
+                              .chat = {},
+                              .scheme = wh::protocol::lobby::HostedScheme{},
+                              .map = "Junk",
+                              .side = hosting};
+    wh::app::show_lobby(ui, shown, values);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(lobby.apply_action("match:map-editor", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    REQUIRE(MenuScreen::focused(ui) == "map-shape");
+    const std::string colour_words = foot_words(ui);
+    CHECK_FALSE(colour_words.contains(std::format("{} Change", STEP_CAPS)));
+    CHECK_FALSE(colour_words.contains("Enter New map"));
+
+    // Clicking a disabled stepper arrow emits a single Sound::REFUSED and no action.
+    const wh::rmlui::PageBox shape_box = ui.box("menu", "map-shape").value();
+    const float arrow_x = static_cast<float>(shape_box.left) + 8.0F;
+    const float arrow_y = static_cast<float>(shape_box.top) + (static_cast<float>(shape_box.height) * 0.5F);
+    CHECK(ui.apply(PointerMoved{.x = arrow_x, .y = arrow_y}));
+    (void)ui.take_sounds();
+    (void)ui.take_actions();
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = arrow_x, .y = arrow_y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = arrow_x, .y = arrow_y}));
+    CHECK(ui.take_actions().empty());
+    CHECK(ui.take_sounds() == std::vector<Sound>{Sound::REFUSED});
+}
+
+TEST_CASE("Weapons page hides RS Value when #weapon-show has focus in gamepad mode", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.apply_action("match:weapons", ui) == ScreenRequest::NONE);
+    wh::app::show_hints(ui, true);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto foot_words = [&ui] { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+    static constexpr std::string_view STEP_CAPS = "\xE2\x80\xB9 \xE2\x80\xBA";
+
+    // On a weapon tile, RS Value shows and ‹ › Value stays hidden.
+    REQUIRE(MenuScreen::focused(ui) == "weapon-0");
+    const std::string tile_words = foot_words();
+    CHECK(tile_words.contains("RS Value"));
+    CHECK_FALSE(tile_words.contains(std::format("{} Value", STEP_CAPS)));
+
+    // On #weapon-show, ‹ › Value replaces RS Value even in gamepad mode.
+    REQUIRE(MenuScreen::focus(ui, "weapon-show"));
+    ui.update({.width = WIDE, .height = TALL});
+    const std::string show_words = foot_words();
+    CHECK(show_words.contains(std::format("{} Value", STEP_CAPS)));
+    CHECK_FALSE(show_words.contains("RS Value"));
+}
+
+TEST_CASE("Settings General footer action hint tracks Change, Reset, and hides on name field", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto foot_words = [&ui] { return wh::rmlui::test::shown_words(ui, "menu", "page").value_or(""); };
+    REQUIRE(MenuScreen::focused(ui) == "change-folder");
+    CHECK(foot_words().contains("Enter Change"));
+
+    REQUIRE(MenuScreen::focus(ui, "player-name"));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(foot_words().contains("Enter"));
+
+    REQUIRE(MenuScreen::focus(ui, "reset-settings"));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(foot_words().contains("Enter Reset"));
 }

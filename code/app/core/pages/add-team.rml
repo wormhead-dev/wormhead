@@ -74,10 +74,10 @@ team can't go in, and no Team editor opens.
 </div>
 <div class="page-foot" data-model="saved">
 <div class="help">Up and down pick a team. The card on the right follows.</div>
-<div class="hint" data-if="lit == 'new' &amp;&amp; !store_full"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Create team</div></div>
-<div class="hint" data-if="!none &amp;&amp; lit != 'new'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div data-if="!in_lobby">Add to the match</div><div data-if="in_lobby">Add to the lobby</div></div>
-<div class="hint pressable" extra="" action="editor:open" sound="click" data-if="!none &amp;&amp; can_edit &amp;&amp; lit != 'new'"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Edit team</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div data-if="!in_lobby">Back to Match setup</div><div data-if="in_lobby">Back to the lobby</div></div>
+<div class="hint" data-if="lit == 'new' &amp;&amp; !store_full"><hint-glyph key="accept"/><div>Create team</div></div>
+<div class="hint" data-if="!none &amp;&amp; lit != 'new'"><hint-glyph key="accept"/><div data-if="!in_lobby">Add to the match</div><div data-if="in_lobby">Add to the lobby</div></div>
+<div class="hint pressable" extra="" action="editor:open" sound="click" data-if="!none &amp;&amp; can_edit &amp;&amp; lit != 'new'"><hint-glyph key="extra"/><div>Edit team</div></div>
+<div class="hint"><hint-glyph key="back"/><div data-if="!in_lobby">Back to Match setup</div><div data-if="in_lobby">Back to the lobby</div></div>
 </div>
 </body>
 </rml>

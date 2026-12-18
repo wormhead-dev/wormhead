@@ -2,6 +2,7 @@
 #include <screens/menu_screen.hh>
 
 #include <pages/add_team_page.hh>
+#include <pages/hints_page.hh>
 #include <pages/host_game_page.hh>
 #include <pages/lobby_page.hh>
 #include <pages/map_editor_page.hh>
@@ -390,6 +391,7 @@ std::optional<game::TeamSample> sample_stepped(const assets::Team& before, const
 MenuScreen::MenuScreen(const std::filesystem::path& folder) : folder_(folder) {}
 
 std::expected<MenuScreen, std::string> MenuScreen::create(rmlui::UI& ui, const MenuScreenOptions& options) {
+    add_menu_hints(ui);
     MenuScreen screen(options.folder);
     screen.choices_ = options.choices;
     screen.rounds_ = options.rounds;
@@ -415,6 +417,7 @@ std::expected<MenuScreen, std::string> MenuScreen::create(rmlui::UI& ui, const M
 }
 
 std::expected<MenuScreen, std::string> MenuScreen::create_welcome(rmlui::UI& ui, const std::filesystem::path& folder) {
+    add_menu_hints(ui);
     MenuScreen screen(folder);
     screen.menu_ = menu::Menu(menu::MenuPage::WELCOME);
     if (const auto shown = screen.show(ui, screen.page()); !shown) {

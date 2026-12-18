@@ -2,6 +2,7 @@
 #include <wh/rmlui/ui.hh>
 
 #include <files.hh>
+#include <hint_glyph_instancer.hh>
 #include <hint_keys.hh>
 #include <page_events.hh>
 #include <page_scale.hh>
@@ -18,6 +19,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/ID.h>
 #include <RmlUi/Core/ObserverPtr.h>
 #include <RmlUi/Core/ScrollTypes.h>
@@ -295,11 +297,12 @@ void show_changed(UI& ui, PageEvents& events, Rml::Context& context, std::vector
     Rml::Element* focused = context.GetFocusElement();
     const bool shows = events.ask_changed_shows(focused);
     const bool stepped = events.light_stepper(focused);
+    const bool action_hinted = events.light_action_hint(focused);
     if (shows) {
         show_focused(ui, events, focused, shown);
     }
 
-    if (shows || stepped) {
+    if (shows || stepped || action_hinted) {
         context.Update();
     }
 }
@@ -393,6 +396,9 @@ struct UI::State {
     std::map<std::string, Page, std::less<>> pages;
     // The classes every page's body has, as set_page_class gives them.
     std::set<std::string, std::less<>> page_classes;
+    // The caps `<hint-glyph key="..."/>` expands to.
+    HintGlyphInstancer::GlyphMap hint_glyphs;
+    HintGlyphInstancer hint_glyph_instancer{hint_glyphs};
     // How the bindings read a list, its rows and their fields.
     FieldDefinition field;
     RowDefinition row{field};
@@ -427,6 +433,7 @@ std::expected<UI, std::string> UI::create(const sdl::GpuDevice& device, const sd
     }
 
     state->started = true;
+    Rml::Factory::RegisterElementInstancer("hint-glyph", &state->hint_glyph_instancer);
     state->context = Rml::CreateContext(CONTEXT_NAME, Rml::Vector2i(size->width, size->height));
     if (state->context == nullptr) {
         return std::unexpected("RmlUi made no context");
@@ -625,6 +632,10 @@ void UI::set_page_class(std::string_view name, bool on) {
     for (const auto& [shown, page] : state.pages) {
         page.document->SetClass(named, on);
     }
+}
+
+void UI::add_hint_glyph(std::string_view name, const HintGlyph& glyph) {
+    state_->hint_glyphs.insert_or_assign(std::string(name), glyph);
 }
 
 bool UI::focus(std::string_view name, std::string_view id) {

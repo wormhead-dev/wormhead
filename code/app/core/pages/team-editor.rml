@@ -98,8 +98,8 @@ takes the focus. The page opens with the focus on the team's name.
 </div>
 <div class="note editor-problem" data-if="problem != ''">{{ problem }}</div>
 <div class="save-line">
-<div class="save-button"><div id="save-team" class="face play-face save-face" data-class-refused="problem != ''" data-attr-action="problem == '' ? 'editor:save' : ''" data-attr-sound="problem == '' ? 'click' : 'refused'" focus-shows="editor.about=save"><div>SAVE TEAM</div></div></div>
-<div class="drop delete-button" data-if="!is_new"><div id="delete-team" class="face cancel-face delete-face" data-class-off="in_match" action="editor:delete" data-attr-sound="in_match ? 'refused' : 'click'" focus-shows="editor.about=delete"><div>DELETE TEAM</div></div></div>
+<div class="save-button"><div id="save-team" class="face play-face save-face" data-class-refused="problem != ''" data-attr-action="problem == '' ? 'editor:save' : ''" action-hint="Save team" data-attr-sound="problem == '' ? 'click' : 'refused'" focus-shows="editor.about=save"><div>SAVE TEAM</div></div></div>
+<div class="drop delete-button" data-if="!is_new"><div id="delete-team" class="face cancel-face delete-face" data-class-off="in_match" action="editor:delete" data-attr-action-hint="in_match ? '' : 'Delete team'" data-attr-sound="in_match ? 'refused' : 'click'" focus-shows="editor.about=delete"><div>DELETE TEAM</div></div></div>
 </div>
 </div>
 </div>
@@ -110,7 +110,7 @@ takes the focus. The page opens with the focus on the team's name.
 <div id="team-delete-line" class="menu-window-line">{{ saved_name }} goes from the game's team file, for Worms Armageddon too, with its statistics.</div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="team-delete-cancel" class="face cancel-face" action="editor:delete-cancel" sound="click" focus-shows="editor.about=window-cancel"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="team-delete-confirm" class="face cancel-face" action="editor:delete-team" sound="click" focus-shows="editor.about=delete-team"><div>DELETE</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="team-delete-confirm" class="face cancel-face" action="editor:delete-team" action-hint="Delete team" sound="click" focus-shows="editor.about=delete-team"><div>DELETE</div></div></div>
 </div>
 </div>
 </div>
@@ -129,13 +129,12 @@ takes the focus. The page opens with the focus on the team's name.
 <div class="help" data-if="about == 'delete-team'">The team and its statistics go for good.</div>
 <div class="help" data-if="about == '' &amp;&amp; !is_new">Change the team's names, special weapon, grave, voice and fanfare, then save it.</div>
 <div class="help" data-if="about == '' &amp;&amp; is_new">Name the new team and its worms, pick its special weapon, grave, voice and fanfare, then save it.</div>
-<div class="hint" data-if="about == 'weapon' || about == 'grave' || about == 'voice' || about == 'fanfare'"><div class="glyph">‹ ›</div><div>Change</div></div>
-<div class="hint" data-if="about == 'save' &amp;&amp; problem == ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Save team</div></div>
-<div class="hint" data-if="(about == 'delete' &amp;&amp; !in_match) || about == 'delete-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Delete team</div></div>
-<div id="random-name-hint" class="hint pressable" alternate="" in-field="" action="editor:random-name" sound="click" data-if="about == 'worm-name'"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Random name</div></div>
-<div id="random-names-hint" class="hint pressable" extra="" in-field="" action="editor:random-names" sound="click" data-if="!asking"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Random names</div></div>
-<div class="hint" data-if="!asking"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to {{ back }}</div></div>
-<div class="hint" data-if="asking"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Keep the team</div></div>
+<div class="hint step-hint"><hint-glyph key="step"/><div>Change</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div id="random-name-hint" class="hint pressable" alternate="" in-field="" action="editor:random-name" sound="click" data-if="about == 'worm-name'"><hint-glyph key="alternate"/><div>Random name</div></div>
+<div id="random-names-hint" class="hint pressable" extra="" in-field="" action="editor:random-names" sound="click" data-if="!asking"><hint-glyph key="extra"/><div>Random names</div></div>
+<div class="hint" data-if="!asking"><hint-glyph key="back"/><div>Back to {{ back }}</div></div>
+<div class="hint" data-if="asking"><hint-glyph key="back"/><div>Keep the team</div></div>
 </div>
 </body>
 </rml>

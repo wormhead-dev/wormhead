@@ -48,8 +48,8 @@ to type, not which keys use or choose a folder.
 <div class="page-foot" data-model="welcome">
 <div class="help" data-if="!typing">You can change the folder and your name later in Settings.</div>
 <div class="help" data-if="typing">Type your name; it is kept as you type.</div>
-<div id="use-hint" class="hint" data-if="usable &amp;&amp; !typing"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Use this folder</div></div>
-<div id="choose-hint" class="hint pressable" alternate="" action="settings:game-folder" sound="click" data-if="!typing"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>{{ choose_hint }}</div></div>
+<div id="use-hint" class="hint" data-if="usable &amp;&amp; !typing"><hint-glyph key="accept"/><div>Use this folder</div></div>
+<div id="choose-hint" class="hint pressable" alternate="" action="settings:game-folder" sound="click" data-if="!typing"><hint-glyph key="alternate"/><div>{{ choose_hint }}</div></div>
 </div>
 </body>
 </rml>

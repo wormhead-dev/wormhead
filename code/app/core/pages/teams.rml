@@ -83,9 +83,9 @@ The app lights the first team's row as the list comes.
 </div>
 <div class="page-foot" data-model="saved">
 <div class="help">Up and down pick a team. The card on the right follows.</div>
-<div class="hint" data-if="lit == 'new' &amp;&amp; !store_full"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Create team</div></div>
-<div class="hint pressable" extra="" action="editor:open" sound="click" data-if="!none &amp;&amp; can_edit &amp;&amp; lit != 'new'"><div class="glyph round pad-only">A</div><div class="glyph round pad-only">Y</div><div class="glyph key-only">Enter</div><div class="glyph key-only">F5</div><div>Edit team</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+<div class="hint" data-if="lit == 'new' &amp;&amp; !store_full"><hint-glyph key="accept"/><div>Create team</div></div>
+<div class="hint pressable" extra="" action="editor:open" sound="click" data-if="!none &amp;&amp; can_edit &amp;&amp; lit != 'new'"><hint-glyph key="accept"/><hint-glyph key="extra"/><div>Edit team</div></div>
+<div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>
 </body>
 </rml>

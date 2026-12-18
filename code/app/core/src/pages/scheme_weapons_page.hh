@@ -30,14 +30,15 @@ inline constexpr std::string_view SCHEME_WEAPONS_MODEL = "weapons";
 // control `lit`: `shown` ("ammo", "power", "delay" or "crates"), `about`,
 // the lit tile's or switch's id ("weapon-3", "super-5", "team-weapons"), the
 // value's control's ("weapon-show"), or empty, so the card and the footer
-// tell about it, `lit_off`, whether the lit tile is off, `scheme_name`,
-// `back_hint`, the two switches' `team_weapons` and `super_weapons` ("On"
-// or "Off"), and the tiles, `weapons` and `super_weapons_tiles`, a row each
-// with its `id`, `name`, its `icon`'s source ("picture:" and its id), all
-// four values in words (`ammo`, `power`, `delay`, `crates`) and as the tile
-// shows them (`ammo_tile`, ...), whether its bar is `on`, and the `action` a
-// press of it asks for and the `less_action` a right click does, both empty
-// while it is off.
+// tell about it, `lit_tile`, whether `about` is a weapon or super tile,
+// `lit_off`, whether the lit tile is off, `scheme_name`, `back_hint`, the
+// two switches' `team_weapons` and `super_weapons` ("On" or "Off"), and the
+// tiles, `weapons` and `super_weapons_tiles`, a row each with its `id`,
+// `name`, its `icon`'s source ("picture:" and its id), all four values in
+// words (`ammo`, `power`, `delay`, `crates`) and as the tile shows them
+// (`ammo_tile`, ...), whether its bar is `on`, and the `action` a press of
+// it asks for and the `less_action` a right click does, both empty while
+// it is off.
 [[nodiscard]] rmlui::PageValues scheme_weapons_values(const game::MatchScheme& scheme, match_setup::WeaponValue shown,
                                                       std::string_view lit, bool over_lobby = false);
 
@@ -48,7 +49,8 @@ inline constexpr std::string_view SCHEME_WEAPONS_MODEL = "weapons";
 // lit, opened over the lobby when `over_lobby` is true.
 void show_scheme_weapons(rmlui::UI& ui, const game::MatchScheme& scheme, match_setup::WeaponValue shown,
                          std::string_view lit, bool over_lobby = false);
-// The page's card and footer tell about `lit`, as `about` and `lit_off`.
+// The page's card and footer tell about `lit`, as `about`, `lit_tile` and
+// `lit_off`.
 void show_lit_weapon(rmlui::UI& ui, const game::MatchScheme& scheme, std::string_view lit);
 
 // The tiles' icons read from `program`, WA.exe's bytes (game/weapon_icons.hh):
