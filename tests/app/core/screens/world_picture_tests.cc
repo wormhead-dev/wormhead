@@ -197,13 +197,13 @@ TEST_CASE("a world's picture lights and draws particles only when its effects ar
 
     const std::vector<std::uint8_t> plain = draw({});
     CHECK(colour_at(plain, 8, 4) == std::array<std::uint8_t, 3>{200, 100, 51});
-    const std::vector<std::uint8_t> lit = draw({.lighting = Lighting{}});
+    const std::vector<std::uint8_t> lit = draw({.layers = {}, .lighting = Lighting{}});
     CHECK(lit != plain);
     CHECK(colour_at(lit, 8, 4) == std::array<std::uint8_t, 3>{162, 81, 44});
     const EffectInputs particles{
         .particles = {
             Particle{.x = ((8 * 16) + 8), .y = ((4 * 16) + 8), .radius = 2, .colour = {0, 0, 0}, .blend = Blend::MIX}}};
-    const std::vector<std::uint8_t> scattered = draw({.particles = Particles{}, .inputs = &particles});
+    const std::vector<std::uint8_t> scattered = draw({.layers = {}, .particles = Particles{}, .inputs = &particles});
     CHECK(scattered != plain);
     CHECK(colour_at(scattered, 8, 4) == std::array<std::uint8_t, 3>{0, 0, 0});
 }
