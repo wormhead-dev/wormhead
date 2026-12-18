@@ -79,6 +79,12 @@ enum class Opcode : std::uint16_t {
     // with them, and wormhead answers.
     WORMHEAD_GREETING = 0x5748,
     WORMHEAD_ANSWER = 0x5749,
+    // In a game with WORMHEAD rules the host gives each player its seat as a
+    // round starts, a player names its seat on a new connection after its own
+    // was lost, and the host sends the round's point in pieces.
+    WORMHEAD_SEAT = 0x574A,
+    WORMHEAD_REJOIN = 0x574B,
+    WORMHEAD_POINT = 0x574C,
 };
 
 // The most a client reads of one message, header included (the receive buffer
@@ -512,5 +518,39 @@ using ReturnedRows = std::array<std::uint8_t, PLAYER_ROWS>;
 // holds at least one byte of rules. The answer is WORMHEAD_ANSWER alone (bare).
 [[nodiscard]] std::vector<std::uint8_t> wormhead_greeting(std::span<const std::uint8_t> rules);
 [[nodiscard]] Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message);
+
+// WORMHEAD_SEAT is a word message (word_message), the seat's token.
+// WORMHEAD_REJOIN: {opcode, 0, the row, the token}, 12 bytes.
+struct Seat {
+    std::int32_t row = 0;
+    std::uint32_t token = 0;
+
+    friend bool operator==(const Seat&, const Seat&) = default;
+};
+
+// The seats of a round: each row's token, none for a row not in the round.
+using Seats = std::array<std::optional<std::uint32_t>, PLAYER_ROWS>;
+
+[[nodiscard]] std::vector<std::uint8_t> wormhead_rejoin(const Seat& seat);
+[[nodiscard]] Parsed<Seat> read_wormhead_rejoin(std::span<const std::uint8_t> message);
+
+// The most bytes of the round's point (wh-match-engine's rejoin point), and
+// of a piece of it.
+inline constexpr std::size_t MOST_POINT_BYTES = std::size_t{1} << 26U;
+inline constexpr std::size_t POINT_PIECE_SIZE = 60000;
+
+// WORMHEAD_POINT: {opcode, 0, the point's whole size, where the piece goes,
+// the piece}. A piece reaches no further than the whole, which is no more
+// than MOST_POINT_BYTES.
+struct PointPiece {
+    std::uint32_t total = 0;
+    std::uint32_t offset = 0;
+    std::vector<std::uint8_t> bytes;
+
+    friend bool operator==(const PointPiece&, const PointPiece&) = default;
+};
+
+[[nodiscard]] std::vector<std::uint8_t> wormhead_point(const PointPiece& piece);
+[[nodiscard]] Parsed<PointPiece> read_wormhead_point(std::span<const std::uint8_t> message);
 
 }  // namespace wh::protocol::lobby

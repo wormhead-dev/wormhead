@@ -44,6 +44,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -118,6 +119,10 @@ struct HostOptions {
     // not within GREETING_PASSES passes is refused as WA.exe refuses a build
     // it cannot talk to (WRONG_PROTOCOL) and its slot closed.
     std::vector<std::uint8_t> wormhead_rules{};
+    // WORMHEAD's own: draws each player's seat token as a round of a game
+    // with WORMHEAD rules starts (rejoin.hh); none gives every seat 0, for
+    // tests.
+    std::function<std::uint32_t()> random{};
 };
 
 // A player who cannot play what the host chose: the map, the scheme, or both.
@@ -279,6 +284,17 @@ public:
     // The match's logic version as the start played it (0 before the first
     // start).
     [[nodiscard]] std::int32_t logic_version() const { return logic_version_; }
+
+    // WORMHEAD's own (rejoin.hh): the seats of the round under way, given to
+    // each player of a game with WORMHEAD rules before START (WORMHEAD_SEAT,
+    // the token HostOptions::random draws); no seat in a game without them.
+    [[nodiscard]] const Seats& seats() const { return seats_; }
+
+    // WORMHEAD's own, while a round plays: the player of `row` is back in it
+    // on a new connection (a RejoinDoor took its seat), so its slot's
+    // connection is not gone; the slot, whose stream the round gives back
+    // (take_back) as any other's. None for a row no slot's player has.
+    std::optional<std::size_t> take_rejoined(std::size_t row);
 
     // Once started: a lobby slot's stream as the start left it, for the
     // round's session (as Client::hand_over).
@@ -460,6 +476,7 @@ private:
     void clear_back();
     void remove_team(std::size_t index);
     void remember(const ChatLine& line);
+    void give_seats();
 
     HostOptions options_;
     const SchemeSource* schemes_;
@@ -481,6 +498,7 @@ private:
     std::size_t round_alliances_ = 0;
     // The call back runs.
     bool calling_back_ = false;
+    Seats seats_{};
 };
 
 }  // namespace wh::protocol::lobby

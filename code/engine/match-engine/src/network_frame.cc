@@ -10,6 +10,7 @@
 #include <wh/sim/messages/payload.hh>
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/messages/sync_command.hh>
+#include <wh/sim/state/realtime.hh>
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,8 @@
 #include <span>
 #include <utility>
 #include <vector>
+
+#include "network_commands.hh"
 
 namespace wh::match_engine {
 
@@ -62,6 +65,14 @@ T decode(const sim::Command& command) {
     return sim::decode<T>({.id = command.id, .payload = command.payload, .size = command.size});
 }
 
+void put_word(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t value) {
+    for (std::size_t index = 0; index < 4; ++index) {
+        bytes[at + index] = static_cast<std::uint8_t>(value >> (8 * index));
+    }
+}
+
+}  // namespace
+
 // A command of a peer's queue, its size the block's less its id.
 sim::Command command_of(std::span<const std::uint8_t> block) {
     const protocol::session::InboundCommand inbound = protocol::session::inbound_command(block);
@@ -73,33 +84,28 @@ sim::Command command_of(std::span<const std::uint8_t> block) {
     return command;
 }
 
-void put_word(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t value) {
-    for (std::size_t index = 0; index < 4; ++index) {
-        bytes[at + index] = static_cast<std::uint8_t>(value >> (8 * index));
-    }
-}
-
-}  // namespace
-
 EngineFrame Engine::network_frame(Session& session, LiveInput& input) {
     if (round_end_.stopped()) {
         return {.steps = 0, .outcome = FrameOutcome::ENDED};
     }
 
-    // With an event sink the engine runs the network frame's steps, then the
-    // round's end. WA.exe records no engine frame once the round ends as a
-    // quit or a draw.
+    // With an event sink RecordEngineFrame runs ProcessTeamTurnActions, then
+    // RunRoundEndPhase1. ProcessEngineFrame records no engine
+    // frame once the round ends as a quit or a draw. Under the
+    // realtime rule a match taken ahead of its peers' parts is not over yet,
+    // nor a hidden move's copy.
     std::size_t steps = 0;
 
     if (round_end_.engine_steps()) {
         steps = team_turn_actions(session, input);
 
-        if (round_end_.check_round_over_online(match_)) {
+        if (realtime_.ahead.empty() && !hidden_ && round_end_.check_round_over_online(match_)) {
             begin_round_end_wait(session);
         }
     }
 
-    // The round's end, by its phase.
+    // ProcessEngineFrame's phase switch: RunRoundEndPhase2, RunRoundEndPhase3
+    // or RunRoundEndPhase4.
     if (round_end_.waiting()) {
         round_end_wait(session);
     } else if (round_end_.leaving()) {
@@ -115,11 +121,11 @@ EngineFrame Engine::network_frame(Session& session, LiveInput& input) {
     return {.steps = steps, .outcome = steps != 0 ? FrameOutcome::STEPPED : FrameOutcome::HELD};
 }
 
-// The network frame: the steps the frame takes.
+// The steps the frame takes.
 std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
     // The socket errors since the last frame, each reported as WA.exe's
-    // session reports them as they happen: {1, the slot, the frame, the error
-    // less 10000, the call}.
+    // session reports them as they happen: {1, the slot, the
+    // frame, the error less 10000, the call}.
     for (const protocol::session::SocketReport& socket : session.take_reports()) {
         std::array<std::uint8_t, 12> bytes{};
         bytes[0] = std::to_underlying(ReportKind::SOCKET);
@@ -132,8 +138,14 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
         report(bytes);
     }
 
+    if (session.host()) {
+        count_away(session);
+    }
+
     send_start_checksum(session);
+    realtime_transitions(session);
     take_control_commands(session);
+    pass_stale_parts(session);
 
     // A peer that does not lag has its waits back.
     const std::size_t peers = std::min(session.peers(), NETWORK_PEERS);
@@ -151,7 +163,8 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
 
     send_chat(session);
 
-    // The panel's queued weapon is cleared, wh-controls's.
+    // The panel's queued weapon,
+    // wh-input's.
     if (connecting_holds(session)) {
         return 0;
     }
@@ -163,18 +176,26 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
         return 0;
     }
 
+    if (hidden_ || (realtime_.ahead.empty() && sim::realtime_turn(match_) && sim::hidden_move(match_))) {
+        return hidden_actions(session, input);
+    }
+
+    if (!realtime_.ahead.empty() || sim::realtime_turn(match_)) {
+        return realtime_actions(session, input);
+    }
+
     const sim::ActiveTeams& active = match_.transient.active_teams;
     if (active.remote == 0) {
         // No team of another machine's player in play: this machine's step,
         // sent while one of its own is.
-        std::ranges::move(commit_step(input, peers_of(session)), std::back_inserter(step_queue_));
+        std::ranges::move(commit_step(input, producing_peers(session)), std::back_inserter(step_queue_));
 
         if (active.local > 0) {
             send(session, std::vector<sim::Command>(step_queue_.begin(), step_queue_.end()));
         }
     } else {
-        // The pending sync checksum waits for the peer's, and the timing
-        // report starts over.
+        // The pending sync checksum waits for the peer's (+0x270 at -1), and
+        // the timing report starts over (+0xE0).
         timing_started_ = 0;
         const auto player = static_cast<std::size_t>(active.last_player);
         if (player >= peers) {
@@ -182,7 +203,7 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
             return 0;
         }
 
-        take_active_commands(session, player);
+        static_cast<void>(take_active_commands(session, player, step_queue_));
         PeerWait& wait = network_.peers.at(player);
 
         if (step_queue_.empty()) {
@@ -192,15 +213,7 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
                 return quit_absent_team();
             }
 
-            // The host, or a client for the host, gives the player up once its
-            // countdown runs out.
-            wait.lagging = true;
-            const bool counts = player == 0 || match_.settings.local_player == 0;
-            if (counts && --wait.step_countdown <= 0) {
-                wait.lagging = false;
-                static_cast<void>(session.set_peer_state(player, LeaveReason::TIMED_OUT));
-            }
-
+            wait_for_step(session, player);
             return 0;
         }
 
@@ -213,7 +226,20 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
     return steps;
 }
 
-// Once: the start's checksum goes out and is recorded, then the module report.
+// The host, or a client for the host, gives up a player whose step has not
+// come once its countdown runs out.
+void Engine::wait_for_step(Session& session, std::size_t player) {
+    PeerWait& wait = network_.peers.at(player);
+    wait.lagging = true;
+    const bool counts = player == 0 || match_.settings.local_player == 0;
+    if (counts && --wait.step_countdown <= 0) {
+        wait.lagging = false;
+        static_cast<void>(session.set_peer_state(player, LeaveReason::TIMED_OUT));
+    }
+}
+
+// Once: the start's checksum goes out and
+// is recorded, then the module report.
 void Engine::send_start_checksum(Session& session) {
     if (!network_.start_unsent) {
         return;
@@ -230,91 +256,121 @@ void Engine::send_start_checksum(Session& session) {
     record_module_report();
 }
 
-// Each peer's control commands from the front of its queue, up to its first
-// other command.
+// Each peer's control commands from
+// the front of its queue, up to its first other command.
 void Engine::take_control_commands(Session& session) {
     const std::size_t peers = std::min(session.peers(), NETWORK_PEERS);
     for (std::size_t peer = 0; peer < peers; ++peer) {
-        const auto player = static_cast<std::int32_t>(peer);
-        PeerWait& wait = network_.peers.at(peer);
+        take_control(session, peer);
+    }
+}
 
-        for (bool taking = true; taking && !session.inbound(peer).empty();) {
-            const sim::Command command = command_of(session.inbound(peer).front());
-            switch (command.id) {
-            case sim::MessageId::TEAM_CONTROL:
-                session.pop_inbound(peer);
-                record(command);
-                sim::peer_reached_end(match_, player);
-                break;
-            case sim::MessageId::START_CHECKSUM:
-                session.pop_inbound(peer);
+void Engine::take_control(Session& session, std::size_t peer) {
+    const auto player = static_cast<std::int32_t>(peer);
+    PeerWait& wait = network_.peers.at(peer);
 
-                // The peer's start against this machine's, worked out again;
-                // the frames wait for every peer's, so the match has not moved
-                // since.
-                if (wait.start == StartCheck::WAITING) {
-                    const std::uint32_t checksum = decode<sim::StartChecksum>(command).checksum;
-                    if (checksum == sim::match_checksum(match_)) {
-                        wait.start = StartCheck::AGREED;
-                    } else {
-                        wait.start = StartCheck::REFUSED;
-                        record({.id = sim::MessageId::CHECKSUM_DISAGREED,
-                                .payload = {static_cast<std::int32_t>(checksum), player},
-                                .size = 8});
-                        static_cast<void>(session.set_peer_state(peer, LeaveReason::LEFT));
-                    }
+    for (bool taking = true; taking && !session.inbound(peer).empty();) {
+        const sim::Command command = command_of(session.inbound(peer).front());
+        switch (command.id) {
+        case sim::MessageId::TEAM_CONTROL:
+            session.pop_inbound(peer);
+            record(command);
+            sim::peer_reached_end(match_, player);
+            break;
+        case sim::MessageId::START_CHECKSUM:
+            session.pop_inbound(peer);
 
-                    wait.lagging = false;
+            // The peer's start against this machine's, worked out again
+            // the frames wait for every peer's, so the match
+            // has not moved since.
+            if (wait.start == StartCheck::WAITING) {
+                const std::uint32_t checksum = decode<sim::StartChecksum>(command).checksum;
+                if (checksum == sim::match_checksum(match_)) {
+                    wait.start = StartCheck::AGREED;
+                } else {
+                    wait.start = StartCheck::REFUSED;
+                    record({.id = sim::MessageId::CHECKSUM_DISAGREED,
+                            .payload = {static_cast<std::int32_t>(checksum), player},
+                            .size = 8});
+                    static_cast<void>(session.set_peer_state(peer, LeaveReason::LEFT));
                 }
 
-                break;
-            case sim::MessageId::LOADING_PERCENT:
-                session.pop_inbound(peer);
+                wait.lagging = false;
+            }
 
-                // A peer still loading keeps its place: each percent it
-                // sends starts its countdown again.
-                if (wait.start == StartCheck::WAITING) {
-                    wait.loading_percent = decode<sim::LoadingPercent>(command).percent;
-                    wait.start_countdown = sim::FRAMES_A_SECOND * match_.settings.start_wait_seconds;
-                    network_.loading_heard = true;
+            break;
+        case sim::MessageId::LOADING_PERCENT:
+            session.pop_inbound(peer);
+
+            if (wait.start == StartCheck::WAITING) {
+                wait.loading_percent = decode<sim::LoadingPercent>(command).percent;
+                wait.start_countdown = sim::FRAMES_A_SECOND * match_.settings.start_wait_seconds;
+                network_.loading_heard = true;
+            }
+
+            break;
+        case sim::MessageId::TEAM_STATUS:
+            session.pop_inbound(peer);
+            record(command);
+            sim::peer_reported(match_, player, decode<sim::PlayerReport>(command).code);
+
+            // On the host, the player's quit: its teams wait for it no more.
+            if (decode<sim::PlayerReport>(command).code == sim::PeerReportCode::CODE_1) {
+                quits_ |= 1U << peer;
+            }
+
+            break;
+        case sim::MessageId::CHAT:
+            session.pop_inbound(peer);
+            heard_lines_.push_back(command);
+            hear_line(command);
+            break;
+        case sim::MessageId::PLAYER_LEFT:
+            session.pop_inbound(peer);
+            record(command);
+            sim::peer_left(match_, player, decode<sim::PlayerLeft>(command).reason);
+            break;
+        case sim::MessageId::BAD_PACKET:
+        case sim::MessageId::BAD_COMMANDS:
+        case sim::MessageId::PACKETS_SKIPPED:
+            // Status lines and reports: the front end's
+            // (FormatTeamStatusMessage, HandleCommand112Action).
+            session.pop_inbound(peer);
+            record(command);
+            break;
+        case sim::MessageId::BLOB:
+            // A hidden move's blob waits for its move, and one of a move over
+            // is passed over.
+            if (const std::optional<HiddenBlob> hidden = hidden_blob(match_, command)) {
+                taking = hidden->turn < hidden_from_;
+
+                if (taking) {
+                    session.pop_inbound(peer);
                 }
 
-                break;
-            case sim::MessageId::TEAM_STATUS:
-                session.pop_inbound(peer);
-                record(command);
-                sim::peer_reported(match_, player, decode<sim::PlayerReport>(command).code);
-                break;
-            case sim::MessageId::CHAT:
-                session.pop_inbound(peer);
-                heard_lines_.push_back(command);
-                hear_line(command);
-                break;
-            case sim::MessageId::PLAYER_LEFT:
-                session.pop_inbound(peer);
-                record(command);
-                sim::peer_left(match_, player, decode<sim::PlayerLeft>(command).reason);
-                break;
-            case sim::MessageId::BAD_PACKET:
-            case sim::MessageId::BAD_COMMANDS:
-            case sim::MessageId::BLOB:
-            case sim::MessageId::PACKETS_SKIPPED:
-                // Status lines and reports: the front end's (the status lines
-                // and the report blobs).
-                session.pop_inbound(peer);
-                record(command);
-                break;
-            default:
-                taking = false;
                 break;
             }
+
+            // A realtime part's header starts the peer's next part.
+            taking = !part_header(match_, command).has_value();
+
+            if (taking) {
+                session.pop_inbound(peer);
+                record(command);
+            }
+
+            break;
+        default:
+            taking = false;
+            break;
         }
     }
 }
 
-// The queue of the player whose team is in play, up to its first frame, onto
-// the step's; its control commands are taken as they come.
-void Engine::take_active_commands(Session& session, std::size_t peer) {
+// The queue of the player whose team
+// is in play, up to its first frame, onto the step's (or under the realtime
+// rule onto the player's part); its control commands are taken as they come.
+bool Engine::take_active_commands(Session& session, std::size_t peer, std::deque<sim::Command>& into) {
     const auto player = static_cast<std::int32_t>(peer);
     const std::size_t count = session.inbound(peer).count();
     for (std::size_t taken = 0; taken < count; ++taken) {
@@ -346,12 +402,20 @@ void Engine::take_active_commands(Session& session, std::size_t peer) {
             record(command);
             sim::peer_left(match_, player, STATUS_ONLY);
             break;
-        case sim::MessageId::BLOB:
         case sim::MessageId::PACKETS_SKIPPED:
             record(command);
             break;
+        case sim::MessageId::BLOB:
+            // A realtime part's header goes with the part.
+            if (part_header(match_, command)) {
+                into.push_back(command);
+            } else {
+                record(command);
+            }
+
+            break;
         default:
-            // The host's timing report may be a player's quit.
+            // The host's timing report may be a player's quit
             if (command.id == sim::TimingReport::ID && peer == 0) {
                 const auto report = decode<sim::TimingReport>(command);
                 if (const auto quitting = sim::quit_in_timing_report(match_, report.timing, report.size)) {
@@ -361,14 +425,16 @@ void Engine::take_active_commands(Session& session, std::size_t peer) {
                 }
             }
 
-            step_queue_.push_back(command);
+            into.push_back(command);
             break;
         }
 
         if (command.id == sim::MessageId::FRAME) {
-            return;
+            return true;
         }
     }
+
+    return false;
 }
 
 // The peers' backlogs: on a client the host's backlog, on the host every
@@ -694,6 +760,24 @@ void Engine::record(sim::Command command) {
     if (options_.records) {
         recorded_.push_back(std::move(command));
     }
+}
+
+// The session's view of the players as the manager's commands are made
+// from it: in the battle royale's turns every player of the match plays,
+// as its teams wait for a player gone (network.hh) and only a hidden move's
+// verdict has them surrender.
+sim::SessionPeers Engine::producing_peers(const Session& session) const {
+    sim::SessionPeers peers = peers_of(session);
+
+    if (match_.realtime.has_value() && match_.realtime->rule.mode != sim::RealtimeMode::RACE) {
+        const std::size_t count = std::min(session.peers(), sim::SessionPeers::SLOTS);
+        for (std::size_t peer = 0; peer < count; ++peer) {
+            peers.present.at(peer) = true;
+            peers.playing.at(peer) = true;
+        }
+    }
+
+    return peers;
 }
 
 sim::SessionPeers Engine::peers_of(const Session& session) const {

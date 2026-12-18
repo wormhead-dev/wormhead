@@ -69,6 +69,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -144,6 +145,14 @@ public:
     Engine(sim::MatchState match, std::uint32_t start_checksum, EngineOptions options = {},
            CommandSource source = LiveSource{});
 
+    // A copy of the engine as it stands, on the heap, with `options` for its
+    // own: what a replay player keeps to go back to (wh::player). Its source
+    // plays on from the same place (a .WAgame's commands outlive it).
+    [[nodiscard]] std::unique_ptr<Engine> checkpoint(EngineOptions options = {}) const;
+    // The engine as `checkpoint` kept it, this engine's options kept: the
+    // front end hears the steps from there on.
+    void restore(const Engine& checkpoint);
+
     [[nodiscard]] sim::MatchState& match() { return match_; }
 
     [[nodiscard]] const sim::MatchState& match() const { return match_; }
@@ -214,6 +223,48 @@ public:
 
     // Over a network: what the engine waits on its peers for.
     [[nodiscard]] const NetworkWaits& network_waits() const { return network_; }
+
+    // Under the realtime rule over a network: the parts and the steps taken
+    // ahead.
+    [[nodiscard]] const RealtimeLink& realtime_link() const { return realtime_; }
+
+    // In the realtime rule's hidden move over a network: the move under way,
+    // none outside one.
+    [[nodiscard]] const std::optional<HiddenMove>& hidden_move() const { return hidden_; }
+
+    // The steps that are the match's for good, with their keys, while the
+    // engine keeps them (EngineOptions::keeps_steps).
+    [[nodiscard]] const std::vector<KeptStep>& kept_steps() const { return kept_; }
+
+    // On the host of a match in the battle royale's turns, keeping its
+    // steps: `player`, gone from the session, comes back on `link` (network.hh).
+    // Only at the start of a turn's move before its verdict: the player is
+    // taken back into the session and sits the move out, and what its new
+    // machine needs is given (Engine::rejoin). Nothing anywhere else, or for
+    // a player not gone.
+    [[nodiscard]] std::optional<RejoinPoint> take_back(std::size_t player, protocol::session::Link& link);
+
+    // A machine rejoining a match from the host's RejoinPoint: `start` is the
+    // match as set up on this machine before its first step, its steps taken
+    // again from there with the host's keys; then the move the host took the
+    // player back in, which it sits out, over `session` (set up from the
+    // point's) with this machine's `input`.
+    [[nodiscard]] static std::unique_ptr<Engine> rejoin(sim::MatchState start, const RejoinPoint& point,
+                                                        EngineOptions options, protocol::session::Session& session,
+                                                        LiveInput& input);
+
+    // The match as the steps that are its for good leave it, the confirmed
+    // view a front end may draw beside match()'s predicted one: under the
+    // realtime rule, the match before the first step taken ahead, and in a
+    // hidden move the shared match at the move's start; with none taken
+    // ahead, and in any other match, match() itself.
+    [[nodiscard]] const sim::MatchState& confirmed_match() const {
+        if (hidden_) {
+            return *hidden_->base;
+        }
+
+        return realtime_.ahead.empty() ? match_ : *realtime_.base;
+    }
 
     // The menu may be open while no replay is due or playing, the round is
     // neither over nor decided, and it has not ended.
@@ -292,15 +343,57 @@ private:
     EngineFrame replay_frame(ReplaySteps& steps);
     EngineFrame recorded_frame(RecordedSteps& steps);
     EngineFrame network_frame(protocol::session::Session& session, LiveInput& input);
-    // Over a network (network_frame.cc): the network frame and its parts.
+    // Over a network (network_frame.cpp): ProcessTeamTurnActions and its
+    // parts.
     std::size_t team_turn_actions(protocol::session::Session& session, LiveInput& input);
     void send_start_checksum(protocol::session::Session& session);
     void take_control_commands(protocol::session::Session& session);
-    void take_active_commands(protocol::session::Session& session, std::size_t player);
+    void take_control(protocol::session::Session& session, std::size_t peer);
+    // Whether the player's queue reached its frame.
+    bool take_active_commands(protocol::session::Session& session, std::size_t player, std::deque<sim::Command>& into);
     [[nodiscard]] bool backlog_holds(protocol::session::Session& session);
     [[nodiscard]] bool connecting_holds(protocol::session::Session& session);
     void wait_for_start_checksums(protocol::session::Session& session);
     void send_chat(protocol::session::Session& session);
+    // Under the realtime rule (realtime_frame.cpp).
+    void wait_for_step(protocol::session::Session& session, std::size_t player);
+    void realtime_transitions(protocol::session::Session& session);
+    void pass_stale_parts(protocol::session::Session& session);
+    std::size_t realtime_actions(protocol::session::Session& session, LiveInput& input);
+    [[nodiscard]] std::vector<sim::Command> own_part(protocol::session::Session& session, LiveInput& input);
+    void send_own_part(protocol::session::Session& session, LiveInput& input);
+    void send_part(protocol::session::Session& session, const RealtimePart& part);
+    [[nodiscard]] std::vector<RealtimePart> take_parts(protocol::session::Session& session, std::size_t peer);
+    void measure(std::size_t peer, std::uint32_t sent_at, std::int8_t their_lead);
+    [[nodiscard]] bool sync_holds(std::uint32_t players, std::size_t peers);
+    [[nodiscard]] bool next_is_part(protocol::session::Session& session, std::size_t peer);
+    void came(std::size_t peer, RealtimePart part, std::optional<std::size_t>& wrong);
+    [[nodiscard]] RealtimePart quit_part(std::size_t peer);
+    // A gone player's part: empty in the battle royale's turns, whose
+    // verdicts give its surrender; a quit otherwise.
+    [[nodiscard]] RealtimePart gone_part(std::size_t peer);
+    // A step for good, kept for a player who rejoins.
+    void keep(std::span<const sim::Command> commands, const sim::LocalInput& input);
+    // A kept step of the host's taken again on a rejoining machine, as the
+    // host took it: recorded, told to the front end, no observer.
+    void take_kept(const KeptStep& step);
+    // On the host, each frame: the frames each player has been gone.
+    void count_away(const protocol::session::Session& session);
+    void take_again(protocol::session::Session& session, std::size_t from);
+    void confirm(protocol::session::Session& session, const std::array<RealtimePart, NETWORK_PEERS>& parts,
+                 const sim::MatchState& after);
+    // In the rule's hidden move (realtime_frame.cpp).
+    std::size_t hidden_actions(protocol::session::Session& session, LiveInput& input);
+    void commit(protocol::session::Session& session, HiddenMove& move);
+    void take_hidden(protocol::session::Session& session, HiddenMove& move);
+    void hear_hidden(protocol::session::Session& session, std::size_t peer, std::uint8_t kind,
+                     std::span<const std::uint8_t> bytes, HiddenMove& move);
+    void hear_reveal(std::size_t peer, std::span<const std::uint8_t> bytes, HiddenMove& move);
+    void send_reveal(protocol::session::Session& session, HiddenMove& move);
+    void judge(protocol::session::Session& session, HiddenMove& move);
+    void send_blob(protocol::session::Session& session, std::span<const std::uint8_t> bytes);
+    std::size_t take_merged_steps();
+    [[nodiscard]] std::uint32_t players_in(const protocol::session::Session& session) const;
     std::size_t quit_absent_team();
     std::size_t step_from_queue(protocol::session::Session& session, LiveInput& input);
     void check_sync(protocol::session::Session& session, std::optional<std::size_t>& ends_after);
@@ -315,19 +408,29 @@ private:
     void send(protocol::session::Session& session, std::span<const sim::Command> commands);
     void record(sim::Command command);
     [[nodiscard]] sim::SessionPeers peers_of(const protocol::session::Session& session) const;
+    [[nodiscard]] sim::SessionPeers producing_peers(const protocol::session::Session& session) const;
     // A played step: told before and after, through the observer.
     void play(std::span<const sim::Command> commands, bool recorded, sim::LocalInput input,
               ReplaySteps* steps = nullptr);
     void mark(std::string_view call) const;
-    // The steps of an engine frame.
+    // The steps of an engine frame (AdvanceMatchCommandStream).
     std::size_t advance(LiveInput& input);
     std::size_t live_step(LiveInput& input);
-    // The commands of this machine's next step.
+    // CommitChecksumSyncFrame: the commands of this machine's next step.
     [[nodiscard]] std::vector<sim::Command> commit_step(LiveInput& input, const sim::SessionPeers& peers);
     std::size_t replay_steps(LiveInput& input);
     // The commands it took.
     std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay);
+    // A step taken again, quietly: no observer, no after_step; its recorded
+    // commands and its events kept.
+    void retake_step(std::span<const sim::Command> commands, const sim::LocalInput& input,
+                     std::vector<sim::Command>* recorded, std::vector<sim::MatchEvent>* events);
     void after_sync_point();
+
+    // The steps' commands go to the recording (PushStatusUpdateEvent's
+    // +0x491 and +0x98AC).
+    [[nodiscard]] bool recording() const { return options_.records && match_.transient.sync.replaying == 0; }
+
     void timing_report(std::vector<sim::Command>& commands);
     void start_replay();
     void record_module_report();
@@ -363,6 +466,12 @@ private:
     std::int32_t replay_saved_read_ = 0;
     bool reloaded_ = false;
     bool snapshot_taken_ = false;
+    // The keys the last step was taken with, and where its recorded
+    // commands go when not the recording's queue and its events are kept
+    // (a step taken ahead).
+    sim::LocalInput last_input_;
+    std::vector<sim::Command>* record_into_ = nullptr;
+    std::vector<sim::MatchEvent>* events_into_ = nullptr;
     // The display's ticks since the last step (message PRESENTATION).
     std::int32_t ticks_ = 0;
     // The round's end.
@@ -384,6 +493,17 @@ private:
     std::vector<sim::Command> reports_;
     std::vector<sim::Command> pending_lines_;
     std::vector<sim::Command> heard_lines_;
+    RealtimeLink realtime_;
+    std::optional<HiddenMove> hidden_;
+    // The frame after the one the last hidden move this machine took the
+    // merged steps of began at: the blobs of moves before it are passed over.
+    std::uint32_t hidden_from_ = 0;
+    // The steps for good, with their keys (EngineOptions::keeps_steps), and
+    // on the host the frames each player has been gone from the session.
+    std::vector<KeptStep> kept_;
+    std::array<std::int32_t, NETWORK_PEERS> away_{};
+    // On the host: the players who reported their quit (command 13's 1).
+    std::uint32_t quits_ = 0;
     std::vector<std::string_view> unported_;
 };
 

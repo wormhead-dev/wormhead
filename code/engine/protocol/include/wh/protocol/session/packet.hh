@@ -7,8 +7,9 @@
 // 0-3, the type in bits 4-7 and the type's value in bits 8-31. A data packet
 // (type 0, its value the sender's sequence number) carries one
 // LZSS-compressed run of frames; the others are the host's mask of the peers
-// still in the match (1) and the barrier's acknowledgement (2) and request
-// (3).
+// still in the match (1), the barrier's acknowledgement (2) and request (3),
+// and WORMHEAD's own word from the host that a peer is back in the match (4),
+// which no WA.exe session sends and every WA.exe session ignores.
 #pragma once
 
 #include <wh/protocol/commands.hh>
@@ -29,6 +30,9 @@ enum class PacketType : std::uint8_t {
     MASK = 1,
     BARRIER_ACK = 2,
     BARRIER_REQUEST = 3,
+    // WORMHEAD's own: from the host, the slot of a peer back in the match
+    // (Session::take_back).
+    BACK = 4,
 };
 
 // A packet's first dword. The type is any four bits: WA.exe ignores the
