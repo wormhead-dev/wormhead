@@ -268,3 +268,18 @@ TEST_CASE("the tiles' icons are WA.exe's, named by their tiles, and none with on
     CHECK(none.read == 0);
     CHECK(none.pictures.empty());
 }
+
+TEST_CASE("lit_tile is true only for an enabled weapon or super-weapon tile", "[app]") {
+    MatchScheme scheme(wh::assets::test::made_builtin_schemes());
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "weapon-0").at("lit_tile") == PageValue{true});
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "super-0").at("lit_tile") == PageValue{true});
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "team-weapons").at("lit_tile") == PageValue{false});
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "super-weapons").at("lit_tile") == PageValue{false});
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "weapon-show").at("lit_tile") == PageValue{false});
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "").at("lit_tile") == PageValue{false});
+
+    // Team weapons starts off in the test built-in scheme, then switches on.
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "weapon-35").at("lit_tile") == PageValue{false});
+    scheme.switch_team_weapons();
+    CHECK(scheme_weapons_values(scheme, WeaponValue::AMMO, "weapon-35").at("lit_tile") == PageValue{true});
+}

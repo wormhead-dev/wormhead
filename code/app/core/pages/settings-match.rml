@@ -26,7 +26,7 @@ page opens with the focus on the detail level's.
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Detail</div>
-<div id="detail" class="face stepper" focus-shows="settings.about=detail" data-attr-action="detail_next" data-attr-step-left="detail_less" data-attr-step-right="detail_more">
+<div id="detail" class="face stepper" focus-shows="settings.about=detail" action-hint="Change" data-attr-action="detail_next" data-attr-step-left="detail_less" data-attr-step-right="detail_more">
 <div class="step-arrow" data-class-end="detail_less == ''" data-attr-action="detail_less" data-attr-sound="detail_less == '' ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ detail }}</div>
 <div class="step-arrow" data-class-end="detail_more == ''" data-attr-action="detail_more" data-attr-sound="detail_more == '' ? 'refused' : 'click'">›</div>
@@ -34,7 +34,7 @@ page opens with the focus on the detail level's.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">See-through name tags</div>
-<div id="see-through-tags" class="face stepper" focus-shows="settings.about=see-through-tags" data-attr-action="see_through_tags ? 'settings:match:see-through-tags:off' : 'settings:match:see-through-tags:on'" data-attr-step-left="see_through_tags ? 'settings:match:see-through-tags:off' : ''" data-attr-step-right="see_through_tags ? '' : 'settings:match:see-through-tags:on'">
+<div id="see-through-tags" class="face stepper" focus-shows="settings.about=see-through-tags" action-hint="Change" data-attr-action="see_through_tags ? 'settings:match:see-through-tags:off' : 'settings:match:see-through-tags:on'" data-attr-step-left="see_through_tags ? 'settings:match:see-through-tags:off' : ''" data-attr-step-right="see_through_tags ? '' : 'settings:match:see-through-tags:on'">
 <div class="step-arrow" data-class-end="!see_through_tags" data-attr-action="see_through_tags ? 'settings:match:see-through-tags:off' : ''" data-attr-sound="see_through_tags ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ see_through_tags ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="see_through_tags" data-attr-action="see_through_tags ? '' : 'settings:match:see-through-tags:on'" data-attr-sound="see_through_tags ? 'refused' : 'click'">›</div>
@@ -42,7 +42,7 @@ page opens with the focus on the detail level's.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Replay info</div>
-<div id="replay-info" class="face stepper" focus-shows="settings.about=replay-info" data-attr-action="replay_info ? 'settings:match:replay-info:off' : 'settings:match:replay-info:on'" data-attr-step-left="replay_info ? 'settings:match:replay-info:off' : ''" data-attr-step-right="replay_info ? '' : 'settings:match:replay-info:on'">
+<div id="replay-info" class="face stepper" focus-shows="settings.about=replay-info" action-hint="Change" data-attr-action="replay_info ? 'settings:match:replay-info:off' : 'settings:match:replay-info:on'" data-attr-step-left="replay_info ? 'settings:match:replay-info:off' : ''" data-attr-step-right="replay_info ? '' : 'settings:match:replay-info:on'">
 <div class="step-arrow" data-class-end="!replay_info" data-attr-action="replay_info ? 'settings:match:replay-info:off' : ''" data-attr-sound="replay_info ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ replay_info ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="replay_info" data-attr-action="replay_info ? '' : 'settings:match:replay-info:on'" data-attr-sound="replay_info ? 'refused' : 'click'">›</div>
@@ -53,7 +53,7 @@ page opens with the focus on the detail level's.
 <div>Drop shadow</div>
 <div id="drop-shadow-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="drop-shadow" class="face stepper" focus-shows="settings.about=drop-shadow" data-attr-action="drop_shadow ? 'settings:match:drop-shadow:off' : 'settings:match:drop-shadow:on'" data-attr-step-left="drop_shadow ? 'settings:match:drop-shadow:off' : ''" data-attr-step-right="drop_shadow ? '' : 'settings:match:drop-shadow:on'">
+<div id="drop-shadow" class="face stepper" focus-shows="settings.about=drop-shadow" action-hint="Change" data-attr-action="drop_shadow ? 'settings:match:drop-shadow:off' : 'settings:match:drop-shadow:on'" data-attr-step-left="drop_shadow ? 'settings:match:drop-shadow:off' : ''" data-attr-step-right="drop_shadow ? '' : 'settings:match:drop-shadow:on'">
 <div class="step-arrow" data-class-end="!drop_shadow" data-attr-action="drop_shadow ? 'settings:match:drop-shadow:off' : ''" data-attr-sound="drop_shadow ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ drop_shadow ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="drop_shadow" data-attr-action="drop_shadow ? '' : 'settings:match:drop-shadow:on'" data-attr-sound="drop_shadow ? 'refused' : 'click'">›</div>
@@ -84,8 +84,8 @@ page opens with the focus on the detail level's.
 </div>
 <div class="page-foot">
 <div class="help">Left and right change the value.</div>
-<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>
 </body>
 </rml>

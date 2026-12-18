@@ -41,8 +41,8 @@ page opens on the first tile.
 </div>
 <div class="well weapon-scroll">
 <div class="weapon-switches">
-<div id="team-weapons" class="face switch-face" action="weapons:team"><div class="switch-name">Team weapons</div><div class="switch-value">{{ team_weapons }}</div></div>
-<div id="super-weapons" class="face switch-face" action="weapons:super"><div class="switch-name">Super weapons</div><div class="switch-value">{{ super_weapons }}</div></div>
+<div id="team-weapons" class="face switch-face" action="weapons:team" action-hint="On or off"><div class="switch-name">Team weapons</div><div class="switch-value">{{ team_weapons }}</div></div>
+<div id="super-weapons" class="face switch-face" action="weapons:super" action-hint="On or off"><div class="switch-name">Super weapons</div><div class="switch-value">{{ super_weapons }}</div></div>
 </div>
 <div class="weapon-tiles">
 <div class="weapon-cell" data-for="w : weapons"><div class="face weapon-tile" data-attr-id="w.id" data-class-off="!w.on" data-attr-sound="w.on ? 'click' : 'refused'" data-attr-action="w.action" data-attr-alternate-action="w.less_action" middle-action="weapons:next-value"><div class="tile-head"><img data-if="icons" class="tile-icon" data-attr-src="w.icon" width="32" height="32"/><div class="tile-name">{{ w.name }}</div></div><div class="tile-values"><div class="tile-value" data-class-lit="shown == 'ammo'">{{ w.ammo_tile }}</div><div class="tile-value" data-class-lit="shown == 'power'">{{ w.power_tile }}</div><div class="tile-value" data-class-lit="shown == 'delay'">{{ w.delay_tile }}</div><div class="tile-value" data-class-lit="shown == 'crates'">{{ w.crates_tile }}</div></div></div></div>
@@ -90,12 +90,12 @@ page opens on the first tile.
 <div class="help" data-if="about == 'team-weapons'">Turns each team's own special weapon, the one its team file names, on or off.</div>
 <div class="help" data-if="about == 'super-weapons'">Turns the super weapons on or off.</div>
 <div class="help" data-if="about == 'weapon-show'">Which of the four values the tiles show, and a press or More and Less on a tile change.</div>
-<div class="hint pressable" extra="" action="weapons:more" sound="click" data-if="!lit_off &amp;&amp; about != '' &amp;&amp; about != 'team-weapons' &amp;&amp; about != 'super-weapons' &amp;&amp; about != 'weapon-show'"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>More</div></div>
-<div class="hint pressable" alternate="" action="weapons:less" sound="click" data-if="!lit_off &amp;&amp; about != '' &amp;&amp; about != 'team-weapons' &amp;&amp; about != 'super-weapons' &amp;&amp; about != 'weapon-show'"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Less</div></div>
-<div class="hint" data-if="about == 'team-weapons' || about == 'super-weapons'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>On or off</div></div>
-<div class="hint" data-if="about == 'weapon-show'"><div class="glyph">‹ ›</div><div>Value</div></div>
-<div class="hint pad-only" data-if="about != 'weapon-show'"><div class="glyph">RS</div><div>Value</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>{{ back_hint }}</div></div>
+<div class="hint pressable" extra="" action="weapons:more" sound="click" data-if="lit_tile"><hint-glyph key="extra"/><div>More</div></div>
+<div class="hint pressable" alternate="" action="weapons:less" sound="click" data-if="lit_tile"><hint-glyph key="alternate"/><div>Less</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint step-hint"><hint-glyph key="step"/><div>Value</div></div>
+<div class="hint pad-only rs-value-hint"><hint-glyph key="rs"/><div>Value</div></div>
+<div class="hint"><hint-glyph key="back"/><div>{{ back_hint }}</div></div>
 </div>
 </body>
 </rml>

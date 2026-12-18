@@ -36,7 +36,7 @@ The page opens with the focus on the window's.
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Window</div>
-<div id="window" class="face stepper" focus-shows="settings.about=window" data-attr-action="fullscreen ? 'settings:window:windowed' : 'settings:window:fullscreen'" data-attr-step-left="fullscreen ? 'settings:window:windowed' : ''" data-attr-step-right="fullscreen ? '' : 'settings:window:fullscreen'">
+<div id="window" class="face stepper" focus-shows="settings.about=window" action-hint="Change" data-attr-action="fullscreen ? 'settings:window:windowed' : 'settings:window:fullscreen'" data-attr-step-left="fullscreen ? 'settings:window:windowed' : ''" data-attr-step-right="fullscreen ? '' : 'settings:window:fullscreen'">
 <div class="step-arrow" data-class-end="!fullscreen" data-attr-action="fullscreen ? 'settings:window:windowed' : ''" data-attr-sound="fullscreen ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ fullscreen ? 'FULLSCREEN' : 'WINDOWED' }}</div>
 <div class="step-arrow" data-class-end="fullscreen" data-attr-action="fullscreen ? '' : 'settings:window:fullscreen'" data-attr-sound="fullscreen ? 'refused' : 'click'">›</div>
@@ -44,7 +44,7 @@ The page opens with the focus on the window's.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">UI scale</div>
-<div id="ui-scale" class="face stepper" focus-shows="settings.about=ui-scale" data-attr-action="ui_scale_next" data-attr-step-left="ui_scale_less" data-attr-step-right="ui_scale_more">
+<div id="ui-scale" class="face stepper" focus-shows="settings.about=ui-scale" action-hint="Change" data-attr-action="ui_scale_next" data-attr-step-left="ui_scale_less" data-attr-step-right="ui_scale_more">
 <div class="step-arrow" data-class-end="ui_scale_less == ''" data-attr-action="ui_scale_less" data-attr-sound="ui_scale_less == '' ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ ui_scale }}</div>
 <div class="step-arrow" data-class-end="ui_scale_more == ''" data-attr-action="ui_scale_more" data-attr-sound="ui_scale_more == '' ? 'refused' : 'click'">›</div>
@@ -52,7 +52,7 @@ The page opens with the focus on the window's.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">V-sync</div>
-<div id="vsync" class="face stepper" focus-shows="settings.about=vsync" data-attr-action="vsync ? 'settings:vsync:off' : 'settings:vsync:on'" data-attr-step-left="vsync ? 'settings:vsync:off' : ''" data-attr-step-right="vsync ? '' : 'settings:vsync:on'">
+<div id="vsync" class="face stepper" focus-shows="settings.about=vsync" action-hint="Change" data-attr-action="vsync ? 'settings:vsync:off' : 'settings:vsync:on'" data-attr-step-left="vsync ? 'settings:vsync:off' : ''" data-attr-step-right="vsync ? '' : 'settings:vsync:on'">
 <div class="step-arrow" data-class-end="!vsync" data-attr-action="vsync ? 'settings:vsync:off' : ''" data-attr-sound="vsync ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ vsync ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="vsync" data-attr-action="vsync ? '' : 'settings:vsync:on'" data-attr-sound="vsync ? 'refused' : 'click'">›</div>
@@ -60,7 +60,7 @@ The page opens with the focus on the window's.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Screen</div>
-<div id="screen" class="face stepper" focus-shows="settings.about=screen" data-attr-action="screen_next" data-attr-step-left="screen_less" data-attr-step-right="screen_more">
+<div id="screen" class="face stepper" focus-shows="settings.about=screen" action-hint="Change" data-attr-action="screen_next" data-attr-step-left="screen_less" data-attr-step-right="screen_more">
 <div class="step-arrow" data-class-end="screen_less == ''" data-attr-action="screen_less" data-attr-sound="screen_less == '' ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ screen }}</div>
 <div class="step-arrow" data-class-end="screen_more == ''" data-attr-action="screen_more" data-attr-sound="screen_more == '' ? 'refused' : 'click'">›</div>
@@ -71,7 +71,7 @@ The page opens with the focus on the window's.
 <div>Renderer</div>
 <div id="renderer-restart" class="note" data-if="renderer_restart">Restart to use {{ renderer_kept }}</div>
 </div>
-<div id="renderer" class="face stepper" focus-shows="settings.about=renderer" data-attr-action="renderer_next" data-attr-step-left="renderer_less" data-attr-step-right="renderer_more">
+<div id="renderer" class="face stepper" focus-shows="settings.about=renderer" action-hint="Change" data-attr-action="renderer_next" data-attr-step-left="renderer_less" data-attr-step-right="renderer_more">
 <div class="step-arrow" data-class-end="renderer_less == ''" data-attr-action="renderer_less" data-attr-sound="renderer_less == '' ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ renderer }}</div>
 <div class="step-arrow" data-class-end="renderer_more == ''" data-attr-action="renderer_more" data-attr-sound="renderer_more == '' ? 'refused' : 'click'">›</div>
@@ -82,7 +82,7 @@ The page opens with the focus on the window's.
 <div>Loading screen</div>
 <div id="modern-loading-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="modern-loading" class="face stepper" focus-shows="settings.about=modern-loading" data-attr-action="modern_loading ? 'settings:modern-loading:off' : 'settings:modern-loading:on'" data-attr-step-left="modern_loading ? '' : 'settings:modern-loading:on'" data-attr-step-right="modern_loading ? 'settings:modern-loading:off' : ''">
+<div id="modern-loading" class="face stepper" focus-shows="settings.about=modern-loading" action-hint="Change" data-attr-action="modern_loading ? 'settings:modern-loading:off' : 'settings:modern-loading:on'" data-attr-step-left="modern_loading ? '' : 'settings:modern-loading:on'" data-attr-step-right="modern_loading ? 'settings:modern-loading:off' : ''">
 <div class="step-arrow" data-class-end="modern_loading" data-attr-action="modern_loading ? '' : 'settings:modern-loading:on'" data-attr-sound="modern_loading ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ modern_loading ? 'MODERN' : 'CLASSIC' }}</div>
 <div class="step-arrow" data-class-end="!modern_loading" data-attr-action="modern_loading ? 'settings:modern-loading:off' : ''" data-attr-sound="modern_loading ? 'click' : 'refused'">›</div>
@@ -123,8 +123,8 @@ The page opens with the focus on the window's.
 </div>
 <div class="page-foot">
 <div class="help">Left and right change the value.</div>
-<div class="hint"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>
 </body>
 </rml>

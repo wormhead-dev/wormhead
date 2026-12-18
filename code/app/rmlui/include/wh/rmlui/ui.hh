@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <wh/rmlui/hint_glyph.hh>
 #include <wh/rmlui/page_box.hh>
 #include <wh/rmlui/page_layer.hh>
 #include <wh/rmlui/page_values.hh>
@@ -66,6 +67,11 @@ public:
     // next element sets its own. On MENU and DIALOG it opens with the focus on
     // the element its body names by id in `open-focus` (the first of several,
     // space apart, that takes it), or else on the first one marked `autofocus`.
+    // While the focused control has a non-empty `action-hint` and a non-empty
+    // `action` or `send-action`, its page gets the class "on-action-hint", its
+    // `[action-hint-target]` takes `action-hint-id` (or its own id), and its
+    // `[action-hint-label]` shows `action-hint`. While the focused control has
+    // a non-empty `step-left` or `step-right`, its page gets "on-stepper".
     [[nodiscard]] std::expected<void, std::string> show(std::string_view name, const std::filesystem::path& file,
                                                         PageLayer layer);
     // A name not shown is no page to hide.
@@ -89,6 +95,9 @@ public:
     // among its body's classes, so its style can follow a state of the app's,
     // such as the device used last.
     void set_page_class(std::string_view name, bool on);
+    // Registers `glyph` for `<hint-glyph key="name"/>` elements on pages loaded
+    // after, replacing any earlier glyph with the same name.
+    void add_hint_glyph(std::string_view name, const HintGlyph& glyph);
     // What the pages asked for since the last call, in order: the `action`
     // attribute of each element clicked or pressed with Enter or Space, or of
     // the nearest element around it that has one. An empty one asks for

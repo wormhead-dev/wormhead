@@ -59,9 +59,9 @@ with the staged class has a stage, and its rows keep to the left.
 <div class="page-foot">
 <div class="help to-play">Up and down pick the kind of game. Steam games come later.</div>
 <div class="help to-teams">Your saved teams: their names, who plays them, their weapon and their grave.</div>
-<div class="hint to-play"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Play</div></div>
-<div class="hint to-kind"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
-<div class="hint to-teams"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Edit teams</div></div>
+<div class="hint to-play"><hint-glyph key="accept"/><div>Play</div></div>
+<div class="hint to-kind"><hint-glyph key="accept"/><div>Choose</div></div>
+<div class="hint to-teams"><hint-glyph key="accept"/><div>Edit teams</div></div>
 </div>
 </body>
 </rml>

@@ -46,7 +46,7 @@ first slider.
 </div>
 <div class="setting" focus-lights="">
 <div class="setting-text">Sound in background</div>
-<div id="in-background" class="face stepper" focus-shows="settings.about=in-background" data-attr-action="in_background ? 'settings:sound-in-background:off' : 'settings:sound-in-background:on'" data-attr-step-left="in_background ? 'settings:sound-in-background:off' : ''" data-attr-step-right="in_background ? '' : 'settings:sound-in-background:on'">
+<div id="in-background" class="face stepper" focus-shows="settings.about=in-background" action-hint="Change" data-attr-action="in_background ? 'settings:sound-in-background:off' : 'settings:sound-in-background:on'" data-attr-step-left="in_background ? 'settings:sound-in-background:off' : ''" data-attr-step-right="in_background ? '' : 'settings:sound-in-background:on'">
 <div class="step-arrow" data-class-end="!in_background" data-attr-action="in_background ? 'settings:sound-in-background:off' : ''" data-attr-sound="in_background ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ in_background ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="in_background" data-attr-action="in_background ? '' : 'settings:sound-in-background:on'" data-attr-sound="in_background ? 'refused' : 'click'">›</div>
@@ -89,7 +89,8 @@ first slider.
 </div>
 <div class="page-foot">
 <div class="help">Left and right change the value.</div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div>Back to Game</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>
 </body>
 </rml>

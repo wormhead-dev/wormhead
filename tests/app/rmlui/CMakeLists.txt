@@ -30,6 +30,7 @@ wh_rmlui_pages(wh-app-rmlui-tests ${CMAKE_CURRENT_SOURCE_DIR}/pages/title.rml ${
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/text_scroll.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/box.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/blur_shows.rml
                ${CMAKE_CURRENT_SOURCE_DIR}/pages/focus_shows_bound.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/words.rml
-               ${CMAKE_CURRENT_SOURCE_DIR}/pages/bound_field.rml)
+               ${CMAKE_CURRENT_SOURCE_DIR}/pages/bound_field.rml ${CMAKE_CURRENT_SOURCE_DIR}/pages/action_hint.rml
+               ${CMAKE_CURRENT_SOURCE_DIR}/pages/hint_glyph.rml)
 # The timeout keeps a hung swapchain wait from blocking the suite.
 catch_discover_tests(wh-app-rmlui-tests TEST_PREFIX "app-rmlui: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)

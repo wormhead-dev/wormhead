@@ -127,7 +127,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="window-face">
 <div class="window-head"><div class="window-title">Players</div><div class="note">{{ count_note }}</div></div>
 <div id="lobby-player-list" class="well lobby-list">
-<div class="face lobby-row" data-for="row : rows" data-attr-id="row.id" data-class-first="it_index == 0" data-style-nav-right="row.right" data-style-nav-down="row.down" data-attr-action="row.action" data-attr-sound="row.sound" data-attr-focus-shows="row.shows" blur-shows="lobby.about=">
+<div class="face lobby-row" data-for="row : rows" data-attr-id="row.id" data-class-first="it_index == 0" data-style-nav-right="row.right" data-style-nav-down="row.down" data-attr-action="row.action" action-hint="Remove player" action-hint-id="lobby-remove-hint" data-attr-sound="row.sound" data-attr-focus-shows="row.shows" blur-shows="lobby.about=">
 <div class="lobby-text">
 <div class="lobby-nick">{{ row.nick }}</div>
 <div class="lobby-role" data-if="row.role != ''">{{ row.role }}</div>
@@ -157,7 +157,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="well lobby-places">
 <div class="place-column">
 <div class="lobby-place" data-for="place : left_places" data-class-first="it_index == 0">
-<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
+<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-action-hint="place.add ? 'Choose a team' : (place.about == 'own-team' ? 'Take it back' : 'Show or hide')" data-attr-action-hint-id="place.about == 'own-team' ? 'lobby-own-team-hint' : ''" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
 <div class="add-mark" data-if="place.add">+</div>
 <div data-if="place.filled" data-attr-class="'team-swatch ' + place.colour"></div>
 <div class="team-text"><div class="team-name" data-if="place.filled">{{ place.name }}</div><div class="team-name" data-if="place.add">Add your team</div><div class="team-foot" data-if="place.filled"><div class="team-line">{{ place.line }}</div><div class="handicap-mark" data-if="place.handicap != ''">{{ place.handicap }}</div></div></div>
@@ -169,7 +169,7 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 <div class="place-column">
 <div class="lobby-place" data-for="place : right_places" data-class-first="it_index == 0">
-<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
+<div class="face team-row" data-if="place.filled || place.add" data-class-add-row="place.add" data-class-open="place.open" data-class-winner="place.winner" data-attr-id="place.id" data-style-nav-left="place.left" data-style-nav-down="place.down" data-attr-action="place.action" data-attr-action-hint="place.add ? 'Choose a team' : (place.about == 'own-team' ? 'Take it back' : 'Show or hide')" data-attr-action-hint-id="place.about == 'own-team' ? 'lobby-own-team-hint' : ''" data-attr-sound="place.action == '' ? 'refused' : 'click'" data-attr-focus-shows="'lobby.about=' + place.about" blur-shows="lobby.about=">
 <div class="add-mark" data-if="place.add">+</div>
 <div data-if="place.filled" data-attr-class="'team-swatch ' + place.colour"></div>
 <div class="team-text"><div class="team-name" data-if="place.filled">{{ place.name }}</div><div class="team-name" data-if="place.add">Add your team</div><div class="team-foot" data-if="place.filled"><div class="team-line">{{ place.line }}</div><div class="handicap-mark" data-if="place.handicap != ''">{{ place.handicap }}</div></div></div>
@@ -205,7 +205,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="step-arrow" action="lobby:team:handicap:up">›</div>
 </div>
 </div>
-<div class="setting remove-line"><div id="lobby-team-remove" class="face small-face remove-face" action="lobby:team:remove" focus-shows="lobby.about=team-remove" blur-shows="lobby.about=">Take {{ open_name }} out</div></div>
+<div class="setting remove-line"><div id="lobby-team-remove" class="face small-face remove-face" action="lobby:team:remove" action-hint="Take out" focus-shows="lobby.about=team-remove" blur-shows="lobby.about=">Take {{ open_name }} out</div></div>
 </div>
 </div>
 </div>
@@ -289,12 +289,12 @@ a lock line under the map says when they open again (`lock_line`).
 </div>
 </div>
 <div class="well lobby-scheme-pages" data-if="scheme_changes">
-<div id="match-weapons" class="face team-row" data-style-nav-left="match_left" action="match:weapons" focus-shows="lobby.about=weapons" blur-shows="lobby.about=">
+<div id="match-weapons" class="face team-row" data-style-nav-left="match_left" action="match:weapons" action-hint="Open" action-hint-id="lobby-scheme-pages-hint" focus-shows="lobby.about=weapons" blur-shows="lobby.about=">
 <div class="team-text"><div class="team-name">Weapons</div></div>
 <div class="row-note">Ammo, power, delay, crates</div>
 <div class="team-arrow">›</div>
 </div>
-<div id="match-rules" class="face team-row" data-class-to-player="match_left == '#player-0'" data-class-no-left="match_left == 'none'" action="match:rules" focus-shows="lobby.about=all-rules" blur-shows="lobby.about=">
+<div id="match-rules" class="face team-row" data-class-to-player="match_left == '#player-0'" data-class-no-left="match_left == 'none'" action="match:rules" action-hint="Open" action-hint-id="lobby-scheme-pages-hint" focus-shows="lobby.about=all-rules" blur-shows="lobby.about=">
 <div class="team-text"><div class="team-name">All rules</div></div>
 <div class="row-note">Time, crates, objects and more</div>
 <div class="team-arrow">›</div>
@@ -303,7 +303,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Map</div>
-<div id="match-map" class="face stepper" data-style-nav-left="match_left" data-attr-action="map_action" data-attr-sound="map_action == '' ? 'refused' : 'click'" focus-shows="lobby.about=map" blur-shows="lobby.about="><div id="match-map-name" class="step-value">{{ map_name }}</div></div>
+<div id="match-map" class="face stepper" data-style-nav-left="match_left" data-attr-action="map_action" action-hint="Change the map" action-hint-id="lobby-map-hint" data-attr-sound="map_action == '' ? 'refused' : 'click'" focus-shows="lobby.about=map" blur-shows="lobby.about="><div id="match-map-name" class="step-value">{{ map_name }}</div></div>
 </div>
 </div>
 <div class="lock-line" data-if="lock_line != ''"><div class="game-lock"><div class="lock-bow"/><div class="lock-case"/></div><div id="lobby-lock-line" class="lock-words">{{ lock_line }}</div></div>
@@ -316,11 +316,11 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="password-head"><div class="game-lock password-lock"><div class="lock-bow"/><div class="lock-case"/></div><div class="menu-window-title">This game needs a password</div></div>
 <div class="password-game"><div class="game-flag"><span data-if="country != ''">{{ country }}</span></div><div class="menu-window-line"><span class="password-name">{{ name }}</span>{{ hosted_by }}</div></div>
 <div class="password-label">Password</div>
-<input id="lobby-password" class="name-field password-field" type="password" maxlength="16" data-attr-value="password" action="lobby:password" send-action="lobby:join"/>
+<input id="lobby-password" class="name-field password-field" type="password" maxlength="16" data-attr-value="password" action="lobby:password" send-action="lobby:join" action-hint="Join" action-hint-id="lobby-password-hint"/>
 <div class="password-notes"><div class="note">The host checks it when you join.</div><div id="lobby-password-time" class="note password-time">{{ password_time }}</div></div>
 <div class="menu-window-buttons">
 <div class="drop big-drop menu-window-button"><div id="lobby-password-cancel" class="face cancel-face" action="lobby:cancel" sound="click"><div>CANCEL</div></div></div>
-<div class="drop big-drop menu-window-button"><div id="lobby-password-join" class="face play-face" action="lobby:join" sound="click"><div>JOIN</div></div></div>
+<div class="drop big-drop menu-window-button"><div id="lobby-password-join" class="face play-face" action="lobby:join" action-hint="Join" action-hint-id="lobby-password-hint" sound="click"><div>JOIN</div></div></div>
 </div>
 </div>
 </div>
@@ -354,9 +354,9 @@ a lock line under the map says when they open again (`lock_line`).
 <div class="menu-window-face">
 <div id="lobby-map-title" class="menu-window-title">Map</div>
 <div class="well">
-<div id="lobby-new-map" class="face team-row first" action="map:new" focus-shows="lobby.about=new-map" blur-shows="lobby.about="><div class="team-text"><div class="team-name">New random map</div></div><div class="team-arrow">›</div></div>
-<div id="lobby-map-library" class="face team-row" action="match:map-library" focus-shows="lobby.about=map-library" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map library</div></div><div class="team-arrow">›</div></div>
-<div id="lobby-map-editor" class="face team-row" action="match:map-editor" focus-shows="lobby.about=map-editor" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map editor</div></div><div class="team-arrow">›</div></div>
+<div id="lobby-new-map" class="face team-row first" action="map:new" action-hint="Choose" action-hint-id="lobby-map-window-hint" focus-shows="lobby.about=new-map" blur-shows="lobby.about="><div class="team-text"><div class="team-name">New random map</div></div><div class="team-arrow">›</div></div>
+<div id="lobby-map-library" class="face team-row" action="match:map-library" action-hint="Choose" action-hint-id="lobby-map-window-hint" focus-shows="lobby.about=map-library" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map library</div></div><div class="team-arrow">›</div></div>
+<div id="lobby-map-editor" class="face team-row" action="match:map-editor" action-hint="Choose" action-hint-id="lobby-map-window-hint" focus-shows="lobby.about=map-editor" blur-shows="lobby.about="><div class="team-text"><div class="team-name">Map editor</div></div><div class="team-arrow">›</div></div>
 </div>
 </div>
 </div>
@@ -409,20 +409,12 @@ a lock line under the map says when they open again (`lock_line`).
 <div id="lobby-direct-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; !local &amp;&amp; direct &amp;&amp; !listed_privately">Players find your game in {{ room }} on the WormNET page, and connect straight to this computer.</div>
 <div id="lobby-private-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; !local &amp;&amp; direct &amp;&amp; listed_privately">Only players on your network can reach your game. For the others, host it with Through WormNAT2 on.</div>
 <div id="lobby-local-help" class="help" data-if="about == '' &amp;&amp; findable &amp;&amp; local">Players on your local network find your game in their list.</div>
-<div class="hint" data-if="about == 'add-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose a team</div></div>
-<div class="hint" data-if="hosting &amp;&amp; about == 'team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Show or hide</div></div>
-<div id="lobby-own-team-hint" class="hint" data-if="about == 'own-team'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take it back</div></div>
-<div id="lobby-step-hint" class="hint step-hint"><div class="glyph">‹ ›</div><div>Change</div></div>
-<div id="lobby-scheme-pages-hint" class="hint" data-if="about == 'weapons' || about == 'all-rules'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Open</div></div>
-<div id="lobby-map-hint" class="hint" data-if="about == 'map' &amp;&amp; map_action != ''"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Change the map</div></div>
-<div id="lobby-map-window-hint" class="hint" data-if="map_window"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Choose</div></div>
-<div class="hint" data-if="about == 'team-remove'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Take out</div></div>
-<div id="lobby-remove-hint" class="hint" data-if="about == 'guest' &amp;&amp; !remove_asked"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Remove player</div></div>
-<div id="lobby-ready-hint" class="hint pressable" alternate="" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" data-if="ready_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">X</div><div class="glyph key-only">F6</div><div>Ready on or off</div></div>
-<div id="lobby-chat-hint" class="hint pressable" extra="" action="lobby:chat" sound="click" data-if="say_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph round pad-only">Y</div><div class="glyph key-only">F5</div><div>Chat</div></div>
-<div id="lobby-password-hint" class="hint" data-if="asks_password"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Join</div></div>
-<div class="hint"><div class="glyph round pad-only">B</div><div class="glyph key-only">Esc</div><div id="lobby-leave-say" data-if="about == 'say'">Leave the chat</div><div data-if="about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked">{{ back_hint }}</div><div id="lobby-leave-cancel" data-if="leave_asked">Cancel</div><div id="lobby-map-cancel" data-if="map_window">Cancel</div><div id="lobby-remove-back" data-if="remove_asked">Cancel</div></div>
-<div id="lobby-start-hint" class="hint pressable" menu="" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" data-if="start_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><div class="glyph pad-only">MENU</div><div class="glyph key-only">F7</div><div>{{ start_hint }}</div></div>
+<div id="lobby-step-hint" class="hint step-hint"><hint-glyph key="step"/><div>Change</div></div>
+<div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
+<div id="lobby-ready-hint" class="hint pressable" alternate="" action="lobby:ready" data-attr-sound="ready_takes ? 'click' : 'refused'" data-if="ready_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><hint-glyph key="alternate"/><div>Ready on or off</div></div>
+<div id="lobby-chat-hint" class="hint pressable" extra="" action="lobby:chat" sound="click" data-if="say_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><hint-glyph key="extra"/><div>Chat</div></div>
+<div class="hint"><hint-glyph key="back"/><div id="lobby-leave-say" data-if="about == 'say'">Leave the chat</div><div data-if="about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked">{{ back_hint }}</div><div id="lobby-leave-cancel" data-if="leave_asked">Cancel</div><div id="lobby-map-cancel" data-if="map_window">Cancel</div><div id="lobby-remove-back" data-if="remove_asked">Cancel</div></div>
+<div id="lobby-start-hint" class="hint pressable" menu="" action="lobby:start" data-attr-sound="start_on ? 'click' : 'refused'" data-if="start_shows &amp;&amp; about != 'say' &amp;&amp; !leave_asked &amp;&amp; !map_window &amp;&amp; !remove_asked"><hint-glyph key="menu"/><div>{{ start_hint }}</div></div>
 </div>
 </body>
 </rml>

@@ -516,23 +516,36 @@ TEST_CASE(
     CHECK(text.find("about !=") == std::string::npos);
 }
 
-TEST_CASE("the General section's Change hint shows on the folder's button alone, never on the name field", "[app]") {
+TEST_CASE("the General section marks the folder and Reset buttons for action hints, not the name field", "[app]") {
     const auto base = wh::sdl::base_folder();
     REQUIRE(base.has_value());
     std::ifstream file(*base / "pages" / "settings-general.rml");
     REQUIRE(file);
-    // Each hint is a line of its own: the shown-when of each that says
-    // Change.
-    std::vector<std::string> shown_when;
-    const std::regex hint_when(R"re(<div class="hint" data-if="([^"]*)">)re");
-    for (std::string line; std::getline(file, line);) {
-        if (line.find("class=\"hint\"") == std::string::npos || line.find("<div>Change</div>") == std::string::npos) {
-            continue;
-        }
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-        std::smatch when;
-        shown_when.push_back(std::regex_search(line, when, hint_when) ? when[1].str() : std::string());
-    }
+    const auto tag_with_id = [&text](const char* id) {
+        const std::string needle = std::format("id=\"{}\"", id);
+        const std::size_t id_at = text.find(needle);
+        REQUIRE(id_at != std::string::npos);
+        const std::size_t open = text.rfind('<', id_at);
+        const std::size_t close = text.find('>', id_at);
+        REQUIRE(open != std::string::npos);
+        REQUIRE(close != std::string::npos);
+        return text.substr(open, close - open + 1);
+    };
 
-    CHECK(shown_when == std::vector<std::string>{"about == 'game-folder'"});
+    const std::string folder = tag_with_id("change-folder");
+    CHECK(folder.contains("action=\"settings:game-folder\""));
+    CHECK(folder.contains("action-hint=\"Change\""));
+    const std::string reset = tag_with_id("reset-settings");
+    CHECK(reset.contains("action=\"settings:reset\""));
+    CHECK(reset.contains("action-hint=\"Reset\""));
+    const std::string name = tag_with_id("player-name");
+    CHECK(name.contains("action=\"settings:name\""));
+    CHECK_FALSE(name.contains("action-hint"));
+
+    const std::size_t foot = text.find("class=\"page-foot\"");
+    REQUIRE(foot != std::string::npos);
+    CHECK(text.substr(foot).contains("action-hint-target=\"\""));
+    CHECK(text.substr(foot).contains("action-hint-label=\"\""));
 }
