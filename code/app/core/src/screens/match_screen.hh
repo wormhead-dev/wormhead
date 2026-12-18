@@ -16,6 +16,7 @@
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
 #include <wh/gpu/zoom_canvas.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/gpu/frame.hh>
@@ -143,7 +144,8 @@ public:
 
 private:
     MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
-                std::optional<renderer::gpu::DropShadow> shadow, const sdl::PixelSize& screen);
+                std::optional<renderer::gpu::DropShadow> shadow, std::optional<renderer::gpu::Lighting> lighting,
+                std::optional<renderer::gpu::Particles> particles, const sdl::PixelSize& screen);
 
     // The sizes the match draws for: its picture's, and with it the HUD's
     // own when `zoomed`.
@@ -168,6 +170,8 @@ private:
     // The world zoomed, drawn larger before it is spread over the screen.
     gpu::ZoomCanvas canvas_;
     std::optional<renderer::gpu::DropShadow> shadow_;
+    std::optional<renderer::gpu::Lighting> lighting_;
+    std::optional<renderer::gpu::Particles> particles_;
     MatchZoom zoom_;
     // The screen drawn on last.
     sdl::PixelSize screen_;

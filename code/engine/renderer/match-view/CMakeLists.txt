@@ -9,6 +9,8 @@ add_library(wh-renderer-match-view STATIC
     include/wh/renderer/match_view/effects/debris_pool.hh
     include/wh/renderer/match_view/effects/drifters.hh
     include/wh/renderer/match_view/effects/effects.hh
+    include/wh/renderer/match_view/effects/light_sources.hh
+    include/wh/renderer/match_view/effects/render_particles.hh
     include/wh/renderer/match_view/effects/score_popup.hh
     include/wh/renderer/match_view/effects/screen_fade.hh
     include/wh/renderer/match_view/effects/screen_shake.hh
@@ -66,6 +68,8 @@ add_library(wh-renderer-match-view STATIC
     src/effects/debris_pool.cc
     src/effects/drifters.cc
     src/effects/effects.cc
+    src/effects/light_sources.cc
+    src/effects/render_particles.cc
     src/effects/score_popup.cc
     src/effects/screen_fade.cc
     src/effects/screen_shake.cc

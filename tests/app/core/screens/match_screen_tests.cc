@@ -148,7 +148,7 @@ constexpr std::uint64_t FADED_IN_MS = 1000;
 constexpr std::uint64_t EASED_MS = 25 * FrameClock::FRAME_MS;
 // The pictures drawn on the CPU have no drop shadow, so the screens shown
 // beside them have none either.
-constexpr MatchLook UNSHADED{.drop_shadow = false};
+constexpr MatchLook UNSHADED{.drop_shadow = false, .lighting = false, .particles = false};
 // The detail level whose sky is the gradient's colours in bands.
 constexpr std::int32_t BANDED_SKY = 2;
 
@@ -302,13 +302,21 @@ std::vector<std::uint8_t> zoomed_live(const Recorded& recorded, const GPU& gpu, 
     return read_back(gpu, target.get(), SIZE.width, SIZE.height, CHANNELS);
 }
 
-// How many of the target's pixels are the written land's.
+// How many of the target's pixels are the written land's: its colours as
+// WA.exe draws them, or under the lighting's default ambient.
 std::size_t land_pixels(const GPU& gpu, const GPUTexture& target, const PixelSize& size) {
     const std::vector<std::uint8_t> bytes = read_back(gpu, target.get(), size.width, size.height, CHANNELS);
+    const auto lit = [](const Rgb& colour) {
+        return Rgb{.red = static_cast<std::uint8_t>((colour.red * 208) / 256),
+                   .green = static_cast<std::uint8_t>((colour.green * 208) / 256),
+                   .blue = static_cast<std::uint8_t>((colour.blue * 224) / 256)};
+    };
+    const Rgb soil{wh::assets::test::SOIL_COLOUR};
+    const Rgb texture{wh::assets::test::TEXTURE_COLOUR};
     std::size_t count = 0;
     for (std::size_t pixel = 0; pixel + CHANNELS <= bytes.size(); pixel += CHANNELS) {
         const Rgb colour{.red = bytes[pixel], .green = bytes[pixel + 1], .blue = bytes[pixel + 2]};
-        if (colour == wh::assets::test::SOIL_COLOUR || colour == wh::assets::test::TEXTURE_COLOUR) {
+        if (colour == soil || colour == texture || colour == lit(soil) || colour == lit(texture)) {
             ++count;
         }
     }
@@ -334,6 +342,8 @@ Shaded play_shaded(const GPU& gpu, const Load& load, MatchLook look = {}) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::size_t COLOURS = 3;
     look.drop_shadow = false;
+    look.lighting = false;
+    look.particles = false;
     MatchScreen plain = must(MatchScreen::create(load(), gpu.device, FORMAT, SIZE, look));
     look.drop_shadow = true;
     MatchScreen shaded = must(MatchScreen::create(load(), gpu.device, FORMAT, SIZE, look));
@@ -641,10 +651,12 @@ TEST_CASE("a match screen drawn by the CPU shows it as the GPU does without the 
     // The sky in bands, which the drop shadow darkens behind the land.
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = false}));
-    MatchScreen on_cpu = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = true}));
+    MatchScreen plain =
+        must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                 {.detail = BANDED_SKY, .drop_shadow = false, .lighting = false, .particles = false}));
+    MatchScreen on_cpu =
+        must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                 {.detail = BANDED_SKY, .drop_shadow = true, .lighting = false, .particles = false}));
     REQUIRE(on_cpu.set_backend(gpu.device, DrawBackend::CPU));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
@@ -672,12 +684,14 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
 
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(
-        MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = false}));
+    MatchScreen plain =
+        must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                 {.detail = BANDED_SKY, .drop_shadow = false, .lighting = false, .particles = false}));
     Match match = recorded.load();
     match.set_backend(DrawBackend::CPU);
-    MatchScreen on_cpu = must(
-        MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, {.detail = BANDED_SKY, .drop_shadow = true}));
+    MatchScreen on_cpu =
+        must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE,
+                                 {.detail = BANDED_SKY, .drop_shadow = true, .lighting = true, .particles = true}));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
     play(plain, gpu, plain_target, SIZE, 0, FADED_IN_MS);
@@ -1476,6 +1490,27 @@ void check_app_shadow(bool on) {
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
     const std::string said = on ? "match: drop shadow on" : "match: drop shadow off";
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: lighting on", &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: particles on", &wh::testing::Logged::text) == 1);
+}
+
+// Whether an app whose settings keep `lighting` and `particles` `on` says so
+// as it shows its match.
+void check_app_effects(bool on) {
+    const Recorded recorded;
+    Settings settings;
+    settings.match.lighting = on;
+    settings.match.particles = on;
+    const wh::testing::CapturedLogs logs;
+    const App app = App::create({.settings = settings,
+                                 .game_folder = recorded.game.folder().root(),
+                                 .visibility = Visibility::HIDDEN,
+                                 .match = recorded.load()})
+                        .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    const std::string said = on ? " on" : " off";
+    CHECK(std::ranges::count(logs.logged(), "match: lighting" + said, &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: particles" + said, &wh::testing::Logged::text) == 1);
 }
 
 }  // namespace
@@ -1495,6 +1530,22 @@ TEST_CASE("an app shows its match without the drop shadow its settings keep off"
     }
 
     check_app_shadow(false);
+}
+
+TEST_CASE("an app shows its match with the lighting and particles its settings keep on", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_effects(true);
+}
+
+TEST_CASE("an app shows its match without the lighting and particles its settings keep off", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_effects(false);
 }
 
 TEST_CASE("an app given a match it can't show warns and starts on the menu", "[app]") {

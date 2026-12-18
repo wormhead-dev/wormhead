@@ -109,6 +109,87 @@ match_view::FocusRecords focus_records(const sim::MatchState& match) {
     return records;
 }
 
+// Where the view's world is placed on the picture: the drained camera's
+// whole-pixel place (the projection's convention), the view's centre, and
+// the view's clip rectangle on the picture.
+struct ScreenPlace {
+    std::int64_t camera_x = 0;
+    std::int64_t camera_y = 0;
+    std::int32_t centre_x = 0;
+    std::int32_t centre_y = 0;
+    renderer::ClipRect clip{};
+};
+
+ScreenPlace screen_place(const renderer::Camera& camera, std::int32_t centre_x, std::int32_t centre_y,
+                         const renderer::ClipRect& clip) {
+    return {.camera_x = camera.x.whole(),
+            .camera_y = camera.y.whole(),
+            .centre_x = centre_x,
+            .centre_y = centre_y,
+            .clip = clip};
+}
+
+// The lights the view shows now, in the picture's pixels as the frame's
+// queue is drawn (the camera at the view's centre); those whose light misses
+// the view are left out, so the lighting's budget goes to what shows.
+std::vector<renderer::gpu::Light> screen_lights(std::span<const match_view::SceneLight> lights,
+                                                const ScreenPlace& place) {
+    std::vector<renderer::gpu::Light> shown;
+
+    for (const match_view::SceneLight& light : lights) {
+        const std::int64_t x = std::int64_t{light.x} - place.camera_x + place.centre_x;
+        const std::int64_t y = std::int64_t{light.y} - place.camera_y + place.centre_y;
+        if (light.radius <= 0 || x + light.radius <= place.clip.left || y + light.radius <= place.clip.top ||
+            x - light.radius >= place.clip.right || y - light.radius >= place.clip.bottom) {
+            continue;
+        }
+
+        constexpr std::int64_t BOUND = renderer::gpu::LIGHT_CENTRE_BOUND;
+        shown.push_back(renderer::gpu::Light{.x = static_cast<std::int32_t>(std::clamp(x, -BOUND, BOUND)),
+                                             .y = static_cast<std::int32_t>(std::clamp(y, -BOUND, BOUND)),
+                                             .radius = light.radius,
+                                             .colour = light.colour,
+                                             .strength = light.strength});
+    }
+
+    return shown;
+}
+
+// The view's particles on the picture, from the drained camera's whole-pixel
+// place (in 16ths of a pixel) to the view's centre on the picture; those
+// wholly outside the view are left out.
+std::vector<renderer::gpu::Particle> screen_particles(std::span<const match_view::SceneParticle> particles,
+                                                      const ScreenPlace& place) {
+    constexpr std::int64_t UNIT = 16;
+    constexpr std::int64_t BOUND = renderer::gpu::PARTICLE_CENTRE_BOUND;
+    const std::int64_t left = static_cast<std::int64_t>(place.clip.left) * UNIT;
+    const std::int64_t top = static_cast<std::int64_t>(place.clip.top) * UNIT;
+    const std::int64_t right = static_cast<std::int64_t>(place.clip.right) * UNIT;
+    const std::int64_t bottom = static_cast<std::int64_t>(place.clip.bottom) * UNIT;
+    std::vector<renderer::gpu::Particle> shown;
+
+    for (const match_view::SceneParticle& particle : particles) {
+        const std::int64_t x =
+            std::int64_t{particle.x} - (place.camera_x * UNIT) + (static_cast<std::int64_t>(place.centre_x) * UNIT);
+        const std::int64_t y =
+            std::int64_t{particle.y} - (place.camera_y * UNIT) + (static_cast<std::int64_t>(place.centre_y) * UNIT);
+        const std::int64_t reach = std::int64_t{particle.radius} * UNIT;
+        if (x + reach <= left || y + reach <= top || x - reach >= right || y - reach >= bottom) {
+            continue;
+        }
+
+        shown.push_back(
+            renderer::gpu::Particle{.x = static_cast<std::int32_t>(std::clamp(x, -BOUND, BOUND)),
+                                    .y = static_cast<std::int32_t>(std::clamp(y, -BOUND, BOUND)),
+                                    .radius = particle.radius,
+                                    .colour = particle.colour,
+                                    .strength = particle.strength,
+                                    .blend = particle.glows ? renderer::gpu::Blend::ADD : renderer::gpu::Blend::MIX});
+    }
+
+    return shown;
+}
+
 }  // namespace
 
 MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& settings, const sim::MatchState& match,
@@ -132,7 +213,9 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
                            .debris_parallax = Fixed::from_int(DEBRIS_PARALLAX)},
              .sky_gradient_column = resources.sky_column(),
              .weapon_names = resources.language().weapon_names(),
-             .ready_label = resources.language().ready_label()})
+             .ready_label = resources.language().ready_label(),
+             .lighting = backend == DrawBackend::SDL && look.lighting,
+             .particles = backend == DrawBackend::SDL && look.particles})
     , camera_view_(map_centre(match)) {
     const match_view::CameraPoint centre = map_centre(match);
     camera_ = {.x = centre.x, .y = centre.y, .anchor_x = centre.x, .anchor_y = centre.y};
@@ -309,6 +392,8 @@ void MatchWorld::after_step(const sim::MatchState& match) {
     fade_.after_step(match);
 }
 
+void MatchWorld::reloaded() { view_.reloaded(); }
+
 void MatchWorld::display_tick(const sim::MatchState& match) {
     view_.presentation(match);
     fade_.tick(false);
@@ -377,6 +462,7 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
                      ? static_cast<std::int32_t>(std::int64_t{band} * world_.height / hud_.height)
                      : band;
     const ViewSize view = view_size(match);
+    const std::int32_t view_top = std::max((world_.height - view.height) / 2, band_rows_);
     // The HUD is placed on the view as its own picture shows it; the world
     // and its camera keep to the world's.
     const ViewSize hud = hud_view(view);
@@ -417,9 +503,15 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     warn_of(view_.frame(match, input, drawn, list));
 
     // The frame starts black, margins and all: the background. A HUD's own
-    // picture starts clear.
+    // picture starts clear. The margin fill is marked as the front so the
+    // world's effects and particles never draw over the black margins or
+    // the rows above the chat band.
     layers_.clear();
     fill(driver_, world_, BLACK);
+    if (raster_.backend() == DrawBackend::SDL) {
+        layers_.push_back({.first_op = 0, .layer = renderer::gpu::Layer::FRONT});
+    }
+
     place_view(driver_, world_, view, band_rows_);
     if (hud_apart_) {
         fill(hud_driver_, hud_, PictureSizes::HUD_CLEAR);
@@ -431,8 +523,9 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     std::vector<renderer::SortKey> keys;
     std::vector<renderer::RecordType> types;
     std::vector<std::uint8_t> readable;
-    renderer::gpu::Layer layer = renderer::gpu::Layer::BACK;
-    if (const auto calls = renderer::drain(list, view_.drain_camera(input), &keys, &types, &readable)) {
+    const renderer::Camera drained = view_.drain_camera(input);
+    renderer::gpu::Layer layer = renderer::gpu::Layer::FRONT;
+    if (const auto calls = renderer::drain(list, drained, &keys, &types, &readable)) {
         for (std::size_t at = 0; at < calls->size(); ++at) {
             // What WA places on the screen is the HUD; the rest, the camera moves.
             const bool on_hud = hud_apart_ && renderer::on_screen(types.at(at));
@@ -468,9 +561,32 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     renderer::apply_fade(
         palette_, {.sprites = art.banks.sprites, .water = art.banks.water, .landscape = art.banks.landscape}, fade);
 
+    // The lights and particles from the view's centre on the world picture,
+    // only when the GPU draws the world and the effects are on. Their colours
+    // follow the same fade and flash as the palette.
+    renderer::gpu::EffectInputs effects;
+    effects.fade = fade;
+    if (raster_.backend() == DrawBackend::SDL && (look_.lighting || look_.particles)) {
+        const std::int32_t margin_x = (world_.width - view.width) / 2;
+        const ScreenPlace place = screen_place(
+            drained, world_.width / 2, view_top + (view.height / 2),
+            renderer::ClipRect{
+                .left = margin_x, .top = view_top, .right = margin_x + view.width, .bottom = view_top + view.height});
+        const math::Fixed between = math::Fixed::from_raw(times.toward_next);
+        if (look_.lighting) {
+            effects.lights = screen_lights(view_.lights(match, between), place);
+        }
+
+        if (look_.particles) {
+            effects.particles = screen_particles(view_.particles(between), place);
+        }
+    }
+
     // The land's changes show from the next frame.
     land_.show_changes();
-    return {.world = raster_.take(), .hud = hud_apart_ ? std::optional(hud_raster_.take()) : std::nullopt};
+    return {.world = raster_.take(),
+            .hud = hud_apart_ ? std::optional(hud_raster_.take()) : std::nullopt,
+            .effects = std::move(effects)};
 }
 
 void MatchWorld::resize(const PictureSizes& sizes) {
@@ -504,6 +620,9 @@ void MatchWorld::set_backend(DrawBackend backend) {
         raster_.reset(backend, world_.width, world_.height);
         hud_raster_.reset(backend, hud_.width, hud_.height);
     }
+
+    const bool on_sdl = backend == DrawBackend::SDL;
+    view_.set_effects(on_sdl && look_.lighting, on_sdl && look_.particles);
 }
 
 audio::Listener MatchWorld::listener(const sim::MatchState& match) const {

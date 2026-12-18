@@ -169,6 +169,16 @@ struct FireScene {
     std::int32_t between_frames = 0;
 };
 
+// Where a fire is drawn for its frame's `between_frames`, in 16.16: its place
+// ahead by its speed and the wind (or twice the gravity), slowed and settled,
+// and a resting fire's jitter eased toward it.
+struct FirePlace {
+    math::Fixed x{};
+    math::Fixed y{};
+};
+
+[[nodiscard]] FirePlace fire_place(const FireScene& fire);
+
 // What a blown fire keeps between frames: the way it last flew.
 struct FireLook {
     std::int32_t angle = 0;

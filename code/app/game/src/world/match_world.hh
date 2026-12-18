@@ -15,6 +15,7 @@
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
 #include <wh/renderer/driver/display_driver.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/match_view/camera/camera_view.hh>
 #include <wh/renderer/match_view/effects/screen_fade.hh>
@@ -57,10 +58,12 @@ struct FrameTimes {
 };
 
 // A frame of a match's world as its backend drew its pictures: the world's,
-// and the HUD's own, none while the HUD is on the world's.
+// the HUD's own, none while the HUD is on the world's, and the lights and
+// particles the GPU effects draw over the world picture.
 struct WorldFrame {
     WorldPixels world;
     std::optional<WorldPixels> hud;
+    renderer::gpu::EffectInputs effects;
 };
 
 // A match's world on a screen, drawn as WA.exe draws it: the match view
@@ -87,6 +90,8 @@ public:
     // What the match does reaches the view, the land and the camera.
     void on_event(const sim::MatchEvent& event) noexcept override;
     void after_step(const sim::MatchState& match);
+    // The instant replay's reload starts the view's render-only parts over.
+    void reloaded();
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);
 

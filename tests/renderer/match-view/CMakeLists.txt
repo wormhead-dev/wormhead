@@ -5,6 +5,8 @@ add_executable(wh-renderer-match-view-tests
     camera/camera_view_tests.cc
     effects/effects_tests.cc
     effects/extras_tests.cc
+    effects/light_sources_tests.cc
+    effects/render_particles_tests.cc
     effects/screen_fade_tests.cc
     effects/screen_shake_tests.cc
     effects/sprite_pool_tests.cc
