@@ -562,10 +562,10 @@ std::size_t step(MatchState& state, std::span<const Command> commands, const Loc
                 started = true;
             }
 
-            // WORMHEAD's hidden turn may refuse or hold the key (a hidden
-            // move's weapon that is no moving tool, an aim's fire), which
-            // can change the match; it is kept either way, so a played
-            // recording comes to the same refusal.
+            // WORMHEAD's hidden turn may refuse the key (a hidden move's
+            // weapon that is no moving tool, or the move and shoot's left-out
+            // weapons), which can change the match; it is kept either way, so
+            // a played recording comes to the same refusal.
             const bool held_back = refused_in_hidden_move(stage, state, command);
             log_command(stage, state, command);
             if (!held_back) {

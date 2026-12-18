@@ -401,7 +401,6 @@ private:
         std::vector<sim::LocalInput> inputs;
         std::uint32_t players = 0;
         std::size_t index = 0;
-        std::size_t longest = 0;
     };
 
     std::size_t begin_hidden_playback();
@@ -434,7 +433,8 @@ private:
     [[nodiscard]] std::vector<sim::Command> commit_step(LiveInput& input, const sim::SessionPeers& peers);
     std::size_t replay_steps(LiveInput& input);
     // The commands it took.
-    std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay);
+    std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay,
+                          bool consume_ticks = true);
     // A step taken again, quietly: no observer, no after_step; its recorded
     // commands and its events kept.
     void retake_step(std::span<const sim::Command> commands, const sim::LocalInput& input,

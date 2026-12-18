@@ -3,7 +3,6 @@
 #include <commands/producers.hh>
 
 #include <wh/sim/messages/team_message.hh>
-#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/worm_state.hh>
 
 namespace wh::controls {

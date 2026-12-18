@@ -56,7 +56,7 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // has not ended it and no retreat runs; with the scheme's
 // timer_waits_for_worm set, it also waits while the worm's turn is running.
 bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
-    if (realtime_race(match) && !hidden_turn(match)) {
+    if (realtime_race(match) && !realtime_hidden(match)) {
         return false;
     }
 

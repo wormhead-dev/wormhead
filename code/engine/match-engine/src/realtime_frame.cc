@@ -706,7 +706,9 @@ std::size_t Engine::hidden_actions(Session& session, LiveInput& input) {
         move.inputs.push_back(last_input_);
         network_.held_frames = 0;
 
-        if (!sim::hidden_move(match_)) {
+        const bool done =
+            !sim::hidden_move(match_) || (plays && sim::hidden_player_done(match_, static_cast<std::uint32_t>(local)));
+        if (done) {
             move.over = true;
 
             if (plays) {
@@ -965,9 +967,6 @@ std::size_t Engine::begin_hidden_playback() {
         } else if ((verdict.taken & bit(player)) != 0) {
             playback.scripts.at(player) = std::move(move.scripts.at(player));
         }
-
-        const std::optional<HiddenScript>& script = playback.scripts.at(player);
-        playback.longest = std::max(playback.longest, script.has_value() ? script->size() : 0);
     }
 
     hidden_playback_ = std::move(playback);
@@ -976,18 +975,13 @@ std::size_t Engine::begin_hidden_playback() {
         options_.after_rollback(match_, realtime_.ahead);
     }
 
-    if (hidden_playback_->longest == 0) {
-        finish_hidden_playback();
-        return 0;
-    }
-
     return hidden_playback_step();
 }
 
 // One merged step of the move this frame, as the live step it is: its events
-// reach the observer, its landing art is kept final, and its commands are
-// kept and recorded. Once the move ends, the front end syncs to the final
-// art and sounds again.
+// reach the observer, its landing art is kept final, its commands are kept
+// and recorded, and its captured input keeps its display ticks. Past the end
+// of every script it plays empty parts until the shared move ends.
 std::size_t Engine::hidden_playback_step() {
     HiddenPlayback& playback = hidden_playback_.value();
     const std::size_t index = playback.index++;
@@ -1002,9 +996,9 @@ std::size_t Engine::hidden_playback_step() {
 
     const std::vector<sim::Command> merged = step_of(parts, playback.players);
     const sim::LocalInput& keys = playback.inputs.at(std::min(index, playback.inputs.size() - 1));
-    static_cast<void>(take_step(merged, keys, false));
+    static_cast<void>(take_step(merged, keys, false, false));
 
-    if (playback.index >= playback.longest || !sim::hidden_move(match_)) {
+    if (!sim::hidden_move(match_)) {
         finish_hidden_playback();
     }
 

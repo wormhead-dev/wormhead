@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Realtime play, a WORMHEAD rule (wh/sim/state/realtime.hh): the gate, every
 // team's turn starting and ending with the holder's, each team taking its own
-// keys in the same frame, the race mode's turn that nothing ends, the hidden
-// move's clock, refusals, collisions and crate claims, its order of ties, its
-// marks and its worms moved apart; kind A's phases, kind B's shots and
-// retreats; the checksum and the reload.
+// keys in the same frame, the timed hidden turns of race and move and shoot,
+// the hidden move's clock, refusals, collisions and crate claims, its order of
+// ties, its marks and its worms moved apart; kind B's shots, retreats and
+// early end; the checksum and the reload.
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
 #include <match/draws.hh>
@@ -1494,4 +1494,19 @@ TEST_CASE("a team out of play or not taking the turn at all is done for the hidd
 
     // A player with no team taking the turn has none done.
     CHECK_FALSE(hidden_player_done(gone.state, 9));
+}
+
+TEST_CASE("the race mode's placing keeps WA's timed turn and end-turn key", "[realtime]") {
+    TestMatch match = race();
+    match.manager().turn.cursors.placing_worms = 1;
+    start(match, 1);
+    CHECK_FALSE(hidden_move(match.state));
+    CHECK_FALSE(realtime_keeps_turn(match.state));
+    ManagerTurnBlock& turn = match.manager().turn;
+    const std::int32_t time_left = turn.turn_time_left_ms;
+    REQUIRE(time_left > FRAME_MS);
+    update(match);
+    CHECK(turn.turn_time_left_ms == time_left - FRAME_MS);
+    tell(match, MessageId::END_TURN, {1});
+    CHECK(turn.team == 0u);
 }

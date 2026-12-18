@@ -492,9 +492,12 @@ std::size_t Engine::replay_steps(LiveInput& input) {
     return steps;
 }
 
-std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay) {
-    input.display_ticks = options_.tick_messages ? std::exchange(ticks_, 0) : 0;
-    input.engine_frame_held = false;
+std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay,
+                              bool consume_ticks) {
+    if (consume_ticks) {
+        input.display_ticks = options_.tick_messages ? std::exchange(ticks_, 0) : 0;
+        input.engine_frame_held = false;
+    }
     std::vector<sim::Command>* const into = record_into_ != nullptr ? record_into_ : &recorded_;
     // A step taken ahead keeps its events for when it is the match's for
     // good; a live step is at once.
