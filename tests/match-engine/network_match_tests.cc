@@ -1253,7 +1253,9 @@ private:
 };
 
 // The race's rule on each machine, before the start's checksum.
-void race(sim::MatchState& state) { sim::enable_realtime(state, sim::RealtimeRule{}); }
+void race(sim::MatchState& state) {
+    sim::enable_realtime(state, sim::RealtimeRule{.mode = sim::RealtimeMode::ROLLBACK_RACE, .finish = {}});
+}
 
 using Tune = std::function<void(EngineOptions&)>;
 
@@ -2100,17 +2102,27 @@ TEST_CASE("in a hidden move each machine plays its own copy alone, then both tak
     const std::int32_t client_walked = x_at(race.client, 2, slots.at(1));
 
     // The commits cross, then the reveals, then the host's verdict: each
-    // takes the merged steps in one frame, the client a frame after the host
-    // as the verdict reaches it, each worm where its own machine's copy left
-    // it, and they agree.
+    // plays the merged steps one an engine frame, the client a frame after
+    // the host as the verdict reaches it, each worm where its own machine's
+    // copy left it, and they agree.
+    std::size_t playing_frames = 0;
+
     for (int frame = 0;
-         frame < 10 && (race.host.engine->hidden_move().has_value() || race.client.engine->hidden_move().has_value());
+         frame < 1000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
          ++frame) {
         race.frame();
+
+        if (race.host.engine->hidden_playback() || race.client.engine->hidden_playback()) {
+            ++playing_frames;
+        }
     }
 
+    CHECK(playing_frames >= host_script.size() - 2);
     CHECK_FALSE(race.host.engine->hidden_move().has_value());
     CHECK_FALSE(race.client.engine->hidden_move().has_value());
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
     CHECK(reveals == 2);
     CHECK(race.host.engine->network_waits().held_frames == 0);
     CHECK(race.host.frames() >= over);
@@ -2185,13 +2197,16 @@ TEST_CASE("in a hidden move a machine with no team in it takes the scripts the h
     // The host's script alone is in the move: its verdict takes it, and the
     // client's merged steps agree with the host's.
     for (int frame = 0;
-         frame < 10 && (race.host.engine->hidden_move().has_value() || race.client.engine->hidden_move().has_value());
+         frame < 1000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
          ++frame) {
         race.frame();
     }
 
     CHECK_FALSE(race.host.engine->hidden_move().has_value());
     CHECK_FALSE(race.client.engine->hidden_move().has_value());
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
     CHECK(race.client.frames() == start + host_script.size());
     CHECK(x_at(race.client, 1, slots.at(0)) < first_x);
     CHECK(x_at(race.client, 2, slots.at(1)) < second_x);
@@ -2212,7 +2227,9 @@ TEST_CASE("in a hidden move the host gives its verdict without a script that is 
     std::size_t moves = 0;
     std::int32_t held = 0;
 
-    for (int frame = 0; frame < 1000 && (moves == 0 || race.host.engine->hidden_move().has_value()); ++frame) {
+    for (int frame = 0; frame < 1000 && (moves == 0 || race.host.engine->hidden_move().has_value() ||
+                                         race.host.engine->hidden_playback());
+         ++frame) {
         race.frame();
 
         if (moved(race.host)) {
@@ -2233,7 +2250,9 @@ TEST_CASE("in a hidden move the host gives its verdict without a script that is 
 
     // The client, its own move late, takes the verdict's scripts too, and
     // agrees.
-    for (int frame = 0; frame < 20 && race.client.engine->hidden_move().has_value(); ++frame) {
+    for (int frame = 0;
+         frame < 1000 && (race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
         race.frame();
     }
 
@@ -2537,7 +2556,14 @@ TEST_CASE("in a hidden move the host takes a reveal of the script committed to, 
                                client_hidden(HIDDEN_REVEAL, turn, reveal_rest(0, reveal.size(), reveal))});
     host_frames(race, 20);
 
+    for (int frame = 0; frame < 1000 && race.host.engine->hidden_playback(); ++frame) {
+        race.host.frame();
+        race.host.session->service();
+        race.client.session->service();
+    }
+
     REQUIRE_FALSE(race.host.engine->hidden_move().has_value());
+    CHECK_FALSE(race.host.engine->hidden_playback());
     CHECK(race.host.engine->network_waits().held_frames == 0);
     const bool taken = sent == 4;
     CHECK(verdict_heard(race) == HiddenVerdict{.taken = taken ? 0b11U : 0b01U, .gone = 0});
@@ -2649,159 +2675,13 @@ TEST_CASE("in a hidden move a key at the front of a peer's queue holds its commi
 
 namespace {
 
-// The move, aim and fire mode on each machine, its move and its aim two
-// seconds each, and bazookas for every alliance.
-void kind_a(sim::MatchState& state) {
-    sim::enable_realtime(state, sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}});
-    state.settings.turn_seconds = 2;
-
-    for (sim::AllianceInventory& inventory : state.data.teams.inventories) {
-        inventory.counts.at(static_cast<std::size_t>(std::to_underlying(wh::ids::Weapon::BAZOOKA))) = 10;
-    }
-}
-
-// The frames of the aim gone by.
+// The frames of the move gone by.
 std::uint32_t aim_frame(const sim::MatchState& match) {
     const std::int32_t left = match.objects.get<sim::Manager>(match.objects.root()).turn.turn_time_left_ms;
     return static_cast<std::uint32_t>((1000 * match.settings.turn_seconds) - left) / sim::FRAME_MS;
 }
 
-// Team `team`'s keys in each phase: the walk in the move; in the aim the
-// bazooka, the aim raised, and the fire key pressed and let go on the aim's
-// frames given; in the look and the fire the fire key, which does nothing.
-std::function<std::vector<sim::Command>(const sim::MatchState&)> aimer(std::int32_t team, sim::MessageId walk,
-                                                                       std::uint32_t press, std::uint32_t release) {
-    return [=](const sim::MatchState& match) -> std::vector<sim::Command> {
-        if (!sim::realtime_plays(match, static_cast<std::uint32_t>(team))) {
-            return {};
-        }
-
-        const auto key = [&](sim::MessageId id) { return sim::Command{.id = id, .payload = {team}, .size = 4}; };
-        const sim::HiddenPhase phase = match.realtime.value().phase;
-        if (phase == sim::HiddenPhase::MOVE) {
-            // The synthetic map has slopes steep enough to slide off; a
-            // short walk moves the worm and leaves it standing.
-            return aim_frame(match) < 25 ? std::vector{key(walk)} : std::vector<sim::Command>{};
-        }
-
-        if (phase != sim::HiddenPhase::AIM) {
-            return {key(sim::MessageId::FIRE)};
-        }
-
-        const std::uint32_t frame = aim_frame(match);
-        if (frame == 0) {
-            constexpr std::int32_t BAZOOKA = std::to_underlying(wh::ids::Weapon::BAZOOKA);
-            const auto worm =
-                static_cast<std::int32_t>(match.data.teams.teams.at(static_cast<std::size_t>(team - 1)).active_worm);
-            return {sim::Command{.id = sim::MessageId::SELECT_WEAPON, .payload = {team, worm, BAZOOKA, 1}, .size = 16}};
-        }
-
-        if (frame == press) {
-            return {key(sim::MessageId::FIRE)};
-        }
-
-        if (frame == release) {
-            return {key(sim::MessageId::FIRE_RELEASED)};
-        }
-
-        return frame < press ? std::vector{key(sim::MessageId::AIM_UP)} : std::vector<sim::Command>{};
-    };
-}
-
-// The machine's match is in its phase `phase` of a hidden turn.
-bool in_phase(const Racer& racer, sim::HiddenPhase phase) {
-    const sim::MatchState& match = racer.engine->confirmed_match();
-    return sim::realtime_turn(match) && match.realtime.value().phase == phase;
-}
-
-// The machine's copy plays the aim.
-bool aiming(const Racer& racer) {
-    return racer.engine->hidden_move().has_value() && in_phase(racer, sim::HiddenPhase::AIM);
-}
-
 }  // namespace
-
-TEST_CASE(
-    "in kind A's turn over a slow wire the machines move and aim apart, then fire every held shot at once, and "
-    "agree",
-    "[network][realtime]") {
-    Finals finals;
-    std::array<std::int32_t, 2> most_busy{};
-    Race race(kind_a, [&](EngineOptions& options) {
-        keep_finals(options, finals);
-        options.step_final = [&, kept = options.step_final](const sim::MatchState& after,
-                                                            std::span<const sim::MatchEvent> events) {
-            kept(after, events);
-            const auto player = static_cast<std::size_t>(after.settings.local_player);
-
-            for (const auto& node : after.objects) {
-                if (const auto* const team = std::get_if<sim::Team>(&node.kind); team != nullptr) {
-                    most_busy.at(player) = std::max(most_busy.at(player), team->block.busy);
-                }
-            }
-        };
-    });
-    // Both let go on the aim's frame 35: the host held its key 15 frames,
-    // the client 10.
-    race.host.keys.instead = aimer(1, sim::MessageId::WALK_LEFT, 20, 35);
-    race.client.keys.instead = aimer(2, sim::MessageId::WALK_RIGHT, 25, 35);
-    race.until_racing();
-    slow(race, 12);
-    const std::uint32_t start = race.host.frames();
-    const std::uint32_t slot = slot_of(race.host, 1);
-    const std::int32_t host_x = x_at(race.host, 1, slot);
-
-    // The move, apart, then the look, in steps both machines take.
-    for (int frame = 0; frame < 2000 && !(aiming(race.host) && aiming(race.client)); ++frame) {
-        race.frame();
-    }
-
-    REQUIRE(aiming(race.host));
-    REQUIRE(aiming(race.client));
-    CHECK(x_at(race.host, 1, slot) < host_x);
-    CHECK(x_at(race.client, 1, slot) == x_at(race.host, 1, slot));
-    const HiddenMove& host_aim = race.host.engine->hidden_move().value();
-    const HiddenMove& client_aim = race.client.engine->hidden_move().value();
-    CHECK(host_aim.turn == client_aim.turn);
-    CHECK(host_aim.turn == start + 100 + sim::LOOK_FRAMES);
-
-    // Each copy aims alone: its own team holds its keys, the other's none.
-    for (int frame = 0; frame < 1000 && !(moved(race.host) && moved(race.client)); ++frame) {
-        race.frame();
-    }
-
-    REQUIRE(moved(race.host));
-    REQUIRE(moved(race.client));
-    const std::vector<sim::HeldKey> host_held{{.id = sim::MessageId::FIRE, .at = 0},
-                                              {.id = sim::MessageId::FIRE_RELEASED, .at = 15}};
-    const std::vector<sim::HeldKey> client_held{{.id = sim::MessageId::FIRE, .at = 0},
-                                                {.id = sim::MessageId::FIRE_RELEASED, .at = 10}};
-    const sim::RealtimeState& host_copy = race.host.engine->match().realtime.value();
-    const sim::RealtimeState& client_copy = race.client.engine->match().realtime.value();
-    CHECK(host_copy.phase == sim::HiddenPhase::FIRE);
-    CHECK(host_copy.held[0] == host_held);
-    CHECK(host_copy.held[1].empty());
-    CHECK(client_copy.held[0].empty());
-    CHECK(client_copy.held[1] == client_held);
-    CHECK(most_busy == std::array<std::int32_t, 2>{});
-
-    // With the verdict both take every held key, and fire them: both shots
-    // fly at once. The turn ends on both, and every step told final agrees.
-    for (int frame = 0;
-         frame < 3000 && !(race.host.engine->confirmed_match().data.frame.turn_team == 0 &&
-                           race.client.engine->confirmed_match().data.frame.turn_team == 0 && most_busy.at(0) > 0);
-         ++frame) {
-        race.frame();
-    }
-
-    CHECK(most_busy.at(0) >= 2);
-    CHECK(most_busy.at(1) >= 2);
-    CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
-    CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
-    CHECK(finals_compared(finals, start) > 300);
-    CHECK(race.host.engine->unported().empty());
-    CHECK(race.client.engine->unported().empty());
-}
 
 namespace {
 
@@ -2939,25 +2819,17 @@ TEST_CASE(
     CHECK(race.client.engine->unported().empty());
 }
 
-TEST_CASE("in kind A's and kind B's turns a machine with no team in them watches the host's shot, and agrees",
-          "[network][realtime]") {
+TEST_CASE("in kind B's turn a machine with no team in it watches the host's shot, and agrees", "[network][realtime]") {
     // Both teams are the host's; its first team shoots.
-    const bool aims = GENERATE(true, false);
     Finals finals;
     Race race(
-        [aims](sim::MatchState& state) {
-            if (aims) {
-                kind_a(state);
-            } else {
-                kind_b(state);
-            }
-
+        [](sim::MatchState& state) {
+            kind_b(state);
             state.data.teams.teams.at(1).player = 0;
             state.settings.roster.at(1).player = 0;
         },
         [&](EngineOptions& options) { keep_finals(options, finals); });
-    race.host.keys.instead =
-        aims ? aimer(1, sim::MessageId::WALK_LEFT, 20, 35) : shooter(1, sim::MessageId::WALK_LEFT, 20, 35);
+    race.host.keys.instead = shooter(1, sim::MessageId::WALK_LEFT, 20, 35);
     race.client.keys.instead = [](const sim::MatchState& /*match*/) { return std::vector<sim::Command>{}; };
     race.until_racing();
     slow(race, 12);
@@ -3101,7 +2973,8 @@ TEST_CASE("a player gone comes back at a turn's move, watches it, and plays on, 
         back.session->service();
     };
 
-    for (int step = 0; step < 1000 && back.engine->hidden_move().has_value(); ++step) {
+    for (int step = 0; step < 1000 && (back.engine->hidden_move().has_value() || back.engine->hidden_playback());
+         ++step) {
         frame();
     }
 
@@ -3117,11 +2990,13 @@ TEST_CASE("a player gone comes back at a turn's move, watches it, and plays on, 
     const std::uint32_t next_slot = slot_of(back, 2);
     const std::int32_t next_x = x_at(back, 2, next_slot);
 
-    for (int step = 0; step < 1000 && back.engine->hidden_move().has_value(); ++step) {
+    for (int step = 0; step < 1000 && (back.engine->hidden_move().has_value() || back.engine->hidden_playback());
+         ++step) {
         frame();
     }
 
     REQUIRE_FALSE(back.engine->hidden_move().has_value());
+    CHECK_FALSE(back.engine->hidden_playback());
     CHECK(x_at(back, 2, next_slot) > next_x);
     CHECK(x_at(race.host, 2, next_slot) == x_at(back, 2, next_slot));
     CHECK(race.host.engine->match().data.teams.teams.at(1).eliminated == 0);
@@ -3172,23 +3047,6 @@ TEST_CASE("a player is taken back only by a host keeping its steps, gone, at a t
         host_until(race, [&] { return !race.host.engine->hidden_move().has_value(); });
         CHECK_FALSE(race.host.engine->take_back(1, again.host_end).has_value());
     }
-
-    SECTION("a kind A turn's aim") {
-        Race race(
-            [](sim::MatchState& state) {
-                sim::enable_realtime(state, sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}});
-                state.settings.turn_seconds = 2;
-            },
-            keeps_steps);
-        race.until_racing();
-        race.wire.host_end.state = 0;
-        host_until(race, [&] {
-            const std::optional<HiddenMove>& move = race.host.engine->hidden_move();
-            return race.host.session->status(1) == session::PeerStatus::GONE && move.has_value() &&
-                   (*move->base).realtime->phase == sim::HiddenPhase::AIM;
-        });
-        CHECK_FALSE(race.host.engine->take_back(1, again.host_end).has_value());
-    }
 }
 
 TEST_CASE("in a hidden move a player who reported its quit is gone at once, its team surrendering",
@@ -3237,4 +3095,33 @@ TEST_CASE("a machine rejoining takes the kept steps as they come, one with no fr
     REQUIRE(engine->hidden_move().has_value());
     CHECK(engine->hidden_move().value().over);
     CHECK(engine->hidden_move().value().inputs.size() == 1);
+}
+
+TEST_CASE("in a hidden move with no script taken the host takes no merged step", "[network][realtime]") {
+    // Both teams belong to the client; the host has no team to commit.
+    Race race([](sim::MatchState& state) {
+        hide(state);
+        state.data.teams.teams.at(0).player = 1;
+        state.settings.roster.at(0).player = 1;
+    });
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+
+    bool started = false;
+
+    for (int frame = 0; frame < 1000; ++frame) {
+        race.host.frame();
+        race.host.session->service();
+        started = started || race.host.engine->hidden_move().has_value();
+
+        if (started && !race.host.engine->hidden_move().has_value()) {
+            break;
+        }
+    }
+
+    REQUIRE(started);
+    REQUIRE_FALSE(race.host.engine->hidden_move().has_value());
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK(race.host.frames() == start);
+    CHECK(race.host.engine->unported().empty());
 }

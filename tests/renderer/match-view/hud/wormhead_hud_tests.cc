@@ -85,14 +85,14 @@ constexpr std::int32_t LINE_GAP = 2;
 
 }  // namespace
 
-TEST_CASE("the phase line names the race or its winner, the hidden phases, or waiting", "[hud][wormhead]") {
+TEST_CASE("the phase line names the race or its winner, the move's clock, or waiting", "[hud][wormhead]") {
     Fixture fixture;
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false).empty());
 
     fixture.match.realtime.emplace();
     fixture.match.realtime->rule = {.mode = sim::RealtimeMode::RACE, .finish = {}};
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, true) == "Waiting for others");
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Race");
+    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Race 1.2s");
     fixture.match.realtime->winner = 1;
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Winner: Red");
     fixture.match.data.teams.teams[1].name.fill(0);
@@ -109,28 +109,13 @@ TEST_CASE("the phase line names the race or its winner, the hidden phases, or wa
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, true).empty());
     fixture.match.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
 
-    fixture.match.realtime->rule = {.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}};
+    fixture.match.realtime->winner = 0;
+    fixture.match.realtime->rule = {.mode = sim::RealtimeMode::MOVE_AND_SHOOT, .finish = {}};
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Move 1.2s");
-    fixture.match.realtime->phase = static_cast<sim::HiddenPhase>(99);
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false).empty());
-    fixture.match.realtime->phase = sim::HiddenPhase::MOVE;
     fixture.turn().turn_time_left_ms = -1;
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Move 0.0s");
 
-    fixture.match.realtime->phase = sim::HiddenPhase::LOOK;
-    fixture.match.realtime->phase_frames = 25;
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Look 1.5s");
-    fixture.match.realtime->phase_frames = 25 + sim::LOOK_FRAMES;
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Look 0.0s");
-
-    fixture.match.realtime->phase = sim::HiddenPhase::AIM;
-    fixture.turn().turn_time_left_ms = 500;
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Aim 0.5s");
-    fixture.match.realtime->phase = sim::HiddenPhase::FIRE;
-    CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Fire");
-
     fixture.match.realtime->rule = {.mode = sim::RealtimeMode::HIDDEN_MOVE, .finish = {}};
-    fixture.match.realtime->phase = sim::HiddenPhase::MOVE;
     fixture.turn().turn_time_left_ms = 2000;
     CHECK(wh::renderer::match_view::wormhead_phase_text(fixture.match, false) == "Move 2.0s");
     fixture.turn().team = 0;
@@ -172,7 +157,7 @@ TEST_CASE("the zone line warns of the next closure or rise, and says when the zo
 TEST_CASE("the WORMHEAD HUD scene reads the look and the waiting flag", "[hud][wormhead]") {
     Fixture fixture;
     fixture.match.realtime.emplace();
-    fixture.match.realtime->rule = {.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}};
+    fixture.match.realtime->rule = {.mode = sim::RealtimeMode::MOVE_AND_SHOOT, .finish = {}};
     const HudLook look{.palette = {100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110},
                        .view_width = 640,
                        .view_height = 400,

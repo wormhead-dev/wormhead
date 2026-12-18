@@ -125,10 +125,6 @@ std::vector<std::uint8_t> hosted_rules(HostMode mode, bool zone) {
     case HostMode::RACE:
         rules.realtime = assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::RACE, .finish = {}};
         break;
-    case HostMode::BATTLE_ROYALE_A:
-        rules.realtime =
-            assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::MOVE_AIM_FIRE, .finish = {}};
-        break;
     case HostMode::BATTLE_ROYALE_B:
         rules.realtime =
             assets::WormheadRealtimeRule{.mode = assets::WormheadRealtimeMode::MOVE_AND_SHOOT, .finish = {}};

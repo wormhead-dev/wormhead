@@ -54,7 +54,6 @@ TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][w
         WormheadRules{.realtime = WormheadRealtimeRule{}},
         WormheadRules{.realtime = WormheadRealtimeRule{.finish = FINISH}},
         WormheadRules{.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::HIDDEN_MOVE, .finish = {}}},
-        WormheadRules{.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::MOVE_AIM_FIRE, .finish = {}}},
         WormheadRules{.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::MOVE_AND_SHOOT, .finish = {}}},
         WormheadRules{.zone = WormheadZoneRule{}}, WormheadRules{.zone = ZONE},
         WormheadRules{.zone = WormheadZoneRule{.first_turn = -5,
@@ -88,8 +87,6 @@ TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
     CHECK(assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{}}) == Bytes{1, 3, 1, 0});
     CHECK(assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::HIDDEN_MOVE,
                                                                          .finish = {}}}) == Bytes{1, 3, 1, 1});
-    CHECK(assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::MOVE_AIM_FIRE,
-                                                                         .finish = {}}}) == Bytes{1, 3, 1, 2});
     CHECK(assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{.mode = WormheadRealtimeMode::MOVE_AND_SHOOT,
                                                                          .finish = {}}}) == Bytes{1, 3, 1, 3});
     CHECK(assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{.finish = FINISH}}) ==
@@ -141,6 +138,7 @@ TEST_CASE("the blocks a reader refuses", "[assets][wormhead_rules]") {
         {{1, 2, 3, 4, 0, 0}, RulesProblem::OUT_OF_RANGE},
         {{1, 2, 3, 0, 2, 0}, RulesProblem::OUT_OF_RANGE},
         {{1, 2, 3, 0, 0, 3}, RulesProblem::OUT_OF_RANGE},
+        {{1, 3, 1, 2}, RulesProblem::OUT_OF_RANGE},
         {{1, 3, 1, 4}, RulesProblem::OUT_OF_RANGE},
         {{1, 5, 4, 0x41, 0x0B, 0x10, 0x04}, RulesProblem::OUT_OF_RANGE},
         {{1, 5, 4, 0x40, 0x0B, 0x00, 0x01}, RulesProblem::OUT_OF_RANGE},

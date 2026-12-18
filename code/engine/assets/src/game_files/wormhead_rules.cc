@@ -35,6 +35,8 @@ constexpr unsigned BYTE_BITS = 8;
 constexpr std::uint8_t LAST_CRATE_RULE = static_cast<std::uint8_t>(WormheadCrateRule::HEALTH);
 constexpr std::uint8_t LAST_TARGET_RULE = static_cast<std::uint8_t>(WormheadTargetRule::NOT_LAST);
 constexpr std::uint8_t LAST_MODE = static_cast<std::uint8_t>(WormheadRealtimeMode::MOVE_AND_SHOOT);
+// Mode 2 was Battle Royale A, which is gone; its byte stays refused.
+constexpr std::uint8_t REMOVED_MODE = 2;
 constexpr std::uint16_t LAND_CELL = 8;
 constexpr std::uint16_t LEAST_LAND_WIDTH = 1280;
 constexpr std::uint16_t LEAST_LAND_HEIGHT = 480;
@@ -119,7 +121,7 @@ std::expected<WormheadRealtimeRule, RulesProblem> read_realtime(std::span<const 
         return std::unexpected(RulesProblem::WRONG_LENGTH);
     }
 
-    if (bytes[0] > LAST_MODE) {
+    if (bytes[0] > LAST_MODE || bytes[0] == REMOVED_MODE) {
         return std::unexpected(RulesProblem::OUT_OF_RANGE);
     }
 

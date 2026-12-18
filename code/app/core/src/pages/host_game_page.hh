@@ -20,17 +20,15 @@ inline constexpr std::string_view OPEN_GAME_ACTION = "host:open";
 // The page class of a game on the local network.
 inline constexpr std::string_view HOST_LOCAL_CLASS = "host-local";
 
-// How a hosted game plays: one team at a time as WA plays it, a race, or a
-// battle royale whose turns every team moves in hidden, kind A aiming and
-// firing together, kind B moving and shooting together.
+// How a hosted game plays: one team at a time as WA plays it, a timed race
+// with every team's hidden move, or a battle royale whose turns every team
+// moves and shoots in hidden.
 enum class HostMode : std::uint8_t {
     TURN_BY_TURN,
     RACE,
-    BATTLE_ROYALE_A,
     BATTLE_ROYALE_B,
 };
-inline constexpr std::array HOST_MODES{HostMode::TURN_BY_TURN, HostMode::RACE, HostMode::BATTLE_ROYALE_A,
-                                       HostMode::BATTLE_ROYALE_B};
+inline constexpr std::array HOST_MODES{HostMode::TURN_BY_TURN, HostMode::RACE, HostMode::BATTLE_ROYALE_B};
 
 // The mode's words on the page, and in the action that picks it.
 [[nodiscard]] std::string_view host_mode_name(HostMode mode);

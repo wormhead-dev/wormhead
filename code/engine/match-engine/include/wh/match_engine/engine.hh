@@ -232,6 +232,9 @@ public:
     // none outside one.
     [[nodiscard]] const std::optional<HiddenMove>& hidden_move() const { return hidden_; }
 
+    // The merged steps of a hidden move are playing, one an engine frame.
+    [[nodiscard]] bool hidden_playback() const { return hidden_playback_.has_value(); }
+
     // The steps that are the match's for good, with their keys, while the
     // engine keeps them (EngineOptions::keeps_steps).
     [[nodiscard]] const std::vector<KeptStep>& kept_steps() const { return kept_; }
@@ -392,7 +395,18 @@ private:
     void send_reveal(protocol::session::Session& session, HiddenMove& move);
     void judge(protocol::session::Session& session, HiddenMove& move);
     void send_blob(protocol::session::Session& session, std::span<const std::uint8_t> bytes);
-    std::size_t take_merged_steps();
+
+    struct HiddenPlayback {
+        std::array<std::optional<HiddenScript>, NETWORK_PEERS> scripts{};
+        std::vector<sim::LocalInput> inputs;
+        std::uint32_t players = 0;
+        std::size_t index = 0;
+        std::size_t longest = 0;
+    };
+
+    std::size_t begin_hidden_playback();
+    std::size_t hidden_playback_step();
+    void finish_hidden_playback();
     [[nodiscard]] std::uint32_t players_in(const protocol::session::Session& session) const;
     std::size_t quit_absent_team();
     std::size_t step_from_queue(protocol::session::Session& session, LiveInput& input);
@@ -495,6 +509,9 @@ private:
     std::vector<sim::Command> heard_lines_;
     RealtimeLink realtime_;
     std::optional<HiddenMove> hidden_;
+    // The merged steps of a hidden move, one an engine frame: the shared
+    // match plays them as the turn's replay.
+    std::optional<HiddenPlayback> hidden_playback_;
     // The frame after the one the last hidden move this machine took the
     // merged steps of began at: the blobs of moves before it are passed over.
     std::uint32_t hidden_from_ = 0;

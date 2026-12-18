@@ -52,22 +52,16 @@ constexpr std::uint32_t PLAYER_BITS = 32;
 // 32-bit fraction, so no two teams start their streams close together.
 constexpr std::uint32_t TEAM_SEED_SPREAD = 0x9E3779B9;
 
-// The checksum's bytes: the mode, the started teams, the team first in the
-// hidden move's ties and the turn's phase, then words: whether there is a
-// finish, its four sides, the winner, the phase's frames, and each team's
-// generator, finishing frame, mark (whether it has one, the worm, its place
-// and its frame), press's frame, count of held keys, and retreat's stage and
-// time.
+// The checksum's bytes: the mode, the started teams and the team first in
+// the hidden move's ties, then words: whether there is a finish, its four
+// sides, the winner, and each team's generator, finishing frame, mark
+// (whether it has one, the worm, its place and its frame), and retreat's
+// stage and time.
 constexpr std::size_t MARK_WORDS = 5;
-constexpr std::size_t CHECKSUM_WORDS = 7 + ((6 + MARK_WORDS) * REALTIME_TEAM_SLOTS);
+constexpr std::size_t CHECKSUM_WORDS = 6 + ((4 + MARK_WORDS) * REALTIME_TEAM_SLOTS);
 constexpr std::size_t CHECKSUM_BYTES = 4 + (4 * CHECKSUM_WORDS);
-// Each crate claim after them: the crate, the team and the frame; then each
-// team's held keys: the key and its frame.
+// Each crate claim after them: the crate, the team and the frame.
 constexpr std::size_t CLAIM_BYTES = std::size_t{4} * 3;
-constexpr std::size_t HELD_KEY_BYTES = std::size_t{4} * 2;
-
-// A key command's bytes: the team (team_message.h).
-constexpr std::int32_t KEY_BYTES = 4;
 
 // A team the turn's scheduler could give a turn: not out, with
 // worms and health, and not passive.
@@ -126,58 +120,6 @@ constexpr std::array LEFT_OUT{
     ids::Weapon::AQUA_SHEEP,
     ids::Weapon::LOWGRAVITY,
     ids::Weapon::FASTWALK,
-};
-
-// The keys a team's player gives its worm: wh-input's keys, and its
-// cursor's, weapon's and worm select's commands.
-constexpr std::array PLAYER_KEYS{
-    MessageId::AIM_POSITION,
-    MessageId::SET_TARGET_HANDLE,
-    MessageId::SET_CURSOR_WAY,
-    MessageId::ARM_POSITION_LOCK,
-    MessageId::CAPTURE_POSITION_LOCK,
-    MessageId::WALK_LEFT,
-    MessageId::WALK_RIGHT,
-    MessageId::AIM_UP,
-    MessageId::AIM_DOWN,
-    MessageId::FACE_LEFT,
-    MessageId::FACE_RIGHT,
-    MessageId::JUMP,
-    MessageId::BACKFLIP,
-    MessageId::FIRE,
-    MessageId::FIRE_RELEASED,
-    MessageId::SWIM,
-    MessageId::LEAVE_WATER,
-    MessageId::DETONATE,
-    MessageId::STEER_LEFT,
-    MessageId::STEER_RIGHT,
-    MessageId::SET_FUSE,
-    MessageId::SET_COUNT,
-    MessageId::SET_BOUNCE,
-    MessageId::SET_TARGET,
-    MessageId::SELECT_WEAPON,
-    MessageId::NEXT_WORM,
-    MessageId::LOCK_FACING,
-};
-
-// The keys of a player's the aim lets its team's worm have until the team
-// holds its press: those that aim, turn, and choose and set the weapon.
-constexpr std::array AIM_KEYS{
-    MessageId::AIM_POSITION,
-    MessageId::SET_TARGET_HANDLE,
-    MessageId::SET_CURSOR_WAY,
-    MessageId::ARM_POSITION_LOCK,
-    MessageId::CAPTURE_POSITION_LOCK,
-    MessageId::AIM_UP,
-    MessageId::AIM_DOWN,
-    MessageId::FACE_LEFT,
-    MessageId::FACE_RIGHT,
-    MessageId::SET_FUSE,
-    MessageId::SET_COUNT,
-    MessageId::SET_BOUNCE,
-    MessageId::SET_TARGET,
-    MessageId::SELECT_WEAPON,
-    MessageId::LOCK_FACING,
 };
 
 // The worm through which team `team` takes its keys, as it routes them
@@ -276,110 +218,6 @@ bool worm_turn_running(const MatchState& match, std::uint32_t team) {
     return index < record.worms.size() && record.worms[index].turn_running != 0;
 }
 
-// The aim's take on a player's key (refused_in_hidden_move): whether the
-// manager does not hear it.
-bool refused_in_aim(MatchStage& stage, MatchState& match, const Command& command) {
-    if (!std::ranges::contains(PLAYER_KEYS, command.id)) {
-        return false;
-    }
-
-    const std::int32_t word = command.payload.empty() ? 0 : command.payload.front();
-    if (word < 1 || word > static_cast<std::int32_t>(REALTIME_TEAM_SLOTS)) {
-        return true;
-    }
-
-    RealtimeState& state = match.realtime.value();
-    const auto slot = static_cast<std::size_t>(word - 1);
-    std::vector<HeldKey>& held = state.held[slot];
-    const std::uint32_t frame = match.data.frame.frame;
-
-    // The release of the held press is held too, once.
-    if (command.id == MessageId::FIRE_RELEASED) {
-        if (held.size() == 1) {
-            held.push_back(HeldKey{.id = MessageId::FIRE_RELEASED, .at = frame - state.held_from[slot]});
-        }
-
-        return true;
-    }
-
-    if (!held.empty()) {
-        return true;
-    }
-
-    if (command.id == MessageId::FIRE) {
-        if (uses_attack(match, command)) {
-            held.push_back(HeldKey{.id = MessageId::FIRE, .at = 0});
-            state.held_from[slot] = frame;
-        }
-
-        return true;
-    }
-
-    // A walk key turns the worm, as the face keys do, and moves it not.
-    const ObjectId worm = keyed_worm(match, word);
-    if ((command.id == MessageId::WALK_LEFT || command.id == MessageId::WALK_RIGHT) && worm != NO_OBJECT) {
-        const MessageId face = command.id == MessageId::WALK_LEFT ? MessageId::FACE_LEFT : MessageId::FACE_RIGHT;
-        stage.deliver(
-            worm,
-            Message{.id = face, .sender = match.objects.root(), .payload = command.payload, .size = command.size});
-    }
-
-    return !std::ranges::contains(AIM_KEYS, command.id);
-}
-
-// The keys team `team` holds that are due on the fire's frame `frame`, given
-// to the manager as its player's keys.
-void give_held_keys(MatchDelivery& delivery, std::uint32_t team, std::uint32_t frame) {
-    const auto number = static_cast<std::int32_t>(team);
-    std::vector<MessageId> due;
-
-    for (const HeldKey& key : delivery.context().realtime.value().held[team - 1]) {
-        if (key.at == frame) {
-            due.push_back(key.id);
-        }
-    }
-
-    for (const MessageId id : due) {
-        if (id == MessageId::FIRE) {
-            send_manager(delivery, FireKey{.team = number}, KEY_BYTES);
-        } else {
-            send_manager(delivery, FireReleased{.team = number}, KEY_BYTES);
-        }
-    }
-}
-
-// Whether a shot of any team's is under way: a team counts its weapon's
-// effects still running (TeamBlock::busy).
-bool shot_under_way(const MatchState& match) {
-    for (std::uint32_t team = 1; team <= team_count(match); ++team) {
-        const auto* const node = match.objects.find(find_team(match.objects, static_cast<std::int32_t>(team)));
-        const auto* const object = node != nullptr ? std::get_if<Team>(&node->kind) : nullptr;
-        if (object != nullptr && object->block.busy != 0) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-// Whether the fire is over, its frames counted (run_hidden_phase).
-bool fire_over(const MatchState& match, const RealtimeState& state) {
-    if (state.phase_frames >= FIRE_MOST_FRAMES) {
-        return true;
-    }
-
-    std::uint32_t last = 0;
-
-    for (const std::vector<HeldKey>& keys : state.held) {
-        for (const HeldKey& key : keys) {
-            last = std::max(last, key.at);
-        }
-    }
-
-    return state.phase_frames > last + FIRE_SETTLE_FRAMES && match.data.frame.physics_countdown == 0 &&
-           !shot_under_way(match);
-}
-
 // Whether worm `self`'s shape at pixel (x, y) overlaps another worm.
 bool overlaps_worm(const MatchState& match, ObjectId self, std::int32_t x, std::int32_t y) {
     const std::uint32_t shape = entity_of(match, self)->block.shape;
@@ -411,14 +249,8 @@ void move_apart(MatchState& match, ObjectId self) {
     }
 }
 
-// A turn's phases start over: the move, no key held, and no retreat.
-void clear_phases(RealtimeState& state) {
-    state.phase = HiddenPhase::MOVE;
-    state.phase_frames = 0;
-    state.held = {};
-    state.held_from = {};
-    state.retreats = {};
-}
+// A turn's retreats start over.
+void clear_turn_state(RealtimeState& state) { state.retreats = {}; }
 
 }  // namespace
 
@@ -427,19 +259,17 @@ bool realtime_active(const MatchState& match) {
 }
 
 bool realtime_race(const MatchState& match) {
-    return realtime_active(match) && match.realtime.value().rule.mode == RealtimeMode::RACE;
+    return realtime_active(match) && (match.realtime.value().rule.mode == RealtimeMode::RACE ||
+                                      match.realtime.value().rule.mode == RealtimeMode::ROLLBACK_RACE);
 }
 
 bool realtime_hidden(const MatchState& match) {
-    if (!realtime_active(match)) {
-        return false;
-    }
-
-    return match.realtime.value().rule.mode != RealtimeMode::RACE;
+    return realtime_active(match) && match.realtime.value().rule.mode != RealtimeMode::ROLLBACK_RACE;
 }
 
 bool hidden_shots(const MatchState& match) {
-    return realtime_active(match) && match.realtime.value().rule.mode == RealtimeMode::MOVE_AND_SHOOT;
+    return realtime_active(match) && (match.realtime.value().rule.mode == RealtimeMode::RACE ||
+                                      match.realtime.value().rule.mode == RealtimeMode::MOVE_AND_SHOOT);
 }
 
 bool hidden_turn(const MatchState& match) {
@@ -451,18 +281,9 @@ bool hidden_turn(const MatchState& match) {
     return turn.team != 0 && turn.cursors.placing_worms == 0;
 }
 
-bool move_phase(const MatchState& match) {
-    return hidden_turn(match) && match.realtime.value().phase == HiddenPhase::MOVE;
-}
+bool move_phase(const MatchState& match) { return hidden_turn(match); }
 
-bool hidden_move(const MatchState& match) {
-    if (!hidden_turn(match)) {
-        return false;
-    }
-
-    const HiddenPhase phase = match.realtime.value().phase;
-    return phase == HiddenPhase::MOVE || phase == HiddenPhase::AIM;
-}
+bool hidden_move(const MatchState& match) { return hidden_turn(match); }
 
 bool realtime_keeps_turn(const MatchState& match) { return realtime_race(match) || hidden_turn(match); }
 
@@ -482,7 +303,8 @@ bool hidden_move_refuses(const MatchState& match, const Command& command) {
 void start_hidden_retreat(MatchState& match, const WeaponPutAway& put_away) {
     const auto slot = static_cast<std::uint32_t>(put_away.team) - 1U;
     const auto weapon = static_cast<std::uint32_t>(put_away.weapon);
-    if (!hidden_shots(match) || !move_phase(match) || slot >= REALTIME_TEAM_SLOTS || weapon >= WEAPON_COUNT) {
+    if (!realtime_active(match) || match.realtime.value().rule.mode != RealtimeMode::MOVE_AND_SHOOT ||
+        !move_phase(match) || slot >= REALTIME_TEAM_SLOTS || weapon >= WEAPON_COUNT) {
         return;
     }
 
@@ -505,7 +327,8 @@ void start_hidden_retreat(MatchState& match, const WeaponPutAway& put_away) {
 
 void run_hidden_retreats(MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    if (!move_phase(match)) {
+    if (!realtime_active(match) || match.realtime.value().rule.mode != RealtimeMode::MOVE_AND_SHOOT ||
+        !move_phase(match)) {
         return;
     }
 
@@ -533,24 +356,59 @@ void run_hidden_retreats(MatchDelivery& delivery) {
     }
 }
 
+bool hidden_turn_all_done(const MatchState& match) {
+    if (!realtime_active(match) || match.realtime.value().rule.mode != RealtimeMode::MOVE_AND_SHOOT ||
+        !move_phase(match)) {
+        return false;
+    }
+
+    const ManagerTurnBlock& turn = match.objects.get<Manager>(match.objects.root()).turn;
+    const RealtimeState& state = match.realtime.value();
+
+    for (std::uint32_t team = 1; team <= team_count(match); ++team) {
+        const bool takes_turn = team == turn.team || (state.playing & team_bit(team)) != 0;
+        if (takes_turn && in_play(match, team) && state.retreats[team - 1].stage != RetreatStage::OVER) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool hidden_player_done(const MatchState& match, std::uint32_t player) {
+    if (!realtime_active(match) || match.realtime.value().rule.mode != RealtimeMode::MOVE_AND_SHOOT ||
+        !move_phase(match)) {
+        return false;
+    }
+
+    const RealtimeState& state = match.realtime.value();
+    const ManagerTurnBlock& turn = match.objects.get<Manager>(match.objects.root()).turn;
+    bool any = false;
+
+    for (std::uint32_t team = 1; team <= team_count(match); ++team) {
+        const bool takes_turn = team == turn.team || (state.playing & team_bit(team)) != 0;
+        if (!takes_turn || static_cast<std::uint32_t>(match.data.teams.teams[team - 1].player) != player) {
+            continue;
+        }
+
+        any = true;
+        if (in_play(match, team) && state.retreats[team - 1].stage != RetreatStage::OVER) {
+            return false;
+        }
+    }
+
+    return any;
+}
+
 bool hidden_retreat_begun(const MatchState& match, std::int32_t team) {
     const auto slot = static_cast<std::uint32_t>(team) - 1U;
-    return realtime_active(match) && slot < REALTIME_TEAM_SLOTS &&
-           match.realtime.value().retreats[slot].stage != RetreatStage::NONE;
+    return realtime_active(match) && match.realtime.value().rule.mode == RealtimeMode::MOVE_AND_SHOOT &&
+           slot < REALTIME_TEAM_SLOTS && match.realtime.value().retreats[slot].stage != RetreatStage::NONE;
 }
 
 bool refused_in_hidden_move(MatchStage& stage, MatchState& match, const Command& command) {
     if (!hidden_turn(match) || match.transient.sync.replaying != 0) {
         return false;
-    }
-
-    const HiddenPhase phase = match.realtime.value().phase;
-    if (phase == HiddenPhase::AIM) {
-        return refused_in_aim(stage, match, command);
-    }
-
-    if (phase != HiddenPhase::MOVE) {
-        return std::ranges::contains(PLAYER_KEYS, command.id);
     }
 
     if (!hidden_move_refuses(match, command)) {
@@ -641,7 +499,7 @@ void start_realtime_turns(Manager& manager, MatchDelivery& delivery) {
     state.claims.clear();
     state.tie_first = 0;
     state.marks = {};
-    clear_phases(state);
+    clear_turn_state(state);
     const ManagerTurnBlock& turn = manager.turn;
     if (turn.team == 0 || turn.cursors.placing_worms != 0 || match.data.random.game_state == GameState::FAULT) {
         return;
@@ -680,7 +538,7 @@ void end_realtime_turns(MatchDelivery& delivery) {
 
     const std::uint8_t playing = match.realtime.value().playing;
     match.realtime.value().playing = 0;
-    clear_phases(match.realtime.value());
+    clear_turn_state(match.realtime.value());
 
     for (std::uint32_t team = 1; team <= REALTIME_TEAM_SLOTS; ++team) {
         if ((playing & team_bit(team)) == 0) {
@@ -746,57 +604,6 @@ void give_claimed_crates(MatchDelivery& delivery) {
     }
 
     match.realtime.value().claims.clear();
-}
-
-bool next_hidden_phase(MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    RealtimeState& state = match.realtime.value();
-    if (state.rule.mode != RealtimeMode::MOVE_AIM_FIRE) {
-        return false;
-    }
-
-    if (state.phase == HiddenPhase::MOVE) {
-        give_claimed_crates(delivery);
-        state.phase = HiddenPhase::LOOK;
-        move_worms_apart(match);
-        return true;
-    }
-
-    state.phase = HiddenPhase::FIRE;
-    state.phase_frames = 0;
-    return true;
-}
-
-bool run_hidden_phase(ManagerTurnBlock& turn, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    if (!hidden_turn(match)) {
-        return false;
-    }
-
-    RealtimeState& state = match.realtime.value();
-    if (state.phase == HiddenPhase::LOOK) {
-        if (++state.phase_frames >= LOOK_FRAMES) {
-            const std::int32_t turn_ms = 1000 * match.settings.turn_seconds;
-            state.phase = HiddenPhase::AIM;
-            state.phase_frames = 0;
-            turn.turn_time_left_ms = turn_ms;
-            turn.smoothed_turn_time_ms = static_cast<std::uint32_t>(turn_ms);
-            turn.timer_warning_played = 0;
-        }
-
-        return false;
-    }
-
-    if (state.phase != HiddenPhase::FIRE) {
-        return false;
-    }
-
-    for (std::uint32_t team = 1; team <= REALTIME_TEAM_SLOTS; ++team) {
-        give_held_keys(delivery, team, state.phase_frames);
-    }
-
-    ++state.phase_frames;
-    return fire_over(match, state);
 }
 
 void move_worms_apart(MatchState& match) {
@@ -888,15 +695,8 @@ std::uint32_t realtime_checksum(const MatchState& match) {
     }
 
     const RealtimeState& state = match.realtime.value();
-    std::size_t held_keys = 0;
-
-    for (const std::vector<HeldKey>& keys : state.held) {
-        held_keys += keys.size();
-    }
-
-    std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(state.rule.mode), state.playing, state.tie_first,
-                                    static_cast<std::uint8_t>(state.phase)};
-    bytes.reserve(CHECKSUM_BYTES + (CLAIM_BYTES * state.claims.size()) + (HELD_KEY_BYTES * held_keys));
+    std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(state.rule.mode), state.playing, state.tie_first};
+    bytes.reserve(CHECKSUM_BYTES + (CLAIM_BYTES * state.claims.size()));
     const auto put = [&](std::uint32_t word) {
         for (std::size_t byte = 0; byte < 4; ++byte) {
             bytes.push_back(static_cast<std::uint8_t>(word >> (8 * byte)));
@@ -909,7 +709,6 @@ std::uint32_t realtime_checksum(const MatchState& match) {
     put(static_cast<std::uint32_t>(zone.right));
     put(static_cast<std::uint32_t>(zone.bottom));
     put(state.winner);
-    put(state.phase_frames);
 
     for (std::size_t team = 0; team < REALTIME_TEAM_SLOTS; ++team) {
         put(state.team_random[team]);
@@ -920,8 +719,6 @@ std::uint32_t realtime_checksum(const MatchState& match) {
         put(static_cast<std::uint32_t>(mark.x));
         put(static_cast<std::uint32_t>(mark.y));
         put(mark.frame);
-        put(state.held_from[team]);
-        put(static_cast<std::uint32_t>(state.held[team].size()));
         put(static_cast<std::uint32_t>(state.retreats[team].stage));
         put(state.retreats[team].ms);
     }
@@ -930,13 +727,6 @@ std::uint32_t realtime_checksum(const MatchState& match) {
         put(claim.crate.value);
         put(claim.team);
         put(claim.frame);
-    }
-
-    for (const std::vector<HeldKey>& keys : state.held) {
-        for (const HeldKey& key : keys) {
-            put(static_cast<std::uint32_t>(key.id));
-            put(key.at);
-        }
     }
 
     return hash_bytes(bytes);

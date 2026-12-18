@@ -205,7 +205,7 @@ TEST_CASE("a WORMHEAD match's frame draws its phase and zone lines and keeps the
     fakes::MatchFixture fixture;
     fixture.match->settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
     fixture.match->realtime.emplace();
-    fixture.match->realtime->rule = {.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}};
+    fixture.match->realtime->rule = {.mode = sim::RealtimeMode::MOVE_AND_SHOOT, .finish = {}};
     auto& manager = fixture.match->objects.get<sim::Manager>(fixture.match->objects.root());
     manager.turn.team = 1;
     manager.turn.turn_time_left_ms = 1234;
@@ -235,6 +235,8 @@ TEST_CASE("a refused WORMHEAD HUD line is reported with the other refusals", "[m
     fixture.match->settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
     fixture.match->realtime.emplace();
     fixture.match->realtime->rule = {.mode = sim::RealtimeMode::RACE, .finish = {}};
+    auto& manager = fixture.match->objects.get<sim::Manager>(fixture.match->objects.root());
+    manager.turn.team = 1;
     MatchView view = view_of(fixture);
     fakes::Pictures pictures;
     pictures.board.fail = true;

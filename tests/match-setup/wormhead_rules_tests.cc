@@ -35,7 +35,6 @@ TEST_CASE("a game's WORMHEAD rules become the simulation's realtime rule and zon
         {.realtime = sim::RealtimeRule{}},
         {.realtime = sim::RealtimeRule{.mode = sim::RealtimeMode::RACE, .finish = FINISH}},
         {.realtime = sim::RealtimeRule{.mode = sim::RealtimeMode::HIDDEN_MOVE, .finish = {}}},
-        {.realtime = sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AIM_FIRE, .finish = {}}},
         {.realtime = sim::RealtimeRule{.mode = sim::RealtimeMode::MOVE_AND_SHOOT, .finish = {}}},
         {.zone = sim::ZoneRule{}},
         {.zone = ZONE},

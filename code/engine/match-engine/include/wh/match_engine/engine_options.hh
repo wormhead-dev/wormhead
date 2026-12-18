@@ -91,10 +91,11 @@ struct EngineOptions {
     // these.
     std::function<void(const sim::MatchState&, std::span<const sim::MatchEvent>)> step_final{};
     // Told under the realtime rule once the match went back for a peer's
-    // part not guessed and took its steps since again, quietly, and once a
-    // hidden move's merged steps took the place of this machine's own copy
+    // part not guessed and took its steps since again, quietly, and as a
+    // hidden move's merged replay starts in place of this machine's own copy
     // (HiddenMove): what the front end drew of those steps did not happen
-    // (its landscape's art, its sounds). `ahead` is every step now taken
+    // (its landscape's art, its sounds), so it resets to the match given
+    // before the merged steps play live. `ahead` is every step now taken
     // ahead, in order, each with its events and the match after it (none
     // after a hidden move): the front end's art is that of the last final
     // step's (step_final) with theirs.

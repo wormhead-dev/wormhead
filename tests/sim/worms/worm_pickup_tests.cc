@@ -296,7 +296,6 @@ TEST_CASE("in a hidden move a worm's pickup scan claims the crates in reach, but
     Pickup pickup;
     enable_realtime(pickup.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
     pickup.manager().turn.team = 1;
-    pickup.state.realtime.value().phase = HiddenPhase::MOVE;
     const ObjectId weapon = pickup.drop(weapon_crate(Weapon::BAZOOKA, 1));
     CrateContents contents{};
     contents.kind = CrateKind::TIMED;

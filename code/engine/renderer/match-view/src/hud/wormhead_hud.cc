@@ -76,12 +76,8 @@ std::string wormhead_phase_text(const sim::MatchState& match, bool waiting_for_o
     }
 
     const sim::RealtimeState& state = match.realtime.value();
-    if (state.rule.mode == sim::RealtimeMode::RACE) {
-        if (state.winner != 0) {
-            return std::format("Winner: {}", team_name(match, state.winner));
-        }
-
-        return "Race";
+    if (state.rule.mode == sim::RealtimeMode::RACE && state.winner != 0) {
+        return std::format("Winner: {}", team_name(match, state.winner));
     }
 
     const sim::Manager* const manager = find_manager(match);
@@ -94,20 +90,7 @@ std::string wormhead_phase_text(const sim::MatchState& match, bool waiting_for_o
         return {};
     }
 
-    switch (state.phase) {
-    case sim::HiddenPhase::MOVE:
-        return clock_text("Move", turn.turn_time_left_ms);
-    case sim::HiddenPhase::LOOK:
-        return clock_text("Look", std::max<std::int32_t>(0, static_cast<std::int32_t>(sim::LOOK_FRAMES) -
-                                                                static_cast<std::int32_t>(state.phase_frames)) *
-                                      sim::FRAME_MS);
-    case sim::HiddenPhase::AIM:
-        return clock_text("Aim", turn.turn_time_left_ms);
-    case sim::HiddenPhase::FIRE:
-        return "Fire";
-    }
-
-    return {};
+    return clock_text(state.rule.mode == sim::RealtimeMode::RACE ? "Race" : "Move", turn.turn_time_left_ms);
 }
 
 std::string wormhead_zone_text(const sim::MatchState& match) {

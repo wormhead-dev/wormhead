@@ -99,7 +99,7 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 </div>
 <div data-if="about == 'mode'">
 <div class="about-title">Mode</div>
-<div class="about-text">Turn by turn: one team moves at a time, as Worms Armageddon plays. Race: every team moves at once, with no clock, to a finish. Battle royale A: every team moves hidden, looks where the others went, aims hidden and fires together. Battle royale B: every team moves hidden and shoots, with the shots reaching the other teams.</div>
+<div class="about-text">Turn by turn: one team moves at a time, as Worms Armageddon plays. Race: every team moves hidden at once, with a round's time and the rope to use as much as wanted. Battle royale B: every team moves hidden and shoots, with the shots reaching the other teams, and the turn ends when every team is done.</div>
 </div>
 <div data-if="about == 'zone'">
 <div class="about-title">Zone</div>
@@ -116,7 +116,7 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 <div class="help" data-if="about == 'name'">Type the game's name.</div>
 <div class="help" data-if="about == 'password'">Type a password, or leave it empty.</div>
 <div class="help" data-if="about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
-<div class="help" data-if="about == 'mode'">Turn by turn, race, or a battle royale's kind A or B.</div>
+<div class="help" data-if="about == 'mode'">Turn by turn, race, or battle royale.</div>
 <div class="help" data-if="about == 'zone'">The land closes in, or stays as it is.</div>
 <div class="help" data-if="about == 'open'">Your game opens, and its lobby shows the players who join.</div>
 <div class="hint" data-if="about == 'open'"><div class="glyph round pad-only">A</div><div class="glyph key-only">Enter</div><div>Host the game</div></div>

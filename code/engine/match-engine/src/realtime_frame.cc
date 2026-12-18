@@ -281,9 +281,8 @@ std::size_t Engine::realtime_actions(Session& session, LiveInput& input) {
     const std::size_t peers = std::min(session.peers(), NETWORK_PEERS);
     const bool own_turn = (players & bit(local)) != 0;
 
-    // None while the match taken ahead has left the turn's players, or come
-    // to a hidden part of the turn (hidden_actions plays it).
-    const bool in_turn = players_in(session) == players && !sim::hidden_move(match_);
+    // None while the match taken ahead has left the turn's players.
+    const bool in_turn = players_in(session) == players;
     const bool holds = in_turn && sync_holds(players, peers);
     if (own_turn && in_turn && !holds && realtime_.own.size() <= delay) {
         send_own_part(session, input);
@@ -584,17 +583,8 @@ RealtimePart Engine::quit_part(std::size_t peer) {
     return part;
 }
 
-// A gone player's part: in the battle royale's turns an empty one, its worms
-// standing until a hidden move's verdict says otherwise (network.h); in a
-// race, its quit.
-RealtimePart Engine::gone_part(std::size_t peer) {
-    if (match_.realtime.transform([](const sim::RealtimeState& state) { return state.rule.mode; }) ==
-        sim::RealtimeMode::RACE) {
-        return quit_part(peer);
-    }
-
-    return RealtimePart{.turn = realtime_.turn};
-}
+// A gone player's part of the realtime link's race: its quit.
+RealtimePart Engine::gone_part(std::size_t peer) { return quit_part(peer); }
 
 // The steps taken ahead from `from` on, taken again from the match before
 // them with the parts that came since. Should the turn's players change
@@ -744,7 +734,7 @@ std::size_t Engine::hidden_actions(Session& session, LiveInput& input) {
     }
 
     network_.held_frames = 0;
-    return take_merged_steps();
+    return begin_hidden_playback();
 }
 
 // This machine's copy has played the move through: its script's bytes, its
@@ -769,20 +759,11 @@ void Engine::commit(Session& session, HiddenMove& move) {
 
 // Every peer's blobs of the move at its queue's front, past its control
 // commands, heard; those of a move before it passed over. A blob of a move
-// to come, and what is no hidden move's blob, stay. The parts of the rule's
-// turn the peer sent before the move, for the steps it guessed would follow
-// (a look sent ahead into an aim), wait for the turn's next steps, as they
-// do on the peer's own machine.
+// to come, and what is no hidden move's blob, stay.
 void Engine::take_hidden(Session& session, HiddenMove& move) {
     const std::size_t peers = std::min(session.peers(), NETWORK_PEERS);
 
     for (std::size_t peer = 0; peer < peers; ++peer) {
-        std::optional<std::size_t> wrong;
-
-        for (RealtimePart& part : take_parts(session, peer)) {
-            came(peer, std::move(part), wrong);
-        }
-
         for (;;) {
             take_control(session, peer);
             if (session.inbound(peer).empty()) {
@@ -961,61 +942,76 @@ void Engine::send_blob(Session& session, std::span<const std::uint8_t> bytes) {
     session.drain_now();
 }
 
-// The hidden move's merged steps, from the shared match at the move's start,
-// each told final; then the front end hears that what it drew of its own
-// copy did not happen.
-std::size_t Engine::take_merged_steps() {
+// The verdict is in and the scripts are whole: restore the shared match to
+// the move's start, reset the front end's rollback art and sounds to that
+// base, and play the merged steps one an engine frame through the normal
+// live path.
+std::size_t Engine::begin_hidden_playback() {
     HiddenMove move = std::move(hidden_.value());
     hidden_.reset();
     hidden_from_ = move.turn + 1;
     match_ = std::move(*move.base);
     const HiddenVerdict verdict = move.verdict.value();
 
+    HiddenPlayback playback;
+    playback.players = move.players;
+    playback.inputs = std::move(move.inputs);
+
     // The verdict's: a gone player's teams surrender, and a player it does
     // not take moves no more.
     for (std::size_t player = 0; player < NETWORK_PEERS; ++player) {
         if ((verdict.gone & bit(player)) != 0) {
-            move.scripts.at(player) = HiddenScript{quit_part(player).commands};
-        } else if ((verdict.taken & bit(player)) == 0) {
-            move.scripts.at(player).reset();
-        }
-    }
-
-    std::size_t longest = 0;
-
-    for (const std::optional<HiddenScript>& script : move.scripts) {
-        longest = std::max(longest, script.has_value() ? script->size() : 0);
-    }
-
-    std::size_t index = 0;
-
-    for (; index < longest && sim::hidden_move(match_); ++index) {
-        std::array<RealtimePart, NETWORK_PEERS> parts{};
-
-        for (std::size_t player = 0; player < NETWORK_PEERS; ++player) {
-            const std::optional<HiddenScript>& script = move.scripts.at(player);
-            if (script.has_value() && index < script->size()) {
-                parts.at(player).commands = script->at(index);
-            }
+            playback.scripts.at(player) = HiddenScript{quit_part(player).commands};
+        } else if ((verdict.taken & bit(player)) != 0) {
+            playback.scripts.at(player) = std::move(move.scripts.at(player));
         }
 
-        std::vector<sim::MatchEvent> events;
-        const std::vector<sim::Command> merged = step_of(parts, move.players);
-        const sim::LocalInput& keys = move.inputs.at(std::min(index, move.inputs.size() - 1));
-        retake_step(merged, keys, &recorded_, &events);
-        keep(merged, keys);
-
-        if (options_.step_final) {
-            options_.step_final(match_, events);
-        }
+        const std::optional<HiddenScript>& script = playback.scripts.at(player);
+        playback.longest = std::max(playback.longest, script.has_value() ? script->size() : 0);
     }
+
+    hidden_playback_ = std::move(playback);
 
     if (options_.after_rollback) {
         options_.after_rollback(match_, realtime_.ahead);
     }
 
-    return index;
+    if (hidden_playback_->longest == 0) {
+        finish_hidden_playback();
+        return 0;
+    }
+
+    return hidden_playback_step();
 }
+
+// One merged step of the move this frame, as the live step it is: its events
+// reach the observer, its landing art is kept final, and its commands are
+// kept and recorded. Once the move ends, the front end syncs to the final
+// art and sounds again.
+std::size_t Engine::hidden_playback_step() {
+    HiddenPlayback& playback = hidden_playback_.value();
+    const std::size_t index = playback.index++;
+    std::array<RealtimePart, NETWORK_PEERS> parts{};
+
+    for (std::size_t player = 0; player < NETWORK_PEERS; ++player) {
+        const std::optional<HiddenScript>& script = playback.scripts.at(player);
+        if (script.has_value() && index < script->size()) {
+            parts.at(player).commands = script->at(index);
+        }
+    }
+
+    const std::vector<sim::Command> merged = step_of(parts, playback.players);
+    const sim::LocalInput& keys = playback.inputs.at(std::min(index, playback.inputs.size() - 1));
+    static_cast<void>(take_step(merged, keys, false));
+
+    if (playback.index >= playback.longest || !sim::hidden_move(match_)) {
+        finish_hidden_playback();
+    }
+
+    return 1;
+}
+
+void Engine::finish_hidden_playback() { hidden_playback_.reset(); }
 
 // On the host, each frame: the frames each player has been gone from the
 // session, counted up to REJOIN_GRACE.
@@ -1031,10 +1027,7 @@ void Engine::count_away(const Session& session) {
 std::optional<RejoinPoint> Engine::take_back(std::size_t player, protocol::session::Link& link) {
     Session* const network = session();
     // A hidden move begins with no step taken ahead and takes none.
-    const bool move_start = hidden_.has_value() && !hidden_->verdict &&
-                            (*hidden_->base).realtime.transform([](const sim::RealtimeState& state) {
-                                return state.phase;
-                            }) == sim::HiddenPhase::MOVE;
+    const bool move_start = hidden_.has_value() && !hidden_->verdict;
     if (network == nullptr || !network->host() || !options_.keeps_steps || !move_start ||
         player >= std::min(network->peers(), NETWORK_PEERS) ||
         network->status(player) != protocol::session::PeerStatus::GONE) {
