@@ -59,7 +59,7 @@ constexpr std::uint32_t TEAM_SEED_SPREAD = 0x9E3779B9;
 // stage and time.
 constexpr std::size_t MARK_WORDS = 5;
 constexpr std::size_t CHECKSUM_WORDS = 6 + ((4 + MARK_WORDS) * REALTIME_TEAM_SLOTS);
-constexpr std::size_t CHECKSUM_BYTES = 4 + (4 * CHECKSUM_WORDS);
+constexpr std::size_t CHECKSUM_BYTES = 3 + (4 * CHECKSUM_WORDS);
 // Each crate claim after them: the crate, the team and the frame.
 constexpr std::size_t CLAIM_BYTES = std::size_t{4} * 3;
 
@@ -285,7 +285,9 @@ bool move_phase(const MatchState& match) { return hidden_turn(match); }
 
 bool hidden_move(const MatchState& match) { return hidden_turn(match); }
 
-bool realtime_keeps_turn(const MatchState& match) { return realtime_race(match) || hidden_turn(match); }
+bool realtime_keeps_turn(const MatchState& match) {
+    return (realtime_race(match) && !realtime_hidden(match)) || hidden_turn(match);
+}
 
 bool hidden_move_refuses(const MatchState& match, const Command& command) {
     if (!move_phase(match) || match.transient.sync.replaying != 0) {

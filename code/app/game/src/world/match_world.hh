@@ -101,8 +101,9 @@ public:
     // match's for good carves the land a rollback goes back to.
     void step_final(const sim::MatchState& after, std::span<const sim::MatchEvent> events);
     // The match went back and took its steps ahead again
-    // (EngineOptions::after_rollback): the land as the last final step left
-    // it, carved by the steps now ahead, all of it to restore.
+    // (EngineOptions::after_rollback): the view's effects start over and the
+    // land is the last final step's, carved by the steps now ahead, all of it
+    // to restore.
     void rolled_back(const std::deque<match_engine::AheadStep>& ahead);
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);

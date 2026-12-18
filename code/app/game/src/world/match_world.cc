@@ -418,6 +418,7 @@ void MatchWorld::rolled_back(const std::deque<match_engine::AheadStep>& ahead) {
         return;
     }
 
+    view_.reloaded();
     land_.put_back(land_final_->keep());
 
     for (const match_engine::AheadStep& step : ahead) {

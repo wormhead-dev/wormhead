@@ -3114,7 +3114,7 @@ TEST_CASE("in a hidden move with no script taken the host takes no merged step",
         race.host.session->service();
         started = started || race.host.engine->hidden_move().has_value();
 
-        if (started && !race.host.engine->hidden_move().has_value()) {
+        if (started && !race.host.engine->hidden_move().has_value() && !race.host.engine->hidden_playback()) {
             break;
         }
     }
@@ -3122,6 +3122,101 @@ TEST_CASE("in a hidden move with no script taken the host takes no merged step",
     REQUIRE(started);
     REQUIRE_FALSE(race.host.engine->hidden_move().has_value());
     CHECK_FALSE(race.host.engine->hidden_playback());
-    CHECK(race.host.frames() == start);
+    CHECK(race.host.frames() > start);
+    CHECK(race.host.engine->match().data.frame.turn_team == 0);
     CHECK(race.host.engine->unported().empty());
+}
+
+TEST_CASE("in a move and shoot turn a machine commits once its team retires and the merged turn ends before the clock",
+          "[network][realtime]") {
+    Finals finals;
+    Race race(
+        [](sim::MatchState& state) {
+            kind_b(state);
+            state.settings.turn_seconds = 10;
+        },
+        [&](EngineOptions& options) { keep_finals(options, finals); });
+    race.host.keys.instead = shooter(1, sim::MessageId::WALK_LEFT, 20, 35);
+    race.client.keys.instead = shooter(2, sim::MessageId::WALK_RIGHT, 25, 35);
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+
+    for (int frame = 0; frame < 1000 && !(moved(race.host) && moved(race.client)); ++frame) {
+        race.frame();
+    }
+
+    REQUIRE(moved(race.host));
+    REQUIRE(moved(race.client));
+    const HiddenMove& host_move = race.host.engine->hidden_move().value();
+    const HiddenMove& client_move = race.client.engine->hidden_move().value();
+    CHECK(host_move.turn == client_move.turn);
+    CHECK(host_move.commits.at(0).has_value());
+    CHECK(client_move.commits.at(1).has_value());
+    CHECK(host_move.own.size() < 400U);
+    CHECK(client_move.own.size() < 400U);
+
+    for (int frame = 0;
+         frame < 2000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
+        race.frame();
+    }
+
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
+    CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(race.host.frames() < start + 500U);
+    CHECK(race.client.frames() < start + 500U);
+}
+
+TEST_CASE("in a race turn both machines walk hidden, merged playback plays each step and the clock ends the turn",
+          "[network][realtime]") {
+    Finals finals;
+    Race race(
+        [](sim::MatchState& state) {
+            sim::enable_realtime(state, sim::RealtimeRule{.mode = sim::RealtimeMode::RACE, .finish = {}});
+            state.settings.turn_seconds = 2;
+        },
+        [&](EngineOptions& options) { keep_finals(options, finals); });
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+    const std::uint32_t host_slot = slot_of(race.host, 1);
+    const std::uint32_t client_slot = slot_of(race.host, 2);
+    const std::int32_t host_x = x_at(race.host, 1, host_slot);
+    const std::int32_t client_x = x_at(race.host, 2, client_slot);
+
+    for (int frame = 0; frame < 1000 && !(moved(race.host) && moved(race.client)); ++frame) {
+        race.frame();
+    }
+
+    REQUIRE(moved(race.host));
+    REQUIRE(moved(race.client));
+    const std::size_t script_size = race.host.engine->hidden_move().value().own.size();
+    CHECK(script_size >= 90U);
+    CHECK(script_size <= 110U);
+    CHECK(x_at(race.host, 1, host_slot) < host_x);
+    CHECK(x_at(race.client, 2, client_slot) > client_x);
+
+    std::size_t playing_frames = 0;
+
+    for (int frame = 0;
+         frame < 1000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
+        race.frame();
+
+        if (race.host.engine->hidden_playback() || race.client.engine->hidden_playback()) {
+            ++playing_frames;
+        }
+    }
+
+    CHECK(playing_frames >= script_size - 2U);
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
+    CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(x_at(race.host, 1, host_slot) < host_x);
+    CHECK(x_at(race.host, 2, client_slot) > client_x);
+    CHECK(finals_compared(finals, start) >= script_size - 2U);
 }

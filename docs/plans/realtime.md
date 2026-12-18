@@ -1,5 +1,13 @@
 # Battle royale and realtime: implementation plan
 
+> **Updated after implementation:** Battle Royale A and its hidden phases are
+> removed and rule byte 2 is refused. Race now plays as a timed hidden turn
+> like Battle Royale B (own move visible, merged replay afterward) with no
+> hidden retreat, so rope and weapons stay free for the turn. Battle Royale B
+> ends its shared turn as soon as every team taking it is out or finished, and
+> merged playback streams one live step per engine frame instead of taking all
+> steps in one frame. The earlier notes below describe the original plan.
+
 This plan covers implementing the [battle royale roadmap](../roadmap/battle-royale.md)
 in WORMHEAD's own codebase: hidden simultaneous turns, races with rollback, the
 zone, and the WORMHEAD rules base they need. It is based on the working
@@ -31,9 +39,8 @@ edge cases, but the code here is organized into the new libraries
 
 - Races: rollback with an input delay the player sets (0 to 2 frames) over the
   existing TCP session. Lockstep with a fixed delay is the base rollback uses.
-- Battle royale: both turn kinds are scheme options: kind A moves hidden, looks
-  at where everyone went, then aims hidden and fires simultaneously; kind B
-  moves and shoots hidden, with the merged run shown as the turn's replay.
+- Battle royale: kind B moves and shoots hidden, with the merged run played
+  at normal speed as the turn's replay. Kind A was retired.
 - Hidden moves use commit and reveal between players; SHA-256 in `wh-protocol`.
 - The zone is crumbling edges plus the existing rising water.
 
@@ -91,19 +98,18 @@ Port the design from old `code/libs/sim/src/match/realtime.cpp` and
 ### 1a. Every team plays at once
 
 - Add `wh/sim/state/realtime.hh` and `src/match/realtime.cc`: `RealtimeMode`
-  (`RACE`, `HIDDEN_MOVE`, `MOVE_AIM_FIRE`, `MOVE_AND_SHOOT`), `HiddenPhase`
-  (`MOVE`, `LOOK`, `AIM`, `FIRE`), `RealtimeRule`, `RealtimeState`,
-  `HeldKey`, `HiddenRetreat`, `FinishZone`, `CrateClaim`, `MoveMark`,
+  (`RACE`, `HIDDEN_MOVE`, `MOVE_AND_SHOOT`), `RealtimeRule`, `RealtimeState`,
+  `HiddenRetreat`, `FinishZone`, `CrateClaim`, `MoveMark`,
   `enable_realtime`, `realtime_plays`, `realtime_turn`, `realtime_players`,
   `realtime_checksum`.
 - Hook `manager/turn_start.cc` and `turn_end.cc`: start every other in-play
   team's worm and turn (`NextWorm`, `TurnStarts`, `TurnStarted`), end all of
   them (`TurnEnds`, `WormTurnOver`, `RetreatEnds`).
-- Race: no clock, no turn end from losing control, a used weapon or the
-  end-turn key; messages 73 and 74 from other teams leave the holder's turn
-  alone; used weapon starts no retreat.
-- Hidden modes: the clock runs and its expiry ends all teams; nothing else
-  ends the turn; no instant replay or ready time.
+- Race: a timed hidden turn like kind B, with the clock running and no
+  retreat at a weapon put away, so rope and weapons stay free for the turn.
+- Hidden modes: the clock runs and its expiry ends all teams; kind B also ends
+  the turn once every team taking it is out or finished its retreat; no
+  instant replay or ready time.
 - Per-team random streams seeded from the match seed and team number; route
   team-owned draws through `src/match/draws.hh`; shared events keep the match
   generator.
@@ -130,8 +136,8 @@ Port the design from old `code/libs/sim/src/match/realtime.cpp` and
 - Hook command refusal/routing in manager/team handling
   (`hidden_move_refuses`, `refused_in_hidden_move`, `start_hidden_retreat`,
   `run_hidden_retreats`).
-- Tests: alone equals merged per worm, phases, refused weapons, crate ties,
-  worms apart, retreat, kind A fire timing, kind B bazookas.
+- Tests: alone equals merged per worm, refused weapons, crate ties, worms
+  apart, retreat, kind B bazookas and early finish, race's timed hidden turn.
 
 ### 1c. Zone and sized land
 
@@ -191,11 +197,10 @@ Port old `code/libs/engine/src/realtime_frame.cpp`, `hidden_script.*`,
      match settings page.
 2. **Input and controls.**
    - Verify `MatchInput`'s per-team producers and focus stacks work when every
-     team owns a turn; hidden phases refuse keys as the sim expects; check
-     kind A's held fire key handling.
+     team owns a turn, and hidden turns refuse keys as the sim expects.
 3. **Match screen.**
-   - Add round/phase HUD: move clock, waiting for others, look/aim/fire
-     phases.
+   - Add round HUD: the move/race clock, waiting for others and the race
+     winner.
    - Wire `EngineOptions::step_final` and `after_rollback` through
      `game::Match`, `MatchWorld` and `MatchSound`: keep the final land/world
      state for rollback, restore it and reapply ahead-step events; on hidden
