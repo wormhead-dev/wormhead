@@ -117,8 +117,8 @@ TEST_CASE("each fire glows where it is, flickering step by step the same way eve
         CHECK(lights.at(0).x == 30);
         CHECK(lights.at(1).y == 70);
         CHECK(lights.at(0).radius == 40);
-        CHECK(lights.at(0).strength >= 144);
-        CHECK(lights.at(0).strength <= 208);
+        CHECK(lights.at(0).strength >= 80);
+        CHECK(lights.at(0).strength <= 128);
         strengths.push_back(lights.at(0).strength);
     }
 
@@ -130,7 +130,7 @@ TEST_CASE("each fire glows where it is, flickering step by step the same way eve
     CHECK(sources.lights(*fixture.match).size() == 1);
     LightSources steady(FlashLook{}, FireGlow{.flicker = 0});
     steady.after_step();
-    CHECK(steady.lights(*fixture.match).at(0).strength == 144);
+    CHECK(steady.lights(*fixture.match).at(0).strength == 80);
 }
 
 TEST_CASE("the instant replay's reload puts every flash out", "[light-sources]") {

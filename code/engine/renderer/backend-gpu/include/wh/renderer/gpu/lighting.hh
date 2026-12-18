@@ -27,7 +27,7 @@ namespace wh::renderer::gpu {
 struct Lighting {
     std::array<std::uint32_t, 3> ambient{208, 208, 224};
     std::uint32_t back_share = 96;
-    std::uint32_t most = 448;
+    std::uint32_t most = 288;
 
     friend bool operator==(const Lighting&, const Lighting&) = default;
 };

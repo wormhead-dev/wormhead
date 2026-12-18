@@ -20,7 +20,7 @@ never lit or darkened.
   water, and water that takes the drop shadow) is multiplied by its light, in
   256ths. 256 leaves the pixel as the original draws it. The light is the
   ambient level plus what the frame's lights give at that pixel, held to
-  `most` (448 by default, limited to 256..1024). Nothing off the world is lit.
+  `most` (288 by default, limited to 256..1024). Nothing off the world is lit.
 - **The ambient light** defaults to `(208, 208, 224)` and is never under
   128/256, so no worm, mine or edge of land goes black. A theme's sky will
   set it when the light from the theme is built.
@@ -36,9 +36,10 @@ never lit or darkened.
     pixels), fading evenly over 12 steps.
   - **Fires:** a glow at each fire, following the fire's drawn place at the
     frame's between-steps fraction (its speed, wind or gravity and jitter),
-    radius 40 pixels, strength 144 plus a flicker of 0..64 picked from the
+    radius 40 pixels, strength 80 plus a flicker of 0..48 picked from the
     fire's id and the steps seen since the start or reload, so a replay lights
-    the same way every time.
+    the same way every time. The default cap and fire strength keep overlapping
+    fires on pale land from clipping most of the area to white.
   - A frame takes up to 4096 lights: the first that reach the view, once
     those whose light misses the view are left out.
 - **Light records and tiles.** The lights travel to the shader in a storage

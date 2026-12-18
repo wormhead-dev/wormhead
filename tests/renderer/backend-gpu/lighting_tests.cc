@@ -108,31 +108,32 @@ TEST_CASE("a light brightens what is near it, the background by its share, up to
     const Scene scene;
     const Lighting lighting{};
     const std::vector<Light> white{Light{.x = 1, .y = 1, .radius = 8}};
-    // The object at the centre takes 208 + 255, held at 448.
-    CHECK(lit(scene, lighting, white, 1, 1, 0) == 17);
-    // The back at (0, 0): reach 240, 239 of light, 96 / 256 of it, 297.
-    CHECK(lit(scene, lighting, white, 0, 0, 0) == 232);
+    // The object at the centre takes 208 + 255, held at 288.
+    CHECK(lit(scene, lighting, white, 1, 1, 0) == 11);
+    // The back at (0, 0): reach 240, 239 of light, 96 / 256 of it, 297,
+    // held at 288.
+    CHECK(lit(scene, lighting, white, 0, 0, 0) == 225);
     CHECK(lit(scene, lighting, white, 5, 4, 0) == 189);
     // The HUD is never lit.
     CHECK(lit(scene, lighting, white, 4, 3, 0) == 255);
     // A coloured light lights its own channels; no strength, nothing.
     const std::vector<Light> red{Light{.x = 1, .y = 1, .radius = 8, .colour = {.red = 255}}};
-    CHECK(lit(scene, lighting, red, 1, 1, 0) == 17);
+    CHECK(lit(scene, lighting, red, 1, 1, 0) == 11);
     CHECK(lit(scene, lighting, red, 1, 1, 1) == 16);  // 20 * 208 / 256
     CHECK(lit(scene, lighting, {Light{.x = 1, .y = 1, .radius = 8, .strength = 0}}, 1, 1, 0) == 8);
     // A strength past 256 is 256; a channel lit past 255 is 255; the most
     // is at least 256 and at most 1024.
-    CHECK(lit(scene, lighting, {Light{.x = 1, .y = 1, .radius = 8, .strength = 900}}, 1, 1, 0) == 17);
+    CHECK(lit(scene, lighting, {Light{.x = 1, .y = 1, .radius = 8, .strength = 900}}, 1, 1, 0) == 11);
     CHECK(lit(scene, {.most = 5000}, {white.front(), white.front(), white.front()}, 0, 0, 0) == 255);
     CHECK(lit(scene, {.ambient = {0, 0, 0}, .most = 0}, white, 1, 1, 0) == 10);
-    // A dark pixel shows the most of 1024 apart from the default 448:
+    // A dark pixel shows the most of 1024 apart from the default 288:
     // three white lights give 208 + 3 * 255 = 973 (red and green) and
     // 224 + 3 * 255 = 989 (blue), under the most.
     const std::vector<Light> three{white.front(), white.front(), white.front()};
     const Lighting high{.most = 1024};
     CHECK(light_at(high, three, 1, 1, Layer::OBJECT) == std::array<std::uint32_t, 3>{973, 973, 989});
     CHECK(lit(scene, high, three, 1, 1, 0) == 38);      // 10 * 973 / 256
-    CHECK(lit(scene, lighting, three, 1, 1, 0) == 17);  // held to 448
+    CHECK(lit(scene, lighting, three, 1, 1, 0) == 11);  // held to 288
 }
 
 TEST_CASE("many lights add without overflowing and hold to the most", "[effects]") {
@@ -153,7 +154,7 @@ TEST_CASE("only the first MOST_LIGHTS lights are shown", "[effects]") {
     lights.push_back(Light{.x = 1, .y = 1, .radius = 8});
     CHECK(lit(scene, Lighting{}, lights, 1, 1, 0) == 8);  // 10 * 208 / 256
     lights.erase(lights.begin());
-    CHECK(lit(scene, Lighting{}, lights, 1, 1, 0) == 17);
+    CHECK(lit(scene, Lighting{}, lights, 1, 1, 0) == 11);
 }
 
 TEST_CASE("the lighting takes each pixel's channels by the light light_at() gives it", "[effects]") {

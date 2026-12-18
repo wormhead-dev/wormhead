@@ -45,8 +45,8 @@ struct FlashLook {
 // `flicker` more, picked each step.
 struct FireGlow {
     std::int32_t radius = 40;
-    std::uint32_t strength = 144;
-    std::uint32_t flicker = 64;
+    std::uint32_t strength = 80;
+    std::uint32_t flicker = 48;
     assets::Rgb colour{.red = 255, .green = 144, .blue = 48};
 };
 
