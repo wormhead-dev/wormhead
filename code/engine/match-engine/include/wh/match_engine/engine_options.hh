@@ -92,8 +92,8 @@ struct EngineOptions {
     std::function<void(const sim::MatchState&, std::span<const sim::MatchEvent>)> step_final{};
     // Told as a hidden move's merged replay starts in place of this machine's
     // own copy, before after_rollback: the front end resets what the private
-    // copy drew and heard that the shared turn's replay does not carry
-    // (effects, shake, held sounds).
+    // copy drew that the shared turn's replay does not carry (effects, shake,
+    // view children); after_rollback then reconciles land and held sounds.
     std::function<void(const sim::MatchState&)> hidden_replay_started{};
     // Told under the realtime rule once the match went back for a peer's
     // part not guessed and took its steps since again, quietly, and as a

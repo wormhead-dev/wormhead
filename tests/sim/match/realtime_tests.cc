@@ -1511,7 +1511,7 @@ TEST_CASE("the race mode's placing keeps WA's timed turn and end-turn key", "[re
     CHECK(turn.team == 0u);
 }
 
-TEST_CASE("a race finish waits for a hidden move and a private copy finishes only its local player", "[realtime]") {
+TEST_CASE("a race finish waits for the shared merged run in private hidden copies", "[realtime]") {
     TestMatch placing = teams({1, 1, 1});
     enable_realtime(placing.state,
                     RealtimeRule{.mode = RealtimeMode::RACE,
@@ -1539,10 +1539,63 @@ TEST_CASE("a race finish waits for a hidden move and a private copy finishes onl
     CHECK(match.state.realtime.value().finished[0] == 0u);
     CHECK(match.state.realtime.value().finished[2] == 0u);
 
+    // The shared merged run still resolves the finish across all teams.
+    TestMatch shared = to_finish();
+    place(shared, 3, 350);
+    finish_race(shared.state);
+    CHECK(shared.state.realtime.value().winner == 3u);
+
     // The legacy rollback race still finishes whatever its turn's phase.
     TestMatch rollback = to_finish();
     rollback.state.realtime.value().rule.mode = RealtimeMode::ROLLBACK_RACE;
     place(rollback, 3, 350);
     finish_race(rollback.state);
     CHECK(rollback.state.realtime.value().winner == 3u);
+}
+
+TEST_CASE("a private hidden copy ignores a round over its local moves caused", "[realtime]") {
+    TestMatch match = teams({1, 1});
+    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::RACE, .finish = {}});
+    start(match, 1);
+    match.state.transient.realtime_private = true;
+    match.state.data.teams.teams[1].eliminated = 1;
+    update(match);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK(match.manager().turn.round_over == 0u);
+
+    // A hidden timeout ends the private copy's turn, and the later round
+    // check still does not end its round on the ghosts.
+    match.manager().turn.turn_time_left_ms = FRAME_MS;
+    update(match);
+    CHECK(match.manager().turn.team == 0u);
+    update(match);
+    CHECK(match.manager().turn.round_over == 0u);
+
+    TestMatch shared = teams({1, 1});
+    enable_realtime(shared.state, RealtimeRule{.mode = RealtimeMode::RACE, .finish = {}});
+    start(shared, 1);
+    shared.state.data.teams.teams[1].eliminated = 1;
+    update(shared);
+    CHECK(shared.manager().turn.team == 0u);
+}
+
+TEST_CASE("a hidden turn applies the holder alliance's utilities, not the other alliances'", "[realtime]") {
+    TestMatch match = race();
+    constexpr auto MORE_TIME = static_cast<std::size_t>(std::to_underlying(Weapon::DOUBLE_TIME));
+
+    for (AllianceInventory& inventory : match.state.data.teams.inventories) {
+        inventory.counts.at(MORE_TIME) = 1;
+    }
+
+    start(match, 1);
+    update(match);
+    std::size_t unchanged = 0;
+
+    for (const AllianceInventory& inventory : match.state.data.teams.inventories) {
+        unchanged += inventory.counts.at(MORE_TIME) == 1 ? 1U : 0U;
+    }
+
+    CHECK(unchanged == 5U);
+    CHECK(match.manager().turn.turn_time_doublings == 1u);
+    CHECK(match.manager().turn.turn_time_left_ms > 45000);
 }

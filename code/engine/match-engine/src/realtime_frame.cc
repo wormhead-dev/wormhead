@@ -932,10 +932,15 @@ void Engine::judge(Session& session, HiddenMove& move) {
 
     if (!settled) {
         // This machine's copy stopped at its over frame, so its turn clock is
-        // the shared turn's time left from here, extensions included.
+        // the shared turn's time left from here, automatic extensions
+        // included. Extensions from another player's script (crate bonuses)
+        // are unknown until that script's reveal arrives; a script that
+        // extends the clock past this copy's end can still time out.
         const sim::ManagerTurnBlock& turn = match_.objects.get<sim::Manager>(match_.objects.root()).turn;
-        const std::int32_t remaining = (std::max(turn.turn_time_left_ms, 0) + sim::FRAME_MS - 1) / sim::FRAME_MS;
-        if (network_.held_frames < HIDDEN_DEADLINE + remaining) {
+        const std::int64_t clock_ms = std::max(turn.turn_time_left_ms, 0);
+        const std::int64_t remaining = (clock_ms + sim::FRAME_MS - 1) / sim::FRAME_MS;
+        const std::int64_t wait = static_cast<std::int64_t>(HIDDEN_DEADLINE) + remaining;
+        if (static_cast<std::int64_t>(network_.held_frames) < wait) {
             return;
         }
     }

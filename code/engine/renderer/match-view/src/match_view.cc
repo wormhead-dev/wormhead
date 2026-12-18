@@ -271,6 +271,11 @@ void MatchView::rewound(MatchPictures& pictures) {
     next_popup_picture_ = 0;
     panel_kept_out_ = false;
     landscape_refusal_.reset();
+    board_line_refusal_.reset();
+    crates_shown_ = false;
+    team_looks_ = {};
+    strip_state_ = {};
+    lean_ = 0;
 }
 
 void MatchView::renumbered() {
