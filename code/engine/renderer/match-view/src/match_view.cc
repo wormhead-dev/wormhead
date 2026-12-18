@@ -246,7 +246,15 @@ void MatchView::set_effects(bool lighting, bool particles) {
     particles_on_ = particles;
 }
 
-void MatchView::rewound() {
+void MatchView::rewound(MatchPictures& pictures) {
+    for (const sim::ObjectId object : pictured_) {
+        pictures.per_object.forget(object);
+    }
+
+    for (const std::uint32_t picture : popup_pictures_) {
+        pictures.popups.forget_popup(picture);
+    }
+
     reloaded();
     shake_ = {};
     sounds_.clear();
@@ -261,6 +269,8 @@ void MatchView::rewound() {
     pictured_.clear();
     popup_pictures_.clear();
     next_popup_picture_ = 0;
+    panel_kept_out_ = false;
+    landscape_refusal_.reset();
 }
 
 void MatchView::renumbered() {

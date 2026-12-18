@@ -3306,6 +3306,8 @@ TEST_CASE("a hidden merged replay keeps captured display ticks and drops held ti
         };
     });
     race.until_racing();
+    // The start's frames came before any display ticks; only the move's frames count.
+    ticks = {};
     const auto tick_twice = [&] {
         for (int tick = 0; tick < 2; ++tick) {
             race.host.engine->display_tick();
@@ -3333,14 +3335,96 @@ TEST_CASE("a hidden merged replay keeps captured display ticks and drops held ti
 
     REQUIRE(started);
     std::uint32_t most = 0;
+    std::uint32_t least = 2U;
 
     for (const auto& per_player : ticks) {
         for (const auto& [frame, value] : per_player) {
             CAPTURE(frame, value);
             most = std::max(most, value);
+            least = std::min(least, value);
         }
     }
 
-    CHECK(most <= 2U);
     CHECK(most == 2U);
+    CHECK(least == 2U);
+}
+
+TEST_CASE("the host waits through a Double Time extension for a late hidden script", "[network][realtime]") {
+    Finals finals;
+    Race race(
+        [](sim::MatchState& state) {
+            kind_b(state);
+            state.settings.turn_seconds = 12;
+
+            for (sim::AllianceInventory& inventory : state.data.teams.inventories) {
+                inventory.counts.at(static_cast<std::size_t>(std::to_underlying(wh::ids::Weapon::DOUBLE_TIME))) = 1;
+            }
+        },
+        [&](EngineOptions& options) { keep_finals(options, finals); });
+    const auto timed_shooter = [](std::int32_t team, sim::MessageId walk, std::uint32_t wait) {
+        return [=, first = std::optional<std::uint32_t>{}](
+                   const sim::MatchState& match) mutable -> std::vector<sim::Command> {
+            if (!sim::realtime_plays(match, static_cast<std::uint32_t>(team))) {
+                return {};
+            }
+
+            if (!first) {
+                first = match.data.frame.frame;
+            }
+
+            const std::uint32_t elapsed = match.data.frame.frame - *first;
+            if (elapsed < wait) {
+                return {};
+            }
+
+            const auto key = [team](sim::MessageId id) { return sim::Command{.id = id, .payload = {team}, .size = 4}; };
+            const std::uint32_t at = elapsed - wait;
+            if (at == 0U) {
+                constexpr std::int32_t BAZOOKA = std::to_underlying(wh::ids::Weapon::BAZOOKA);
+                return {
+                    sim::Command{.id = sim::MessageId::SELECT_WEAPON, .payload = {team, 1, BAZOOKA, 1}, .size = 16}};
+            }
+
+            if (at == 20U) {
+                return {key(sim::MessageId::FIRE)};
+            }
+
+            if (at == 35U) {
+                return {key(sim::MessageId::FIRE_RELEASED)};
+            }
+
+            return {key(at < 20U ? sim::MessageId::AIM_UP : walk)};
+        };
+    };
+    race.host.keys.instead = timed_shooter(1, sim::MessageId::WALK_LEFT, 0);
+    race.client.keys.instead = timed_shooter(2, sim::MessageId::WALK_RIGHT, 1000);
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+    const std::int32_t stock = bazookas(race.host.engine->confirmed_match());
+
+    for (int frame = 0; frame < 3000 && !(moved(race.host) && moved(race.client)); ++frame) {
+        race.frame();
+    }
+
+    REQUIRE(moved(race.host));
+    REQUIRE(moved(race.client));
+    const std::size_t host_own = race.host.engine->hidden_move().value().own.size();
+    const std::size_t client_own = race.client.engine->hidden_move().value().own.size();
+    CHECK(host_own < 500U);
+    CHECK(client_own >= 1000U);
+
+    for (int frame = 0;
+         frame < 5000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
+        race.frame();
+    }
+
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
+    CHECK(bazookas(race.host.engine->confirmed_match()) == stock - 2);
+    CHECK(bazookas(race.client.engine->confirmed_match()) == stock - 2);
+    CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(finals_compared(finals, start) > 500U);
 }

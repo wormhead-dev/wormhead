@@ -650,7 +650,7 @@ void finish_race(MatchState& match) {
         return;
     }
 
-    if (realtime_hidden(match) && !hidden_turn(match)) {
+    if (realtime_hidden(match) && (match.transient.realtime_private || !hidden_turn(match))) {
         return;
     }
 
@@ -666,11 +666,6 @@ void finish_race(MatchState& match) {
         }
 
         const std::uint32_t team = worm->block.team;
-        if (match.transient.realtime_private &&
-            match.data.teams.teams[team - 1].player != static_cast<std::int32_t>(match.settings.local_player)) {
-            continue;
-        }
-
         const EntityBlock& entity = worm->entity.block;
         if (state.finished[team - 1] == 0 && contains(zone, entity.x.whole(), entity.y.whole())) {
             state.finished[team - 1] = step;

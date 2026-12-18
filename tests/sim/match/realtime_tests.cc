@@ -1533,8 +1533,10 @@ TEST_CASE("a race finish waits for a hidden move and a private copy finishes onl
 
     place(match, 1, 350);
     finish_race(match.state);
-    CHECK(match.state.realtime.value().winner == 1u);
-    CHECK(match.state.realtime.value().finished[0] == 42u);
+    // A private hidden copy leaves the finish to the shared merged run, so
+    // a merged shot that negates the finish cannot truncate its script.
+    CHECK(match.state.realtime.value().winner == 0u);
+    CHECK(match.state.realtime.value().finished[0] == 0u);
     CHECK(match.state.realtime.value().finished[2] == 0u);
 
     // The legacy rollback race still finishes whatever its turn's phase.
