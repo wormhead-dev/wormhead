@@ -98,12 +98,13 @@ struct EngineOptions {
     // Told under the realtime rule once the match went back for a peer's
     // part not guessed and took its steps since again, quietly, and as a
     // hidden move's merged replay starts in place of this machine's own copy
-    // (HiddenMove): what the front end drew of those steps did not happen
-    // (its landscape's art, its sounds), so it resets to the match given
-    // before the merged steps play live. `ahead` is every step now taken
-    // ahead, in order, each with its events and the match after it (none
-    // after a hidden move): the front end's art is that of the last final
-    // step's (step_final) with theirs.
+    // (HiddenMove): what the front end drew of those steps did not happen.
+    // For a rollback the land goes back to the last final step's and takes
+    // the steps ahead again; for a hidden replay hidden_replay_started
+    // resets the view's children and this reconciles the land and held sounds
+    // to the base. `ahead` is every step now taken ahead, in order, each with
+    // its events and the match after it (none after a hidden move): the front
+    // end's art is that of the last final step's (step_final) with theirs.
     std::function<void(const sim::MatchState&, const std::deque<AheadStep>& ahead)> after_rollback{};
     // Told after the instant replay's reload, before the replay's first
     // step: a front end puts back its landscape's art as it kept it at the

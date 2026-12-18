@@ -931,12 +931,10 @@ void Engine::judge(Session& session, HiddenMove& move) {
     }
 
     if (!settled) {
-        const sim::MatchState& base = *move.base;
-        const sim::ManagerTurnBlock& turn = base.objects.get<sim::Manager>(base.objects.root()).turn;
-        const std::int32_t turn_frames = (std::max(turn.turn_time_left_ms, 0) + sim::FRAME_MS - 1) / sim::FRAME_MS;
-        const std::uint32_t elapsed = match_.data.frame.frame - move.turn;
-        const std::int32_t remaining =
-            static_cast<std::int32_t>(elapsed) < turn_frames ? turn_frames - static_cast<std::int32_t>(elapsed) : 0;
+        // This machine's copy stopped at its over frame, so its turn clock is
+        // the shared turn's time left from here, extensions included.
+        const sim::ManagerTurnBlock& turn = match_.objects.get<sim::Manager>(match_.objects.root()).turn;
+        const std::int32_t remaining = (std::max(turn.turn_time_left_ms, 0) + sim::FRAME_MS - 1) / sim::FRAME_MS;
         if (network_.held_frames < HIDDEN_DEADLINE + remaining) {
             return;
         }

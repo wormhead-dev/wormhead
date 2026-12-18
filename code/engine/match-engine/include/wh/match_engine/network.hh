@@ -258,9 +258,10 @@ struct HiddenVerdict {
 // match goes back to the move's start and plays the merged steps one an engine
 // frame through the live path: each step every taken script's part in player
 // order (a gone player's teams' surrender in the first), an empty part past a
-// script's end, until the shared match leaves the move. Each step's captured
-// keys and their display ticks are kept; its events reach the front end and
-// are told final. Before the replay starts the front end's landscape art and
+// script's end, until the shared match leaves the move. A step inside a
+// script keeps its captured keys and display ticks; a step past every script
+// takes a clean local input with the current peers; events reach the front end
+// and are told final. Before the replay starts the front end's landscape art and
 // children are reset to the move's start (EngineOptions::hidden_replay_started)
 // and its held sounds are reconciled to that base (after_rollback with no steps
 // ahead); one-shots already heard from the preview play again with the merged
@@ -274,7 +275,8 @@ struct HiddenMove {
     // base, and copied with the engine: a replay player's checkpoint).
     HeapMatch base;
     // This machine's script, and the keys each of its steps was taken with,
-    // which the merged steps are taken with too (the last past its end).
+    // which the merged steps inside the script are taken with; past its end
+    // a clean local input is made with refreshed peers.
     HiddenScript own;
     std::vector<sim::LocalInput> inputs;
     // This machine's copy has played the move through: its script is whole.
