@@ -56,7 +56,7 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // has not ended it and no retreat runs; with the scheme's
 // timer_waits_for_worm set, it also waits while the worm's turn is running.
 bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
-    if (realtime_race(match)) {
+    if (realtime_race(match) && !hidden_turn(match)) {
         return false;
     }
 
@@ -746,21 +746,9 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     track_hidden_moves(match);
     run_hidden_retreats(delivery);
 
-    // WORMHEAD's hidden move, and its aim: the time running out ends every
-    // team's move or aim at once, wherever its worm is. The turn ends, or
-    // its next phase starts.
-    if (hidden_move(match) && turn.turn_time_left_ms == 0) {
-        if (!next_hidden_phase(delivery)) {
-            hold_physics(match, 12);
-            end_turn(manager, delivery);
-            turn.turn_end_phase = 1;
-        }
-
-        return;
-    }
-
-    // Its look and its fire run their frames; the fire's end ends the turn.
-    if (run_hidden_phase(turn, delivery)) {
+    // WORMHEAD's hidden move: when every team is done, or the time runs out,
+    // every team's move ends at once, wherever its worm is.
+    if (hidden_move(match) && (hidden_turn_all_done(match) || turn.turn_time_left_ms == 0)) {
         hold_physics(match, 12);
         end_turn(manager, delivery);
         turn.turn_end_phase = 1;

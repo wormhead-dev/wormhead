@@ -13,9 +13,9 @@
 //     COMMUNITY  2, 3 bytes: the crate rule (0-3), attack from rope (0 or 1),
 //                the target rule (0-2), as their enums count
 //     REALTIME   3, 1 or 17 bytes: the mode (0 the race, 1 the hidden move,
-//                2 the move, aim and fire, 3 the move and shoot), then the
-//                finish's left, top, right and bottom (int32 each) when it
-//                has one
+//                3 the move and shoot; 2, the retired move, aim and fire, is
+//                refused), then the finish's left, top, right and bottom
+//                (int32 each) when it has one
 //     ZONE       4, 24 bytes: the first turn, every, the steps, the final
 //                percentage, the water's turn and its pixels (int32 each)
 //     LAND       5, 4 bytes: the width and the height a generated map's land
@@ -78,10 +78,9 @@ struct WormheadCommunityRules {
 }
 
 enum class WormheadRealtimeMode : std::uint8_t {
-    RACE,           // every team moves at once, with no clock and no turn's end
-    HIDDEN_MOVE,    // every team moves at once, apart, until the turn's time runs out
-    MOVE_AIM_FIRE,  // the hidden move, a look, a hidden aim, and every held shot fired at once
-    MOVE_AND_SHOOT, // the hidden move with the weapons, every team's shots reaching the others
+    RACE = 0,          // a timed hidden turn with the rope and weapons always free
+    HIDDEN_MOVE = 1,   // every team moves at once, apart, until the turn's time runs out
+    MOVE_AND_SHOOT = 3, // the hidden move with the weapons, every team's shots reaching the others
 };
 
 // A race's finish: a rectangle of the map, in pixels, its left and top

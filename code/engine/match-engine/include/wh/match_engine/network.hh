@@ -254,11 +254,13 @@ struct HiddenVerdict {
 // refused, or HIDDEN_DEADLINE frames after its copy's move ended: the
 // players whose scripts it has taken, and those gone. Once the verdict, every script it
 // takes and the whole of this machine's own reveal are in and out, the shared
-// match takes the merged steps in one frame: each step every taken script's
-// part in player order (a gone player's teams' surrender in the first), an
-// empty part past a script's end, while the shared match is in the move and
-// up to the longest script. The steps are told final, quietly, as the steps
-// a rollback takes again.
+// match goes back to the move's start and plays the merged steps one an engine
+// frame through the live path: each step every taken script's part in player
+// order (a gone player's teams' surrender in the first), an empty part past a
+// script's end, while the shared match is in the move and up to the longest
+// script. Each step's events reach the front end and are told final; before
+// the replay starts the front end's landscape art and sounds are reset to the
+// move's start (EngineOptions::after_rollback with no steps ahead).
 struct HiddenMove {
     // The frame the move began at, and the players with a team in it, as
     // bits.

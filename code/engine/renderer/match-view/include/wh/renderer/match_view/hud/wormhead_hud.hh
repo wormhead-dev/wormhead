@@ -25,9 +25,9 @@ struct WormheadHudScene {
     std::int32_t border = 0;
 };
 
-// The phase line: the race's winner or "Race", the hidden move's or aim's
-// clock, the look's clock, "Fire", or "Waiting for others"; empty for a match
-// outside WORMHEAD's realtime rule or between turns.
+// The phase line: the race's winner or its clock, the hidden move's clock,
+// or "Waiting for others"; empty for a match outside WORMHEAD's realtime rule
+// or between turns.
 [[nodiscard]] std::string wormhead_phase_text(const sim::MatchState& match, bool waiting_for_others);
 
 // The zone's warning line: the turns to its next closure or to the water, or

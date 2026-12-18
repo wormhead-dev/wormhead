@@ -431,7 +431,6 @@ TEST_CASE("a mine senses no worm in a hidden move", "[mine]") {
     field.ready_to_check(id);
     field.manager().turn.team = 1;
     enable_realtime(field.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
-    field.state.realtime.value().phase = HiddenPhase::MOVE;
     field.frame(id);
     CHECK(field.block(id).set_off == 0);
 }

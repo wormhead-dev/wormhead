@@ -117,13 +117,12 @@ TEST_CASE("Host a game's opening values reflect whether the game is connecting o
 }
 
 TEST_CASE(
-    "Host a game's Mode stepper steps through the four ways a turn is played, and a press from the last goes "
+    "Host a game's Mode stepper steps through the three ways a turn is played, and a press from the last goes "
     "round",
     "[app]") {
     using enum HostMode;
     CHECK(host_mode_name(TURN_BY_TURN) == "Turn by turn");
     CHECK(host_mode_name(RACE) == "Race");
-    CHECK(host_mode_name(BATTLE_ROYALE_A) == "Battle royale A");
     CHECK(host_mode_name(BATTLE_ROYALE_B) == "Battle royale B");
 
     const auto values = [](HostMode mode) {
@@ -134,7 +133,6 @@ TEST_CASE(
     const auto shown = [&](HostMode mode) { return values(mode).at("mode"); };
     CHECK(shown(TURN_BY_TURN) == wh::rmlui::PageValue{std::string("Turn by turn")});
     CHECK(shown(RACE) == wh::rmlui::PageValue{std::string("Race")});
-    CHECK(shown(BATTLE_ROYALE_A) == wh::rmlui::PageValue{std::string("Battle royale A")});
     CHECK(shown(BATTLE_ROYALE_B) == wh::rmlui::PageValue{std::string("Battle royale B")});
 
     for (const HostMode mode : wh::app::HOST_MODES) {
@@ -148,12 +146,17 @@ TEST_CASE(
 
     CHECK(host_mode_chosen("host:mode:turn") == TURN_BY_TURN);
     CHECK(host_mode_chosen("host:mode:race") == RACE);
-    CHECK(host_mode_chosen("host:mode:battle-a") == BATTLE_ROYALE_A);
+    CHECK_FALSE(host_mode_chosen("host:mode:battle-a").has_value());
     CHECK(host_mode_chosen("host:mode:battle-b") == BATTLE_ROYALE_B);
     CHECK_FALSE(host_mode_chosen("host:mode:").has_value());
     CHECK_FALSE(host_mode_chosen("host:mode:other").has_value());
     CHECK_FALSE(host_mode_chosen("host:zone:on").has_value());
+    CHECK(host_mode_key(TURN_BY_TURN) == "turn");
     CHECK(host_mode_key(RACE) == "race");
+    CHECK(host_mode_key(BATTLE_ROYALE_B) == "battle-b");
+    CHECK(host_mode_chosen(std::get<std::string>(values(TURN_BY_TURN).at("mode_next"))) == RACE);
+    CHECK(host_mode_chosen(std::get<std::string>(values(RACE).at("mode_next"))) == BATTLE_ROYALE_B);
+    CHECK(host_mode_chosen(std::get<std::string>(values(BATTLE_ROYALE_B).at("mode_next"))) == TURN_BY_TURN);
 }
 
 TEST_CASE("Host a game's Zone switch asks for on or off", "[app]") {

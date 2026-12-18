@@ -205,7 +205,6 @@ TEST_CASE("the rule moves the match to the WORMHEAD logic version and acts only 
     CHECK(match.state.settings.logic_version == WORMHEAD_LOGIC_VERSION);
     CHECK(realtime_active(match.state));
     CHECK(realtime_race(match.state));
-    CHECK(realtime_keeps_turn(match.state));
 
     match.state.settings.logic_version = 500;
     CHECK_FALSE(realtime_active(match.state));
@@ -338,7 +337,7 @@ TEST_CASE("each team takes its own keys in the same frame", "[realtime]") {
     CHECK(plain.worm(2, 1).block.left_held == 0u);
 }
 
-TEST_CASE("the race runs no clock and its turn has no time to run out", "[realtime]") {
+TEST_CASE("the race runs its clock, and its time running out ends the turn", "[realtime]") {
     TestMatch match = race();
     start(match, 1);
     ManagerTurnBlock& turn = match.manager().turn;
@@ -346,16 +345,17 @@ TEST_CASE("the race runs no clock and its turn has no time to run out", "[realti
     match.state.data.frame.physics_countdown = 5;
     const std::int32_t time_left = turn.turn_time_left_ms;
     update(match);
-    CHECK(turn.turn_time_left_ms == time_left);
-    CHECK(turn.round_time_left_ms == 60000u);
-    CHECK(match.state.data.frame.turn_time_ms == 0u);
+    CHECK(turn.turn_time_left_ms == time_left - FRAME_MS);
+    CHECK(turn.round_time_left_ms == 60000u - FRAME_MS);
+    CHECK(match.state.data.frame.turn_time_ms == FRAME_MS);
 
-    // A turn of no time left runs on.
-    turn.turn_time_left_ms = 0;
+    // Its last frame ends every team's turn.
+    turn.turn_time_left_ms = FRAME_MS;
     update(match);
-    CHECK(turn.team == 1u);
-    CHECK(turn.retreat_active == 0u);
-    CHECK(playing(match) == 0b110);
+    CHECK(turn.team == 0u);
+    CHECK(turn.turn_end_phase == 1u);
+    CHECK(playing(match) == 0);
+    CHECK_FALSE(hidden_move(match.state));
 }
 
 TEST_CASE("the race's turn goes on while the holder's worm is out of control or hurt", "[realtime]") {
@@ -398,6 +398,8 @@ TEST_CASE("the race's turn ignores the end-turn key and a used weapon starts no 
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
     CHECK(turn.retreat_active == 0u);
     CHECK(match.team(2).block.has_turn == 1);
+    CHECK(match.state.realtime.value().retreats[1] == HiddenRetreat{});
+    CHECK_FALSE(hidden_retreat_begun(match.state, 2));
 }
 
 TEST_CASE("the checksum adds the rule and the teams it started, and the reload keeps the rule", "[realtime]") {
@@ -628,11 +630,12 @@ TEST_CASE("a hidden move runs in a team's turn of the hidden move mode, not whil
     CHECK(realtime_keeps_turn(match.state));
     CHECK(playing(match) == 0b110);
 
-    // The race is no hidden move.
+    // The race is a hidden move too, with its clock running.
     TestMatch racing = race();
     start(racing, 1);
-    CHECK_FALSE(realtime_hidden(racing.state));
-    CHECK_FALSE(hidden_move(racing.state));
+    CHECK(realtime_hidden(racing.state));
+    CHECK(hidden_move(racing.state));
+    CHECK(realtime_keeps_turn(racing.state));
 
     // Placing worms keeps WA's turn: the end-turn key ends it.
     TestMatch placing = hidden();
@@ -857,18 +860,14 @@ TEST_CASE("a team's first touch of a crate in a hidden move is claimed with its 
 
 TEST_CASE("a hidden move draws its order of ties from the match's generator as it starts", "[realtime]") {
     TestMatch match = hidden();
-    TestMatch racing = race();
     start(match, 1);
-    start(racing, 1);
-    CHECK(racing.state.realtime.value().tie_first == 0);
+    const std::uint8_t first = match.state.realtime.value().tie_first;
+    CHECK(first >= 1);
+    CHECK(first <= 3);
 
-    // The race's start draws the same, but for the order's draw.
-    MatchState drawn = racing.state;
-    const std::uint32_t draw = draw_match_random(drawn);
-    CHECK(match.state.data.random.match_random == drawn.data.random.match_random);
-    CHECK(match.state.realtime.value().tie_first == 1 + (draw % 3));
+    // Another start draws its own order; the checksum follows it.
     const std::uint32_t checksum = realtime_checksum(match.state);
-    match.state.realtime.value().tie_first = static_cast<std::uint8_t>(1 + (draw + 1) % 3);
+    match.state.realtime.value().tie_first = static_cast<std::uint8_t>(1 + (first % 3));
     CHECK(realtime_checksum(match.state) != checksum);
 
     // Placing worms draws none.
@@ -1000,49 +999,7 @@ TEST_CASE("a hidden move's time running out moves apart the worms its turns left
 
 namespace {
 
-constexpr RealtimeRule KIND_A_RULE{.mode = RealtimeMode::MOVE_AIM_FIRE, .finish = {}};
-
-// Three teams under the move, aim and fire mode.
-TestMatch kind_a() {
-    TestMatch match = teams({1, 1, 1});
-    enable_realtime(match.state, KIND_A_RULE);
-    return match;
-}
-
 RealtimeState& realtime(TestMatch& match) { return match.state.realtime.value(); }
-
-// The fire and release keys the manager hears, and the team's worm that
-// hears them after it.
-class HeardKeys final : public MatchObserver {
-public:
-    explicit HeardKeys(ObjectId root) : root_(root) {}
-
-    void delivered(ObjectId target, const Message& message) noexcept override {
-        if (message.id != MessageId::FIRE && message.id != MessageId::FIRE_RELEASED) {
-            return;
-        }
-
-        (target == root_ ? keys : worms).emplace_back(message.id, target == root_ ? message.payload.front() : 0);
-        targets.push_back(target);
-    }
-
-    std::vector<std::pair<MessageId, std::int32_t>> keys;
-    std::vector<std::pair<MessageId, std::int32_t>> worms;
-    std::vector<ObjectId> targets;
-
-private:
-    ObjectId root_;
-};
-
-// The manager's update, its messages watched.
-void update(TestMatch& match, MatchObserver& observer) {
-    MatchStage stage(match.state.objects, match.state, &observer);
-    stage.call(match.root, [](auto& object, MatchDelivery& delivery) {
-        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
-            update_turn(object, delivery);
-        }
-    });
-}
 
 // A step of `commands` and a frame; which of them the manager heard. Every
 // one is kept.
@@ -1060,84 +1017,12 @@ std::vector<MessageId> step_with(TestMatch& match, std::vector<Command> commands
 
 }  // namespace
 
-TEST_CASE("the move, aim and fire mode's turn is hidden in its move and its aim, open in its look and fire",
-          "[realtime]") {
-    TestMatch match = kind_a();
-    CHECK(realtime_hidden(match.state));
-    CHECK_FALSE(hidden_turn(match.state));
-    CHECK_FALSE(move_phase(match.state));
-    start(match, 1);
-    CHECK(playing(match) == 0b110);
-
-    for (const HiddenPhase phase : {HiddenPhase::MOVE, HiddenPhase::LOOK, HiddenPhase::AIM, HiddenPhase::FIRE}) {
-        CAPTURE(phase);
-        realtime(match).phase = phase;
-        CHECK(hidden_turn(match.state));
-        CHECK(realtime_keeps_turn(match.state));
-        CHECK(hidden_move(match.state) == (phase == HiddenPhase::MOVE || phase == HiddenPhase::AIM));
-        CHECK(move_phase(match.state) == (phase == HiddenPhase::MOVE));
-    }
-
-    // Placing worms has no phases.
-    TestMatch placing = kind_a();
-    placing.manager().turn.cursors.placing_worms = 1;
-    start(placing, 1);
-    CHECK_FALSE(hidden_turn(placing.state));
-}
-
-TEST_CASE("the move's time running out starts the look, and the look's frames run out into the aim", "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    ManagerTurnBlock& turn = match.manager().turn;
-    RealtimeState& state = realtime(match);
-    state.tie_first = 2;
-    turn.turn_time_left_ms = FRAME_MS;
-    update(match);
-    CHECK(state.phase == HiddenPhase::LOOK);
-    CHECK(state.phase_frames == 0u);
-    CHECK(turn.team == 1u);
-    CHECK(turn.turn_end_phase == 0u);
-    CHECK(playing(match) == 0b110);
-    // The worms moved apart: the marks and the order are gone.
-    CHECK(state.tie_first == 0);
-    CHECK(std::ranges::none_of(state.marks, [](const std::optional<MoveMark>& mark) { return mark.has_value(); }));
-
-    // The look runs no clock, the round's neither, and marks no moves.
-    turn.round_time_left_ms = 60000;
-    match.worm(2, 1).entity.block.y = px(490);
-
-    for (std::uint32_t frame = 1; frame < LOOK_FRAMES; ++frame) {
-        update(match);
-    }
-
-    CHECK(state.phase == HiddenPhase::LOOK);
-    CHECK(state.phase_frames == LOOK_FRAMES - 1);
-    CHECK(turn.turn_time_left_ms == 0);
-    CHECK(turn.round_time_left_ms == 60000u);
-    CHECK_FALSE(state.marks[1]);
-
-    // Its last frame starts the aim, with the turn's time again.
-    turn.timer_warning_played = 1;
-    update(match);
-    CHECK(state.phase == HiddenPhase::AIM);
-    CHECK(state.phase_frames == 0u);
-    CHECK(turn.turn_time_left_ms == 45000);
-    CHECK(turn.smoothed_turn_time_ms == 45000u);
-    CHECK(turn.timer_warning_played == 0u);
-
-    // The aim's clock runs, the round's with it, and it marks no moves.
-    update(match);
-    CHECK(turn.turn_time_left_ms == 45000 - FRAME_MS);
-    CHECK(turn.round_time_left_ms == 60000u - FRAME_MS);
-    CHECK_FALSE(state.marks[1]);
-}
-
-TEST_CASE("the move's end gives out its crates and moves apart the worms it left on each other", "[realtime]") {
+TEST_CASE("a hidden move's end gives out its crates and moves apart the worms it left on each other", "[realtime]") {
     TestWorld world({1, 1});
     world.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
     world.state.settings.fixed_wind = true;
     world.state.settings.turn_seconds = 45;
-    enable_realtime(world.state, KIND_A_RULE);
+    enable_realtime(world.state, HIDDEN_RULE);
     start(world, 1);
     world.place_worm(1, 1, 20, 20).shape = wh::sim::testing::SQUARE_SHAPE;
     world.place_worm(2, 1, 21, 20).shape = wh::sim::testing::SQUARE_SHAPE;
@@ -1148,8 +1033,8 @@ TEST_CASE("the move's end gives out its crates and moves apart the worms it left
     world.state.realtime.value().claims.push_back(CrateClaim{.crate = ObjectId{.value = 99}, .team = 2, .frame = 11});
     world.manager().turn.turn_time_left_ms = FRAME_MS;
     update(world);
-    CHECK(world.manager().turn.team == 1u);
-    CHECK(world.state.realtime.value().phase == HiddenPhase::LOOK);
+    CHECK(world.manager().turn.team == 0u);
+    CHECK(world.manager().turn.turn_end_phase == 1u);
     CHECK(world.state.realtime.value().claims.empty());
     CHECK(pixel(world, 1) == std::pair{20, 20});
     CHECK(pixel(world, 2) == std::pair{23, 20});
@@ -1167,7 +1052,7 @@ TEST_CASE("a hidden move gives a claimed crate to the first standing team's worm
     world.state.data.handles.free_slots[1] = 10;
     world.state.data.handles.free_slot_count = 2;
     world.state.setup.shapes[5] = wh::sim::testing::solid_shape(1, 1);
-    enable_realtime(world.state, KIND_A_RULE);
+    enable_realtime(world.state, HIDDEN_RULE);
     start(world, 1);
     world.state.realtime.value().tie_first = 2;
     world.record(4, 1).health = 0;
@@ -1189,9 +1074,6 @@ TEST_CASE("a hidden move gives a claimed crate to the first standing team's worm
     REQUIRE(two != NO_OBJECT);
     const ObjectId missing{.value = 999};
 
-    // On `one`: a team with no worm, a dead team, then team 1 and a later
-    // team 2; on `two`: one frame's claims, team 1 overtaken by the tie order
-    // and team 3 after it. A missing crate has no first standing claim.
     RealtimeState& state = world.state.realtime.value();
     state.claims = {{.crate = missing, .team = 5, .frame = 1}, {.crate = one, .team = 5, .frame = 2},
                     {.crate = one, .team = 4, .frame = 3},     {.crate = one, .team = 1, .frame = 5},
@@ -1201,232 +1083,6 @@ TEST_CASE("a hidden move gives a claimed crate to the first standing team's worm
     CHECK(state.claims.empty());
     CHECK(world.state.objects.at(one).removed);
     CHECK(world.state.objects.at(two).removed);
-}
-
-TEST_CASE("the aim's time running out starts the fire, which gives the held keys on their frames in team order",
-          "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    ManagerTurnBlock& turn = match.manager().turn;
-    RealtimeState& state = realtime(match);
-    state.phase = HiddenPhase::AIM;
-    state.held[1] = {{.id = MessageId::FIRE, .at = 0}, {.id = MessageId::FIRE_RELEASED, .at = 3}};
-    state.held[0] = {{.id = MessageId::FIRE, .at = 0}};
-    turn.turn_time_left_ms = FRAME_MS;
-    HeardKeys ended(match.root);
-    update(match, ended);
-    CHECK(state.phase == HiddenPhase::FIRE);
-    CHECK(state.phase_frames == 0u);
-    CHECK(ended.keys.empty());
-
-    // The fire's first frame: every press, in team order, each reaching its
-    // team's worm as the player's key does.
-    HeardKeys first(match.root);
-    update(match, first);
-    using Key = std::pair<MessageId, std::int32_t>;
-    CHECK(first.keys == std::vector<Key>{{MessageId::FIRE, 1}, {MessageId::FIRE, 2}});
-    CHECK(std::ranges::contains(first.targets, match.worm_id(1, 1)));
-    CHECK(std::ranges::contains(first.targets, match.worm_id(2, 1)));
-    CHECK(state.phase_frames == 1u);
-
-    // The release three frames on; the fire runs no clock.
-    HeardKeys later(match.root);
-    update(match, later);
-    update(match, later);
-    CHECK(later.keys.empty());
-    update(match, later);
-    CHECK(later.keys == std::vector<Key>{{MessageId::FIRE_RELEASED, 2}});
-    CHECK(turn.turn_time_left_ms == 0);
-    CHECK(turn.team == 1u);
-}
-
-TEST_CASE(
-    "the fire ends once its held keys are given, its shots are over and the match is still, or at fifteen "
-    "seconds",
-    "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    ManagerTurnBlock& turn = match.manager().turn;
-    RealtimeState& state = realtime(match);
-    state.phase = HiddenPhase::FIRE;
-    state.held[0] = {{.id = MessageId::FIRE, .at = 0}, {.id = MessageId::FIRE_RELEASED, .at = 10}};
-
-    for (std::uint32_t frame = 0; frame < 10 + FIRE_SETTLE_FRAMES; ++frame) {
-        update(match);
-    }
-
-    CHECK(turn.team == 1u);
-
-    // A team's shot under way, or the match moving, holds it.
-    match.team(3).block.busy = 1;
-    update(match);
-    CHECK(turn.team == 1u);
-    match.team(3).block.busy = 0;
-    match.state.data.frame.physics_countdown = 5;
-    update(match);
-    CHECK(turn.team == 1u);
-    match.state.data.frame.physics_countdown = 0;
-    update(match);
-    CHECK(turn.team == 0u);
-    CHECK(turn.turn_end_phase == 1u);
-    CHECK(playing(match) == 0);
-    // The turn's end starts its phases over.
-    CHECK(state.phase == HiddenPhase::MOVE);
-    CHECK(state.phase_frames == 0u);
-    CHECK(std::ranges::all_of(state.held, [](const std::vector<HeldKey>& keys) { return keys.empty(); }));
-
-    // A team whose object has gone from the tree has no shot under way.
-    TestMatch gone = kind_a();
-    start(gone, 1);
-    realtime(gone).phase = HiddenPhase::FIRE;
-    gone.state.objects.remove(gone.teams[2]);
-
-    for (std::uint32_t frame = 0; frame <= FIRE_SETTLE_FRAMES; ++frame) {
-        update(gone);
-    }
-
-    CHECK(gone.manager().turn.team == 0u);
-
-    // Fifteen seconds end it whatever: a fire with no held key.
-    TestMatch held = kind_a();
-    start(held, 1);
-    realtime(held).phase = HiddenPhase::FIRE;
-    held.team(2).block.busy = 1;
-
-    for (std::uint32_t frame = 1; frame < FIRE_MOST_FRAMES; ++frame) {
-        update(held);
-    }
-
-    CHECK(held.manager().turn.team == 1u);
-    update(held);
-    CHECK(held.manager().turn.team == 0u);
-}
-
-TEST_CASE("the aim holds a fire key that would use a weapon and its release, and turns a walking worm", "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    RealtimeState& state = realtime(match);
-    state.phase = HiddenPhase::AIM;
-    hold(match, 2, Weapon::BAZOOKA);
-    Worm& worm = match.worm(2, 1);
-
-    // A walk key turns the worm, and is neither kept nor walked.
-    CHECK(step_with(match, {key(MessageId::WALK_LEFT, 2)}).empty());
-    CHECK(worm.block.facing == -1);
-    CHECK(worm.block.left_held == 0);
-    CHECK(step_with(match, {key(MessageId::WALK_RIGHT, 2)}).empty());
-    CHECK(worm.block.facing == 1);
-
-    // The keys that aim go on; those that would move it, or do more, not.
-    CHECK(step_with(match, {key(MessageId::AIM_UP, 2), key(MessageId::FACE_RIGHT, 2)}) ==
-          std::vector{MessageId::AIM_UP, MessageId::FACE_RIGHT});
-    for (const MessageId id : {MessageId::JUMP, MessageId::BACKFLIP, MessageId::NEXT_WORM, MessageId::DETONATE,
-                               MessageId::STEER_LEFT, MessageId::SWIM}) {
-        CAPTURE(id);
-        CHECK(step_with(match, {key(id, 2)}).empty());
-    }
-
-    // The fire key is held with its frame, not kept; the release after it
-    // with its frames counted from the press.
-    CHECK(step_with(match, {key(MessageId::FIRE, 2)}).empty());
-    const std::uint32_t pressed = state.held_from[1];
-    CHECK(state.held[1] == std::vector<HeldKey>{{.id = MessageId::FIRE, .at = 0}});
-
-    for (int frame = 0; frame < 6; ++frame) {
-        static_cast<void>(step_with(match, {}));
-    }
-
-    CHECK(step_with(match, {key(MessageId::FIRE_RELEASED, 2)}).empty());
-    CHECK(state.held[1] ==
-          std::vector<HeldKey>{{.id = MessageId::FIRE, .at = 0}, {.id = MessageId::FIRE_RELEASED, .at = 7}});
-    CHECK(state.held_from[1] == pressed);
-
-    // Then nothing more of the team's: no aim, no press, no release.
-    CHECK(step_with(match, {key(MessageId::AIM_UP, 2), key(MessageId::FIRE, 2), key(MessageId::FIRE_RELEASED, 2),
-                            key(MessageId::WALK_LEFT, 2)})
-              .empty());
-    CHECK(state.held[1].size() == 2);
-    CHECK(worm.block.facing == 1);
-
-    // Another team's keys are its own: a release before a press, or the
-    // moving tools' fire, holds nothing.
-    hold(match, 3, Weapon::NINJA_ROPE);
-    CHECK(step_with(match, {key(MessageId::FIRE_RELEASED, 3), key(MessageId::FIRE, 3)}).empty());
-    CHECK(state.held[2].empty());
-    CHECK(step_with(match, {key(MessageId::AIM_DOWN, 3)}) == std::vector{MessageId::AIM_DOWN});
-
-    // A key of no team, or of a team past the six, does nothing; a team's
-    // worm that is done turns not; what is no key goes on.
-    CHECK(step_with(match, {Command{.id = MessageId::AIM_UP}, key(MessageId::AIM_UP, 7)}).empty());
-    match.team(3).block.worm_done = 1;
-    match.worm(3, 1).block.facing = 1;
-    CHECK(step_with(match, {key(MessageId::WALK_LEFT, 3)}).empty());
-    CHECK(match.worm(3, 1).block.facing == 1);
-    CHECK(step_with(match, {key(MessageId::END_TURN, 3)}) == std::vector{MessageId::END_TURN});
-    CHECK(match.manager().turn.team == 1u);
-
-    // The instant replay's keys go on.
-    match.state.transient.sync.replaying = 1;
-    CHECK(step_with(match, {key(MessageId::JUMP, 2)}) == std::vector{MessageId::JUMP});
-}
-
-TEST_CASE("the look and the fire refuse every player's key, and the move refuses as the hidden move does",
-          "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    RealtimeState& state = realtime(match);
-    hold(match, 2, Weapon::BAZOOKA);
-
-    for (const HiddenPhase phase : {HiddenPhase::LOOK, HiddenPhase::FIRE}) {
-        CAPTURE(phase);
-        state.phase = phase;
-        CHECK(step_with(match, {key(MessageId::FIRE, 2), key(MessageId::AIM_UP, 2), key(MessageId::WALK_LEFT, 2),
-                                key(MessageId::SELECT_WEAPON, 2), key(MessageId::SET_TARGET, 2)})
-                  .empty());
-        CHECK(step_with(match, {key(MessageId::END_TURN, 2)}) == std::vector{MessageId::END_TURN});
-        CHECK_FALSE(hidden_move_refuses(match.state, key(MessageId::FIRE, 2)));
-    }
-
-    CHECK(std::ranges::all_of(state.held, [](const std::vector<HeldKey>& keys) { return keys.empty(); }));
-
-    state.phase = HiddenPhase::AIM;
-    CHECK_FALSE(hidden_move_refuses(match.state, key(MessageId::FIRE, 2)));
-    state.phase = HiddenPhase::MOVE;
-    CHECK(hidden_move_refuses(match.state, key(MessageId::FIRE, 2)));
-    CHECK(step_with(match, {key(MessageId::FIRE, 2), key(MessageId::WALK_LEFT, 2)}) ==
-          std::vector{MessageId::WALK_LEFT});
-}
-
-TEST_CASE("the checksum follows the turn's phase, its frames and the held keys", "[realtime]") {
-    TestMatch match = kind_a();
-    start(match, 1);
-    RealtimeState& state = realtime(match);
-    std::set<std::uint32_t> seen{realtime_checksum(match.state)};
-    const auto changed = [&] { return seen.insert(realtime_checksum(match.state)).second; };
-    state.phase = HiddenPhase::LOOK;
-    CHECK(changed());
-    state.phase_frames = 1;
-    CHECK(changed());
-    state.held_from[2] = 5;
-    CHECK(changed());
-    state.held[2].push_back({.id = MessageId::FIRE, .at = 0});
-    CHECK(changed());
-    state.held[2].back().at = 1;
-    CHECK(changed());
-    state.held[2].back().id = MessageId::FIRE_RELEASED;
-    CHECK(changed());
-
-    RealtimeState other = state;
-    CHECK(other == state);
-    other.held[2].back().at = 2;
-    CHECK_FALSE(other == state);
-
-    // A turn's start starts its phases over.
-    state.phase = HiddenPhase::FIRE;
-    start(match, 2);
-    CHECK(state.phase == HiddenPhase::MOVE);
-    CHECK(state.held[2].empty());
-    CHECK(state.held_from[2] == 0u);
 }
 
 namespace {
@@ -1488,9 +1144,8 @@ TEST_CASE("the move and shoot mode's turn is all its hidden move, and its time's
     TestMatch match = kind_b();
     CHECK(realtime_hidden(match.state));
     CHECK(hidden_shots(match.state));
-    CHECK_FALSE(hidden_shots(kind_a().state));
+    CHECK(hidden_shots(race().state));
     CHECK_FALSE(hidden_shots(hidden().state));
-    CHECK_FALSE(hidden_shots(race().state));
     CHECK_FALSE(hidden_shots(teams({1, 1}).state));
     start(match, 1);
     CHECK(move_phase(match.state));
@@ -1502,7 +1157,42 @@ TEST_CASE("the move and shoot mode's turn is all its hidden move, and its time's
     CHECK(turn.team == 0u);
     CHECK(turn.turn_end_phase == 1u);
     CHECK(playing(match) == 0);
-    CHECK(realtime(match).phase == HiddenPhase::MOVE);
+    CHECK_FALSE(hidden_move(match.state));
+}
+
+TEST_CASE("when every team taking the move and shoot turn has finished, its turn ends at once", "[realtime]") {
+    TestMatch match = kind_b();
+    start(match, 1);
+    ManagerTurnBlock& turn = match.manager().turn;
+    RealtimeState& state = realtime(match);
+    CHECK_FALSE(hidden_turn_all_done(match.state));
+    CHECK_FALSE(hidden_player_done(match.state, 0));
+
+    // Each team's retreat over: a player's team done once its retreat is.
+    state.retreats[0].stage = RetreatStage::OVER;
+    CHECK(hidden_player_done(match.state, 0));
+    CHECK_FALSE(hidden_player_done(match.state, 1));
+    CHECK_FALSE(hidden_turn_all_done(match.state));
+    state.retreats[1].stage = RetreatStage::OVER;
+    state.retreats[2].stage = RetreatStage::OVER;
+    CHECK(hidden_turn_all_done(match.state));
+    turn.turn_time_left_ms = 40000;
+    update(match);
+    CHECK(turn.team == 0u);
+    CHECK(turn.turn_end_phase == 1u);
+    CHECK(playing(match) == 0);
+    CHECK(turn.turn_time_left_ms != 0);
+
+    // A player is done when no team of its taking the turn is still in play,
+    // or each still in play has finished; a player with no such team is not.
+    TestMatch gone = kind_b();
+    start(gone, 1);
+    gone.state.data.teams.teams[0].eliminated = 1;
+    CHECK(hidden_player_done(gone.state, 0));
+    gone.state.data.teams.teams[0].eliminated = 0;
+    gone.record(1, 1).health = 0;
+    CHECK(hidden_player_done(gone.state, 0));
+    CHECK_FALSE(hidden_player_done(gone.state, 9));
 }
 
 TEST_CASE("the move and shoot mode's move refuses the steered sheep, the low gravity and the fast walk alone",
@@ -1528,6 +1218,10 @@ TEST_CASE("the move and shoot mode's move refuses the steered sheep, the low gra
     CHECK_FALSE(hidden_move_refuses(match.state, key(MessageId::WALK_LEFT, 2)));
     match.state.transient.sync.replaying = 1;
     CHECK_FALSE(hidden_move_refuses(match.state, key(MessageId::FIRE, 2)));
+    {
+        MatchStage stage(match.state.objects, match.state, nullptr);
+        CHECK_FALSE(refused_in_hidden_move(stage, match.state, key(MessageId::FIRE, 2)));
+    }
     match.state.transient.sync.replaying = 0;
 
     // The bazooka's fire key reaches the manager; the super sheep's does not.
@@ -1691,6 +1385,14 @@ TEST_CASE("a team's retreat takes its weapon's time, and starts only in the move
     moving.state.setup.weapons[wh::ids::weapon_index(Weapon::BAZOOKA)].starts_retreat = 1;
     put_away(moving, 2, Weapon::BAZOOKA);
     CHECK(realtime(moving).retreats[1] == HiddenRetreat{});
+
+    // Nor in the race mode, whose teams keep using their weapons for the
+    // timed turn.
+    TestMatch racing = race();
+    start(racing, 1);
+    racing.state.setup.weapons[wh::ids::weapon_index(Weapon::BAZOOKA)].starts_retreat = 1;
+    put_away(racing, 2, Weapon::BAZOOKA);
+    CHECK(realtime(racing).retreats[1] == HiddenRetreat{});
 }
 
 TEST_CASE("the checksum follows each team's retreat, and a turn's start clears them", "[realtime]") {
@@ -1714,4 +1416,82 @@ TEST_CASE("the checksum follows each team's retreat, and a turn's start clears t
     state.retreats[0].stage = RetreatStage::OVER;
     start(match, 2);
     CHECK(state.retreats == std::array<HiddenRetreat, REALTIME_TEAM_SLOTS>{});
+}
+
+TEST_CASE("the rollback race mode stays the realtime link's open turn with no clock", "[realtime]") {
+    TestMatch match = teams({1, 1, 1});
+    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::ROLLBACK_RACE, .finish = {}});
+    CHECK(realtime_active(match.state));
+    CHECK(realtime_race(match.state));
+    CHECK_FALSE(realtime_hidden(match.state));
+    CHECK_FALSE(hidden_shots(match.state));
+    CHECK(realtime_keeps_turn(match.state));
+    CHECK_FALSE(hidden_move(match.state));
+
+    start(match, 1);
+    CHECK(realtime_turn(match.state));
+    CHECK(playing(match) == 0b110);
+    CHECK(realtime(match).tie_first == 0);
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.round_time_left_ms = 60000;
+    const std::int32_t time_left = turn.turn_time_left_ms;
+    update(match);
+    CHECK(turn.team == 1u);
+    CHECK(turn.turn_time_left_ms == time_left);
+    CHECK(turn.round_time_left_ms == 60000u);
+    CHECK_FALSE(hidden_move(match.state));
+    CHECK_FALSE(hidden_turn_all_done(match.state));
+    CHECK_FALSE(hidden_player_done(match.state, 0));
+}
+
+TEST_CASE("hidden move helpers are inert outside their mode and turn", "[realtime]") {
+    TestMatch plain = teams({1, 1, 1});
+    CHECK_FALSE(hidden_turn_all_done(plain.state));
+    CHECK_FALSE(hidden_player_done(plain.state, 0));
+    CHECK_FALSE(hidden_retreat_begun(plain.state, 1));
+    start_hidden_retreat(plain.state, WeaponPutAway{.team = 1, .worm = 1, .weapon = Weapon::BAZOOKA});
+    as_manager(plain, [](Manager&, MatchDelivery& delivery) { run_hidden_retreats(delivery); });
+
+    TestMatch moving = hidden();
+    start(moving, 1);
+    CHECK_FALSE(hidden_turn_all_done(moving.state));
+    CHECK_FALSE(hidden_player_done(moving.state, 0));
+    CHECK_FALSE(hidden_retreat_begun(moving.state, 1));
+    start_hidden_retreat(moving.state, WeaponPutAway{.team = 1, .worm = 1, .weapon = Weapon::BAZOOKA});
+    as_manager(moving, [](Manager&, MatchDelivery& delivery) { run_hidden_retreats(delivery); });
+
+    TestMatch shoot = kind_b();
+    start(shoot, 1);
+    end(shoot);
+    CHECK_FALSE(hidden_turn_all_done(shoot.state));
+    CHECK_FALSE(hidden_player_done(shoot.state, 0));
+    CHECK_FALSE(hidden_retreat_begun(shoot.state, 1));
+    start_hidden_retreat(shoot.state, WeaponPutAway{.team = 1, .worm = 1, .weapon = Weapon::BAZOOKA});
+    as_manager(shoot, [](Manager&, MatchDelivery& delivery) { run_hidden_retreats(delivery); });
+}
+
+TEST_CASE("a team out of play or not taking the turn at all is done for the hidden move", "[realtime]") {
+    TestMatch dropped = kind_b();
+    dropped.state.data.teams.teams[2].eliminated = 1;
+    start(dropped, 1);
+    RealtimeState& state = realtime(dropped);
+    state.retreats[0].stage = RetreatStage::OVER;
+    state.retreats[1].stage = RetreatStage::OVER;
+    CHECK(hidden_turn_all_done(dropped.state));
+    CHECK(hidden_player_done(dropped.state, 0));
+    CHECK(hidden_player_done(dropped.state, 1));
+
+    // A team still holding its playing bit whose last worm is out is done
+    // too.
+    TestMatch gone = kind_b();
+    start(gone, 1);
+    RealtimeState& gone_state = realtime(gone);
+    gone.state.data.teams.teams[1].eliminated = 1;
+    gone_state.retreats[0].stage = RetreatStage::OVER;
+    gone_state.retreats[2].stage = RetreatStage::OVER;
+    CHECK(hidden_turn_all_done(gone.state));
+    CHECK(hidden_player_done(gone.state, 1));
+
+    // A player with no team taking the turn has none done.
+    CHECK_FALSE(hidden_player_done(gone.state, 9));
 }

@@ -99,7 +99,7 @@ EngineFrame Engine::network_frame(Session& session, LiveInput& input) {
     if (round_end_.engine_steps()) {
         steps = team_turn_actions(session, input);
 
-        if (realtime_.ahead.empty() && !hidden_ && round_end_.check_round_over_online(match_)) {
+        if (realtime_.ahead.empty() && !hidden_ && !hidden_playback_ && round_end_.check_round_over_online(match_)) {
             begin_round_end_wait(session);
         }
     }
@@ -174,6 +174,10 @@ std::size_t Engine::team_turn_actions(Session& session, LiveInput& input) {
     if (start_awaited) {
         wait_for_start_checksums(session);
         return 0;
+    }
+
+    if (hidden_playback_) {
+        return hidden_playback_step();
     }
 
     if (hidden_ || (realtime_.ahead.empty() && sim::realtime_turn(match_) && sim::hidden_move(match_))) {
@@ -769,7 +773,7 @@ void Engine::record(sim::Command command) {
 sim::SessionPeers Engine::producing_peers(const Session& session) const {
     sim::SessionPeers peers = peers_of(session);
 
-    if (match_.realtime.has_value() && match_.realtime->rule.mode != sim::RealtimeMode::RACE) {
+    if (match_.realtime.has_value() && match_.realtime->rule.mode != sim::RealtimeMode::ROLLBACK_RACE) {
         const std::size_t count = std::min(session.peers(), sim::SessionPeers::SLOTS);
         for (std::size_t peer = 0; peer < count; ++peer) {
             peers.present.at(peer) = true;

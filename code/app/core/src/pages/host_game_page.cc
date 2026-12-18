@@ -49,8 +49,6 @@ std::string_view host_mode_name(HostMode mode) {
         return "Turn by turn";
     case HostMode::RACE:
         return "Race";
-    case HostMode::BATTLE_ROYALE_A:
-        return "Battle royale A";
     case HostMode::BATTLE_ROYALE_B:
         return "Battle royale B";
     }
@@ -64,8 +62,6 @@ std::string_view host_mode_key(HostMode mode) {
         return "turn";
     case HostMode::RACE:
         return "race";
-    case HostMode::BATTLE_ROYALE_A:
-        return "battle-a";
     case HostMode::BATTLE_ROYALE_B:
         return "battle-b";
     }
