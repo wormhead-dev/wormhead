@@ -286,6 +286,9 @@ struct MatchTransient {
     ReplayLog replay_log;
     ActiveTeams active_teams;
     PlayerPresence presence;
+    // A hidden move's private copy on this machine: only a local player's
+    // teams move here; the shared merged replay has false.
+    bool realtime_private = false;
 
     friend bool operator==(const MatchTransient&, const MatchTransient&) = default;
 };

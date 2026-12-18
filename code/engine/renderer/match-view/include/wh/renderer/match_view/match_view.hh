@@ -259,6 +259,11 @@ public:
     // outside the stream (the effects, the sprite pool, the chips) are gone.
     // The effects' generator is the match's and stays.
     void reloaded();
+    // The merged replay of a hidden move replaces this machine's private
+    // copy: effects, sprites, chips, landscape steps, shake, queued sounds
+    // and the object-keyed looks start over, while the HUD's board and slides
+    // keep to the restored match.
+    void rewound();
     // The match's objects were numbered anew (a frontend that takes another
     // program's match over): the looks kept by object are forgotten, and
     // each object starts its look again at the next step. wh-sim never reuses

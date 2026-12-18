@@ -126,10 +126,6 @@ Port the design from old `code/libs/sim/src/match/realtime.cpp` and
   order; no instant replay or ready time.
 - `MoveMark` each frame; at move end resolve crate claims and move overlapping
   worms apart to the nearest clear point within 16 pixels.
-- Kind A: `LOOK_FRAMES = 100`; hidden aim allows aiming, turning, weapon
-  choice and settings, refuses walking/jumping, holds the fire key and its
-  release frames (`HeldKey`); fire gives held keys on its first frame in team
-  order and ends after settle or `FIRE_MOST_FRAMES = 750`.
 - Kind B: weapons allowed except steered sheep, low gravity and fast walk;
   shots reach other teams; per-team hidden retreat; mines sense again after
   the move; crates by first touch.
@@ -189,7 +185,7 @@ Port old `code/libs/engine/src/realtime_frame.cpp`, `hidden_script.*`,
 ## Phase 3: app and front end
 
 1. **Choices and settings.**
-   - Host page mode choice (turn by turn, race, battle royale kinds A and B),
+   - Host page mode choice (turn by turn, race, battle royale B),
      zone choice with defaults; carry rules through `HostedLobby` /
      `JoinedLobby` / `OnlineChoices` / `OnlineRound` / `LocalChoices` and into
      match setup.

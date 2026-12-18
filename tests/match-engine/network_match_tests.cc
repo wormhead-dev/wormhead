@@ -2030,8 +2030,10 @@ TEST_CASE("in a hidden move each machine plays its own copy alone, then both tak
           "[network][realtime]") {
     Finals finals;
     std::int32_t reveals = 0;
+    std::int32_t rewinds = 0;
     const Tune tune = [&](EngineOptions& options) {
         keep_finals(options, finals);
+        options.hidden_replay_started = [&](const sim::MatchState& /*base*/) { ++rewinds; };
         options.after_rollback = [&](const sim::MatchState& /*match*/, const std::deque<AheadStep>& ahead) {
             CHECK(ahead.empty());
             ++reveals;
@@ -2124,6 +2126,7 @@ TEST_CASE("in a hidden move each machine plays its own copy alone, then both tak
     CHECK_FALSE(race.host.engine->hidden_playback());
     CHECK_FALSE(race.client.engine->hidden_playback());
     CHECK(reveals == 2);
+    CHECK(rewinds == 2);
     CHECK(race.host.engine->network_waits().held_frames == 0);
     CHECK(race.host.frames() >= over);
     CHECK(race.client.frames() == over);
@@ -3097,13 +3100,15 @@ TEST_CASE("a machine rejoining takes the kept steps as they come, one with no fr
     CHECK(engine->hidden_move().value().inputs.size() == 1);
 }
 
-TEST_CASE("in a hidden move with no script taken the host takes no merged step", "[network][realtime]") {
+TEST_CASE("in a hidden move with no script taken the host plays the empty turn through", "[network][realtime]") {
     // Both teams belong to the client; the host has no team to commit.
-    Race race([](sim::MatchState& state) {
-        hide(state);
-        state.data.teams.teams.at(0).player = 1;
-        state.settings.roster.at(0).player = 1;
-    });
+    Race race(
+        [](sim::MatchState& state) {
+            hide(state);
+            state.data.teams.teams.at(0).player = 1;
+            state.settings.roster.at(0).player = 1;
+        },
+        [](EngineOptions& options) { options.tick_messages = false; });
     race.until_racing();
     const std::uint32_t start = race.host.frames();
 
@@ -3122,7 +3127,7 @@ TEST_CASE("in a hidden move with no script taken the host takes no merged step",
     REQUIRE(started);
     REQUIRE_FALSE(race.host.engine->hidden_move().has_value());
     CHECK_FALSE(race.host.engine->hidden_playback());
-    CHECK(race.host.frames() > start);
+    CHECK(race.host.frames() >= start + 90U);
     CHECK(race.host.engine->match().data.frame.turn_team == 0);
     CHECK(race.host.engine->unported().empty());
 }
@@ -3140,6 +3145,7 @@ TEST_CASE("in a move and shoot turn a machine commits once its team retires and 
     race.client.keys.instead = shooter(2, sim::MessageId::WALK_RIGHT, 25, 35);
     race.until_racing();
     const std::uint32_t start = race.host.frames();
+    const std::int32_t stock = bazookas(race.host.engine->confirmed_match());
 
     for (int frame = 0; frame < 1000 && !(moved(race.host) && moved(race.client)); ++frame) {
         race.frame();
@@ -3168,6 +3174,9 @@ TEST_CASE("in a move and shoot turn a machine commits once its team retires and 
     CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
     CHECK(race.host.frames() < start + 500U);
     CHECK(race.client.frames() < start + 500U);
+    CHECK(bazookas(race.host.engine->confirmed_match()) == stock - 2);
+    CHECK(bazookas(race.client.engine->confirmed_match()) == stock - 2);
+    CHECK(finals_compared(finals, start) > 100U);
 }
 
 TEST_CASE("in a race turn both machines walk hidden, merged playback plays each step and the clock ends the turn",
@@ -3219,4 +3228,119 @@ TEST_CASE("in a race turn both machines walk hidden, merged playback plays each 
     CHECK(x_at(race.host, 1, host_slot) < host_x);
     CHECK(x_at(race.host, 2, client_slot) > client_x);
     CHECK(finals_compared(finals, start) >= script_size - 2U);
+}
+
+TEST_CASE("the host waits for a late hidden script when the shared turn clock has not ended", "[network][realtime]") {
+    Finals finals;
+    Race race(
+        [](sim::MatchState& state) {
+            kind_b(state);
+            state.settings.turn_seconds = 20;
+        },
+        [&](EngineOptions& options) { keep_finals(options, finals); });
+    race.host.keys.instead = shooter(1, sim::MessageId::WALK_LEFT, 20, 35);
+    race.client.keys.instead = [](const sim::MatchState& match) -> std::vector<sim::Command> {
+        if (!sim::realtime_plays(match, 2)) {
+            return {};
+        }
+
+        const std::uint32_t frame = aim_frame(match);
+        if (frame < 900U) {
+            return {};
+        }
+
+        const auto key = [](sim::MessageId id) { return sim::Command{.id = id, .payload = {2}, .size = 4}; };
+        const std::uint32_t at = frame - 900U;
+        if (at == 0U) {
+            constexpr std::int32_t BAZOOKA = std::to_underlying(wh::ids::Weapon::BAZOOKA);
+            return {sim::Command{.id = sim::MessageId::SELECT_WEAPON, .payload = {2, 1, BAZOOKA, 1}, .size = 16}};
+        }
+
+        if (at == 20U) {
+            return {key(sim::MessageId::FIRE)};
+        }
+
+        if (at == 35U) {
+            return {key(sim::MessageId::FIRE_RELEASED)};
+        }
+
+        return {key(at < 20U ? sim::MessageId::AIM_UP : sim::MessageId::WALK_RIGHT)};
+    };
+    race.until_racing();
+    const std::uint32_t start = race.host.frames();
+    const std::int32_t stock = bazookas(race.host.engine->confirmed_match());
+
+    for (int frame = 0; frame < 2000 && !(moved(race.host) && moved(race.client)); ++frame) {
+        race.frame();
+    }
+
+    REQUIRE(moved(race.host));
+    REQUIRE(moved(race.client));
+    const std::size_t host_own = race.host.engine->hidden_move().value().own.size();
+    const std::size_t client_own = race.client.engine->hidden_move().value().own.size();
+    CHECK(host_own < 500U);
+    CHECK(client_own >= 900U);
+
+    for (int frame = 0;
+         frame < 4000 && (race.host.engine->hidden_move().has_value() || race.host.engine->hidden_playback() ||
+                          race.client.engine->hidden_move().has_value() || race.client.engine->hidden_playback());
+         ++frame) {
+        race.frame();
+    }
+
+    CHECK_FALSE(race.host.engine->hidden_playback());
+    CHECK_FALSE(race.client.engine->hidden_playback());
+    CHECK(bazookas(race.host.engine->confirmed_match()) == stock - 2);
+    CHECK(bazookas(race.client.engine->confirmed_match()) == stock - 2);
+    CHECK(race.host.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(race.client.engine->confirmed_match().data.frame.turn_team == 0);
+    CHECK(finals_compared(finals, start) > 500U);
+}
+
+TEST_CASE("a hidden merged replay keeps captured display ticks and drops held ticks", "[network][realtime]") {
+    std::array<std::map<std::uint32_t, std::uint32_t>, 2> ticks;
+    Race race(hide, [&](EngineOptions& options) {
+        options.after_step = [&](const sim::MatchState& match, const TakenStep& step) {
+            ticks[static_cast<std::size_t>(match.settings.local_player)][match.data.frame.frame] =
+                static_cast<std::uint32_t>(std::max(step.input.display_ticks, 0));
+        };
+    });
+    race.until_racing();
+    const auto tick_twice = [&] {
+        for (int tick = 0; tick < 2; ++tick) {
+            race.host.engine->display_tick();
+            race.client.engine->display_tick();
+        }
+    };
+    bool started = false;
+
+    for (int frame = 0; frame < 2000; ++frame) {
+        tick_twice();
+        race.frame();
+        started =
+            started || race.host.engine->hidden_move().has_value() || race.client.engine->hidden_move().has_value();
+
+        if (started && !race.host.engine->hidden_move().has_value() && !race.host.engine->hidden_playback() &&
+            !race.client.engine->hidden_move().has_value() && !race.client.engine->hidden_playback()) {
+            break;
+        }
+    }
+
+    for (int frame = 0; frame < 10; ++frame) {
+        tick_twice();
+        race.frame();
+    }
+
+    REQUIRE(started);
+    std::uint32_t most = 0;
+
+    for (const auto& per_player : ticks) {
+        for (const auto& [frame, value] : per_player) {
+            CAPTURE(frame, value);
+            most = std::max(most, value);
+        }
+    }
+
+    CHECK(most <= 2U);
+    CHECK(most == 2U);
 }
