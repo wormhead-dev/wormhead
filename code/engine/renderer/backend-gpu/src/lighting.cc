@@ -27,7 +27,7 @@ std::array<std::uint32_t, 3> light_given(std::span<const Light> lights, std::int
 
     std::array<std::uint32_t, 3> left{};
     for (std::size_t channel = 0; channel < left.size(); ++channel) {
-        left.at(channel) = static_cast<std::uint32_t>(given.at(channel) / (WHOLE * WHOLE));
+        left.at(channel) = static_cast<std::uint32_t>(given.at(channel) / (std::uint64_t{WHOLE} * WHOLE));
     }
 
     return left;
