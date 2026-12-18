@@ -251,17 +251,20 @@ struct HiddenVerdict {
 // is refused. A commit whose checksum is not this machine's is reported and
 // its player dropped. The host gives its verdict once every player in the
 // move still in the session and not sitting it out has its reveal taken or
-// refused, or HIDDEN_DEADLINE frames after its copy's move ended: the
-// players whose scripts it has taken, and those gone. Once the verdict, every script it
+// refused, or HIDDEN_DEADLINE frames after its copy's move ended and the
+// shared turn's scheduled clock end: the players whose scripts it has taken,
+// and those gone. Once the verdict, every script it
 // takes and the whole of this machine's own reveal are in and out, the shared
 // match goes back to the move's start and plays the merged steps one an engine
 // frame through the live path: each step every taken script's part in player
 // order (a gone player's teams' surrender in the first), an empty part past a
 // script's end, until the shared match leaves the move. Each step's captured
 // keys and their display ticks are kept; its events reach the front end and
-// are told final. Before the replay starts the front end's landscape art,
-// children and sounds are reset to the move's start
-// (EngineOptions::after_rollback with no steps ahead).
+// are told final. Before the replay starts the front end's landscape art and
+// children are reset to the move's start (EngineOptions::hidden_replay_started)
+// and its held sounds are reconciled to that base (after_rollback with no steps
+// ahead); one-shots already heard from the preview play again with the merged
+// replay.
 struct HiddenMove {
     // The frame the move began at, and the players with a team in it, as
     // bits.
@@ -295,8 +298,9 @@ struct HiddenMove {
     std::uint32_t sitting = 0;
 };
 
-// The frames the host waits for the scripts of a hidden move once its own
-// copy's move is over, before it gives its verdict without them.
+// The frames the host waits for the scripts of a hidden move once both its own
+// copy's move is over and the shared turn's scheduled clock end, before it
+// gives its verdict without them.
 inline constexpr std::int32_t HIDDEN_DEADLINE = 500;
 // The most bytes of a reveal one frame sends.
 inline constexpr std::size_t HIDDEN_REVEAL_PIECE = 768;

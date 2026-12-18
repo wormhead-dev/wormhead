@@ -328,12 +328,13 @@ void MatchWorld::step_final(const sim::MatchState& after, std::span<const sim::M
     static_cast<void>(land_final_->take_changes());
 }
 
+void MatchWorld::hidden_replay_started() { view_.rewound(); }
+
 void MatchWorld::rolled_back(const std::deque<match_engine::AheadStep>& ahead) {
     if (!land_final_) {
         return;
     }
 
-    view_.reloaded();
     land_.put_back(land_final_->keep());
 
     for (const match_engine::AheadStep& step : ahead) {

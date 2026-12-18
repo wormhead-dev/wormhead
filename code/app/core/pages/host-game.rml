@@ -99,7 +99,7 @@ focus on HOST GAME, so the game opens with the name it offers at one press.
 </div>
 <div data-if="about == 'mode'">
 <div class="about-title">Mode</div>
-<div class="about-text">Turn by turn: one team moves at a time, as Worms Armageddon plays. Race: every team moves hidden at once, with a round's time and the rope to use as much as wanted. Battle royale B: every team moves hidden and shoots, with the shots reaching the other teams, and the turn ends when every team is done.</div>
+<div class="about-text">Turn by turn: one team moves at a time, as Worms Armageddon plays. Race: every team moves hidden at once, with a turn's time and the rope to use as much as wanted. Battle royale B: every team moves hidden and shoots, with the shots reaching the other teams, and the turn ends when every team is done.</div>
 </div>
 <div data-if="about == 'zone'">
 <div class="about-title">Zone</div>

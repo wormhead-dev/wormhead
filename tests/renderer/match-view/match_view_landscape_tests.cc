@@ -119,6 +119,26 @@ TEST_CASE("a reload starts the landscape over and drops the manager's other chil
     CHECK(view.landscape().value().steps == 1);
 }
 
+TEST_CASE("a hidden replay's rewind drops the preview's children and shake", "[match-view][landscape]") {
+    Fixture fixture;
+    MatchView view = fixture.view();
+
+    for (int tick = 0; tick < 16; ++tick) {
+        view.presentation(*fixture.base.match);
+    }
+
+    REQUIRE(view.effects().bubbles() == 2);
+    view.rewound();
+    CHECK_FALSE(view.landscape().has_value());
+    CHECK(view.effects().effects().empty());
+    CHECK(view.effects().bubbles() == 0);
+    CHECK(view.sprites().sprites().empty());
+    CHECK(view.shake().amount() == 0);
+    view.presentation(*fixture.base.match);
+    REQUIRE(view.landscape().has_value());
+    CHECK(view.landscape().value().steps == 1);
+}
+
 TEST_CASE("the step's explosions push the debris from detail 3", "[match-view][landscape]") {
     Fixture fixture;
     MatchView view = fixture.view();

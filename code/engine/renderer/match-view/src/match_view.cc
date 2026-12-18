@@ -221,6 +221,23 @@ void MatchView::reloaded() {
     chips_ = {};
 }
 
+void MatchView::rewound() {
+    reloaded();
+    shake_ = {};
+    sounds_.clear();
+    blasts_.clear();
+    shots_spun_.clear();
+    cursor_reports_.clear();
+    crate_reports_.clear();
+    projectile_looks_.clear();
+    crate_sways_.clear();
+    fire_looks_.clear();
+    worm_looks_.clear();
+    pictured_.clear();
+    popup_pictures_.clear();
+    next_popup_picture_ = 0;
+}
+
 void MatchView::renumbered() {
     projectile_looks_.clear();
     crate_sways_.clear();

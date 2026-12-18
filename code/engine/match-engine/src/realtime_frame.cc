@@ -8,6 +8,8 @@
 #include <wh/protocol/session/session.hh>
 #include <wh/protocol/sha256.hh>
 #include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/frame_rate.hh>
+#include <wh/sim/state/manager.hh>
 #include <wh/sim/state/realtime.hh>
 
 #include <algorithm>
@@ -684,12 +686,14 @@ std::size_t Engine::hidden_actions(Session& session, LiveInput& input) {
         begun.turn = match_.data.frame.frame;
         begun.players = players_in(session);
         begun.base = std::make_unique<sim::MatchState>(match_);
+        (*begun.base).transient.realtime_private = false;
     }
 
     HiddenMove& move = hidden_.value();
     const bool plays = (move.players & bit(local)) != 0;
 
     if (!move.over) {
+        match_.transient.realtime_private = true;
         std::vector<sim::Command> part = plays ? own_part(session, input) : std::vector<sim::Command>{};
         std::vector<sim::Command> step = part;
         step.push_back({.id = sim::MessageId::FRAME});
@@ -902,9 +906,10 @@ void Engine::send_reveal(Session& session, HiddenMove& move) {
 
 // The host's verdict, once every player in the move still in the session
 // and not sitting it out has its reveal taken or refused, or HIDDEN_DEADLINE
-// frames after its copy's move ended: the players whose scripts it took, and
-// those gone, who quit or have been away REJOIN_GRACE frames (a player away
-// less keeps its teams, its worms standing); sent at once.
+// frames after both its copy's move ended and the shared turn's scheduled
+// clock end: the players whose scripts it took, and those gone, who quit or
+// have been away REJOIN_GRACE frames (a player away less keeps its teams,
+// its worms standing); sent at once.
 void Engine::judge(Session& session, HiddenMove& move) {
     HiddenVerdict verdict;
     bool settled = true;
@@ -925,8 +930,16 @@ void Engine::judge(Session& session, HiddenMove& move) {
         }
     }
 
-    if (!settled && network_.held_frames < HIDDEN_DEADLINE) {
-        return;
+    if (!settled) {
+        const sim::MatchState& base = *move.base;
+        const sim::ManagerTurnBlock& turn = base.objects.get<sim::Manager>(base.objects.root()).turn;
+        const std::int32_t turn_frames = (std::max(turn.turn_time_left_ms, 0) + sim::FRAME_MS - 1) / sim::FRAME_MS;
+        const std::uint32_t elapsed = match_.data.frame.frame - move.turn;
+        const std::int32_t remaining =
+            static_cast<std::int32_t>(elapsed) < turn_frames ? turn_frames - static_cast<std::int32_t>(elapsed) : 0;
+        if (network_.held_frames < HIDDEN_DEADLINE + remaining) {
+            return;
+        }
     }
 
     move.verdict = verdict;
@@ -953,6 +966,7 @@ std::size_t Engine::begin_hidden_playback() {
     hidden_.reset();
     hidden_from_ = move.turn + 1;
     match_ = std::move(*move.base);
+    match_.transient.realtime_private = false;
     const HiddenVerdict verdict = move.verdict.value();
 
     HiddenPlayback playback;
@@ -970,6 +984,10 @@ std::size_t Engine::begin_hidden_playback() {
     }
 
     hidden_playback_ = std::move(playback);
+
+    if (options_.hidden_replay_started) {
+        options_.hidden_replay_started(match_);
+    }
 
     if (options_.after_rollback) {
         options_.after_rollback(match_, realtime_.ahead);
@@ -995,8 +1013,17 @@ std::size_t Engine::hidden_playback_step() {
     }
 
     const std::vector<sim::Command> merged = step_of(parts, playback.players);
-    const sim::LocalInput& keys = playback.inputs.at(std::min(index, playback.inputs.size() - 1));
+    sim::LocalInput keys;
+
+    if (index < playback.inputs.size()) {
+        keys = playback.inputs.at(index);
+    } else {
+        keys.display_ticks = static_cast<std::int32_t>(options_.tick_messages);
+    }
+
+    keys.peers = peers_of(*session());
     static_cast<void>(take_step(merged, keys, false, false));
+    ticks_ = 0;
 
     if (!sim::hidden_move(match_)) {
         finish_hidden_playback();

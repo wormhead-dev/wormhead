@@ -436,6 +436,12 @@ struct Match::Playing {
                         world->after_step(state);
                     }
                 },
+            .hidden_replay_started =
+                [this](const sim::MatchState& /*match*/) {
+                    if (world) {
+                        world->hidden_replay_started();
+                    }
+                },
             .display_tick =
                 [this](const sim::MatchState& state) {
                     if (world) {

@@ -1510,3 +1510,37 @@ TEST_CASE("the race mode's placing keeps WA's timed turn and end-turn key", "[re
     tell(match, MessageId::END_TURN, {1});
     CHECK(turn.team == 0u);
 }
+
+TEST_CASE("a race finish waits for a hidden move and a private copy finishes only its local player", "[realtime]") {
+    TestMatch placing = teams({1, 1, 1});
+    enable_realtime(placing.state,
+                    RealtimeRule{.mode = RealtimeMode::RACE,
+                                 .finish = FinishZone{.left = 300, .top = 400, .right = 400, .bottom = 600}});
+    placing.manager().turn.cursors.placing_worms = 1;
+    start(placing, 1);
+    place(placing, 3, 350);
+    finish_race(placing.state);
+    CHECK(placing.state.realtime.value().winner == 0u);
+    CHECK(placing.state.data.teams.teams[0].eliminated == 0);
+
+    TestMatch match = to_finish();
+    match.state.settings.local_player = 0;
+    match.state.transient.realtime_private = true;
+    place(match, 3, 350);
+    finish_race(match.state);
+    CHECK(match.state.realtime.value().winner == 0u);
+    CHECK(match.state.realtime.value().finished[2] == 0u);
+
+    place(match, 1, 350);
+    finish_race(match.state);
+    CHECK(match.state.realtime.value().winner == 1u);
+    CHECK(match.state.realtime.value().finished[0] == 42u);
+    CHECK(match.state.realtime.value().finished[2] == 0u);
+
+    // The legacy rollback race still finishes whatever its turn's phase.
+    TestMatch rollback = to_finish();
+    rollback.state.realtime.value().rule.mode = RealtimeMode::ROLLBACK_RACE;
+    place(rollback, 3, 350);
+    finish_race(rollback.state);
+    CHECK(rollback.state.realtime.value().winner == 3u);
+}
