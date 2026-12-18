@@ -5082,7 +5082,7 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     CHECK_FALSE(app.settings().match.lighting);
     CHECK_FALSE(app.settings().match.particles);
     CHECK(app.take_settings_changed());
-    for (const auto [member, next] :
+    for (const auto& [member, next] :
          {std::pair{&wh::game::MatchLook::lighting, true}, std::pair{&wh::game::MatchLook::particles, true}}) {
         press(SDL_SCANCODE_DOWN, SDLK_DOWN);
         app.handle_events();
