@@ -4,14 +4,15 @@
 <link type="text/template" href="menu-frame.rml"/>
 </head>
 <!--
-WA's folder, the player's name and Reset all settings, from the data model
-"settings" (made by the app, pages/settings_page.cc): the folder's button
-opens the folder dialog, and the name's field says each change as it is
-typed. Reset all settings asks to be pressed again (`reset_step`), and the
-app takes that back once another control is lit. The card on the right, and
-the help under the page, tell about the lit control, which sets `about` as
-it takes the focus. The page opens with the focus on the
-folder's button.
+WA's folder, the player's name, Reset all settings and the Open button for
+the releases page, from the data model "settings" (made by the app,
+pages/settings_page.cc); the update notice reads the data model "update"
+(pages/update_line.cc). The folder's button opens the folder dialog, and the
+name's field says each change as it is typed. Reset all settings asks to be
+pressed again (`reset_step`), and the app takes that back once another
+control is lit. The card on the right, and the help under the page, tell
+about the lit control, which sets `about` as it takes the focus. The page
+opens with the focus on the folder's button.
 -->
 <body template="menu" class="on-settings section-general" open-focus="change-folder">
 <div class="page-head">
@@ -21,7 +22,7 @@ folder's button.
 </div>
 <div class="window-drop beside-card" data-model="settings">
 <div class="window-face">
-<div class="window-head"><div class="window-title">General</div><div class="note">3 settings</div></div>
+<div class="window-head"><div class="window-title">General</div><div class="note">4 settings</div></div>
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">
@@ -48,6 +49,14 @@ folder's button.
 </div>
 <div class="small-drop"><div id="reset-settings" class="face small-face" action="settings:reset" action-hint="Reset" focus-shows="settings.about=reset">{{ reset_step == 'asked' ? 'SURE?' : 'RESET' }}</div></div>
 </div>
+<div class="setting" focus-lights="">
+<div class="setting-text" data-model="update">
+<div>Updates</div>
+<div id="settings-update-notice" class="note" data-if="available">{{ notice }}</div>
+<div class="note" data-if="!available">Open the releases page on GitHub</div>
+</div>
+<div class="small-drop"><div id="open-releases" class="face small-face" action="settings:releases" action-hint="Open" focus-shows="settings.about=updates">OPEN</div></div>
+</div>
 </div>
 <div class="note window-foot">Settings are kept for the next run.</div>
 </div>
@@ -66,11 +75,16 @@ folder's button.
 <div class="about-title">Reset all settings</div>
 <div class="about-text">Puts the display, the sound, how a match looks and the controls back as they were on the first run. The game folder, your name and the window's size and screen stay.</div>
 </div>
+<div data-if="about == 'updates'">
+<div class="about-title">Updates</div>
+<div class="about-text">WORMHEAD asks GitHub for a newer release as it starts. Open shows the releases page in your browser.</div>
+</div>
 </div>
 <div class="page-foot" data-model="settings">
 <div class="help" data-if="about == 'game-folder'">Change opens the folder dialog.</div>
 <div class="help" data-if="about == 'player-name'">Type your name; it is kept as you type.</div>
 <div class="help" data-if="about == 'reset'">Press twice: once to ask, once to reset.</div>
+<div class="help" data-if="about == 'updates'">Open shows the releases page on GitHub.</div>
 <div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
 <div class="hint"><hint-glyph key="back"/><div>Back to Game</div></div>
 </div>

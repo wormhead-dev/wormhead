@@ -98,6 +98,9 @@ constexpr std::array LIGHTING_LEVELS{game::LightingLevel::OFF, game::LightingLev
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
 
+// The General section's Open button for the releases page.
+constexpr std::string_view RELEASES_ACTION = "settings:releases";
+
 // The model's value that says where that button is.
 constexpr std::string_view RESET_STEP = "reset_step";
 
@@ -447,6 +450,8 @@ std::optional<bool> modern_loading_chosen(std::string_view action) { return swit
 std::optional<bool> in_background_chosen(std::string_view action) { return switched(action, IN_BACKGROUND_ACTION); }
 
 bool reset_pressed(std::string_view action) { return action == RESET_ACTION; }
+
+bool releases_pressed(std::string_view action) { return action == RELEASES_ACTION; }
 
 std::optional<game::MatchLook> look_chosen(std::string_view action, const game::MatchLook& now) {
     game::MatchLook look = now;

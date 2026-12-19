@@ -3,7 +3,8 @@
 <!--
 What every menu page shares: the tab bar along the top, with the wordmark
 and this build's version under it (the data model "version",
-pages/version_line.cc, as "0.1.0 (1a2b3c4d5e6f)", never translated), the tabs
+pages/version_line.cc, as "0.1.0 (1a2b3c4d5e6f)", never translated) beside
+the update notice (the data model "update", pages/update_line.cc), the tabs
 and Quit, over a fade that keeps it and the page's title line
 readable over the sky. A page uses it with <body template="menu">, names its
 tab with the body's class (on-game, on-replays or on-settings), and its
@@ -32,7 +33,10 @@ On a tab with more than one page, its sections, from the data model
 <div id="tab-bar">
 <div id="brand">
 <div id="wordmark">WORMHEAD</div>
+<div id="version-line">
 <div id="build-version" data-model="version">{{ version }}</div>
+<div id="update-notice" data-model="update" data-if="available">{{ notice }}</div>
+</div>
 </div>
 <div id="tabs">
 <hint-glyph key="prev-tab"/>

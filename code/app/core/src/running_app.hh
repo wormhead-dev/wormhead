@@ -19,6 +19,7 @@
 #include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
+#include <pages/update_line.hh>
 #include <pages/welcome_shown.hh>
 #include <screens/loading_screen.hh>
 #include <screens/match_exit.hh>
@@ -27,6 +28,7 @@
 #include <screens/porthole.hh>
 #include <screens/screen.hh>
 #include <screens/screen_request.hh>
+#include <update/update_check.hh>
 
 #include <wh/app/app.hh>
 #include <wh/app/settings.hh>
@@ -539,6 +541,8 @@ private:
     // The maps of the rows lit, read while the frames go on; the map of the
     // row lit last shows on the card once it is read.
     ReplayMaps replay_maps_;
+    // Whether GitHub has a newer release, read once as the app starts.
+    UpdateCheck update_check_;
     // What Match setup chose, kept while a match takes the menu's place, and
     // handed to the menu shown next.
     MatchChoices match_choices_;

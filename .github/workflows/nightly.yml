@@ -37,7 +37,7 @@ jobs:
       - name: Install Ninja and ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libssl-dev
       - uses: ./.github/actions/restore-caches
         with:
           key: sanitize-${{ env.LLVM_VERSION }}
@@ -79,7 +79,7 @@ jobs:
       - name: Install Ninja, ccache, X11, Xvfb and lavapipe
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache pkg-config \
+          sudo apt-get install -y --no-install-recommends ninja-build ccache pkg-config libssl-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxtst-dev libxkbcommon-dev xvfb mesa-vulkan-drivers
       - uses: ./.github/actions/restore-caches
@@ -160,7 +160,7 @@ jobs:
       - name: Install Ninja and ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libssl-dev
       - uses: ./.github/actions/restore-caches
         with:
           key: fuzz-${{ env.LLVM_VERSION }}
@@ -223,7 +223,7 @@ jobs:
       - name: Install Ninja and ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libssl-dev
       - uses: ./.github/actions/restore-caches
         with:
           key: tidy-${{ env.LLVM_VERSION }}
