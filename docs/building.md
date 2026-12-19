@@ -188,7 +188,8 @@ tools are found the same way: `wh-sim-replay` and `wh-input-replay` in
 `build/<preset>/code/engine/protocol/`.
 
 The app opens its fonts and pages from `fonts/` and `pages/` beside the
-executable. The build copies them there.
+executable. The build copies them there. On Windows a Release build has no
+console window behind the game; a Debug build keeps its console for the log.
 
 ```
 wormhead --game-dir "C:\Games\Worms Armageddon"

@@ -200,6 +200,13 @@ if(WIN32)
     target_sources(wormhead PRIVATE ${resource_file})
     set_source_files_properties(${resource_file} PROPERTIES OBJECT_DEPENDS ${WH_APP_ICON})
     source_group(Resources FILES ${resource_file})
+    # A Release build opens no console window behind the game. Debug keeps the
+    # console, where its log is read. The app still starts in main, through
+    # the C runtime's entry point, so redirected output still works.
+    set_target_properties(wormhead PROPERTIES WIN32_EXECUTABLE "$<CONFIG:Release>")
+    if(MSVC)
+        target_link_options(wormhead PRIVATE "$<$<CONFIG:Release>:/ENTRY:mainCRTStartup>")
+    endif()
 endif()
 # Setting up a match keeps about half a megabyte on the stack. Windows gives
 # the main thread 1 MB and Linux 8 MB, and the tests run with 8 MB.
