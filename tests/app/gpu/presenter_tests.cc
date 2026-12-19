@@ -24,6 +24,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_pixels.h>
 
@@ -41,6 +42,15 @@
 struct wh::gpu::testing::PresenterAccess {
     // The state left by a device that refused the full-colour pass.
     static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+
+    static void refuse_effect_buffers(Presenter& presenter) {
+        presenter.create_effect_buffer_ = [](SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) -> SDL_GPUBuffer* {
+            SDL_SetError("effect buffer allocation failed");
+            return nullptr;
+        };
+    }
+
+    static void allow_effect_buffers(Presenter& presenter) { presenter.create_effect_buffer_ = SDL_CreateGPUBuffer; }
 };
 
 using wh::gpu::CPUPicture;
@@ -539,6 +549,44 @@ TEST_CASE("a failed resolve keeps presenting through the palette with or without
         CHECK(first_difference(shown, expected_screen(PLACE, palette, std::nullopt, shadow), FORMAT) == "");
         CHECK(presenter.fallback_reason() == "unsupported game image");
     }
+}
+
+TEST_CASE("a failed effect buffer allocation keeps the palette and shadow on this and later frames", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr ClipRect PLACE{.left = 3, .top = 2, .right = 17, .bottom = 12};
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const GPU gpu = make_gpu();
+    const GPURenderer renderer = drawn_shadowed_image(gpu);
+    const Palette palette = make_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 5}}};
+    const Style style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}};
+    const auto show = [&] {
+        return presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, PLACE, renderer, palette, {.style = style, .inputs = &inputs});
+        });
+    };
+
+    const bool fail_particles = GENERATE(false, true);
+    CAPTURE(fail_particles);
+    if (fail_particles) {
+        // Reuse the light buffer so only the particles need a new allocation.
+        static_cast<void>(show());
+        REQUIRE_FALSE(presenter.fallback_reason());
+    }
+
+    inputs.particles.push_back(Particle{.x = 40, .y = 40});
+    wh::gpu::testing::PresenterAccess::refuse_effect_buffers(presenter);
+    const auto expected = expected_screen(PLACE, palette, std::nullopt, style.drop_shadow);
+    const auto current = show();
+    CHECK(first_difference(current, expected, FORMAT) == "");
+    CHECK(presenter.fallback_reason() == "effect buffer allocation failed");
+    wh::gpu::testing::PresenterAccess::allow_effect_buffers(presenter);
+    const auto next = show();
+    CHECK(first_difference(next, expected, FORMAT) == "");
 }
 
 TEST_CASE("the presenter's full-colour resolve matches resolved() over every format and placement", "[gpu]") {

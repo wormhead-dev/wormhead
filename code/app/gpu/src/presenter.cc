@@ -291,7 +291,8 @@ LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width
 std::expected<void, std::string> upload_words(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands,
                                               std::span<const std::uint32_t> words, GPUBuffer& buffer,
                                               std::uint32_t& buffer_size, GPUTransferBuffer& transfer,
-                                              std::uint32_t& transfer_size) {
+                                              std::uint32_t& transfer_size,
+                                              decltype(&SDL_CreateGPUBuffer) create_buffer) {
     if (words.empty()) {
         return {};
     }
@@ -301,7 +302,7 @@ std::expected<void, std::string> upload_words(SDL_GPUDevice* device, SDL_GPUComm
         SDL_GPUBufferCreateInfo info{};
         info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
         info.size = bytes_size;
-        buffer.reset(SDL_CreateGPUBuffer(device, &info));
+        buffer.reset(create_buffer(device, &info));
         buffer_size = buffer ? bytes_size : 0;
         if (!buffer) {
             return std::unexpected(last_error());
@@ -552,42 +553,42 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         return {};
     }
 
-    // Only fall back before recording either pass. A failure during a
-    // render pass still belongs to the caller.
-    if (!clear_ && !resolve_error_) {
-        auto ready = ensure_resolve();
-        if (ready) {
-            ready = fit_image(renderer.width(), renderer.height());
-        }
+    const std::int32_t width = renderer.width();
+    const std::int32_t height = renderer.height();
+    const auto direct = [&] {
+        return draw_planes(
+            commands, screen, place,
+            {.textures = {renderer.indices(), renderer.layers(), renderer.casts()}, .width = width, .height = height},
+            palette, effects.style.drop_shadow);
+    };
+    if (clear_ || resolve_error_) {
+        return direct();
+    }
 
-        if (ready) {
-            return draw_resolved(commands, screen, place, renderer, palette, effects);
-        }
-
-        resolve_error_ = std::move(ready.error());
+    // A completed copy pass leaves the palette path usable even if the
+    // next upload fails. Once either render pass starts, propagate errors.
+    const auto fallback = [&](std::string reason) {
+        resolve_error_ = std::move(reason);
         image_.reset();
         resolve_.reset();
         present_image_.reset();
         empty_.reset();
+        light_words_.reset();
+        light_transfer_.reset();
+        particle_words_.reset();
+        particle_transfer_.reset();
+        return direct();
+    };
+    if (auto ready = ensure_resolve(); !ready) {
+        return fallback(std::move(ready.error()));
+    }
+    if (auto fitted = fit_image(width, height); !fitted) {
+        return fallback(std::move(fitted.error()));
     }
 
-    return draw_planes(commands, screen, place,
-                       {.textures = {renderer.indices(), renderer.layers(), renderer.casts()},
-                        .width = renderer.width(),
-                        .height = renderer.height()},
-                       palette, effects.style.drop_shadow);
-}
-
-std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* commands,
-                                                          const wh::sdl::SwapchainTexture& screen,
-                                                          const renderer::ClipRect& place, const GPURenderer& renderer,
-                                                          const renderer::Palette& palette,
-                                                          const FrameEffects& effects) const {
     const renderer::gpu::Style& style = effects.style;
     const EffectInputs empty;
     const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
-    const std::int32_t width = renderer.width();
-    const std::int32_t height = renderer.height();
 
     ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
     constexpr std::int32_t WHOLE_FRACTION = 0x10000;
@@ -599,9 +600,9 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
         resolving.light_limits.at(1) = static_cast<std::uint32_t>(lights.count);
         resolving.light_limits.at(3) = lights.records_offset;
         if (auto uploaded = upload_words(device_, commands, light_upload_, light_words_, light_words_size_,
-                                         light_transfer_, light_transfer_size_);
+                                         light_transfer_, light_transfer_size_, create_effect_buffer_);
             !uploaded) {
-            return uploaded;
+            return fallback(std::move(uploaded.error()));
         }
     }
 
@@ -610,9 +611,9 @@ std::expected<void, std::string> Presenter::draw_resolved(SDL_GPUCommandBuffer* 
         const ParticleBuffer particles = build_particle_buffer(inputs.particles, width, height, particle_upload_);
         if (particles.count != 0) {
             if (auto uploaded = upload_words(device_, commands, particle_upload_, particle_words_, particle_words_size_,
-                                             particle_transfer_, particle_transfer_size_);
+                                             particle_transfer_, particle_transfer_size_, create_effect_buffer_);
                 !uploaded) {
-                return uploaded;
+                return fallback(std::move(uploaded.error()));
             }
 
             resolving.particle_count = {static_cast<std::int32_t>(particles.count),

@@ -96,12 +96,6 @@ private:
         const Planes& planes, const renderer::Palette& palette,
         const std::optional<renderer::gpu::DropShadow>& shadow) const;
 
-    // The resolve pass and the full-colour present pass, for the GPU world
-    // picture. `renderer` must be a target without a clear index.
-    [[nodiscard]] std::expected<void, std::string> draw_resolved(
-        SDL_GPUCommandBuffer* commands, const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place,
-        const GPURenderer& renderer, const renderer::Palette& palette, const FrameEffects& effects) const;
-
     // Makes the full-colour path's pipelines the first time a GPU world
     // picture needs them, so a presenter for a CPU picture never asks the
     // GPU for the integer game image's format or pipelines.
@@ -146,6 +140,7 @@ private:
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
+    decltype(&SDL_CreateGPUBuffer) create_effect_buffer_ = SDL_CreateGPUBuffer;
     mutable wh::sdl::GPUBuffer light_words_;
     mutable std::uint32_t light_words_size_ = 0;
     mutable wh::sdl::GPUTransferBuffer light_transfer_;
