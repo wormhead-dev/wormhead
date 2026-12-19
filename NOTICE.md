@@ -65,6 +65,7 @@ Fetched at configure time (CPM.cmake), not stored in this repository:
 | [spdlog](https://github.com/gabime/spdlog) | 1.17.0 | MIT | the app's log (cmake/spdlog.cmake) |
 | [toml++](https://github.com/marzer/tomlplusplus) | 3.4.0 | MIT | the app's settings (cmake/tomlplusplus.cmake) |
 | [cxxopts](https://github.com/jarro2783/cxxopts) | 3.3.1 | MIT | the app's command line (cmake/cxxopts.cmake) |
+| [curl](https://github.com/curl/curl) | 8.24.0 | curl (MIT-like) | the app's release check (cmake/curl.cmake); on Linux it uses the system's OpenSSL |
 
 Some parts of these libraries, built into the app, carry licences of their
 own. The release archives ship each one in `third-party/`:

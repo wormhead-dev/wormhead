@@ -59,6 +59,7 @@ add_executable(wh-app-core-tests
     screens/wheel_notches_tests.cc
     screens/world_picture_tests.cc
     settings_tests.cc
+    update/update_check_tests.cc
     version_tests.cc
 )
 target_include_directories(wh-app-core-tests

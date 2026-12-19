@@ -109,6 +109,8 @@ add_library(wh-app-core STATIC
     src/pages/team_steps.hh
     src/pages/team_texts.cc
     src/pages/team_texts.hh
+    src/pages/update_line.cc
+    src/pages/update_line.hh
     src/pages/version_line.cc
     src/pages/version_line.hh
     src/pages/weapon_names.cc
@@ -143,6 +145,8 @@ add_library(wh-app-core STATIC
     src/screens/world_picture.cc
     src/screens/world_picture.hh
     src/settings.cc
+    src/update/update_check.cc
+    src/update/update_check.hh
     src/version.cc
 )
 target_include_directories(wh-app-core PUBLIC include PRIVATE src)
@@ -150,8 +154,8 @@ target_compile_features(wh-app-core PUBLIC cxx_std_23)
 target_link_libraries(wh-app-core
     PUBLIC wh-app-game wh-app-network wh-app-sdl wh-app-sound wh-app-wormnet wh-assets wh-controls wh-protocol
     PRIVATE wh-app-menu wh-app-gpu wh-app-rmlui wh-app-steam wh-app-ui wh-app-utils wh-audio
-            wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
-            tomlplusplus::tomlplusplus)
+            wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-sim CURL::libcurl cxxopts::cxxopts
+            spdlog::spdlog tomlplusplus::tomlplusplus)
 wh_warnings(wh-app-core)
 wh_source_groups(wh-app-core)
 # build_version(), written on every build. It is added after

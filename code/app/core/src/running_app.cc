@@ -22,6 +22,7 @@
 #include <pages/settings_page.hh>
 #include <pages/team_editor_page.hh>
 #include <pages/team_steps.hh>
+#include <pages/update_line.hh>
 #include <pages/version_line.hh>
 #include <pages/welcome_page.hh>
 #include <screens/loading_screen.hh>
@@ -33,6 +34,7 @@
 #include <screens/stage_view.hh>
 
 #include <wh/app/game_files.hh>
+#include <wh/app/version.hh>
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
 #include <wh/assets/landgen/land_builder.hh>
@@ -75,6 +77,7 @@
 #include <wh/sdl/random.hh>
 #include <wh/sdl/screens/saved_screen.hh>
 #include <wh/sdl/screens/screens.hh>
+#include <wh/sdl/url.hh>
 #include <wh/sdl/window/window.hh>
 #include <wh/ui/sound.hh>
 #include <wh/utils/utf8.hh>
@@ -338,7 +341,8 @@ RunningApp::RunningApp(sdl::Video&& video, sdl::Gamepads&& gamepads, sdl::Window
     , sound_(std::move(sound)) {}
 
 std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) {
-    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting] = std::move(options);
+    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting, update_url] =
+        std::move(options);
     // A file's volumes are in range already; ones given from code are held
     // there before the page shows them or a step starts from them.
     Settings checked = settings;
@@ -439,6 +443,10 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
         return std::unexpected(model.error());
     }
 
+    if (const auto model = add_update_model(*ui); !model) {
+        return std::unexpected(model.error());
+    }
+
     if (const auto model = Toast::add_model(*ui); !model) {
         return std::unexpected(model.error());
     }
@@ -535,6 +543,7 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
         app.settings_changed_ = true;
     }
 
+    app.update_check_.start(std::move(update_url), std::string(build_version().number));
     app.read_builtin_schemes();
     app.show_screens_now();
     app.show_renderers_now();
@@ -1517,6 +1526,16 @@ void RunningApp::advance(std::uint64_t now_ms) {
         show_replay_map(ui_, *map);
     }
 
+    if (const std::optional<UpdateOutcome> update = update_check_.follow()) {
+        if (!update->error.empty()) {
+            spdlog::info("the update check found nothing: {}", update->error);
+        } else if (update->available) {
+            spdlog::info("a newer release {} is available; this build is {}", update->latest,
+                         build_version().number);
+            show_update(ui_, update->latest);
+        }
+    }
+
     // The round a match plays ends before the app stops: its session goes
     // before the game whose connections it plays on. A round still loading
     // is loaded first.
@@ -2053,6 +2072,16 @@ void RunningApp::handle_ui_requests() {
 
         if (controls_reset_pressed(action)) {
             set_bindings(controls::default_bindings());
+            continue;
+        }
+
+        if (releases_pressed(action)) {
+            if (const auto opened = sdl::open_url(std::string(RELEASES_URL)); !opened) {
+                spdlog::warn("the releases page doesn't open: {}", opened.error());
+                toast_.show(ui_, {.heading = "The releases page doesn't open",
+                                  .name = {},
+                                  .reason = sentence(opened.error())});
+            }
             continue;
         }
 

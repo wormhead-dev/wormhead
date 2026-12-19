@@ -52,6 +52,9 @@ struct AppOptions {
     // addresses for a game hosted directly, all named by the run, and where
     // its players connect. Left as it is, nobody is reached.
     HostingOptions hosting{};
+    // Where the release check reads GitHub's latest release as the app
+    // starts. Left as it is, no check is made.
+    std::string update_url{};
 };
 
 class App {

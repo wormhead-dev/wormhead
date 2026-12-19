@@ -225,7 +225,8 @@ int main(int argc, char* argv[]) {
                                      .match = load_match(command_line->replay, game_folder, settings.controls.bindings),
                                      .first_run = first,
                                      .wormnet = std::move(wormnet_options),
-                                     .hosting = std::move(hosting)});
+                                     .hosting = std::move(hosting),
+                                     .update_url = "https://api.github.com/repos/wormhead-dev/wormhead/releases/latest"});
     if (!app) {
         return fail(app.error());
     }

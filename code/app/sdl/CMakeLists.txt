@@ -22,6 +22,7 @@ add_library(wh-app-sdl STATIC
     include/wh/sdl/random.hh
     include/wh/sdl/screens/saved_screen.hh
     include/wh/sdl/screens/screens.hh
+    include/wh/sdl/url.hh
     include/wh/sdl/window/cursor.hh
     include/wh/sdl/window/video.hh
     include/wh/sdl/window/window.hh
@@ -51,6 +52,7 @@ add_library(wh-app-sdl STATIC
     src/screens/screen_ids.hh
     src/screens/screen_names.hh
     src/screens/screens.cc
+    src/url.cc
     src/window/cursor.cc
     src/window/video.cc
     src/window/window.cc
