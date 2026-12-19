@@ -91,7 +91,9 @@ from one section to the next. A number is never used again.
     change to what a library may link, removing something. An issue with a
     short plan saves a rejected pull request.
 20. **Everything reaches `main` through a pull request** from a branch. The
-    maintainer merges, by squash. Nobody pushes to `main`.
+    maintainer merges by squash, except when bringing a tagged release commit
+    into `main`. That pull request uses a merge commit so builds on `main`
+    can read the release tag. Nobody pushes to `main`.
 21. **Every pull request is reviewed, and every finding is answered**: fixed
     in a new commit, the small ones too, or discussed in the thread. Nothing
     is left hanging.
