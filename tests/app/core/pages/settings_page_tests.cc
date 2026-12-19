@@ -560,6 +560,11 @@ TEST_CASE(
     CHECK(std::ranges::adjacent_find(shown) == shown.end());
     CHECK(blocks == shown);
 
+    if (std::string_view(file_name) == "settings-match.rml") {
+        const std::regex change(R"re(focus-shows="settings\.about=([^"]+)"[^>]*action-hint="Change")re");
+        CHECK(all_named(text, change) == shown);
+    }
+
     // The foot's help and hints that follow the lit control each name the
     // one they are for, so a control added doesn't show another's.
     for (const std::string& named : all_named(text.substr(foot), about_is)) {

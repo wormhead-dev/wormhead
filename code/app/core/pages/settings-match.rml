@@ -69,7 +69,7 @@ level's.
 <div>Effects</div>
 <div id="effects-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="effects" class="face stepper" focus-shows="settings.about=effects" data-attr-action="effects_next" data-attr-step-left="effects_less" data-attr-step-right="effects_more">
+<div id="effects" class="face stepper" focus-shows="settings.about=effects" action-hint="Change" data-attr-action="effects_next" data-attr-step-left="effects_less" data-attr-step-right="effects_more">
 <div class="step-arrow" data-class-end="effects_less == ''" data-attr-action="effects_less" data-attr-sound="effects_less == '' ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ effects }}</div>
 <div class="step-arrow" data-class-end="effects_more == ''" data-attr-action="effects_more" data-attr-sound="effects_more == '' ? 'refused' : 'click'">›</div>
@@ -80,7 +80,7 @@ level's.
 <div>Lighting</div>
 <div id="lighting-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="lighting" class="face stepper" focus-shows="settings.about=lighting" data-attr-action="lighting ? 'settings:match:lighting:off' : 'settings:match:lighting:on'" data-attr-step-left="lighting ? 'settings:match:lighting:off' : ''" data-attr-step-right="lighting ? '' : 'settings:match:lighting:on'">
+<div id="lighting" class="face stepper" focus-shows="settings.about=lighting" action-hint="Change" data-attr-action="lighting ? 'settings:match:lighting:off' : 'settings:match:lighting:on'" data-attr-step-left="lighting ? 'settings:match:lighting:off' : ''" data-attr-step-right="lighting ? '' : 'settings:match:lighting:on'">
 <div class="step-arrow" data-class-end="!lighting" data-attr-action="lighting ? 'settings:match:lighting:off' : ''" data-attr-sound="lighting ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ lighting ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="lighting" data-attr-action="lighting ? '' : 'settings:match:lighting:on'" data-attr-sound="lighting ? 'refused' : 'click'">›</div>
@@ -91,7 +91,7 @@ level's.
 <div>Particles</div>
 <div id="particles-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="particles" class="face stepper" focus-shows="settings.about=particles" data-attr-action="particles ? 'settings:match:particles:off' : 'settings:match:particles:on'" data-attr-step-left="particles ? 'settings:match:particles:off' : ''" data-attr-step-right="particles ? '' : 'settings:match:particles:on'">
+<div id="particles" class="face stepper" focus-shows="settings.about=particles" action-hint="Change" data-attr-action="particles ? 'settings:match:particles:off' : 'settings:match:particles:on'" data-attr-step-left="particles ? 'settings:match:particles:off' : ''" data-attr-step-right="particles ? '' : 'settings:match:particles:on'">
 <div class="step-arrow" data-class-end="!particles" data-attr-action="particles ? 'settings:match:particles:off' : ''" data-attr-sound="particles ? 'click' : 'refused'">‹</div>
 <div class="step-value">{{ particles ? 'ON' : 'OFF' }}</div>
 <div class="step-arrow" data-class-end="particles" data-attr-action="particles ? '' : 'settings:match:particles:on'" data-attr-sound="particles ? 'refused' : 'click'">›</div>
