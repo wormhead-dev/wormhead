@@ -61,7 +61,8 @@ constexpr std::array ZOOM_ACTIONS{ZoomAction{.action = controls::Action::ZOOM_IN
 MatchScreen::MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
                          std::optional<renderer::gpu::DropShadow> shadow,
                          std::optional<renderer::gpu::Lighting> lighting,
-                         std::optional<renderer::gpu::Particles> particles, const sdl::PixelSize& screen)
+                         std::optional<renderer::gpu::Particles> particles, std::optional<renderer::gpu::Bloom> bloom,
+                         const sdl::PixelSize& screen)
     : match_(std::move(match))
     , picture_(std::move(picture))
     , hud_(std::move(hud))
@@ -69,6 +70,7 @@ MatchScreen::MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPictu
     , shadow_(shadow)
     , lighting_(lighting)
     , particles_(particles)
+    , bloom_(bloom)
     , screen_(screen)
     , sizes_{.world = {.width = screen.width, .height = screen.height}, .hud = std::nullopt} {
     set_bindings(controls::default_bindings());
@@ -100,11 +102,13 @@ std::expected<MatchScreen, std::string> MatchScreen::create(game::Match&& match,
     spdlog::info("match: drop shadow {}", look.drop_shadow ? "on" : "off");
     spdlog::info("match: lighting {}", look.lighting ? "on" : "off");
     spdlog::info("match: particles {}", look.particles ? "on" : "off");
+    spdlog::info("match: bloom {}", look.bloom ? "on" : "off");
     const auto shadow = look.drop_shadow ? std::optional(renderer::gpu::DropShadow{}) : std::nullopt;
     const auto lighting = look.lighting ? std::optional(renderer::gpu::Lighting{}) : std::nullopt;
     const auto particles = look.particles ? std::optional(renderer::gpu::Particles{}) : std::nullopt;
+    const auto bloom = look.bloom ? std::optional(renderer::gpu::Bloom{}) : std::nullopt;
     return MatchScreen(std::move(match), std::move(*picture), std::move(*hud), std::move(*canvas), shadow, lighting,
-                       particles, size);
+                       particles, bloom, size);
 }
 
 void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
@@ -229,6 +233,7 @@ std::expected<void, std::string> MatchScreen::draw(const sdl::GpuDevice& device,
                                          .shadow = shadow_,
                                          .lighting = lighting_,
                                          .particles = particles_,
+                                         .bloom = bloom_,
                                          .inputs = &frame.effects});
     if (drawn && frame.hud) {
         drawn = hud_.draw(commands, screen, all, *frame.hud, frame.palette);
@@ -249,6 +254,7 @@ std::expected<void, std::string> MatchScreen::draw_zoomed(const sdl::CommandBuff
                                .shadow = shadow_,
                                .lighting = lighting_,
                                .particles = particles_,
+                               .bloom = bloom_,
                                .inputs = &frame.effects};
     // A picture that stayed at another size is spread over the same part
     // of the canvas.

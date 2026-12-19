@@ -5,16 +5,16 @@
 </head>
 <!--
 How a match is drawn, from the data model "settings" (made by the app,
-pages/settings_page.cc), on seven steppers. The detail level's: Left and
+pages/settings_page.cc), on eight steppers. The detail level's: Left and
 Right step to the level under and over it, but at either end, and a press
 to the next one, from the most round to none. The name tags', the replay
-info's, the drop shadow's, the lighting's and the particles': Left asks for
+info's, the drop shadow's, the lighting's, the particles' and the bloom's: Left asks for
 off and Right for on, each but at its own end, and a press for the other.
-The effects' row sits above the lighting and particles switches: it shows
+The effects' row sits above the lighting, particles and bloom switches: it shows
 OFF when every effect is off, ALL when every effect is on and SOME when
 only some are, with Left turning them all off, Right turning them all on,
-and a press the other; a note by the effects, the lighting, the particles
-and the drop shadow rows says when the CPU draws the worlds, which then
+and a press the other; a note by the effects and drop shadow rows and each
+individual effect says when the CPU draws the worlds, which then
 have none. The card on the right tells about the lit stepper, which sets
 `about` as it takes the focus. The page opens with the focus on the detail
 level's.
@@ -27,7 +27,7 @@ level's.
 </div>
 <div class="window-drop beside-card" data-model="settings">
 <div class="window-face">
-<div class="window-head"><div class="window-title">Match</div><div class="note">7 settings</div></div>
+<div class="window-head"><div class="window-title">Match</div><div class="note">8 settings</div></div>
 <div class="well">
 <div class="setting" focus-lights="">
 <div class="setting-text">Detail</div>
@@ -97,6 +97,17 @@ level's.
 <div class="step-arrow" data-class-end="particles" data-attr-action="particles ? '' : 'settings:match:particles:on'" data-attr-sound="particles ? 'refused' : 'click'">›</div>
 </div>
 </div>
+<div class="setting" focus-lights="">
+<div class="setting-text">
+<div>Bloom</div>
+<div id="bloom-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
+</div>
+<div id="bloom" class="face stepper" focus-shows="settings.about=bloom" action-hint="Change" data-attr-action="bloom ? 'settings:match:bloom:off' : 'settings:match:bloom:on'" data-attr-step-left="bloom ? 'settings:match:bloom:off' : ''" data-attr-step-right="bloom ? '' : 'settings:match:bloom:on'">
+<div class="step-arrow" data-class-end="!bloom" data-attr-action="bloom ? 'settings:match:bloom:off' : ''" data-attr-sound="bloom ? 'click' : 'refused'">‹</div>
+<div class="step-value">{{ bloom ? 'ON' : 'OFF' }}</div>
+<div class="step-arrow" data-class-end="bloom" data-attr-action="bloom ? '' : 'settings:match:bloom:on'" data-attr-sound="bloom ? 'refused' : 'click'">›</div>
+</div>
+</div>
 </div>
 <div class="note window-foot">Settings are kept for the next run.</div>
 </div>
@@ -130,6 +141,10 @@ level's.
 <div data-if="about == 'particles'">
 <div class="about-title">Particles</div>
 <div class="about-text">Explosions throw glowing embers and dust, fires send embers up, and splashes throw drops up from the water. They are drawn over the world, never part of the match. Only an SDL renderer draws them, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
+</div>
+<div data-if="about == 'bloom'">
+<div class="about-title">Bloom</div>
+<div class="about-text">The brightest parts of the world glow softly over what is around them, while the pixel art stays sharp. Names, the team panel and the HUD neither glow nor take the glow. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
 </div>
 </div>
 <div class="page-foot">

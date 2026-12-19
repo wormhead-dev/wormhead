@@ -25,6 +25,7 @@ namespace wh::gpu {
 namespace {
 
 using renderer::gpu::Blend;
+using renderer::gpu::Bloom;
 using renderer::gpu::DropShadow;
 using renderer::gpu::EffectInputs;
 using renderer::gpu::Light;
@@ -66,11 +67,31 @@ struct PresentImageUniforms {
     std::array<std::int32_t, 4> image{};
 };
 
+struct BloomSourceUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> grid{};
+    std::array<std::uint32_t, 4> setting{};
+};
+
+struct BlurUniforms {
+    std::array<std::int32_t, 4> grid{};
+    std::array<std::int32_t, 4> along{};
+};
+
+struct BloomUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> grid{};
+    std::array<std::uint32_t, 4> setting{};
+};
+
 // The integer full-colour game image: 16 bits a channel, enough for the
 // effects to come without clipping between them.
 constexpr SDL_GPUTextureFormat GAME_IMAGE_FORMAT = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT;
 constexpr SDL_GPUTextureUsageFlags GAME_IMAGE_USAGE =
     SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
+// The bloom's coarse grid: 32-bit channels, so bright sums cannot overflow.
+constexpr SDL_GPUTextureFormat BLOOM_GRID_FORMAT = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT;
+constexpr SDL_GPUTextureUsageFlags BLOOM_GRID_USAGE = GAME_IMAGE_USAGE;
 
 constexpr std::uint32_t WHOLE_COLOUR = 256;
 constexpr std::uint32_t GREEN_SHIFT = 8;
@@ -452,6 +473,35 @@ ParticleBuffer build_particle_buffer(std::span<const Particle> particles, std::i
     return {.count = count, .records_offset = static_cast<std::uint32_t>(records_word_offset * 4)};
 }
 
+// The bloom's settings held to the specification's limits.
+Bloom effective_bloom(const Bloom& given) {
+    return {.threshold = std::min(given.threshold, renderer::gpu::MOST_BLOOM_THRESHOLD),
+            .cell = std::clamp(given.cell, 1, renderer::gpu::MOST_BLOOM_CELL),
+            .radius = std::clamp(given.radius, 0, renderer::gpu::MOST_GLOW_RADIUS),
+            .strength = std::min(given.strength, renderer::gpu::MOST_BLOOM_STRENGTH)};
+}
+
+// The bloom source pass's uniforms: the game image's size, the grid's shape
+// and the threshold.
+BloomSourceUniforms bloom_source_uniforms(std::int32_t width, std::int32_t height, std::int32_t columns,
+                                          std::int32_t rows, const Bloom& bloom) {
+    return {
+        .image = {width, height, 0, 0}, .grid = {columns, rows, bloom.cell, 0}, .setting = {bloom.threshold, 0, 0, 0}};
+}
+
+// One blur pass's uniforms: the grid's shape, the radius and the axis.
+BlurUniforms blur_uniforms(std::int32_t columns, std::int32_t rows, std::int32_t radius, bool across) {
+    return {.grid = {columns, rows, 0, 0}, .along = {radius, across ? 1 : 0, 0, 0}};
+}
+
+// The bloom add-back pass's uniforms: the game image's size, the grid's shape
+// and the strength.
+BloomUniforms bloom_uniforms(std::int32_t width, std::int32_t height, std::int32_t columns, std::int32_t rows,
+                             const Bloom& bloom) {
+    return {
+        .image = {width, height, 0, 0}, .grid = {columns, rows, bloom.cell, 0}, .setting = {bloom.strength, 0, 0, 0}};
+}
+
 }  // namespace
 
 std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice& device, SDL_GPUTextureFormat format,
@@ -521,8 +571,39 @@ std::expected<void, std::string> Presenter::ensure_resolve() const {
     return {};
 }
 
-std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height) const {
-    if (image_ && image_width_ == width && image_height_ == height) {
+std::expected<void, std::string> Presenter::ensure_bloom() const {
+    if (bloom_) {
+        return {};
+    }
+
+    if (!SDL_GPUTextureSupportsFormat(device_, BLOOM_GRID_FORMAT, SDL_GPU_TEXTURETYPE_2D, BLOOM_GRID_USAGE)) {
+        return std::unexpected("the GPU cannot draw and read the bloom grid");
+    }
+
+    GPUPipeline source = make_pipeline(device_, shaders::QUAD_VS, shaders::BLOOM_SOURCE_PS, BLOOM_GRID_FORMAT);
+    if (!source) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline blur = make_pipeline(device_, shaders::QUAD_VS, shaders::BLUR_PS, BLOOM_GRID_FORMAT);
+    if (!blur) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline bloom = make_pipeline(device_, shaders::QUAD_VS, shaders::BLOOM_PS, GAME_IMAGE_FORMAT);
+    if (!bloom) {
+        return std::unexpected(last_error());
+    }
+
+    bloom_source_ = std::move(source);
+    blur_ = std::move(blur);
+    bloom_ = std::move(bloom);
+    return {};
+}
+
+std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height, bool bloom) const {
+    const bool fits = image_ && image_width_ == width && image_height_ == height;
+    if (fits && (!bloom || bloomed_)) {
         return {};
     }
 
@@ -534,14 +615,56 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
     info.height = static_cast<std::uint32_t>(height);
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
-    GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
-    if (!made) {
+    if (!fits) {
+        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+        if (!made) {
+            return std::unexpected(last_error());
+        }
+
+        image_ = std::move(made);
+        image_width_ = width;
+        image_height_ = height;
+        bloomed_.reset();
+    }
+
+    if (bloom) {
+        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+        if (!made) {
+            return std::unexpected(last_error());
+        }
+
+        bloomed_ = std::move(made);
+    }
+    return {};
+}
+
+std::expected<void, std::string> Presenter::fit_grid(std::int32_t columns, std::int32_t rows) const {
+    if (grid_ && grid_width_ == columns && grid_height_ == rows) {
+        return {};
+    }
+
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = BLOOM_GRID_FORMAT;
+    info.usage = BLOOM_GRID_USAGE;
+    info.width = static_cast<std::uint32_t>(columns);
+    info.height = static_cast<std::uint32_t>(rows);
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    GPUTexture made_grid(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+    if (!made_grid) {
         return std::unexpected(last_error());
     }
 
-    image_ = std::move(made);
-    image_width_ = width;
-    image_height_ = height;
+    GPUTexture made_other(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+    if (!made_other) {
+        return std::unexpected(last_error());
+    }
+
+    grid_ = std::move(made_grid);
+    grid_other_ = std::move(made_other);
+    grid_width_ = columns;
+    grid_height_ = rows;
     return {};
 }
 
@@ -566,12 +689,18 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     }
 
     // A completed copy pass leaves the palette path usable even if the
-    // next upload fails. Once either render pass starts, propagate errors.
+    // next upload fails. Once a render pass starts, propagate errors.
     const auto fallback = [&](std::string reason) {
         resolve_error_ = std::move(reason);
         image_.reset();
         resolve_.reset();
         present_image_.reset();
+        bloom_source_.reset();
+        blur_.reset();
+        bloom_.reset();
+        bloomed_.reset();
+        grid_.reset();
+        grid_other_.reset();
         empty_.reset();
         light_words_.reset();
         light_transfer_.reset();
@@ -582,15 +711,30 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     if (auto ready = ensure_resolve(); !ready) {
         return fallback(std::move(ready.error()));
     }
-    if (auto fitted = fit_image(width, height); !fitted) {
+    const renderer::gpu::Style& style = effects.style;
+    const std::optional<Bloom> look =
+        style.bloom && style.bloom->strength != 0 ? std::optional(effective_bloom(*style.bloom)) : std::nullopt;
+    if (auto fitted = fit_image(width, height, look.has_value()); !fitted) {
         return fallback(std::move(fitted.error()));
     }
 
-    const renderer::gpu::Style& style = effects.style;
+    const std::int32_t columns = look ? renderer::gpu::grid_cells(width, look->cell) : 0;
+    const std::int32_t rows = look ? renderer::gpu::grid_cells(height, look->cell) : 0;
+    if (look) {
+        if (auto ready = ensure_bloom(); !ready) {
+            return fallback(std::move(ready.error()));
+        }
+
+        if (auto fitted = fit_grid(columns, rows); !fitted) {
+            return fallback(std::move(fitted.error()));
+        }
+    }
+
     const EffectInputs empty;
     const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
 
     ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
+    resolving.image.at(2) = look ? 65535 : 255;
     constexpr std::int32_t WHOLE_FRACTION = 0x10000;
     resolving.fade = {static_cast<std::uint32_t>(std::clamp(inputs.fade.screen_flash, 0, WHOLE_FRACTION)),
                       static_cast<std::uint32_t>(std::clamp(inputs.fade.to_black, 0, WHOLE_FRACTION)), 0, 0};
@@ -622,9 +766,13 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         }
     }
 
-    {
+    // A whole-target pass whose quad draws over every pixel it replaces.
+    const auto draw_full = [&](SDL_GPUTexture* texture, const GPUPipeline& pipeline,
+                               std::span<SDL_GPUTexture*> textures, std::int32_t target_width,
+                               std::int32_t target_height, const auto& uniforms,
+                               std::span<SDL_GPUBuffer*> buffers = {}) -> std::expected<void, std::string> {
         SDL_GPUColorTargetInfo target{};
-        target.texture = image_.get();
+        target.texture = texture;
         target.load_op = SDL_GPU_LOADOP_DONT_CARE;
         target.store_op = SDL_GPU_STOREOP_STORE;
         target.cycle = true;
@@ -633,18 +781,56 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             return std::unexpected(last_error());
         }
 
-        const QuadUniforms quad{.area = {0, 0, width, height}, .target = {width, height, 0, 0}};
-        const std::array<SDL_GPUTexture*, 3> planes{renderer.indices(), renderer.layers(), renderer.casts()};
-        std::array<SDL_GPUBuffer*, 2> storage_buffers{
-            resolving.particle_count.at(0) == 0 ? empty_.get() : particle_words_.get(),
-            resolving.light_limits.at(1) == 0 ? empty_.get() : light_words_.get()};
-        SDL_BindGPUGraphicsPipeline(pass.get(), resolve_.get());
-        SDL_BindGPUFragmentStorageTextures(pass.get(), 0, planes.data(), static_cast<std::uint32_t>(planes.size()));
-        SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, storage_buffers.data(),
-                                          static_cast<std::uint32_t>(storage_buffers.size()));
+        const QuadUniforms quad{.area = {0, 0, target_width, target_height},
+                                .target = {target_width, target_height, 0, 0}};
+        SDL_BindGPUGraphicsPipeline(pass.get(), pipeline.get());
+        SDL_BindGPUFragmentStorageTextures(pass.get(), 0, textures.data(), static_cast<std::uint32_t>(textures.size()));
+        if (!buffers.empty()) {
+            SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, buffers.data(),
+                                              static_cast<std::uint32_t>(buffers.size()));
+        }
         SDL_PushGPUVertexUniformData(commands, 0, &quad, static_cast<std::uint32_t>(sizeof(quad)));
-        SDL_PushGPUFragmentUniformData(commands, 0, &resolving, static_cast<std::uint32_t>(sizeof(resolving)));
+        SDL_PushGPUFragmentUniformData(commands, 0, &uniforms, static_cast<std::uint32_t>(sizeof(uniforms)));
         SDL_DrawGPUPrimitives(pass.get(), QUAD_VERTICES, 1, 0, 0);
+        return {};
+    };
+
+    std::array<SDL_GPUTexture*, 3> planes{renderer.indices(), renderer.layers(), renderer.casts()};
+    std::array<SDL_GPUBuffer*, 2> storage_buffers{
+        resolving.particle_count.at(0) == 0 ? empty_.get() : particle_words_.get(),
+        resolving.light_limits.at(1) == 0 ? empty_.get() : light_words_.get()};
+    if (auto done = draw_full(image_.get(), resolve_, planes, width, height, resolving, storage_buffers); !done) {
+        return done;
+    }
+
+    if (look) {
+        std::array<SDL_GPUTexture*, 2> source_textures{image_.get(), renderer.layers()};
+        if (auto done = draw_full(grid_.get(), bloom_source_, source_textures, columns, rows,
+                                  bloom_source_uniforms(width, height, columns, rows, *look));
+            !done) {
+            return done;
+        }
+
+        std::array<SDL_GPUTexture*, 1> across_source{grid_.get()};
+        if (auto done = draw_full(grid_other_.get(), blur_, across_source, columns, rows,
+                                  blur_uniforms(columns, rows, look->radius, true));
+            !done) {
+            return done;
+        }
+
+        std::array<SDL_GPUTexture*, 1> down_source{grid_other_.get()};
+        if (auto done = draw_full(grid_.get(), blur_, down_source, columns, rows,
+                                  blur_uniforms(columns, rows, look->radius, false));
+            !done) {
+            return done;
+        }
+
+        std::array<SDL_GPUTexture*, 3> add_textures{image_.get(), renderer.layers(), grid_.get()};
+        if (auto done = draw_full(bloomed_.get(), bloom_, add_textures, width, height,
+                                  bloom_uniforms(width, height, columns, rows, *look));
+            !done) {
+            return done;
+        }
     }
 
     {
@@ -661,7 +847,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             .area = {place.left, place.top, place.right, place.bottom},
             .target = {static_cast<std::int32_t>(screen.width), static_cast<std::int32_t>(screen.height), 0, 0}};
         const PresentImageUniforms uniforms = present_image_uniforms(place, width, height);
-        SDL_GPUTexture* picture = image_.get();
+        SDL_GPUTexture* picture = look ? bloomed_.get() : image_.get();
         SDL_BindGPUGraphicsPipeline(pass.get(), present_image_.get());
         SDL_BindGPUFragmentStorageTextures(pass.get(), 0, &picture, 1);
         SDL_PushGPUVertexUniformData(commands, 0, &quad, static_cast<std::uint32_t>(sizeof(quad)));

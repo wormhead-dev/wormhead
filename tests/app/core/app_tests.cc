@@ -5067,7 +5067,7 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
 
     // Under it the drop shadow's, on out of the box, which a press turns
     // off, then the effects' row, all on, which a press turns off, and the
-    // lighting and particles switches, now off, which each press turns on
+    // lighting, particles and bloom switches, now off, which each press turns on
     // again.
     press(SDL_SCANCODE_DOWN, SDLK_DOWN);
     app.handle_events();
@@ -5081,9 +5081,11 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     app.handle_events();
     CHECK_FALSE(app.settings().match.lighting);
     CHECK_FALSE(app.settings().match.particles);
+    CHECK_FALSE(app.settings().match.bloom);
     CHECK(app.take_settings_changed());
     for (const auto& [member, next] :
-         {std::pair{&wh::game::MatchLook::lighting, true}, std::pair{&wh::game::MatchLook::particles, true}}) {
+         {std::pair{&wh::game::MatchLook::lighting, true}, std::pair{&wh::game::MatchLook::particles, true},
+          std::pair{&wh::game::MatchLook::bloom, true}}) {
         press(SDL_SCANCODE_DOWN, SDLK_DOWN);
         app.handle_events();
         press(SDL_SCANCODE_RETURN, SDLK_RETURN);
@@ -5227,8 +5229,12 @@ TEST_CASE("Reset all settings asks to be pressed again, and puts back all but th
     settings.window.vsync = false;
     settings.ui.scale = Settings::UI::Scale::X2;
     settings.sound = {.ui_audio = 10, .ui_music = 20, .game_volume = 30, .game_music = 40, .in_background = true};
-    settings.match = {
-        .detail = 2, .see_through_tags = true, .replay_info = false, .lighting = false, .particles = false};
+    settings.match = {.detail = 2,
+                      .see_through_tags = true,
+                      .replay_info = false,
+                      .lighting = false,
+                      .particles = false,
+                      .bloom = false};
     settings.controls.bindings.bind(wh::controls::Action::FIRE, {{.control = Key::A}});
     settings.window.backend = DrawBackend::CPU;
     App app = hidden_app(settings);

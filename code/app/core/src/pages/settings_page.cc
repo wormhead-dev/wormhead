@@ -86,11 +86,13 @@ constexpr std::string_view REPLAY_INFO_ACTION = "settings:match:replay-info:";
 constexpr std::string_view DROP_SHADOW_ACTION = "settings:match:drop-shadow:";
 constexpr std::string_view LIGHTING_ACTION = "settings:match:lighting:";
 constexpr std::string_view PARTICLES_ACTION = "settings:match:particles:";
+constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
 
 // The Match section's Effects stepper's actions, turning every effect off or
 // all of them on.
 constexpr std::string_view EFFECTS_OFF_ACTION = "settings:match:effects:off";
 constexpr std::string_view EFFECTS_ALL_ACTION = "settings:match:effects:all";
+constexpr std::array EFFECT_SWITCHES{&game::MatchLook::lighting, &game::MatchLook::particles, &game::MatchLook::bloom};
 
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
@@ -223,15 +225,16 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("see_through_tags", settings.match.see_through_tags);
     values.emplace("replay_info", settings.match.replay_info);
     values.emplace("drop_shadow", settings.match.drop_shadow);
-    const std::array<bool, 2> effects{settings.match.lighting, settings.match.particles};
-    const bool any_effects = std::ranges::any_of(effects, [](bool on) { return on; });
-    const bool all_effects = std::ranges::all_of(effects, [](bool on) { return on; });
+    const auto effect_on = [&](bool game::MatchLook::* effect) { return settings.match.*effect; };
+    const bool any_effects = std::ranges::any_of(EFFECT_SWITCHES, effect_on);
+    const bool all_effects = std::ranges::all_of(EFFECT_SWITCHES, effect_on);
     values.emplace("effects", all_effects ? "ALL" : any_effects ? "SOME" : "OFF");
     values.emplace("effects_less", any_effects ? std::string(EFFECTS_OFF_ACTION) : std::string());
     values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
     values.emplace("effects_next", all_effects ? std::string(EFFECTS_OFF_ACTION) : std::string(EFFECTS_ALL_ACTION));
     values.emplace("lighting", settings.match.lighting);
     values.emplace("particles", settings.match.particles);
+    values.emplace("bloom", settings.match.bloom);
     values.emplace("cpu_draws", settings.window.backend == game::DrawBackend::CPU);
     return values;
 }
@@ -462,15 +465,16 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
         return look;
     }
 
-    if (action == EFFECTS_OFF_ACTION) {
-        look.lighting = false;
-        look.particles = false;
+    if (const auto bloom = switched(action, BLOOM_ACTION)) {
+        look.bloom = *bloom;
         return look;
     }
 
-    if (action == EFFECTS_ALL_ACTION) {
-        look.lighting = true;
-        look.particles = true;
+    if (action == EFFECTS_OFF_ACTION || action == EFFECTS_ALL_ACTION) {
+        const bool on = action == EFFECTS_ALL_ACTION;
+        for (const auto effect : EFFECT_SWITCHES) {
+            look.*effect = on;
+        }
         return look;
     }
 
