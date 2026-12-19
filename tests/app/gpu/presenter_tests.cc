@@ -79,6 +79,7 @@ using wh::renderer::gpu::LayerMark;
 using wh::renderer::gpu::LayerPlanes;
 using wh::renderer::gpu::Light;
 using wh::renderer::gpu::Lighting;
+using wh::renderer::gpu::MOST_PARTICLES;
 using wh::renderer::gpu::Particle;
 using wh::renderer::gpu::Particles;
 using wh::renderer::gpu::Pixel;
@@ -946,13 +947,8 @@ TEST_CASE("the presenter's bloom takes overbright lights and particles through t
                          .colour = {.red = 255, .green = 255, .blue = 255},
                          .strength = 256,
                          .blend = Blend::ADD};
-    EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 1}}, .particles = std::vector<Particle>(260, ember)};
-    inputs.particles.push_back(Particle{.x = ember.x,
-                                        .y = ember.y,
-                                        .radius = 1,
-                                        .colour = {.red = 0, .green = 0, .blue = 0},
-                                        .strength = 128,
-                                        .blend = Blend::MIX});
+    const EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 1}},
+                              .particles = std::vector<Particle>(MOST_PARTICLES, ember)};
     const Style plain{.lighting = Lighting{.back_share = 256, .most = 512}, .particles = Particles{}};
     const RgbaImage without_bloom = resolved(target, planes, palette, plain, inputs);
     Style glow = plain;
@@ -960,25 +956,44 @@ TEST_CASE("the presenter's bloom takes overbright lights and particles through t
     const RgbaImage with_bloom = resolved(target, planes, palette, glow, inputs);
     // Both the light (below the threshold when clipped) and the particles
     // reach a black pixel outside their own footprint.
-    constexpr std::size_t NEAR_LIGHT = ((2 * WIDTH) + 3) * CHANNELS;
-    constexpr std::size_t NEAR_PARTICLES = ((7 * WIDTH) + 18) * CHANNELS;
+    constexpr std::size_t NEAR_LIGHT = ((2 * static_cast<std::size_t>(WIDTH)) + 3) * CHANNELS;
+    constexpr std::size_t NEAR_PARTICLES = ((7 * static_cast<std::size_t>(WIDTH)) + 18) * CHANNELS;
     CHECK(without_bloom.pixels.at(NEAR_LIGHT) == 0);
     CHECK(with_bloom.pixels.at(NEAR_LIGHT) > 0);
     CHECK(without_bloom.pixels.at(NEAR_PARTICLES) == 0);
     CHECK(with_bloom.pixels.at(NEAR_PARTICLES) > 0);
     Style zero_strength = glow;
     zero_strength.bloom->strength = 0;
+
+    // The last particle mixes a nearly full 16-bit pixel back to black.
+    // Radius one leaves no glowing neighbours that could hide a bad mix.
+    Particle point = ember;
+    point.radius = 1;
+    const EffectInputs unmixed{.particles = std::vector<Particle>(MOST_PARTICLES - 1, point)};
+    EffectInputs mixed = unmixed;
+    mixed.particles.push_back(Particle{.x = point.x,
+                                       .y = point.y,
+                                       .radius = point.radius,
+                                       .colour = {.red = 0, .green = 0, .blue = 0},
+                                       .blend = Blend::MIX});
+    const RgbaImage dark = resolved(target, planes, palette, glow, mixed);
+    constexpr std::size_t PARTICLE_CENTRE = ((7 * static_cast<std::size_t>(WIDTH)) + 15) * CHANNELS;
+    CHECK(resolved(target, planes, palette, glow, unmixed).pixels.at(PARTICLE_CENTRE) == 255);
+    CHECK(dark.pixels.at(PARTICLE_CENTRE) == 0);
+
     for (const SDL_GPUTextureFormat format : FORMATS) {
         const Presenter presenter = must(Presenter::create(gpu.device, format));
+        const auto draw_with = [&](const Style& style, const EffectInputs& input) {
+            return presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                      wh::gpu::FrameEffects{.style = style, .inputs = &input});
+            });
+        };
         for (const Style& style : {glow, plain, zero_strength}) {
             const RgbaImage& expected = style.bloom && style.bloom->strength > 0 ? with_bloom : without_bloom;
-            const std::vector<std::uint8_t> shown =
-                presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                    return presenter.draw(commands, screen, PLACE, renderer, palette,
-                                          wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
-                });
-            CHECK(first_difference(shown, expected_resolved_screen(expected, PLACE), format) == "");
+            CHECK(first_difference(draw_with(style, inputs), expected_resolved_screen(expected, PLACE), format) == "");
         }
+        CHECK(first_difference(draw_with(glow, mixed), expected_resolved_screen(dark, PLACE), format) == "");
     }
 }
 
