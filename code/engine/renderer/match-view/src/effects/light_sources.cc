@@ -78,13 +78,14 @@ std::vector<SceneLight> LightSources::lights(const sim::MatchState& match, math:
 
         const HudLook look{.between_steps = between_steps.raw()};
         const FirePlace place = fire_place(fire_scene(match, *fire, look));
-        const std::uint32_t flicker =
-            fire_.flicker == 0 ? 0 : flicker_bits(node.id.value, steps_) % (fire_.flicker + 1);
+        const std::uint64_t range = std::uint64_t{fire_.flicker} + 1;
+        const std::uint64_t extra = flicker_bits(node.id.value, steps_) % range;
+        const auto strength = std::min<std::uint64_t>(fire_.strength + extra, WHOLE);
         shown.push_back(SceneLight{.x = place.x.whole(),
                                    .y = place.y.whole(),
                                    .radius = fire_.radius,
                                    .colour = fire_.colour,
-                                   .strength = fire_.strength + flicker});
+                                   .strength = static_cast<std::uint32_t>(strength)});
     }
 
     return shown;

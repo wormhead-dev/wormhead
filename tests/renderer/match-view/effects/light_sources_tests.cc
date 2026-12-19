@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -131,6 +132,10 @@ TEST_CASE("each fire glows where it is, flickering step by step the same way eve
     LightSources steady(FlashLook{}, FireGlow{.flicker = 0});
     steady.after_step();
     CHECK(steady.lights(*fixture.match).at(0).strength == 80);
+
+    constexpr auto MAXIMUM = std::numeric_limits<std::uint32_t>::max();
+    LightSources bright(FlashLook{}, FireGlow{.strength = MAXIMUM, .flicker = MAXIMUM});
+    CHECK(bright.lights(*fixture.match).at(0).strength == 256);
 }
 
 TEST_CASE("the instant replay's reload puts every flash out", "[light-sources]") {
