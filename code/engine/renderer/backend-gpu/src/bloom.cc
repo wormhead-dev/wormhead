@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <vector>
 
+#include "bloom_internal.hh"
+
 namespace wh::renderer::gpu {
 
 namespace {
@@ -44,12 +46,13 @@ GlowGrid blurred_along(const GlowGrid& grid, std::int32_t radius, bool across) {
         for (std::int32_t column = 0; column < grid.columns; ++column) {
             std::array<std::uint64_t, CHANNEL_COUNT> sum{};
 
-            for (std::int32_t step = -radius; step <= radius; ++step) {
+            const std::int32_t position = across ? column : row;
+            const std::int32_t extent = across ? grid.columns : grid.rows;
+            const std::int32_t before = std::min(radius, position);
+            const std::int32_t after = std::min(radius, (extent - 1) - position);
+            for (std::int32_t step = -before; step <= after; ++step) {
                 const std::int32_t from_column = across ? column + step : column;
                 const std::int32_t from_row = across ? row : row + step;
-                if (from_column < 0 || from_row < 0 || from_column >= grid.columns || from_row >= grid.rows) {
-                    continue;
-                }
 
                 const std::uint64_t weight = peak_weight - static_cast<std::uint64_t>(std::abs(step));
                 const std::size_t from = cell_of(from_column, from_row, grid.columns);
@@ -120,7 +123,10 @@ std::array<std::uint32_t, 3> grid_at(const GlowGrid& grid, std::int32_t x, std::
     return made;
 }
 
-GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom) {
+namespace {
+
+template <typename Channel>
+GlowGrid bright_grid(const std::vector<Channel>& pixels, const LayerPlanes& planes, const Bloom& bloom) {
     constexpr std::size_t RGBA = 4;
     constexpr std::uint32_t BRIGHTEST = 255;
     constexpr std::uint32_t RED_WEIGHT = 77;
@@ -128,10 +134,6 @@ GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const B
     constexpr std::uint32_t BLUE_WEIGHT = 29;
     const std::int32_t cell = std::clamp(bloom.cell, 1, MOST_BLOOM_CELL);
     const std::uint32_t threshold = std::min(bloom.threshold, MOST_BLOOM_THRESHOLD);
-
-    if (image.width != planes.width || image.height != planes.height) {
-        return {.cell = cell};
-    }
 
     GlowGrid grid{.cell = cell, .columns = grid_cells(planes.width, cell), .rows = grid_cells(planes.height, cell)};
     grid.channels.resize(static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows) * CHANNEL_COUNT);
@@ -146,8 +148,8 @@ GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const B
             }
 
             const std::size_t at = pixel * RGBA;
-            const std::uint32_t luma = ((image.pixels.at(at) * RED_WEIGHT) + (image.pixels.at(at + 1) * GREEN_WEIGHT) +
-                                        (image.pixels.at(at + 2) * BLUE_WEIGHT)) /
+            const std::uint32_t luma = ((pixels.at(at) * RED_WEIGHT) + (pixels.at(at + 1) * GREEN_WEIGHT) +
+                                        (pixels.at(at + 2) * BLUE_WEIGHT)) /
                                        WHOLE;
             if (luma <= threshold) {
                 continue;
@@ -156,9 +158,8 @@ GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const B
             const std::size_t into = cell_of(x / cell, y / cell, grid.columns);
 
             for (std::size_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
-                sums.at(into + channel) +=
-                    (static_cast<std::uint32_t>(image.pixels.at(at + channel)) * (luma - threshold)) /
-                    (BRIGHTEST - threshold);
+                sums.at(into + channel) += (static_cast<std::uint32_t>(pixels.at(at + channel)) * (luma - threshold)) /
+                                           (BRIGHTEST - threshold);
             }
         }
     }
@@ -172,14 +173,11 @@ GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const B
     return grid;
 }
 
-void bloom(RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom) {
+template <typename Channel>
+void bloom_into(RgbaImage& image, const std::vector<Channel>& pixels, const LayerPlanes& planes, const Bloom& bloom) {
     constexpr std::size_t RGBA = 4;
     constexpr std::uint32_t BRIGHTEST = 255;
-    if (image.width != planes.width || image.height != planes.height) {
-        return;
-    }
-
-    const GlowGrid glow = blurred(bloom_source(image, planes, bloom), bloom.radius);
+    const GlowGrid glow = blurred(bright_grid(pixels, planes, bloom), bloom.radius);
     const std::uint32_t strength = std::min(bloom.strength, MOST_BLOOM_STRENGTH);
 
     for (std::int32_t y = 0; y < planes.height; ++y) {
@@ -193,12 +191,36 @@ void bloom(RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom) {
             const std::array<std::uint32_t, 3> added = grid_at(glow, x, y);
 
             for (std::size_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
-                std::uint8_t& value = image.pixels.at((pixel * RGBA) + channel);
+                const std::size_t at = (pixel * RGBA) + channel;
                 const std::uint64_t bright = (static_cast<std::uint64_t>(added.at(channel)) * strength) / WHOLE;
-                value = static_cast<std::uint8_t>(std::min<std::uint64_t>(value + bright, BRIGHTEST));
+                image.pixels.at(at) =
+                    static_cast<std::uint8_t>(std::min<std::uint64_t>(pixels.at(at) + bright, BRIGHTEST));
             }
         }
     }
+}
+
+}  // namespace
+
+GlowGrid bloom_source(const RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom) {
+    if (image.width != planes.width || image.height != planes.height) {
+        return {.cell = std::clamp(bloom.cell, 1, MOST_BLOOM_CELL)};
+    }
+
+    return bright_grid(image.pixels, planes, bloom);
+}
+
+void bloom(RgbaImage& image, const LayerPlanes& planes, const Bloom& bloom) {
+    if (image.width != planes.width || image.height != planes.height) {
+        return;
+    }
+
+    bloom_into(image, image.pixels, planes, bloom);
+}
+
+void bloom_overbright(RgbaImage& image, const std::vector<std::uint16_t>& pixels, const LayerPlanes& planes,
+                      const Bloom& bloom) {
+    bloom_into(image, pixels, planes, bloom);
 }
 
 }  // namespace wh::renderer::gpu

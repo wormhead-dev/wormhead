@@ -71,7 +71,8 @@ struct EffectInputs {
 //   darkened by the fade; a blending particle is left off the object layer so
 //   it never hides a worm.
 // - The bloom, after the particles: bloom() adds the bright part of the
-//   world, blurred on the coarse grid.
+//   world, blurred on the coarse grid. With bloom active, the lit and
+//   particle colours keep their 16-bit range until the final add-back.
 [[nodiscard]] RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, const Palette& palette,
                                  const Style& style = {}, const EffectInputs& inputs = {});
 

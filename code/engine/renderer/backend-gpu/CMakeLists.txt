@@ -16,6 +16,7 @@ add_library(wh-renderer-gpu STATIC
     include/wh/renderer/gpu/recorder.hh
     include/wh/renderer/gpu/texture.hh
     src/bloom.cc
+    src/bloom_internal.hh
     src/effects.cc
     src/lighting.cc
     src/particles.cc

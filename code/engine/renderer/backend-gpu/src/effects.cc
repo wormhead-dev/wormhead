@@ -5,8 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <utility>
+#include <vector>
+
+#include "bloom_internal.hh"
 
 namespace wh::renderer::gpu {
 
@@ -42,10 +46,12 @@ void shade(RgbaImage& image, const LayerPlanes& planes, const DropShadow& shadow
     }
 }
 
-// The lighting over the colours `image` holds.
-void light(RgbaImage& image, const LayerPlanes& planes, const Lighting& lighting, std::span<const Light> lights) {
+// The lighting over the colours the resolve holds.
+template <typename Channel>
+void light(std::vector<Channel>& pixels, const LayerPlanes& planes, const Lighting& lighting,
+           std::span<const Light> lights) {
     constexpr std::size_t RGBA = 4;
-    constexpr std::uint32_t BRIGHTEST = 255;
+    constexpr std::uint32_t BRIGHTEST = std::numeric_limits<Channel>::max();
 
     for (std::int32_t y = 0; y < planes.height; ++y) {
         for (std::int32_t x = 0; x < planes.width; ++x) {
@@ -58,8 +64,8 @@ void light(RgbaImage& image, const LayerPlanes& planes, const Lighting& lighting
             const std::size_t at = offset_of(x, y, planes.width) * RGBA;
 
             for (std::size_t channel = 0; channel < 3; ++channel) {
-                std::uint8_t& value = image.pixels.at(at + channel);
-                value = static_cast<std::uint8_t>(std::min((value * taken.at(channel)) / 256, BRIGHTEST));
+                Channel& value = pixels.at(at + channel);
+                value = static_cast<Channel>(std::min((value * taken.at(channel)) / 256, BRIGHTEST));
             }
         }
     }
@@ -85,10 +91,12 @@ assets::Rgb faded_particle(const Particle& particle, const FadeState& fade) {
 }
 
 // Each particle over the world's pixels it covers, in order.
-void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style, std::span<const Particle> particles,
-             const FadeState& fade) {
+template <typename Channel>
+void scatter(std::vector<Channel>& pixels, const LayerPlanes& planes, const Particles& style,
+             std::span<const Particle> particles, const FadeState& fade) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::int32_t FULL = 65536;
+    constexpr std::int64_t BRIGHTEST = std::numeric_limits<Channel>::max();
     const std::int32_t width = planes.width;
     const std::int32_t height = planes.height;
     const auto overall = static_cast<std::int32_t>(std::min(style.strength, WHOLE));
@@ -116,14 +124,27 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
                 const std::int32_t amount = (strength * static_cast<std::int32_t>(cover) * overall) / 256;
 
                 for (std::size_t channel = 0; channel < 3; ++channel) {
-                    std::uint8_t& value = image.pixels.at((pixel * 4) + channel);
-                    const std::int32_t under = value;
-                    const std::int32_t made = additive ? std::min(under + ((colour.at(channel) * amount) / FULL), 255)
-                                                       : under + (((colour.at(channel) - under) * amount) / FULL);
-                    value = static_cast<std::uint8_t>(made);
+                    Channel& value = pixels.at((pixel * 4) + channel);
+                    const std::int64_t under = value;
+                    const std::int64_t made = additive
+                                                  ? std::min(under + ((colour.at(channel) * amount) / FULL), BRIGHTEST)
+                                                  : under + (((colour.at(channel) - under) * amount) / FULL);
+                    value = static_cast<Channel>(made);
                 }
             }
         }
+    }
+}
+
+template <typename Channel>
+void light_and_scatter(std::vector<Channel>& pixels, const LayerPlanes& planes, const Style& style,
+                       const EffectInputs& inputs) {
+    if (style.lighting) {
+        light(pixels, planes, *style.lighting, inputs.lights);
+    }
+
+    if (style.particles) {
+        scatter(pixels, planes, *style.particles, inputs.particles, inputs.fade);
     }
 }
 
@@ -154,22 +175,24 @@ RgbaImage resolved(const IndexedSurface& target, const LayerPlanes& planes, cons
                    const EffectInputs& inputs) {
     RgbaImage image = to_rgba(target.view(), palette);
 
-    if (planes.width == target.width() && planes.height == target.height()) {
-        if (style.drop_shadow) {
-            shade(image, planes, *style.drop_shadow);
-        }
+    if (planes.width != target.width() || planes.height != target.height()) {
+        return image;
+    }
 
-        if (style.lighting) {
-            light(image, planes, *style.lighting, inputs.lights);
-        }
+    if (style.drop_shadow) {
+        shade(image, planes, *style.drop_shadow);
+    }
 
-        if (style.particles) {
-            scatter(image, planes, *style.particles, inputs.particles, inputs.fade);
-        }
-
-        if (style.bloom) {
+    if (style.bloom && style.bloom->strength != 0) {
+        if (style.lighting || style.particles) {
+            std::vector<std::uint16_t> pixels(image.pixels.begin(), image.pixels.end());
+            light_and_scatter(pixels, planes, style, inputs);
+            bloom_overbright(image, pixels, planes, *style.bloom);
+        } else {
             bloom(image, planes, *style.bloom);
         }
+    } else {
+        light_and_scatter(image.pixels, planes, style, inputs);
     }
 
     return image;

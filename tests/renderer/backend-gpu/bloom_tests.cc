@@ -18,6 +18,7 @@ using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
 using wh::renderer::gpu::Between;
 using wh::renderer::gpu::between;
+using wh::renderer::gpu::Blend;
 using wh::renderer::gpu::Bloom;
 using wh::renderer::gpu::bloom;
 using wh::renderer::gpu::bloom_source;
@@ -30,6 +31,7 @@ using wh::renderer::gpu::grid_cells;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerPlanes;
 using wh::renderer::gpu::Lighting;
+using wh::renderer::gpu::Particle;
 using wh::renderer::gpu::Particles;
 using wh::renderer::gpu::resolved;
 using wh::renderer::gpu::Style;
@@ -136,6 +138,10 @@ TEST_CASE("a grid blurs along its rows then down its columns, by a tent of its r
     const GlowGrid column = blurred(one_red(1, 3, 1, 0, 1, 100), 1);
     CHECK(red_of(column, 0, 0) == 12);
     CHECK(red_of(column, 0, 1) == 25);
+    // The lower left becomes 4 along its row, then gives 1 to the upper
+    // left. Going down first truncates both upper cells to 1, giving 0.
+    const GlowGrid uneven{.cell = 1, .columns = 2, .rows = 2, .channels = {0, 0, 0, 0, 0, 0, 5, 0, 0, 6, 0, 0}};
+    CHECK(red_of(blurred(uneven, 1), 0, 0) == 1);
     // A radius past the most is the most: 17 cells each way are 16.
     const GlowGrid wide = one_red(40, 40, 1, 20, 20, 65535);
     CHECK(blurred(wide, 99).channels == blurred(wide, 16).channels);
@@ -214,19 +220,22 @@ TEST_CASE("the bloom's source weighs each channel by its luma and a partial cell
 }
 
 TEST_CASE("the bloom leaves front pixels, readable marks, the HUD and alpha alone", "[effects]") {
-    Picture picture(4, 1, 100);
-    picture.set(3, 0, {255, 255, 255});
-    picture.planes.wrote(0, 0, Layer::FRONT);
-    picture.planes.wrote(1, 0, Layer::HUD);
-    picture.planes.wrote(2, 0, Layer::READABLE);
-    bloom(picture.image, picture.planes, Bloom{.threshold = 200, .cell = 1, .radius = 0, .strength = 256});
-    CHECK(picture.channel(0, 0, 0) == 100);
-    CHECK(picture.channel(1, 0, 0) == 100);
-    CHECK(picture.channel(2, 0, 0) == 100);
-    CHECK(picture.channel(3, 0, 0) == 255);
-    for (std::int32_t x = 0; x < 4; ++x) {
-        CHECK(picture.channel(x, 0, 3) == 255);
+    Picture picture(3, 3, 100);
+    picture.set(1, 1, {255, 255, 255});
+    picture.planes.wrote(0, 1, Layer::FRONT);
+    picture.planes.wrote(2, 1, Layer::READABLE);
+    picture.hud(1, 0);
+    picture.image.pixels.at(31) = 77;  // Alpha of the world neighbour at (1, 2).
+    bloom(picture.image, picture.planes, Bloom{.threshold = 200, .cell = 1, .radius = 1, .strength = 256});
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        CHECK(picture.channel(0, 1, channel) == 100);
+        CHECK(picture.channel(2, 1, channel) == 100);
+        CHECK(picture.channel(1, 0, channel) == 100);
+        // The world neighbour is the same distance from the same source.
+        CHECK(picture.channel(1, 2, channel) == 131);
     }
+    CHECK(picture.channel(2, 1, 3) == 255);
+    CHECK(picture.channel(1, 2, 3) == 77);
 }
 
 TEST_CASE("the bloom's source is what of the world is brighter than the threshold, a cell's mean", "[effects]") {
@@ -267,7 +276,7 @@ TEST_CASE("the bloom's source is what of the world is brighter than the threshol
 TEST_CASE("the bloom adds the bright part, spread, to the world around it and leaves the HUD", "[effects]") {
     Picture picture(9, 1, 100);
     picture.set(4, 0, {255, 255, 255});
-    picture.hud(8, 0);
+    picture.hud(5, 0);
     const Bloom look{.threshold = 200, .cell = 1, .radius = 2, .strength = 256};
     bloom(picture.image, picture.planes, look);
     // The white pixel's 255 spread by a tent of 1, 2, 3, 2, 1 over 9 each
@@ -277,7 +286,7 @@ TEST_CASE("the bloom adds the bright part, spread, to the world around it and le
     CHECK(picture.channel(2, 0, 0) == 100 + ((255 / 9) * 3 / 9));
     CHECK(picture.channel(1, 0, 0) == 100);
     // The HUD keeps its colour.
-    CHECK(picture.channel(8, 0, 0) == 100);
+    CHECK(picture.channel(5, 0, 0) == 100);
     // Half the strength, half the glow; past the most is the most.
     Picture half(9, 1, 100);
     half.set(4, 0, {255, 255, 255});
@@ -354,4 +363,46 @@ TEST_CASE("the bloom sees the lit world and the particles over it", "[effects]")
     style.bloom = look;
     CHECK(resolved(target, planes, palette, style, inputs).pixels == expected.pixels);
     CHECK(expected.pixels != without_bloom.pixels);
+}
+
+TEST_CASE("lighting past full white reaches the bloom before the picture is capped", "[effects]") {
+    IndexedSurface target(3, 1);
+    target.fill_run(0, 0, 3, 1);
+    target.put_pixel(1, 0, 2);
+    LayerPlanes planes(3, 1);
+    Palette palette{};
+    palette.at(2) = {.red = 255, .green = 100, .blue = 0};
+    const EffectInputs inputs{.lights = {{.x = 1, .y = 0, .radius = 1}}};
+    Style style{.lighting = Lighting{.ambient = {256, 256, 256}, .back_share = 256, .most = 512}};
+    const std::vector<std::uint8_t> capped{0, 0, 0, 255, 255, 199, 0, 255, 0, 0, 0, 255};
+    CHECK(resolved(target, planes, palette, style, inputs).pixels == capped);
+
+    // The lit pixel is (509, 199, 0), luma 269; capping it first would
+    // bring it below the threshold of 200 and leave its neighbours black.
+    style.bloom = Bloom{.cell = 1, .radius = 1, .strength = 256};
+    const std::vector<std::uint8_t> glowing{79, 31, 0, 255, 255, 255, 0, 255, 79, 31, 0, 255};
+    CHECK(resolved(target, planes, palette, style, inputs).pixels == glowing);
+}
+
+TEST_CASE("the bloom sees the overbright sum of the embers after other particles blend over it", "[effects]") {
+    IndexedSurface target(3, 1);
+    target.fill_run(0, 0, 3, 1);
+    LayerPlanes planes(3, 1);
+    Palette palette{};
+    palette.at(1) = {.red = 0, .green = 0, .blue = 0};
+    const Particle ember{.x = 24, .y = 8, .blend = Blend::ADD};
+    const Particle dust{.x = 24, .y = 8, .colour = {.red = 0, .green = 0, .blue = 0}, .strength = 128};
+    const EffectInputs inputs{.particles = {ember, ember, dust}};
+    Style style{.particles = Particles{}};
+    const std::vector<std::uint8_t> capped{0, 0, 0, 255, 128, 128, 128, 255, 0, 0, 0, 255};
+    CHECK(resolved(target, planes, palette, style, inputs).pixels == capped);
+
+    // The embers add to 510, then the dust halves it to 255. The white
+    // source spreads 1/4 horizontally and 2/4 vertically to each neighbour.
+    style.bloom = Bloom{.cell = 1, .radius = 1, .strength = 256};
+    const std::vector<std::uint8_t> glowing{31, 31, 31, 255, 255, 255, 255, 255, 31, 31, 31, 255};
+    CHECK(resolved(target, planes, palette, style, inputs).pixels == glowing);
+
+    style.bloom->strength = 0;
+    CHECK(resolved(target, planes, palette, style, inputs).pixels == capped);
 }
