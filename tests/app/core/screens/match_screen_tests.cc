@@ -701,6 +701,38 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
     CHECK(land_pixels(gpu, cpu_target, SIZE) > pixels(SIZE) / 10);
 }
 
+TEST_CASE("a match screen shows the blast's lighting and particles independently", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    // On the synthetic game folder the long recording has a blast in view
+    // at this step, with both a flash and particles.
+    constexpr std::uint64_t BLAST_MS = 29'500;
+    const Recorded recorded;
+    const GPU gpu = make_gpu();
+    const auto picture = [&](bool lighting, bool particles) {
+        Match match = must(Match::load(
+            WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", recorded.game.folder().root(),
+            wh::testing::folder_builtin_schemes(recorded.game.folder().root()), wh::controls::default_bindings()));
+        MatchLook look = UNSHADED;
+        look.lighting = lighting;
+        look.particles = particles;
+        MatchScreen screen = must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, look));
+        Devices devices;
+        screen.advance(0, devices);
+        played_to(screen, 0, BLAST_MS);
+        return frame_at(screen, gpu, SIZE, BLAST_MS);
+    };
+
+    const auto plain = picture(false, false);
+    const auto lit = picture(true, false);
+    const auto dust = picture(false, true);
+    CHECK_FALSE(std::ranges::equal(plain, lit));
+    CHECK_FALSE(std::ranges::equal(plain, dust));
+    CHECK_FALSE(std::ranges::equal(lit, dust));
+}
+
 TEST_CASE("a match screen follows the size of the screen it draws on", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

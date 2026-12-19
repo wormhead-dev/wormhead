@@ -620,13 +620,15 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
     const Palette palette = make_palette();
     const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
 
-    for (const std::int32_t side : {5, 11}) {
-        const ClipRect place{.left = 0, .top = 0, .right = side, .bottom = side};
+    // Grow past both tile sizes, then shrink with both effects still active.
+    for (const std::int32_t side : {5, 69, 11}) {
+        const std::int32_t shown_side = std::min(side, SCREEN_HEIGHT);
+        const ClipRect place{.left = 0, .top = 0, .right = shown_side, .bottom = shown_side};
         const GPURenderer renderer = [&] {
             GPURenderer made = must(GPURenderer::create(gpu.device, side, side));
             FrameOps frame;
             Fill fill;
-            fill.area = place;
+            fill.area = {.left = 0, .top = 0, .right = side, .bottom = side};
             fill.colour = 1;
             frame.ops.emplace_back(fill);
             Pixels pixel;
@@ -646,10 +648,22 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
             }
         }
 
-        const RgbaImage image = resolved(target, planes, palette, Style{});
+        const Style style{.lighting = Lighting{}, .particles = Particles{}};
+        // The last displayed pixel samples (64, 64) in the larger image.
+        const std::int32_t last = ((shown_side - 1) * side) / shown_side;
+        const EffectInputs inputs{
+            .lights = {Light{.x = last, .y = last, .radius = 3, .colour = {.red = 255, .green = 255, .blue = 255}}},
+            .particles = {Particle{.x = last * 16 + 8,
+                                   .y = last * 16 + 8,
+                                   .radius = 2,
+                                   .colour = {.red = 255, .green = 0, .blue = 0},
+                                   .strength = 128,
+                                   .blend = static_cast<Blend>(2)}}};
+        const RgbaImage image = resolved(target, planes, palette, style, inputs);
         const std::vector<std::uint8_t> shown =
             presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                return presenter.draw(commands, screen, place, renderer, palette);
+                return presenter.draw(commands, screen, place, renderer, palette,
+                                      wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
             });
         INFO("side " << side);
         CHECK(first_difference(shown, expected_resolved_screen(image, place), FORMAT) == "");
