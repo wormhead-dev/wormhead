@@ -267,6 +267,12 @@ release branch when `main` has changes that should wait for a later release.
    re-run it: it fills the draft a run before it left. There is no Linux
    archive yet: on Linux, build from source ("Linux" above).
 3. Check the draft on the repository's Releases page and publish it.
+4. If the tag is on a release branch and isn't already reachable from `main`,
+   open a pull request to bring the tagged commit into `main`. Check the
+   merge result against `main` so it keeps changes already there. Once the
+   review is done and CI is green, the maintainer uses **Create a merge
+   commit**. A squash or rebase merge would leave the release tag out of
+   `main`'s history. Keep the tag on the release commit.
 
 The workflow builds only the app and runs no tests, since CI tested the
 commit. It runs only on `wormhead-dev/wormhead`, and only its last job can write
