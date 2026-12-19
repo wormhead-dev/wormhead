@@ -167,10 +167,14 @@ void RenderParticles::splashed(const Splash& splash, std::int32_t water_line) {
         const std::int32_t speed_x = between(-SIDEWAYS, SIDEWAYS);
         const std::int32_t speed_y = -between(LEAST_RISE, MOST_RISE);
         const std::int32_t radius = next() % 3 == 0 ? 2 : 1;
-        // Never outlive the flight back to the surface: the drop's life is
-        // at least the step it turns and falls back on.
-        const std::int32_t flight = 1 + ((-speed_y + (DROP_FALL / 2) - 1) / (DROP_FALL / 2));
-        const std::int32_t life = std::max(rolled_life, flight);
+        // After n steps the drop has travelled n * speed_y plus gravity
+        // for 0 + ... + (n - 1) steps. A cue above the surface needs extra
+        // time after the drop returns to its starting height.
+        const std::int64_t depth = std::int64_t{water_line} * PIXEL - y;
+        std::int32_t life = rolled_life;
+        while (std::int64_t{life} * (speed_y + (DROP_FALL / 2) * (life - 1)) < depth) {
+            ++life;
+        }
         add(Moving{.kind = Kind::DROP,
                    .x = from_x,
                    .y = y,

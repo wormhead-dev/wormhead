@@ -164,11 +164,13 @@ TEST_CASE("a splash throws drops up from the water, which go when they fall back
     fixture.steps(above, 1);
     REQUIRE_FALSE(above.particles(Fixed{}).empty());
     CHECK(above.particles(Fixed{}).front().y == 4000);
-    // Falling back above the water they stay: the slowest have turned by the
-    // 9th step, and by the 19th none has reached the water 50 pixels below.
+    // At step 25 the shortest rolled lifetime ends, but even the slowest
+    // drop has yet to reach the water 50 pixels below its starting point.
     const std::size_t thrown = above.particles(Fixed{}).size();
-    fixture.steps(above, 19);
+    fixture.steps(above, 25);
     CHECK(above.particles(Fixed{}).size() == thrown);
+    fixture.steps(above, 35);
+    CHECK(above.particles(Fixed{}).empty());
     // The water risen over them all: each goes as it starts to fall, every
     // one by the 23rd step, before any life of 25 steps or more ends.
     fixture.match->data.frame.water_level = -1000;
