@@ -5,6 +5,7 @@
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
+#include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
@@ -26,11 +27,16 @@
 
 namespace wh::app {
 
-// The layer each of a frame's ops draws, and the drop shadow, if any, the
-// land and the things in the world cast in it.
-struct WorldShadow {
+// The layer each of a frame's ops draws, the drop shadow, lighting and
+// particles the frame is drawn with, if any, and the lights and particles
+// they read in the picture's pixels. The inputs are borrowed and outlive the
+// draw.
+struct WorldEffects {
     std::span<const renderer::gpu::LayerMark> layers;
     std::optional<renderer::gpu::DropShadow> shadow;
+    std::optional<renderer::gpu::Lighting> lighting;
+    std::optional<renderer::gpu::Particles> particles;
+    const renderer::gpu::EffectInputs* inputs = nullptr;
 };
 
 // The picture a screen's world is drawn into, a match, the menu's sky or its
@@ -77,7 +83,7 @@ public:
     [[nodiscard]] game::DrawBackend backend() const;
 
     // The frame `drawn` into the picture, or copied into it, and the picture
-    // shown through `palette` over `place` of `screen`, with `shadow` when
+    // shown through `palette` over `place` of `screen`, with `effects` when
     // the GPU drew it, all recorded into `commands`. A frame of the other
     // backend's is refused. After a draw that fails the picture holds no
     // texture: the world's next frame must send each again.
@@ -85,7 +91,7 @@ public:
                                                         const sdl::SwapchainTexture& screen,
                                                         const renderer::ClipRect& place, const game::WorldPixels& drawn,
                                                         const renderer::Palette& palette,
-                                                        const WorldShadow& shadow = {});
+                                                        const WorldEffects& effects = {});
 
     [[nodiscard]] std::int32_t width() const;
 

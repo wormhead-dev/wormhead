@@ -659,8 +659,8 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
     }
 
     // The detail level, at the most, steps down only, as Enter goes round to
-    // none; the tags, off, to on only, and the replay info and the drop
-    // shadow, on, to off only.
+    // none; the tags, off, to on only; the replay info, the drop shadow, the
+    // effects, the lighting and the particles, on, to off only.
     SettingsArrows::check(
         "section:match",
         {{{}, {"settings:match:detail:0"}},
@@ -675,7 +675,17 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:drop-shadow:off", "settings:match:drop-shadow:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:effects:off", "settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:lighting:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:lighting:off", "settings:match:lighting:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:particles:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:particles:off", "settings:match:particles:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
+          {"settings:match:particles:off"}},
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }
 
@@ -844,7 +854,7 @@ TEST_CASE("each Settings section reads every value it names from the settings", 
         ui.update({.width = WIDE, .height = TALL});
         // Down the section's controls, each setting the card's `about` as
         // it's lit.
-        for (int control = 0; control < 4; ++control) {
+        for (int control = 0; control < 7; ++control) {
             CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
             static_cast<void>(ui.apply(KeyChanged{.key = Key::DOWN, .down = false}));
             ui.update({.width = WIDE, .height = TALL});

@@ -268,3 +268,28 @@ TEST_CASE("each landscape refusal is told once", "[match-view][landscape]") {
               wh::renderer::match_view::WindBarDrawError::ARROWS_TOO_SMALL);
     }
 }
+
+TEST_CASE("an explosion lights a flash and throws particles at any detail, and the reload puts both out",
+          "[match-view][landscape]") {
+    Fixture fixture;
+    fixture.look.detail = 0;
+    MatchView view = fixture.view();
+    view.after_step(*fixture.base.match);
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK(view.particles(Fixed{}).empty());
+    sim::ExplosionEffects effects{};
+    effects.blast.x = Fixed::from_int(900);
+    effects.blast.y = Fixed::from_int(400);
+    effects.blast.strength = 100;
+    view.on_event(effects, fixture.base.texts);
+    view.after_step(*fixture.base.match);
+    const auto lights = view.lights(*fixture.base.match);
+    REQUIRE(lights.size() == 1);
+    CHECK(lights.front().x == 900);
+    CHECK(lights.front().y == 400);
+    CHECK(lights.front().radius == 300);
+    CHECK_FALSE(view.particles(Fixed{}).empty());
+    view.reloaded();
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK(view.particles(Fixed{}).empty());
+}

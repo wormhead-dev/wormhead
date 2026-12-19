@@ -48,9 +48,10 @@ Three effects on the land:
 ## Costs
 
 - **Worst case:** with soft shadows, each world pixel reads the field up to
-  13 times for each of up to 32 lights: about 400 reads a pixel, or about
-  860 million a frame at 1080p, and four times that at 4K. That is the
-  most expensive effect on the roadmap.
+  13 times for each light whose tile reaches it, in a frame of up to 4096
+  lights: many reads a pixel at 1080p and four times that at 4K, so this
+  must be bounded by tile culling or a coarser pass. That is the most
+  expensive effect on the roadmap.
 - **Target and first step:** as for [lighting](lighting.md), a frame time
   on a named class of GPU, and a measured prototype of the worst case
   before the rest. If it misses, the shadows can be worked out on a coarser

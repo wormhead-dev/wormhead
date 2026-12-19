@@ -24,6 +24,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_pixels.h>
 
@@ -41,6 +42,15 @@
 struct wh::gpu::testing::PresenterAccess {
     // The state left by a device that refused the full-colour pass.
     static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+
+    static void refuse_effect_buffers(Presenter& presenter) {
+        presenter.create_effect_buffer_ = [](SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) -> SDL_GPUBuffer* {
+            SDL_SetError("effect buffer allocation failed");
+            return nullptr;
+        };
+    }
+
+    static void allow_effect_buffers(Presenter& presenter) { presenter.create_effect_buffer_ = SDL_CreateGPUBuffer; }
 };
 
 using wh::gpu::CPUPicture;
@@ -53,16 +63,23 @@ using wh::gpu::testing::must;
 using wh::gpu::testing::read_back;
 using wh::gpu::testing::target_texture;
 using wh::renderer::ClipRect;
+using wh::renderer::FadeState;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
 using wh::renderer::RgbaImage;
+using wh::renderer::gpu::Blend;
 using wh::renderer::gpu::casts_shadow;
 using wh::renderer::gpu::DropShadow;
+using wh::renderer::gpu::EffectInputs;
 using wh::renderer::gpu::Fill;
 using wh::renderer::gpu::FrameOps;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerMark;
 using wh::renderer::gpu::LayerPlanes;
+using wh::renderer::gpu::Light;
+using wh::renderer::gpu::Lighting;
+using wh::renderer::gpu::Particle;
+using wh::renderer::gpu::Particles;
 using wh::renderer::gpu::Pixel;
 using wh::renderer::gpu::Pixels;
 using wh::renderer::gpu::resolved;
@@ -479,7 +496,8 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
                                << shadow.kept << ", clear " << clear.value_or(-1));
                 const std::vector<std::uint8_t> shown =
                     presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                        return presenter.draw(commands, screen, PLACE, renderer, palette, shadow);
+                        return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                              wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
                     });
                 CHECK(first_difference(shown, expected_screen(PLACE, palette, clear, shadow), format) == "");
             }
@@ -525,11 +543,50 @@ TEST_CASE("a failed resolve keeps presenting through the palette with or without
 
     for (const auto& shadow : {std::optional<DropShadow>{}, std::optional(DropShadow{})}) {
         const auto shown = presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-            return presenter.draw(commands, screen, PLACE, renderer, palette, shadow);
+            return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                  wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
         });
         CHECK(first_difference(shown, expected_screen(PLACE, palette, std::nullopt, shadow), FORMAT) == "");
         CHECK(presenter.fallback_reason() == "unsupported game image");
     }
+}
+
+TEST_CASE("a failed effect buffer allocation keeps the palette and shadow on this and later frames", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr ClipRect PLACE{.left = 3, .top = 2, .right = 17, .bottom = 12};
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const GPU gpu = make_gpu();
+    const GPURenderer renderer = drawn_shadowed_image(gpu);
+    const Palette palette = make_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 5}}};
+    const Style style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}};
+    const auto show = [&] {
+        return presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, PLACE, renderer, palette, {.style = style, .inputs = &inputs});
+        });
+    };
+
+    const bool fail_particles = GENERATE(false, true);
+    CAPTURE(fail_particles);
+    if (fail_particles) {
+        // Reuse the light buffer so only the particles need a new allocation.
+        static_cast<void>(show());
+        REQUIRE_FALSE(presenter.fallback_reason());
+    }
+
+    inputs.particles.push_back(Particle{.x = 40, .y = 40});
+    wh::gpu::testing::PresenterAccess::refuse_effect_buffers(presenter);
+    const auto expected = expected_screen(PLACE, palette, std::nullopt, style.drop_shadow);
+    const auto current = show();
+    CHECK(first_difference(current, expected, FORMAT) == "");
+    CHECK(presenter.fallback_reason() == "effect buffer allocation failed");
+    wh::gpu::testing::PresenterAccess::allow_effect_buffers(presenter);
+    const auto next = show();
+    CHECK(first_difference(next, expected, FORMAT) == "");
 }
 
 TEST_CASE("the presenter's full-colour resolve matches resolved() over every format and placement", "[gpu]") {
@@ -591,7 +648,8 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
                            << place.right << ", " << place.bottom);
             const std::vector<std::uint8_t> shown =
                 presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                    return presenter.draw(commands, screen, place, renderer, palette, SHADOW);
+                    return presenter.draw(commands, screen, place, renderer, palette,
+                                          wh::gpu::FrameEffects{.style = Style{.drop_shadow = SHADOW}});
                 });
             CHECK(first_difference(shown, expected_resolved_screen(image, place), format) == "");
         }
@@ -610,13 +668,15 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
     const Palette palette = make_palette();
     const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
 
-    for (const std::int32_t side : {5, 11}) {
-        const ClipRect place{.left = 0, .top = 0, .right = side, .bottom = side};
+    // Grow past both tile sizes, then shrink with both effects still active.
+    for (const std::int32_t side : {5, 69, 11}) {
+        const std::int32_t shown_side = std::min(side, SCREEN_HEIGHT);
+        const ClipRect place{.left = 0, .top = 0, .right = shown_side, .bottom = shown_side};
         const GPURenderer renderer = [&] {
             GPURenderer made = must(GPURenderer::create(gpu.device, side, side));
             FrameOps frame;
             Fill fill;
-            fill.area = place;
+            fill.area = {.left = 0, .top = 0, .right = side, .bottom = side};
             fill.colour = 1;
             frame.ops.emplace_back(fill);
             Pixels pixel;
@@ -636,12 +696,238 @@ TEST_CASE("the presenter fits the game image again for a target of another size"
             }
         }
 
-        const RgbaImage image = resolved(target, planes, palette, Style{});
+        const Style style{.lighting = Lighting{}, .particles = Particles{}};
+        // The last displayed pixel samples (64, 64) in the larger image.
+        const std::int32_t last = ((shown_side - 1) * side) / shown_side;
+        const EffectInputs inputs{
+            .lights = {Light{.x = last, .y = last, .radius = 3, .colour = {.red = 255, .green = 255, .blue = 255}}},
+            .particles = {Particle{.x = last * 16 + 8,
+                                   .y = last * 16 + 8,
+                                   .radius = 2,
+                                   .colour = {.red = 255, .green = 0, .blue = 0},
+                                   .strength = 128,
+                                   .blend = static_cast<Blend>(2)}}};
+        const RgbaImage image = resolved(target, planes, palette, style, inputs);
         const std::vector<std::uint8_t> shown =
             presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                return presenter.draw(commands, screen, place, renderer, palette);
+                return presenter.draw(commands, screen, place, renderer, palette,
+                                      wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
             });
         INFO("side " << side);
         CHECK(first_difference(shown, expected_resolved_screen(image, place), FORMAT) == "");
+    }
+}
+
+TEST_CASE("the presenter's lighting and particles match resolved() byte for byte over scenes, settings and limits",
+          "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    // Larger than one 16-by-16 tile on each axis, so the particle tiles cross
+    // their boundaries.
+    constexpr std::int32_t WIDTH = 25;
+    constexpr std::int32_t HEIGHT = 19;
+    constexpr ClipRect PLACE{.left = 2, .top = 1, .right = 21, .bottom = 15};
+    constexpr std::array<Style, 5> STYLES{{
+        Style{},
+        Style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}},
+        Style{.lighting = Lighting{}, .particles = std::nullopt},
+        Style{.lighting = std::nullopt, .particles = Particles{.strength = 128}},
+        Style{.drop_shadow = DropShadow{},
+              .lighting = Lighting{.ambient = {150, 200, 250}, .back_share = 40, .most = 600},
+              .particles = Particles{.strength = 0}},
+    }};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    Palette palette{};
+    for (std::size_t index = 0; index < palette.size(); ++index) {
+        palette[index] = {.red = static_cast<std::uint8_t>((index * 53) % 256),
+                          .green = static_cast<std::uint8_t>((index * 97) % 256),
+                          .blue = static_cast<std::uint8_t>((index * 29) % 256)};
+    }
+
+    palette[0] = {.red = 255, .green = 255, .blue = 255};
+    palette[1] = {.red = 220, .green = 180, .blue = 120};
+    palette[2] = {.red = 40, .green = 80, .blue = 160};
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+
+    for (std::uint32_t seed = 1; seed <= 2; ++seed) {
+        IndexedSurface target(WIDTH, HEIGHT);
+        LayerPlanes planes(WIDTH, HEIGHT);
+        std::array<std::vector<Pixel>, 8> by_layer;
+        std::uint32_t state = (seed * 2246822519U) + 7U;
+        const auto next = [&state] {
+            state = (state * 1664525U) + 1013904223U;
+            return state;
+        };
+        for (std::int32_t y = 0; y < HEIGHT; ++y) {
+            for (std::int32_t x = 0; x < WIDTH; ++x) {
+                const auto layer = x < 8 && y == 0 ? static_cast<Layer>(x) : static_cast<Layer>(next() % 8U);
+                const auto colour = static_cast<std::uint8_t>(next() % 3U);
+                target.put_pixel(x, y, colour);
+                planes.wrote(x, y, layer);
+                by_layer.at(std::to_underlying(layer)).push_back({.x = x, .y = y, .colour = colour});
+            }
+        }
+
+        FrameOps frame;
+        std::vector<LayerMark> marks;
+        for (std::size_t layer = 0; layer < by_layer.size(); ++layer) {
+            if (by_layer.at(layer).empty()) {
+                continue;
+            }
+
+            marks.push_back({.first_op = frame.ops.size(), .layer = static_cast<Layer>(layer)});
+            frame.ops.emplace_back(Pixels{.pixels = std::move(by_layer.at(layer))});
+        }
+
+        CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+        must(renderer.draw(scene_commands.get(), frame, marks));
+        must(scene_commands.submit());
+
+        std::vector<Light> lights{
+            Light{.x = 5, .y = 5, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}},
+            Light{.x = 2, .y = 4, .radius = 1, .colour = {.red = 255, .green = 0, .blue = 0}, .strength = 128},
+            Light{.x = -100, .y = -100, .radius = 0},
+            Light{.x = 1 << 30, .y = -(1 << 30), .radius = 5000, .strength = 900},
+            Light{.x = 65536, .y = 65536, .radius = 1024},
+        };
+        while (lights.size() < 36) {
+            lights.push_back(Light{.x = static_cast<std::int32_t>(next() % 40) - 12,
+                                   .y = static_cast<std::int32_t>(next() % 40) - 12,
+                                   .radius = static_cast<std::int32_t>(next() % 24),
+                                   .colour = {.red = static_cast<std::uint8_t>(next() % 256),
+                                              .green = static_cast<std::uint8_t>(next() % 256),
+                                              .blue = static_cast<std::uint8_t>(next() % 256)},
+                                   .strength = next() % 400});
+        }
+
+        std::vector<Particle> particles{
+            Particle{.x = (2 * 16) + 8, .y = (3 * 16) + 8, .radius = 1, .strength = 256, .blend = Blend::MIX},
+            Particle{.x = 1 << 30, .y = -(1 << 30), .radius = 50, .strength = 999, .blend = Blend::ADD},
+            Particle{.x = -8, .y = 8, .radius = 1, .blend = Blend::MIX},
+            Particle{.x = 0, .y = 0, .radius = 0, .strength = 0, .blend = Blend::ADD},
+        };
+        while (particles.size() < 270) {
+            particles.push_back(Particle{.x = static_cast<std::int32_t>(next() % 300) - 64,
+                                         .y = static_cast<std::int32_t>(next() % 300) - 64,
+                                         .radius = static_cast<std::int32_t>(next() % 14) - 2,
+                                         .colour = {.red = static_cast<std::uint8_t>(next() % 256),
+                                                    .green = static_cast<std::uint8_t>(next() % 256),
+                                                    .blue = static_cast<std::uint8_t>(next() % 256)},
+                                         .strength = next() % 330,
+                                         .blend = (next() & 1U) == 0 ? Blend::MIX : Blend::ADD});
+        }
+
+        const EffectInputs inputs{
+            .lights = std::move(lights),
+            .particles = std::move(particles),
+            .fade = seed == 1 ? FadeState{.to_black = 0x8000} : FadeState{.to_black = 0x2000, .screen_flash = 0x4000}};
+        for (const SDL_GPUTextureFormat format : FORMATS) {
+            const Presenter presenter = must(Presenter::create(gpu.device, format));
+            for (std::size_t style_index = 0; style_index < STYLES.size(); ++style_index) {
+                const Style& style = STYLES.at(style_index);
+                const RgbaImage image = resolved(target, planes, palette, style, inputs);
+                INFO("seed " << seed << ", format " << static_cast<int>(format) << ", style " << style_index);
+                const std::vector<std::uint8_t> shown =
+                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                        return presenter.draw(commands, screen, PLACE, renderer, palette,
+                                              wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
+                    });
+                CHECK(first_difference(shown, expected_resolved_screen(image, PLACE), format) == "");
+            }
+        }
+    }
+}
+
+TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many lights without 32-bit overflow", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 130;
+    constexpr std::int32_t HEIGHT = 70;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = make_palette();
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    Fill fill;
+    fill.area = PLACE;
+    fill.colour = 1;
+    frame.ops.emplace_back(fill);
+    CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(scene_commands.get(), frame));
+    must(scene_commands.submit());
+
+    std::vector<Light> lights(257, Light{.x = 65, .y = 35, .radius = 8});
+    lights.push_back(Light{.x = 65, .y = 35, .radius = 8, .colour = {.red = 1, .green = 1, .blue = 1}});
+    // Lights touching each side of the 64-pixel light tile boundary.
+    lights.push_back(Light{.x = 63, .y = 64, .radius = 20, .colour = {.red = 255, .green = 0, .blue = 0}});
+    lights.push_back(Light{.x = 64, .y = 63, .radius = 20, .colour = {.red = 0, .green = 255, .blue = 0}});
+    lights.push_back(Light{.x = 0, .y = 0, .radius = 20, .colour = {.red = 0, .green = 0, .blue = 255}});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const Style style{.lighting = Lighting{.most = 1024}};
+    const wh::gpu::FrameEffects effects{.style = style, .inputs = &inputs};
+    IndexedSurface target(WIDTH, HEIGHT);
+    LayerPlanes planes(WIDTH, HEIGHT);
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            target.put_pixel(x, y, 1);
+            planes.wrote(x, y, Layer::BACK);
+        }
+    }
+
+    const RgbaImage image = resolved(target, planes, palette, style, inputs);
+    constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    const GPUTexture screen = target_texture(gpu, FORMAT, WIDTH, HEIGHT);
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(presenter.draw(commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer,
+                        palette, effects));
+    must(commands.submit());
+    const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS);
+    CHECK(shown == image.pixels);
+
+    // Lighting on with no lights still takes the ambient light without
+    // reading the empty storage buffer.
+    const EffectInputs no_lights;
+    const Style ambient{.lighting = Lighting{}};
+    const RgbaImage amb = resolved(target, planes, palette, ambient, no_lights);
+    CommandBuffer ambient_commands = must(CommandBuffer::acquire(gpu.device));
+    must(presenter.draw(ambient_commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE,
+                        renderer, palette, wh::gpu::FrameEffects{.style = ambient, .inputs = &no_lights}));
+    must(ambient_commands.submit());
+    CHECK(read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS) == amb.pixels);
+}
+
+TEST_CASE("a clear presenter ignores the lighting, particles and fade inputs", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const GPURenderer renderer = drawn_image(gpu);
+    const Palette palette = make_palette();
+    const std::int32_t clear = index_at(3, 2);
+    const EffectInputs inputs{
+        .lights = {Light{.x = 3, .y = 2, .radius = 8}},
+        .particles = {Particle{.x = (3 * 16) + 8, .y = (2 * 16) + 8, .radius = 2, .blend = Blend::MIX}},
+        .fade = FadeState{.to_black = 0x8000}};
+    const Style style{.lighting = Lighting{}, .particles = Particles{}};
+    for (const SDL_GPUTextureFormat format : FORMATS) {
+        const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
+        const std::vector<std::uint8_t> shown =
+            presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, PLACES[0], renderer, palette,
+                                      wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
+            });
+        CHECK(first_difference(shown, expected_screen(PLACES[0], palette, clear), format) == "");
     }
 }

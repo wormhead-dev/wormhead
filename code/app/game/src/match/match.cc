@@ -422,6 +422,12 @@ struct Match::Playing {
                         world->after_step(state);
                     }
                 },
+            .after_reload =
+                [this](const sim::MatchState& /*state*/) {
+                    if (world) {
+                        world->reloaded();
+                    }
+                },
             .display_tick =
                 [this](const sim::MatchState& state) {
                     if (world) {
@@ -1381,7 +1387,8 @@ MatchFrame Match::frame() {
     return {.drawn = std::move(drawn.world),
             .hud = std::move(drawn.hud),
             .palette = playing.world->palette(),
-            .layers = playing.world->layers()};
+            .layers = playing.world->layers(),
+            .effects = std::move(drawn.effects)};
 }
 
 std::optional<MatchEnd> Match::end() const { return playing_->end; }
