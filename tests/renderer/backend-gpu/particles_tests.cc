@@ -138,6 +138,10 @@ TEST_CASE("a particle is drawn over the world or adds its light, at its strength
     const std::vector<Particle> over_object{on_pixel(1, 1, {.red = 0, .green = 0, .blue = 0})};
     CHECK(scattered(scene, over_object, 1, 1, 0) == 10);
     CHECK(scattered(scene, over_object, 1, 1, 1) == 20);
+    // Like the presenter, only ADD adds; an unknown blend mixes.
+    constexpr auto UNKNOWN = static_cast<Blend>(2);
+    CHECK(scattered(scene, {on_pixel(1, 1, {.red = 100}, 256, UNKNOWN)}, 1, 1, 0) == 10);
+    CHECK(scattered(scene, {on_pixel(0, 0, {.red = 100}, 256, UNKNOWN)}, 0, 0, 0) == 100);
     CHECK(scattered(scene, {on_pixel(1, 1, {.red = 100, .green = 0, .blue = 0}, 256, Blend::ADD)}, 1, 1, 0) == 110);
     // The palette's flash whitens the particle and the fade darkens its
     // colour before it blends.

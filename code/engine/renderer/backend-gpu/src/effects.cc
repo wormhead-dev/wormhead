@@ -99,6 +99,7 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
         const std::int32_t centre_y = std::clamp(particle.y, -PARTICLE_CENTRE_BOUND, PARTICLE_CENTRE_BOUND) / 16;
         const auto strength = static_cast<std::int32_t>(std::min(particle.strength, WHOLE));
         const assets::Rgb faded = faded_particle(particle, fade);
+        const bool additive = particle.blend == Blend::ADD;
         const std::array<std::int32_t, 3> colour{faded.red, faded.green, faded.blue};
         // The pixels the disc can cover, and one more each way for the
         // centre's division rounding toward 0.
@@ -108,7 +109,7 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
                 const std::size_t pixel = offset_of(x, y, width);
                 const std::uint32_t cover = particle_cover(particle, x, y);
                 const Layer layer = static_cast<Layer>(planes.layer.at(pixel));
-                if (cover == 0 || !in_world(layer) || (particle.blend == Blend::MIX && layer == Layer::OBJECT)) {
+                if (cover == 0 || !in_world(layer) || (!additive && layer == Layer::OBJECT)) {
                     continue;
                 }
 
@@ -117,9 +118,8 @@ void scatter(RgbaImage& image, const LayerPlanes& planes, const Particles& style
                 for (std::size_t channel = 0; channel < 3; ++channel) {
                     std::uint8_t& value = image.pixels.at((pixel * 4) + channel);
                     const std::int32_t under = value;
-                    const std::int32_t made = particle.blend == Blend::MIX
-                                                  ? under + (((colour.at(channel) - under) * amount) / FULL)
-                                                  : std::min(under + ((colour.at(channel) * amount) / FULL), 255);
+                    const std::int32_t made = additive ? std::min(under + ((colour.at(channel) * amount) / FULL), 255)
+                                                       : under + (((colour.at(channel) - under) * amount) / FULL);
                     value = static_cast<std::uint8_t>(made);
                 }
             }
