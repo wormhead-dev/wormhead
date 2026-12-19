@@ -1,0 +1,18 @@
+[Mission]
+MissionNumber=1
+Wintion=0
+[Description]
+Name=5
+[Optionsa
+T[rnTi2
+e0m=RoundTime=-99
+[Teams]
+TeamsInMission=2
+[HumanTeam]
+NumberOfWorms=2
+Ammo_Bazooka=3
+Delay_Mine=1
+Worm1PlaceWeapon_Ammo=2
+[Sequence0003]
+TypeOfErnt=15
+EventEnd=1

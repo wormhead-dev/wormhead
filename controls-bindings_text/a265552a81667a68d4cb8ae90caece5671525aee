@@ -1,0 +1,9 @@
+#s
+[match]
+jump=r, Gamepad.South
+fire=e, Mouse.Left, Mouse.Left
+walk_left = Left, Gamepad.DpadLeft
+[chat]
+text_paste= Ctrl+t, NoShift+C
+[camera]
+camera_lock = K

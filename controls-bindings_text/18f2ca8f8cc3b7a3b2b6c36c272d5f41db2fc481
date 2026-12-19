@@ -1,0 +1,3 @@
+
+[match]
+jump= Gamepad.LeftX+,Gamepad.RightTrigger+,Gamepad.r+

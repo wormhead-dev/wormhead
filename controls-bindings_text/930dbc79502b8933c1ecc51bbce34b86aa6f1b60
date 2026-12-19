@@ -1,0 +1,3 @@
+
+[match]
+jump =r, Gamepad.LeftX-,t,Gamepad.LeftX-,t

@@ -1,0 +1,4 @@
+#Ýe
+[match]
+jump = t, Gamepad.LeftX-,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,G,NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Insert,Shift+Ctrl+NoAlt+t, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+t,NoShift+Ctrl+NoAlt+Insert
+#-

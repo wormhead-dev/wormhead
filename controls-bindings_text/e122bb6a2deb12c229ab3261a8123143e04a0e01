@@ -1,0 +1,11 @@
+[menu]
+minimize =Escape
+[cursor]
+direction_left=t
+shape_next =Right
+cursor_fast =LeftShift,R, Key#1E
+[match]
+jump = Return, r,Space, t
+walK_left = Left,NoAlt+Insert,t,Gamepad.LeftX-, t
+[chat]
+text_paste = S

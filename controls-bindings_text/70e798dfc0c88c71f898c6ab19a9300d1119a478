@@ -1,0 +1,5 @@
+[camera]
+zoom_in = ScrollLock
+[menu]
+minimize = S
+pause_menu= LeftShift, RightShift, RightShift,G

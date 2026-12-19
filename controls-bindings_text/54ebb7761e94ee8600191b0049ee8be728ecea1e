@@ -1,0 +1,7 @@
+#
+[chat]
+text_paste =t, Ctrl+NoAlt+Insert,C
+[match]
+jump= Return, KpEnter,t
+walk_left =t, G, t
+[

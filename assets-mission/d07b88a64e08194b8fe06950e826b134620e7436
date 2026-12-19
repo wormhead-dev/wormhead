@@ -1,0 +1,5 @@
+[Mission]
+MissionNumber=2
+WinningCondition=1
+[Enviroment]
+LandFile=nonedata\land.|||dWin:=-35

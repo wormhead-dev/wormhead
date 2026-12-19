@@ -1,0 +1,13 @@
+[Mission]
+MissionNumber=1
+WinningCondi4ion=0
+[Descriime=-99
+no equals here[Teams]
+TeamsInMission=3
+[HuXPos%tion=10
+[CPUTeam1]r4
+Worm1_FixedWeapon=99
+Worm1_XPosition=5
+Ammo_Armageddon=1
+[Enviroment]
+LandFile=d=8

@@ -1,0 +1,19 @@
+[Mission]
+MissionNumber=0
+WinningConditio$n=0
+[Deaition=5
+A4 
+
+RoundTime=-99s
+no equals here[Teams]
+TeamsInMission=4
+[tion=5
+Ammo_Armageddon=1
+[Enviroment]
+LandFile=data\lanad.dt
+Wind=-1
+FixedWind=-35
+Friction=96
+Soun?d=3
+[Teams]=5
+AsInMission=7

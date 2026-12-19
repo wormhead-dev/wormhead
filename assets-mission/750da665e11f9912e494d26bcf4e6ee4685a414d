@@ -1,0 +1,8 @@
+[Mission]
+MissionNumber=1
+WinningCondition=3
+[
+Ammo_Arÿÿ=1
+[Enviroment]
+LandFile=data
+Wind=-1|ÿÿÿnd=3

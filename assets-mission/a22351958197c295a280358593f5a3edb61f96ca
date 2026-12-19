@@ -1,0 +1,17 @@
+[Mission]
+MissionNumber=1
+WinningConditi0
+[Description]
+Name=5
+[Options]
+Turn)Time=20
+RoundTime=­99
+[Teams]
+TeamsInMission=2
+OfEvent=9
+[Sequence0002]
+TypeOfEvent=1
+PlaceWeapon_Ammo=2
+[Sequence0033]
+TypeOfEvent=14
+EventEnd=1
