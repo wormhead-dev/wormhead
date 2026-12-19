@@ -1,7 +1,8 @@
 # Pull requests
 
-Everything reaches `main` through a pull request, and the maintainer merges it
-by squash. This page says how to get one merged with as few rounds as possible.
+Everything reaches `main` through a pull request, and the maintainer normally
+merges it by squash. This page says how to get one merged with as few rounds
+as possible.
 
 ## Before you start
 
@@ -148,3 +149,7 @@ A series where each pull request builds on the one before:
 The maintainer squash-merges once the review is done and CI is green. You
 don't merge your own pull request. After the merge you can delete your
 branch.
+
+The exception is a pull request that brings a tagged release commit into
+`main`. The maintainer uses a merge commit to preserve the tag's ancestry
+([building.md](building.md#releases)).

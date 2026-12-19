@@ -12,7 +12,7 @@
 # It runs only for a tag on wormhead-dev/wormhead. It builds the wormhead target
 # alone, with no tests (the tag goes on a commit CI passed) and saves no
 # caches. The tag is the version: it must be three numbers on a commit of
-# main, and the builds are configured with its number (WH_VERSION,
+# main or the matching release branch. The builds use that version (WH_VERSION,
 # cmake/Version.cmake).
 # docs/building.md, "Releases".
 #
@@ -47,12 +47,12 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      # The whole history, so main is there to check the tagged commit against.
+      # The whole history, so main and the release branches are available.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Read the version from the tag, and check the commit is on main
+      - name: Read the version and check the tagged commit
         id: version
         run: |
           # Three numbers without leading zeros, as the build reads a release
@@ -62,11 +62,14 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME isn't v<MAJOR.MINOR.PATCH>"
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::the tag $GITHUB_REF_NAME isn't on a commit of main"
+          version=${GITHUB_REF_NAME#v}
+          release_branch=origin/release/${version%.*}
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main &&
+             ! git merge-base --is-ancestor "$GITHUB_SHA" "$release_branch" 2>/dev/null; then
+            echo "::error::the tag $GITHUB_REF_NAME isn't on a commit of main or ${release_branch#origin/}"
             exit 1
           fi
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   windows:
     name: Windows ${{ matrix.arch }}

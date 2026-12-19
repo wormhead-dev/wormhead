@@ -253,16 +253,26 @@ it.
 
 ## Releases
 
-A release is a tag `v<version>` on `main`. To make one:
+A release is a tag `v<MAJOR.MINOR.PATCH>` on `main` or on the matching
+`release/<MAJOR.MINOR>` branch (for example, `v1.2.3` on `release/1.2`). Use a
+release branch when `main` has changes that should wait for a later release.
 
-1. Once CI is green on the commit, tag it and push the tag:
+1. Push the branch and wait for CI to pass on the commit. Tag that commit and
+   push the tag:
    `git tag v1.2.3 && git push origin v1.2.3`.
 2. `.github/workflows/release.yml` checks that the tag is three numbers on
-   a commit of `main`, builds two archives with that version, Windows x64 and x86 (MSVC), and
+   a commit of `main` or the matching release branch, builds Windows x64 and
+   x86 (MSVC) archives with that version, and
    drafts a GitHub release of the tag with both on it. If a run fails,
    re-run it: it fills the draft a run before it left. There is no Linux
    archive yet: on Linux, build from source ("Linux" above).
 3. Check the draft on the repository's Releases page and publish it.
+4. If the tag is on a release branch and isn't already reachable from `main`,
+   open a pull request to bring the tagged commit into `main`. Check the
+   merge result against `main` so it keeps changes already there. Once the
+   review is done and CI is green, the maintainer uses **Create a merge
+   commit**. A squash or rebase merge would leave the release tag out of
+   `main`'s history. Keep the tag on the release commit.
 
 The workflow builds only the app and runs no tests, since CI tested the
 commit. It runs only on `wormhead-dev/wormhead`, and only its last job can write
