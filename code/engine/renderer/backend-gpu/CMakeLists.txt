@@ -4,8 +4,9 @@
 # recorded as ops (Recorder), in the order it makes them, with the pictures
 # they read, for a GPU to draw by WA.exe's rules, marked with the layer each
 # draws (layers.hh), and the CPU specification of the effects (effects.hh,
-# lighting.hh and particles.hh).
+# lighting.hh, particles.hh and bloom.hh).
 add_library(wh-renderer-gpu STATIC
+    include/wh/renderer/gpu/bloom.hh
     include/wh/renderer/gpu/effects.hh
     include/wh/renderer/gpu/frame_ops.hh
     include/wh/renderer/gpu/layers.hh
@@ -14,6 +15,8 @@ add_library(wh-renderer-gpu STATIC
     include/wh/renderer/gpu/particles.hh
     include/wh/renderer/gpu/recorder.hh
     include/wh/renderer/gpu/texture.hh
+    src/bloom.cc
+    src/bloom_internal.hh
     src/effects.cc
     src/lighting.cc
     src/particles.cc
