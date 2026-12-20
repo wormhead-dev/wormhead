@@ -5,6 +5,6 @@ add_executable(wh-app-core-release_json-fuzz release_json_fuzz.cc
                ${PROJECT_SOURCE_DIR}/code/app/core/src/update/release_json.cc)
 target_include_directories(wh-app-core-release_json-fuzz PRIVATE
                            ${PROJECT_SOURCE_DIR}/code/app/core/src)
+target_compile_features(wh-app-core-release_json-fuzz PRIVATE cxx_std_23)
 wh_warnings(wh-app-core-release_json-fuzz)
-wh_source_groups(wh-app-core-release_json-fuzz)
 target_link_options(wh-app-core-release_json-fuzz PRIVATE ${WH_FUZZER_LINK_OPTIONS})

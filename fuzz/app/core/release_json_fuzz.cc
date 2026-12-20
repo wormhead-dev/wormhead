@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
+
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     const std::optional<std::string> tag = wh::app::json_top_level_string(text, "tag_name");

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <update/update_check.hh>
-
 #include <update/release_json.hh>
+#include <update/update_check.hh>
 
 #include <wh/network/endpoint.hh>
 #include <wh/network/tcp_listener.hh>
@@ -36,13 +35,12 @@ using wh::network::TcpStream;
 TEST_CASE("a release tag reads as three numbers, with or without a leading v", "[app]") {
     CHECK(release_version("0.2.1") == ReleaseVersion{.major = "0", .minor = "2", .patch = "1"});
     CHECK(release_version("v1.10.0") == ReleaseVersion{.major = "1", .minor = "10", .patch = "0"});
-    CHECK(release_version("V2.0.3") == ReleaseVersion{.major = "2", .minor = "0", .patch = "3"});
     CHECK(release_version("0.0.0") == ReleaseVersion{.major = "0", .minor = "0", .patch = "0"});
     CHECK(release_version("123456789012345678901234567890.1.2") ==
           ReleaseVersion{.major = "123456789012345678901234567890", .minor = "1", .patch = "2"});
 
-    const char* tag = GENERATE("", "v", "0.2", "0.2.1.0", "0.2.x", "v0.2.1-rc1", "0.2.*", "-1.2.3", "1..2", "1.2.",
-                               "00.2.1", "0.02.1", "0.2.01", "1.02.3", "01.2.3");
+    const char* tag = GENERATE("", "v", "V2.0.3", "0.2", "0.2.1.0", "0.2.x", "v0.2.1-rc1", "0.2.*", "-1.2.3", "1..2",
+                               "1.2.", "00.2.1", "0.02.1", "0.2.01", "1.02.3", "01.2.3");
     CAPTURE(tag);
     CHECK_FALSE(release_version(tag));
 }
@@ -66,16 +64,17 @@ TEST_CASE("a release is newer only when its numbers are, in order", "[app]") {
 
 TEST_CASE("GitHub's latest-release answer names the top-level release tag", "[app]") {
     CHECK(latest_release_tag(R"({"tag_name":"v0.3.0","name":"0.3.0"})") == "0.3.0");
-    CHECK(latest_release_tag(R"({ "tag_name" : "0.3.0" })") == "0.3.0");
+    CHECK(latest_release_tag(R"({ "tag_name" : "v0.3.0" })") == "0.3.0");
     CHECK(latest_release_tag(R"({"name":"x","nested":{"tag_name":"v1.2.3"},"tag_name":"v0.3.0"})") == "0.3.0");
     CHECK(latest_release_tag(R"({"tag\u005fname":"v0.3.0"})") == "0.3.0");
-    CHECK(latest_release_tag(R"({"tag_name":"v0.3.0","array":[{"tag_name":"v9.9.9"},null,true,-1.5e2]})") ==
-          "0.3.0");
+    CHECK(latest_release_tag(R"({"tag_name":"v0.3.0","array":[{"tag_name":"v9.9.9"},null,true,-1.5e2]})") == "0.3.0");
     CHECK(latest_release_tag(R"({"tag_name":"v0.3.0","text":"\u0141"})") == "0.3.0");
 
     CHECK_FALSE(latest_release_tag(R"({"name":"x"})"));
     CHECK_FALSE(latest_release_tag(R"({"name":"x","nested":{"tag_name":"v1.2.3"}})"));
     CHECK_FALSE(latest_release_tag(R"({"tag_name":"nightly"})"));
+    CHECK_FALSE(latest_release_tag(R"({"tag_name":"0.3.0"})"));
+    CHECK_FALSE(latest_release_tag(R"({"tag_name":"V0.3.0"})"));
     CHECK_FALSE(latest_release_tag(R"({"tag_name":42})"));
     CHECK_FALSE(latest_release_tag(R"([{"tag_name":"v0.3.0"}])"));
     CHECK_FALSE(latest_release_tag(R"({"tag_name":"v0.3.0"} trailing)"));
@@ -92,6 +91,21 @@ TEST_CASE("the release JSON parser reads a complete object and nothing else", "[
     CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","bad":"\u00zz"})", "tag_name") == std::nullopt);
     CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","bad":-})", "tag_name") == std::nullopt);
     CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","x":1.})", "tag_name") == std::nullopt);
+    // A duplicate top-level tag_name is ambiguous, even when one is no string.
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","tag_name":"v0.4.0"})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","tag_name":null})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":null,"tag_name":"v0.3.0"})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"other":"a","other":"b"})", "tag_name") == std::nullopt);
+    // UTF-8 is validated, and escaped surrogate pairs become one code point.
+    CHECK(json_top_level_string("{\"tag_name\":\"v0.3.0\",\"text\":\"\xC3\xA9\"}", "tag_name") == "v0.3.0");
+    CHECK(json_top_level_string("{\"tag_name\":\"v0.3.0\",\"text\":\"\xC0\xAF\"}", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string("{\"tag_name\":\"v0.3.0\",\"text\":\"\xED\xA0\x80\"}", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string("{\"tag_name\":\"v0.3.0\",\"text\":\"\xFF\"}", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uD83D\uDE00"})", "tag_name") == "v0.3.0");
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uD83D"})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uDE00"})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uD83D\u0041"})", "tag_name") == std::nullopt);
+    CHECK(json_top_level_string(R"({"tag_name":"\uD83D\uDE00"})", "tag_name") == "\xF0\x9F\x98\x80");
 }
 
 namespace {
@@ -112,8 +126,9 @@ UpdateOutcome check_against_many(std::vector<std::string> responses) {
     REQUIRE(opened.has_value());
     const auto at = opened->local_endpoint();
     REQUIRE(at.has_value());
+    const std::uint16_t listener_port = at.value().port;
     for (std::string& response : responses) {
-        const std::string port = std::to_string(at->port);
+        const std::string port = std::to_string(listener_port);
         for (std::size_t found = response.find("{port}"); found != std::string::npos;
              found = response.find("{port}", found + port.size())) {
             response.replace(found, 6, port);
@@ -121,7 +136,7 @@ UpdateOutcome check_against_many(std::vector<std::string> responses) {
     }
 
     UpdateCheck check;
-    check.start(std::format("http://127.0.0.1:{}/releases/latest", at->port), "0.2.0");
+    check.start(std::format("http://127.0.0.1:{}/releases/latest", listener_port), "0.2.0");
 
     std::optional<TcpStream> server;
     std::string request;
@@ -150,14 +165,13 @@ UpdateOutcome check_against_many(std::vector<std::string> responses) {
         outcome = check.follow();
         return outcome.has_value();
     }));
-    return *outcome;
+    return outcome.value();
 }
 
 UpdateOutcome check_against(std::string response) { return check_against_many({std::move(response)}); }
 
 std::string http_answer(std::string_view status, std::string_view body) {
-    return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, body.size(),
-                       body);
+    return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, body.size(), body);
 }
 
 }  // namespace
@@ -180,20 +194,38 @@ TEST_CASE("the release check follows a redirect and refuses one outside its prot
                             http_answer("200 OK", R"({"tag_name":"v0.3.0"})")});
     CHECK(redirected == UpdateOutcome{.available = true, .latest = "0.3.0"});
 
-    const UpdateOutcome refused =
+    const UpdateOutcome to_https =
         check_against_many({"HTTP/1.1 302 Found\r\nLocation: https://example.com/releases\r\nContent-Length: 0\r\n"
                             "Connection: close\r\n\r\n",
                             http_answer("200 OK", R"({"tag_name":"v0.3.0"})")});
-    CHECK_FALSE(refused.available);
-    CHECK_FALSE(refused.error.empty());
+    CHECK_FALSE(to_https.available);
+    CHECK(to_https.error.find("loopback") != std::string::npos);
+
+    const UpdateOutcome to_other_host =
+        check_against_many({"HTTP/1.1 302 Found\r\nLocation: http://example.com/releases\r\nContent-Length: 0\r\n"
+                            "Connection: close\r\n\r\n",
+                            http_answer("200 OK", R"({"tag_name":"v0.3.0"})")});
+    CHECK_FALSE(to_other_host.available);
+    CHECK(to_other_host.error.find("loopback") != std::string::npos);
+
+    const UpdateOutcome userinfo =
+        check_against_many({"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1@example.com/releases\r\n"
+                            "Content-Length: 0\r\nConnection: close\r\n\r\n",
+                            http_answer("200 OK", R"({"tag_name":"v0.3.0"})")});
+    CHECK_FALSE(userinfo.available);
+    CHECK_FALSE(userinfo.error.empty());
 }
 
 TEST_CASE("the release check keeps production on HTTPS and reads a bounded answer", "[app]") {
     const UpdateOutcome insecure = check_release("http://example.com/releases/latest", "0.2.0");
     CHECK_FALSE(insecure.available);
-    CHECK_FALSE(insecure.error.empty());
+    CHECK(insecure.error.find("HTTPS") != std::string::npos);
 
-    const std::string huge(300 * 1024, 'x');
+    const UpdateOutcome fake_loopback = check_release("http://127.0.0.1.example.com/releases/latest", "0.2.0");
+    CHECK_FALSE(fake_loopback.available);
+    CHECK(fake_loopback.error.find("HTTPS") != std::string::npos);
+
+    const std::string huge(std::size_t{300} * 1024, 'x');
     const UpdateOutcome oversized = check_against(http_answer("200 OK", huge));
     CHECK_FALSE(oversized.available);
     CHECK_FALSE(oversized.error.empty());
@@ -229,8 +261,9 @@ TEST_CASE("destroying a release check stops a stalled read without waiting for i
     const auto at = opened->local_endpoint();
     REQUIRE(at.has_value());
 
+    const std::uint16_t listener_port = at.value().port;
     auto check = std::make_unique<UpdateCheck>();
-    check->start(std::format("http://127.0.0.1:{}/releases/latest", at->port), "0.2.0");
+    check->start(std::format("http://127.0.0.1:{}/releases/latest", listener_port), "0.2.0");
 
     std::optional<TcpStream> server;
     REQUIRE(wh::test::until([&] {

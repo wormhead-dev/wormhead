@@ -16,8 +16,8 @@ public:
     explicit Parser(std::string_view text) : text_(text) {}
 
     void skip_space() {
-        while (at_ < text_.size() && (text_[at_] == ' ' || text_[at_] == '\t' || text_[at_] == '\r' ||
-                                      text_[at_] == '\n')) {
+        while (at_ < text_.size() &&
+               (text_[at_] == ' ' || text_[at_] == '\t' || text_[at_] == '\r' || text_[at_] == '\n')) {
             ++at_;
         }
     }
@@ -32,6 +32,7 @@ public:
         if (take('}')) {
             return true;
         }
+        bool seen_wanted = false;
         while (true) {
             skip_space();
             std::string key;
@@ -43,8 +44,14 @@ public:
                 return false;
             }
             skip_space();
+            const bool wanted_here = depth == 0 && !wanted.empty() && key == wanted;
+            if (wanted_here) {
+                if (seen_wanted) {
+                    return false;
+                }
+                seen_wanted = true;
+            }
             std::optional<std::string> value;
-            const bool wanted_here = depth == 0 && key == wanted;
             if (!parse_value(wanted_here ? &value : nullptr, depth)) {
                 return false;
             }
@@ -170,18 +177,104 @@ private:
         return true;
     }
 
+    [[nodiscard]] bool read_hex4(unsigned int& code) {
+        if (at_ + 4 > text_.size()) {
+            return false;
+        }
+        code = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char digit = text_[at_++];
+            code <<= 4;
+            if (digit >= '0' && digit <= '9') {
+                code |= static_cast<unsigned int>(digit - '0');
+            } else if (digit >= 'a' && digit <= 'f') {
+                code |= static_cast<unsigned int>(digit - 'a' + 10);
+            } else if (digit >= 'A' && digit <= 'F') {
+                code |= static_cast<unsigned int>(digit - 'A' + 10);
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void append_code(std::string& out, unsigned int code) {
+        if (code <= 0x7FU) {
+            out.push_back(static_cast<char>(code));
+        } else if (code <= 0x7FFU) {
+            out.push_back(static_cast<char>(0xC0U | (code >> 6)));
+            out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
+        } else if (code <= 0xFFFFU) {
+            out.push_back(static_cast<char>(0xE0U | (code >> 12)));
+            out.push_back(static_cast<char>(0x80U | ((code >> 6) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
+        } else {
+            out.push_back(static_cast<char>(0xF0U | (code >> 18)));
+            out.push_back(static_cast<char>(0x80U | ((code >> 12) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | ((code >> 6) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
+        }
+    }
+
+    [[nodiscard]] bool raw_utf8(std::string& out) {
+        const std::size_t start = at_;
+        const auto lead = static_cast<unsigned char>(text_[at_]);
+        int extra = 0;
+        unsigned int code = 0;
+        unsigned int least = 0;
+        if ((lead & 0xE0U) == 0xC0U) {
+            extra = 1;
+            code = lead & 0x1FU;
+            least = 0x80U;
+        } else if ((lead & 0xF0U) == 0xE0U) {
+            extra = 2;
+            code = lead & 0x0FU;
+            least = 0x800U;
+        } else if ((lead & 0xF8U) == 0xF0U) {
+            extra = 3;
+            code = lead & 0x07U;
+            least = 0x10000U;
+        } else {
+            return false;
+        }
+        if (at_ + 1 + static_cast<std::size_t>(extra) > text_.size()) {
+            return false;
+        }
+        ++at_;
+        for (int i = 0; i < extra; ++i) {
+            const auto next = static_cast<unsigned char>(text_[at_++]);
+            if ((next & 0xC0U) != 0x80U) {
+                return false;
+            }
+            code = (code << 6U) | (next & 0x3FU);
+        }
+        if (code < least || code > 0x10FFFFU || (code >= 0xD800U && code <= 0xDFFFU)) {
+            return false;
+        }
+        out.append(text_.substr(start, at_ - start));
+        return true;
+    }
+
     [[nodiscard]] bool parse_string(std::string& out) {
         if (!take('"')) {
             return false;
         }
         while (at_ < text_.size()) {
-            const char c = text_[at_++];
+            const char c = text_[at_];
             if (c == '"') {
+                ++at_;
                 return true;
             }
             if (static_cast<unsigned char>(c) < 0x20) {
                 return false;
             }
+            if (static_cast<unsigned char>(c) >= 0x80) {
+                if (!raw_utf8(out)) {
+                    return false;
+                }
+                continue;
+            }
+            ++at_;
             if (c != '\\') {
                 out.push_back(c);
                 continue;
@@ -212,33 +305,25 @@ private:
                 out.push_back('\t');
                 break;
             case 'u': {
-                if (at_ + 4 > text_.size()) {
+                unsigned int code = 0;
+                if (!read_hex4(code)) {
                     return false;
                 }
-                unsigned int code = 0;
-                for (int i = 0; i < 4; ++i) {
-                    const char digit = text_[at_++];
-                    code <<= 4;
-                    if (digit >= '0' && digit <= '9') {
-                        code |= static_cast<unsigned int>(digit - '0');
-                    } else if (digit >= 'a' && digit <= 'f') {
-                        code |= static_cast<unsigned int>(digit - 'a' + 10);
-                    } else if (digit >= 'A' && digit <= 'F') {
-                        code |= static_cast<unsigned int>(digit - 'A' + 10);
-                    } else {
+                if (code >= 0xDC00U && code <= 0xDFFFU) {
+                    return false;
+                }
+                if (code >= 0xD800U && code <= 0xDBFFU) {
+                    if (at_ + 2 > text_.size() || text_[at_] != '\\' || text_[at_ + 1] != 'u') {
                         return false;
                     }
+                    at_ += 2;
+                    unsigned int low = 0;
+                    if (!read_hex4(low) || low < 0xDC00U || low > 0xDFFFU) {
+                        return false;
+                    }
+                    code = 0x10000U + ((code - 0xD800U) << 10U) + (low - 0xDC00U);
                 }
-                if (code <= 0x7F) {
-                    out.push_back(static_cast<char>(code));
-                } else if (code <= 0x7FF) {
-                    out.push_back(static_cast<char>(0xC0U | (code >> 6)));
-                    out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
-                } else {
-                    out.push_back(static_cast<char>(0xE0U | (code >> 12)));
-                    out.push_back(static_cast<char>(0x80U | ((code >> 6) & 0x3FU)));
-                    out.push_back(static_cast<char>(0x80U | (code & 0x3FU)));
-                }
+                append_code(out, code);
                 break;
             }
             default:
