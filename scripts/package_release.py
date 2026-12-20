@@ -53,6 +53,7 @@ LICENCES = (
     ("spdlog-src", "LICENSE", "spdlog-LICENSE.txt"),
     ("tomlplusplus-src", "LICENSE", "tomlplusplus-LICENSE.txt"),
     ("cxxopts-src", "LICENSE", "cxxopts-LICENSE.txt"),
+    ("curl-src", "COPYING", "curl-LICENSE.txt"),
     ("zlib-src", "LICENSE", "zlib-LICENSE.txt"),
     # Parts of those libraries under licences of their own, built in too.
     ("sdl3-src", "src/video/yuv2rgb/LICENSE", "SDL3-yuv2rgb-LICENSE.txt"),

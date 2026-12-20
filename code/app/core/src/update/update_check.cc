@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <update/update_check.hh>
 
+#include <update/release_json.hh>
+
 #include <array>
-#include <charconv>
+#include <atomic>
 #include <cstddef>
 #include <curl/curl.h>
 #include <exception>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,96 +26,28 @@ constexpr long CONNECT_TIMEOUT_S = 4;
 constexpr long TOTAL_TIMEOUT_S = 6;
 constexpr long MOST_REDIRECTS = 3;
 
-// The marker that comes before a JSON string value, `key` and its quotes.
-std::optional<std::string> json_string(std::string_view json, std::string_view key) {
-    const std::string needle = std::format("\"{}\"", key);
-    std::size_t at = json.find(needle);
-    if (at == std::string_view::npos) {
-        return std::nullopt;
+// A number without a leading zero, as ReadVersion.cmake takes one.
+bool numeric_part(std::string_view part) {
+    if (part.empty() || (part.size() > 1 && part.front() == '0')) {
+        return false;
     }
+    for (const char digit : part) {
+        if (digit < '0' || digit > '9') {
+            return false;
+        }
+    }
+    return true;
+}
 
-    at += needle.size();
-    const auto skip_space = [&json, &at] {
-        while (at < json.size() && (json[at] == ' ' || json[at] == '\t' || json[at] == '\r' || json[at] == '\n')) {
-            ++at;
-        }
-    };
-    skip_space();
-    if (at >= json.size() || json[at] != ':') {
-        return std::nullopt;
+bool numeric_less(const std::string& left, const std::string& right) {
+    if (left.size() != right.size()) {
+        return left.size() < right.size();
     }
-    ++at;
-    skip_space();
-    if (at >= json.size() || json[at] != '"') {
-        return std::nullopt;
-    }
-    ++at;
+    return left < right;
+}
 
-    std::string value;
-    while (at < json.size()) {
-        const char c = json[at++];
-        if (c == '"') {
-            return value;
-        }
-        if (c != '\\') {
-            value.push_back(c);
-            continue;
-        }
-        if (at >= json.size()) {
-            return std::nullopt;
-        }
-        const char escape = json[at++];
-        switch (escape) {
-        case '"':
-        case '\\':
-        case '/':
-            value.push_back(escape);
-            break;
-        case 'b':
-            value.push_back('\b');
-            break;
-        case 'f':
-            value.push_back('\f');
-            break;
-        case 'n':
-            value.push_back('\n');
-            break;
-        case 'r':
-            value.push_back('\r');
-            break;
-        case 't':
-            value.push_back('\t');
-            break;
-        case 'u': {
-            if (at + 4 > json.size()) {
-                return std::nullopt;
-            }
-            unsigned int code = 0;
-            for (int i = 0; i < 4; ++i) {
-                const char digit = json[at++];
-                code <<= 4;
-                if (digit >= '0' && digit <= '9') {
-                    code |= static_cast<unsigned int>(digit - '0');
-                } else if (digit >= 'a' && digit <= 'f') {
-                    code |= static_cast<unsigned int>(digit - 'a' + 10);
-                } else if (digit >= 'A' && digit <= 'F') {
-                    code |= static_cast<unsigned int>(digit - 'A' + 10);
-                } else {
-                    return std::nullopt;
-                }
-            }
-            // Tags and URLs are ASCII; another code point has no place here.
-            if (code > 0x7F) {
-                return std::nullopt;
-            }
-            value.push_back(static_cast<char>(code));
-            break;
-        }
-        default:
-            return std::nullopt;
-        }
-    }
-    return std::nullopt;
+bool loopback_http(std::string_view url) {
+    return url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
 }
 
 struct Answer {
@@ -135,13 +70,33 @@ std::size_t collect(char* bytes, std::size_t size, std::size_t count, void* data
     return length;
 }
 
+int abort_when_cancelled(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    const auto* cancelled = static_cast<const std::atomic<bool>*>(data);
+    return cancelled != nullptr && cancelled->load(std::memory_order_acquire) ? 1 : 0;
+}
+
+template <typename Value>
+bool curl_set(CURL* curl, CURLoption option, Value value) {
+    return curl_easy_setopt(curl, option, value) == CURLE_OK;
+}
+
 }  // namespace
+
+bool ReleaseVersion::operator<(const ReleaseVersion& other) const {
+    if (major != other.major) {
+        return numeric_less(major, other.major);
+    }
+    if (minor != other.minor) {
+        return numeric_less(minor, other.minor);
+    }
+    return numeric_less(patch, other.patch);
+}
 
 std::optional<ReleaseVersion> release_version(std::string_view tag) {
     if (!tag.empty() && (tag.front() == 'v' || tag.front() == 'V')) {
         tag.remove_prefix(1);
     }
-    std::array<int, 3> parts{};
+    std::array<std::string_view, 3> parts{};
     std::size_t start = 0;
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const std::size_t dot = tag.find('.', start);
@@ -150,34 +105,27 @@ std::optional<ReleaseVersion> release_version(std::string_view tag) {
             return std::nullopt;
         }
         const std::string_view part = tag.substr(start, dot == std::string_view::npos ? dot : dot - start);
-        if (part.empty() || part.size() > 9) {
+        if (!numeric_part(part)) {
             return std::nullopt;
         }
-        for (const char digit : part) {
-            if (digit < '0' || digit > '9') {
-                return std::nullopt;
-            }
-        }
-        const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), parts[i]);
-        if (error != std::errc() || end != part.data() + part.size()) {
-            return std::nullopt;
-        }
+        parts[i] = part;
         if (last) {
             break;
         }
         start = dot + 1;
     }
-    return ReleaseVersion{.major = parts[0], .minor = parts[1], .patch = parts[2]};
+    return ReleaseVersion{
+        .major = std::string(parts[0]), .minor = std::string(parts[1]), .patch = std::string(parts[2])};
 }
 
 bool newer_release(std::string_view current, std::string_view latest) {
     const std::optional<ReleaseVersion> now = release_version(current);
     const std::optional<ReleaseVersion> next = release_version(latest);
-    return now && next && *next > *now;
+    return now && next && *now < *next;
 }
 
 std::optional<std::string> latest_release_tag(std::string_view json) {
-    const std::optional<std::string> tag = json_string(json, "tag_name");
+    const std::optional<std::string> tag = json_top_level_string(json, "tag_name");
     if (!tag) {
         return std::nullopt;
     }
@@ -188,7 +136,16 @@ std::optional<std::string> latest_release_tag(std::string_view json) {
     return std::format("{}.{}.{}", version->major, version->minor, version->patch);
 }
 
-UpdateOutcome check_release(std::string_view url, std::string_view current) {
+UpdateOutcome check_release(std::string_view url, std::string_view current, const std::atomic<bool>* cancelled) {
+    const char* protocols = nullptr;
+    if (url.starts_with("https://")) {
+        protocols = "https";
+    } else if (loopback_http(url)) {
+        protocols = "http";
+    } else {
+        return {.error = "the release address isn't HTTPS"};
+    }
+
     static const bool started = [] { return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK; }();
     if (!started) {
         return {.error = "curl doesn't start"};
@@ -203,19 +160,33 @@ UpdateOutcome check_release(std::string_view url, std::string_view current) {
     const std::string address(url);
     const std::string agent = "WORMHEAD";
     curl_slist* headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json");
+    if (headers == nullptr) {
+        curl_easy_cleanup(curl);
+        return {.error = "curl doesn't start"};
+    }
 
-    curl_easy_setopt(curl, CURLOPT_URL, address.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, MOST_REDIRECTS);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_S);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, TOTAL_TIMEOUT_S);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &answer);
+    bool configured = curl_set(curl, CURLOPT_URL, address.c_str()) &&
+                      curl_set(curl, CURLOPT_USERAGENT, agent.c_str()) &&
+                      curl_set(curl, CURLOPT_HTTPHEADER, headers) &&
+                      curl_set(curl, CURLOPT_FOLLOWLOCATION, 1L) &&
+                      curl_set(curl, CURLOPT_MAXREDIRS, MOST_REDIRECTS) &&
+                      curl_set(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_S) &&
+                      curl_set(curl, CURLOPT_TIMEOUT, TOTAL_TIMEOUT_S) && curl_set(curl, CURLOPT_NOSIGNAL, 1L) &&
+                      curl_set(curl, CURLOPT_FAILONERROR, 1L) &&
+                      curl_set(curl, CURLOPT_PROTOCOLS_STR, protocols) &&
+                      curl_set(curl, CURLOPT_NOPROXY, "127.0.0.1,localhost") &&
+                      curl_set(curl, CURLOPT_WRITEFUNCTION, collect) &&
+                      curl_set(curl, CURLOPT_WRITEDATA, &answer);
+    if (cancelled != nullptr) {
+        configured = configured && curl_set(curl, CURLOPT_NOPROGRESS, 0L) &&
+                     curl_set(curl, CURLOPT_XFERINFOFUNCTION, abort_when_cancelled) &&
+                     curl_set(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancelled));
+    }
+    if (!configured) {
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+        return {.error = "curl didn't take its settings"};
+    }
 
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
@@ -226,6 +197,9 @@ UpdateOutcome check_release(std::string_view url, std::string_view current) {
     if (result != CURLE_OK) {
         if (answer.too_large) {
             return {.error = "GitHub's answer is too large"};
+        }
+        if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) {
+            return {.error = "the update check was cancelled"};
         }
         return {.error = curl_easy_strerror(result)};
     }
@@ -246,29 +220,58 @@ UpdateOutcome check_release(std::string_view url, std::string_view current) {
     return {.available = true, .latest = *latest};
 }
 
+UpdateCheck::~UpdateCheck() { cancel(); }
+
 void UpdateCheck::start(std::string url, std::string current) {
-    work_.reset();
+    cancel();
+    immediate_.reset();
     if (url.empty()) {
         return;
     }
-    work_.emplace([address = std::move(url), now = std::move(current)] {
-        return check_release(address, now);
-    });
+    cancelled_ = std::make_shared<std::atomic<bool>>(false);
+    try {
+        work_.emplace([address = std::move(url), now = std::move(current), flag = cancelled_] {
+            return check_release(address, now, flag.get());
+        });
+    } catch (const std::exception& error) {
+        cancelled_.reset();
+        immediate_ = UpdateOutcome{.error = error.what()};
+    } catch (...) {
+        cancelled_.reset();
+        immediate_ = UpdateOutcome{.error = "the update check didn't start"};
+    }
+}
+
+void UpdateCheck::cancel() {
+    if (cancelled_) {
+        cancelled_->store(true, std::memory_order_release);
+    }
+    work_.reset();
+    cancelled_.reset();
 }
 
 std::optional<UpdateOutcome> UpdateCheck::follow() {
-    if (!work_ || !work_->done()) {
+    if (!work_) {
+        if (immediate_) {
+            UpdateOutcome outcome = std::move(*immediate_);
+            immediate_.reset();
+            return outcome;
+        }
+        return std::nullopt;
+    }
+    if (!work_->done()) {
         return std::nullopt;
     }
     UpdateOutcome outcome;
     try {
         outcome = work_->take();
     } catch (const std::exception& error) {
-        outcome = {.error = error.what()};
+        outcome = UpdateOutcome{.error = error.what()};
     } catch (...) {
-        outcome = {.error = "the release check failed"};
+        outcome = UpdateOutcome{.error = "the release check failed"};
     }
     work_.reset();
+    cancelled_.reset();
     return outcome;
 }
 
