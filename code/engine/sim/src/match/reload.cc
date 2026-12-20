@@ -103,6 +103,7 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     reloaded.transient = std::move(match.transient);
     reloaded.unported = std::move(match.unported);
     reloaded.deviations = std::move(match.deviations);
+    reloaded.realtime = std::move(match.realtime);
     // What pointed at the old entities: the new ones are not in them.
     reloaded.transient.collision_cache = {};
     reloaded.transient.mines.clear();

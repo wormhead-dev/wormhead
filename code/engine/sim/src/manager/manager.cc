@@ -9,6 +9,7 @@
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <world/physics.hh>
@@ -33,6 +34,7 @@
 #include <wh/sim/messages/water_rise.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/messages/weapon_used.hh>
+#include <wh/sim/messages/worm_message.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -219,6 +221,16 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
 
+    // WORMHEAD's realtime race: the turn stays as it is.
+    if (realtime_keeps_turn(match)) {
+        const auto used = decode<WeaponUsed>(message);
+        delivery.forward(message);
+        if (used.weapon == Weapon::SELECT_WORM && realtime_plays(match, static_cast<std::uint32_t>(used.team))) {
+            set_worm_choice(match, static_cast<std::uint32_t>(used.team), true);
+        }
+        return;
+    }
+
     const auto used = decode<WeaponUsed>(message);
     const Weapon weapon = used.weapon;
     if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
@@ -277,6 +289,12 @@ void weapon_done(Manager& manager, const Message& message, MatchDelivery& delive
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
+
+    // WORMHEAD's realtime race: no retreat starts.
+    if (realtime_keeps_turn(match)) {
+        delivery.forward(message);
+        return;
+    }
 
     const Weapon weapon = decode<WeaponPutAway>(message).weapon;
     if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
@@ -525,7 +543,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::END_TURN:
-        if (turn.team == 0) {
+        // Nothing ends a turn of WORMHEAD's realtime race.
+        if (turn.team == 0 || realtime_keeps_turn(match)) {
             return;
         }
 
@@ -574,15 +593,14 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn.round_time_left_ms = 0;
         return;
     case MessageId::NEXT_WORM: {
-        if (match.data.frame.worm_select == 0) {
+        const auto team = static_cast<std::uint32_t>(decode<NextWorm>(message).team);
+        const bool holder = team == turn.team;
+        if ((!holder && (!realtime_turn(match) || !realtime_plays(match, team))) || !may_choose_worm(match, team)) {
             return;
         }
 
-        if (decode<NextWorm>(message).team != static_cast<std::int32_t>(turn.team)) {
-            return;
-        }
-
-        if (worm_record(match, turn.team, turn.worm).turn_running != 0) {
+        const std::uint32_t worm = holder ? turn.worm : team_record(match, team).active_worm;
+        if ((!holder && worm == 0) || worm_record(match, team, worm).turn_running != 0) {
             return;
         }
 
@@ -592,7 +610,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
 
         receive_base(manager, message, delivery);
 
-        if (match.data.random.game_state == GameState::FAULT) {
+        if (!holder || match.data.random.game_state == GameState::FAULT) {
             return;
         }
 
@@ -600,10 +618,10 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn.worm = record.active_worm;
 
         if (worm_record(match, turn.team, turn.worm).control_state != WormState::AWAITING_SPAWN) {
-            const ObjectId worm = find_worm(delivery.objects(), static_cast<std::int32_t>(turn.team),
-                                            static_cast<std::int32_t>(turn.worm));
-            if (worm != NO_OBJECT) {
-                delivery.call(worm, [&](auto& object, MatchDelivery&) {
+            const ObjectId active = find_worm(delivery.objects(), static_cast<std::int32_t>(turn.team),
+                                              static_cast<std::int32_t>(turn.worm));
+            if (active != NO_OBJECT) {
+                delivery.call(active, [&](auto& object, MatchDelivery&) {
                     if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
                         turn.active_worm_x = object.entity.block.x;
                         turn.active_worm_y = object.entity.block.y;
@@ -633,7 +651,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         }
 
         if (!settings.worm_select_after_moving) {
-            match.data.frame.worm_select = 0;
+            set_worm_choice(match, static_cast<std::uint32_t>(decode<KeyPressed>(message).team), false);
         }
 
         receive_base(manager, message, delivery);

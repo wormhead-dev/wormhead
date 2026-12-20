@@ -3,6 +3,7 @@
 #include <commands/producers.hh>
 
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/worm_state.hh>
 
 namespace wh::controls {
@@ -27,7 +28,7 @@ void produce_worm_keys(ProduceContext& context, const sim::Team& team, TeamInput
         return;
     }
 
-    if (context.match.data.frame.worm_select != 0 && record->turn_running == 0 &&
+    if (sim::may_choose_worm(context.match, static_cast<std::uint32_t>(block.team)) && record->turn_running == 0 &&
         context.pressed_once(Action::NEXT_WORM)) {
         context.push(sim::NextWorm{.team = block.team});
     }

@@ -6,6 +6,7 @@
 #include <manager/lines.hh>
 #include <manager/turn.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/registry.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
@@ -372,7 +373,7 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
     // The worm cries out at most every 25 frames: one of the three ows, by
     // the draw's low byte.
     if (static_cast<std::int32_t>(match.data.frame.frame - block.last_ow_frame) >= 25) {
-        const std::uint32_t drawn = draw_match_random(match);
+        const std::uint32_t drawn = draw_team_random(match, worm.block.team);
         restart_voice(worm, delivery,
                       team_line(worm, static_cast<ids::SpeechCategory>(std::to_underlying(ids::SpeechCategory::OW1) +
                                                                        (drawn & 0xFFU) % 3)),

@@ -24,6 +24,7 @@
 #include <wh/sim/state/mine.hh>
 #include <wh/sim/state/oil_drum.hh>
 #include <wh/sim/state/projectile.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/settings.hh>
 #include <wh/sim/state/spawn_keys.hh>
 #include <wh/sim/state/strike_worm.hh>
@@ -77,6 +78,9 @@ struct MatchState {
     Unported unported;
     // Where it went on past a fault of WA.exe's (deviations.hh).
     Deviations deviations;
+    // Realtime play, a WORMHEAD rule (realtime.hh): outside the stream, and
+    // kept by the reload like the landscape.
+    std::optional<RealtimeState> realtime;
 };
 
 }  // namespace wh::sim

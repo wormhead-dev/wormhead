@@ -7,6 +7,8 @@
 #include <worms/worm.hh>
 
 #include <wh/math/random.hh>
+#include <wh/sim/state/realtime.hh>
+#include <wh/sim/state/rules.hh>
 
 #include <support/test_match.hh>
 
@@ -125,6 +127,15 @@ bool replay_requested(const TestMatch& match) {
 }
 
 }  // namespace
+
+TEST_CASE("WORMHEAD's Race takes no instant replay", "[turn end]") {
+    TestMatch match = replay_match();
+    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::RACE, .finish = {}});
+    match.state.data.teams.turn_kills = 1;
+    request(match);
+    CHECK_FALSE(replay_requested(match));
+    CHECK(match.state.transient.sync.snapshot_taken == 1);
+}
 
 TEST_CASE("a turn's end tells the team and clears the turn", "[turn end]") {
     TestMatch match({1, 1});
@@ -338,6 +349,15 @@ TEST_CASE("a wish for the instant replay asks for it however long ago its snapsh
     kills.state.data.frame.frame = 5000;
     request(kills);
     CHECK(replay_requested(kills));
+}
+
+TEST_CASE("an instant replay cannot restore a turn played with WORMHEAD rules", "[turn end]") {
+    TestMatch match = replay_match();
+    match.state.settings.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION;
+    match.state.data.teams.turn_kills = 1;
+    request(match);
+    CHECK_FALSE(replay_requested(match));
+    CHECK(match.state.transient.sync.snapshot_taken == 1u);
 }
 
 TEST_CASE("a turn without damage asks for no instant replay, even with a wish", "[turn end]") {

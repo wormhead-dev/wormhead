@@ -7,6 +7,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handlers.hh>
+#include <match/realtime.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
@@ -322,7 +323,8 @@ std::int32_t next_worm(Team& team, MatchState& match) {
             }
         }
 
-        const bool same_again = attempts < 2 && picked == block.worm && match.data.frame.worm_select != 0;
+        const bool same_again =
+            attempts < 2 && picked == block.worm && may_choose_worm(match, static_cast<std::uint32_t>(block.team));
         if (!same_again && standing(picked)) {
             return picked;
         }
@@ -1256,7 +1258,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
         block.reselect_weapon = Weapon::NONE;
 
         if (!match.settings.worm_select_after_moving) {
-            match.data.frame.worm_select = 0;
+            set_worm_choice(match, static_cast<std::uint32_t>(block.team), false);
         }
 
         return;

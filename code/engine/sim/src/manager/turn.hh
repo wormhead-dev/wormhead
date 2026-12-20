@@ -13,6 +13,9 @@
 
 namespace wh::sim {
 
+// Whether a team's turn starts with the choice of its worm.
+[[nodiscard]] bool starts_with_worm_choice(MatchState& match, std::uint32_t team);
+
 // The retreat a used weapon gives after `total`, the retreat so far: at least
 // the scheme's retreat (SettingsBlock::retreat_seconds, by the rules), and at
 // least its least (SettingsBlock::min_retreat_seconds) when its worm, in state

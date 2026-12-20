@@ -6,6 +6,7 @@
 #include <worms/worm_presentation.hh>
 
 #include <wh/sim/match.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/weapon_def.hh>
 
 #include <support/test_match.hh>
@@ -29,6 +30,10 @@ void idle_for(TestMatch& match, std::int32_t ticks) {
 
 void tick(TestMatch& match) {
     match.call(match.worm_id(1, 1), [&](auto&, MatchDelivery& delivery) { present_worm(match.worm(1, 1), delivery); });
+}
+
+void call_out(TestMatch& match) {
+    match.call(match.worm_id(1, 1), [&](auto&, MatchDelivery& delivery) { idle_call_out(match.worm(1, 1), delivery); });
 }
 
 }  // namespace
@@ -99,6 +104,24 @@ TEST_CASE("an idle worm whose turn is ending or whose charge is held shows its t
     waiting.worm(1, 1).block.has_turn = 0;
     tick(waiting);
     CHECK(waiting.worm(1, 1).block.idle_ticks == 600);
+}
+
+TEST_CASE("under WORMHEAD's realtime rule a worm idle with its turn calls out in its frame", "[presentation]") {
+    for (const auto& [ticks, calls] : {std::pair{500, true}, std::pair{499, false}}) {
+        CAPTURE(ticks);
+        TestMatch match({1});
+        enable_realtime(match.state, RealtimeRule{});
+        idle_for(match, ticks);
+        call_out(match);
+        CHECK((match.worm(1, 1).block.idle_ticks == 0) == calls);
+    }
+
+    TestMatch waiting({1});
+    enable_realtime(waiting.state, RealtimeRule{});
+    idle_for(waiting, 500);
+    waiting.worm(1, 1).block.has_turn = 0;
+    call_out(waiting);
+    CHECK(waiting.worm(1, 1).block.idle_ticks == 500);
 }
 
 TEST_CASE("the tags and the aim display ease a twentieth of the way, at least 524", "[presentation]") {

@@ -8,6 +8,7 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
@@ -106,6 +107,8 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
     send_manager(delivery, TurnEnds{.team = team});
     send_manager(delivery, WormTurnOver{.team = team});
     send_manager(delivery, RetreatEnds{.team = team});
+    // Under WORMHEAD's realtime rule the other teams' turns end with it.
+    end_realtime_turns(delivery);
     turn.retreat_expired = 0;
     turn.retreat_active = 0;
     turn.retreat_time_ms = 0;
@@ -124,6 +127,10 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
 
 bool round_over(const Manager& manager, const MatchState& match) {
     if (match.data.random.game_state != GameState::PLAYING) {
+        return true;
+    }
+
+    if (realtime_race(match) && match.realtime.value().winner != 0) {
         return true;
     }
 
@@ -160,8 +167,9 @@ std::int32_t standing_alliances(const MatchState& match) {
 void request_replay(Manager& manager, MatchState& match) {
     TurnSync& sync = match.transient.sync;
 
-    // A match over a network has no instant replay.
-    if (match.setup.network || sync.replaying != 0 || sync.snapshot_taken == 0 || manager.turn.last_team == 0) {
+    // The turn snapshot does not contain WORMHEAD's extra state.
+    if (match.setup.network || match.settings.rules().wormhead() || sync.replaying != 0 || sync.snapshot_taken == 0 ||
+        manager.turn.last_team == 0) {
         return;
     }
 

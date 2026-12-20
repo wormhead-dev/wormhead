@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/sim/state/realtime.hh>
+
 #include <support/input_match.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -47,6 +49,28 @@ TEST_CASE("the worm select key picks the next worm while the worm may still be c
     CHECK(commands[0].id == sim::MessageId::NEXT_WORM);
     CHECK(testing::words(commands[0]) == std::vector<std::int32_t>{1});
     match.record().turn_running = 1;
+    match.key(Key::TAB, false);
+    match.key(Key::TAB, true);
+    CHECK(match.produce().empty());
+}
+
+TEST_CASE("worm select in a simultaneous turn uses the local team's own choice") {
+    InputMatch match(2);
+    match.state.data.frame.turn_team = 1;
+    match.state.settings.local_player = 1;
+    match.team(2).block.has_turn = 1;
+    sim::enable_realtime(match.state, {.mode = sim::RealtimeMode::RACE, .finish = {}});
+    match.state.realtime.value().playing = 0b10;
+    match.state.realtime.value().choosing_worm = 0b10;
+    match.start_turn(2);
+    match.key(Key::TAB, true);
+    const auto commands = match.produce();
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].id == sim::MessageId::NEXT_WORM);
+    CHECK(testing::words(commands[0]) == std::vector<std::int32_t>{2});
+
+    match.state.realtime.value().choosing_worm = 0;
+    match.state.data.frame.worm_select = 1;
     match.key(Key::TAB, false);
     match.key(Key::TAB, true);
     CHECK(match.produce().empty());

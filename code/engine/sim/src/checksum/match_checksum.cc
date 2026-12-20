@@ -2,6 +2,7 @@
 #include <wh/sim/checksum/match_checksum.hh>
 
 #include <wh/sim/checksum/sync_hash.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/state_stream.hh>
 
 #include <algorithm>
@@ -28,9 +29,10 @@ std::uint32_t landscape_checksum(const Landscape& landscape) {
 }
 
 // The local checksum's broadcast and the sync point's single pass: record 0
-// folded from 0, plus the landscape's part.
+// folded from 0, plus the landscape's part, plus under WORMHEAD's rules the
+// realtime rule's.
 std::uint32_t match_checksum(const MatchState& state) {
-    return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape);
+    return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape) + realtime_checksum(state);
 }
 
 // The game's snapshot branch sets a flag and stores the frame counter,

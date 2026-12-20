@@ -11,6 +11,7 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <objects/drop_point.hh>
 #include <teams/team_records.hh>
@@ -51,6 +52,10 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // has not ended it and no retreat runs; with the scheme's
 // timer_waits_for_worm set, it also waits while the worm's turn is running.
 bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
+    if (race_turn(match)) {
+        return false;
+    }
+
     if (turn.worm_turn_ended != 0 || turn.retreat_active != 0 || turn.retreat_time_ms != 0) {
         return false;
     }
@@ -450,7 +455,8 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     const WormRecord& worm = worm_record(match, team, turn.worm);
-    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, turn.worm)) && !settings.hurt_keeps_turn) {
+    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, turn.worm)) && !settings.hurt_keeps_turn &&
+        !realtime_keeps_turn(match)) {
         // The worm lost control; once its move is over the turn ends.
         if (sync.snapshot_taken != 0 || sync.ready != 0) {
             sync.ready = 1;
@@ -708,11 +714,13 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     run_turn_clocks(turn, delivery);
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
-
+    // WORMHEAD's realtime race: who has reached the finish.
+    finish_race(match);
     // The turn's time has run out.
     const std::uint32_t team = turn.team;
-    if (team != 0 && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 && turn.retreat_active == 0 &&
-        turn.retreat_time_ms == 0 && turn.timer_frozen == 0 && worm_record(match, team, turn.worm).turn_running == 0) {
+    if (team != 0 && !realtime_keeps_turn(match) && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 &&
+        turn.retreat_active == 0 && turn.retreat_time_ms == 0 && turn.timer_frozen == 0 &&
+        worm_record(match, team, turn.worm).turn_running == 0) {
         time_up(manager, delivery);
         return;
     }
@@ -742,7 +750,7 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
         }
 
         if (turn.worm_turn_ended == 0 && turn.retreat_active == 0 && turn.retreat_time_ms == 0 &&
-            damage_to_show(manager, match)) {
+            !realtime_keeps_turn(match) && damage_to_show(manager, match)) {
             const WormRecord& worm = worm_record(match, turn.team, turn.worm);
             if (worm.turn_running == 0) {
                 const WormState state = worm.control_state;
