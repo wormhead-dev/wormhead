@@ -1530,8 +1530,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         if (!update->error.empty()) {
             spdlog::info("the update check found nothing: {}", update->error);
         } else if (update->available) {
-            spdlog::info("a newer release {} is available; this build is {}", update->latest,
-                         build_version().number);
+            spdlog::info("a newer release {} is available; this build is {}", update->latest, build_version().number);
             show_update(ui_, update->latest);
         }
     }
@@ -2078,9 +2077,8 @@ void RunningApp::handle_ui_requests() {
         if (releases_pressed(action)) {
             if (const auto opened = sdl::open_url(std::string(RELEASES_URL)); !opened) {
                 spdlog::warn("the releases page doesn't open: {}", opened.error());
-                toast_.show(ui_, {.heading = "The releases page doesn't open",
-                                  .name = {},
-                                  .reason = sentence(opened.error())});
+                toast_.show(
+                    ui_, {.heading = "The releases page doesn't open", .name = {}, .reason = sentence(opened.error())});
             }
             continue;
         }

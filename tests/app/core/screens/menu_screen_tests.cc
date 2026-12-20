@@ -1004,13 +1004,24 @@ TEST_CASE("in a small window a dev build's long version widens the corner and th
     CHECK(tabs.left + tabs.width <= quit.left);
     CHECK(quit.left + quit.width <= SMALL_WIDE);
 
+    // A long version the parser accepts is shortened in the notice, keeping
+    // the bar inside the window.
+    wh::app::show_update(ui, "123456789012345678901234567890.1.2");
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const std::string long_notice = shown_words(ui, "menu", "update-notice").value_or("");
+    CHECK(long_notice == "Update 12345678... available");
+    const wh::rmlui::PageBox long_notice_box = shown_box("update-notice");
+    const wh::rmlui::PageBox long_tabs = shown_box("tabs");
+    const wh::rmlui::PageBox long_quit = shown_box("quit-place");
+    CHECK(long_tabs.left >= long_notice_box.left + long_notice_box.width);
+    CHECK(long_tabs.left + long_tabs.width <= long_quit.left);
+    CHECK(long_quit.left + long_quit.width <= SMALL_WIDE);
+
     // Quit still takes the focus and asks to quit.
     constexpr float BLANK_X = 6.0F;
     constexpr float BLANK_Y = 6.0F;
-    CHECK(ui.apply(
-        PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = BLANK_X, .y = BLANK_Y}));
-    CHECK(ui.apply(
-        PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = BLANK_X, .y = BLANK_Y}));
     CHECK(ui.apply(UP_DOWN));
     CHECK(ui.apply(ENTER_DOWN));
     CHECK(ui.take_actions() == std::vector<std::string>{"quit"});
