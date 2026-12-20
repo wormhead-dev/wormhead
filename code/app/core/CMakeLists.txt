@@ -149,6 +149,8 @@ add_library(wh-app-core STATIC
     src/update/release_json.hh
     src/update/update_check.cc
     src/update/update_check.hh
+    src/update/update_url.cc
+    src/update/update_url.hh
     src/version.cc
 )
 target_include_directories(wh-app-core PUBLIC include PRIVATE src)
