@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The zone's part of the turn's end (wh/sim/state/zone.h), where the manager
+// The zone's part of the turn's end (wh/sim/state/zone.hh), where the manager
 // plays it out (before_next_turn).
 #pragma once
 

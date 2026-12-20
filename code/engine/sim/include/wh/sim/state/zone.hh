@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The zone (docs/plans/realtime.md, 4.3 and
-// BR1): as the turns go by the land closes in on a final zone, and the water
+// The zone (docs/plans/realtime.md, section '1c. Zone and sized land'): as
+// the turns go by the land closes in on a final zone, and the water
 // rises. It is a WORMHEAD rule: only a match under the WORMHEAD logic version
 // with a zone rule has it, and only wormhead's own match setup turns it on
 // (enable_zone), so no WA match and no recording ever does. Its state is
@@ -78,7 +78,9 @@ struct ZoneState {
 // Turns the zone rule on for a match wormhead's own setup has set up at a WA
 // logic version: the match moves to the WORMHEAD logic version, the zone is
 // the landscape's clip, and the final zone is drawn from the match's seed
-// and its land. The rule's options are held to their ranges.
+// and its land. The rule's options are held to their ranges. Call it after
+// the clip, border mask, water level and match seed are set, since it reads
+// them once.
 void enable_zone(MatchState& match, const ZoneRule& rule);
 
 // The zone once `steps` of its steps have closed (the final zone from the
@@ -102,7 +104,7 @@ struct ZoneView {
 // The zone as the match stands; none without the zone rule.
 [[nodiscard]] std::optional<ZoneView> zone_of(const MatchState& match);
 
-// The zone's part of the match's checksum (match_checksum.h): the hash of
+// The zone's part of the match's checksum (match_checksum.hh): the hash of
 // its rule, its edges, its counts and what is due; 0 without the zone rule.
 [[nodiscard]] std::uint32_t zone_checksum(const MatchState& match);
 

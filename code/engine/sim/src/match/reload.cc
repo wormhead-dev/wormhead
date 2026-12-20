@@ -103,6 +103,9 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     reloaded.transient = std::move(match.transient);
     reloaded.unported = std::move(match.unported);
     reloaded.deviations = std::move(match.deviations);
+    // A WA state image holds neither WORMHEAD realtime nor zone state, so
+    // ordinary reload keeps the live ones. WORMHEAD matches take no instant
+    // replay until an image can carry the zone back with the land.
     reloaded.realtime = std::move(match.realtime);
     reloaded.zone = match.zone;
     // What pointed at the old entities: the new ones are not in them.

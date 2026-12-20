@@ -10,8 +10,10 @@
 #include <wh/sim/match.hh>
 #include <wh/sim/messages/water_rise.hh>
 #include <wh/sim/recording/recording.hh>
+#include <wh/sim/reload.hh>
 #include <wh/sim/state/manager.hh>
 #include <wh/sim/state/rules.hh>
+#include <wh/sim/state/state_stream.hh>
 #include <wh/sim/state/zone.hh>
 
 #include <support/dataset_files.hh>
@@ -537,4 +539,61 @@ TEST_CASE("a recorded match's turns close its zone and raise the water", "[zone]
     // Played again, the match is the same.
     EventLog again;
     CHECK(match_checksum(play(again)) == match_checksum(state));
+}
+
+TEST_CASE("the reload keeps a zone and its checksum", "[zone]") {
+    TestMatch match = zoned();
+    close(match);
+    const ZoneState kept = zone(match);
+    const auto zone_sum = zone_checksum(match.state);
+    const auto whole = match_checksum(match.state);
+    const StateImage snapshot = write_state(match.state);
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    REQUIRE(match.state.zone.has_value());
+    CHECK(zone(match) == kept);
+    CHECK(zone_checksum(match.state) == zone_sum);
+    CHECK(match_checksum(match.state) == whole);
+}
+
+TEST_CASE("the zone closes once, holds physics, then raises its water", "[zone]") {
+    TestMatch match = on_land();
+    enable_zone(
+        match.state,
+        ZoneRule{.first_turn = 1, .every = 3, .steps = 2, .final_percent = 25, .water_turn = 1, .water_pixels = 30});
+    match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    match.state.settings.fixed_wind = true;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.turn_end_phase = 1;
+    turn.scheduler_team_count = 2;
+    turn.cursors.teams[0] = 1;
+    turn.cursors.teams[1] = 2;
+
+    auto update = [&] {
+        match.call(match.root, [](auto& object, MatchDelivery& delivery) {
+            using T = std::remove_cvref_t<decltype(object)>;
+            if constexpr (std::is_same_v<T, Manager>) {
+                update_turn(object, delivery);
+            }
+        });
+    };
+
+    const auto before = zone_checksum(match.state);
+    update();
+    CHECK(zone(match).turns == 1u);
+    CHECK(zone(match).closed == 1u);
+    CHECK(match.state.data.frame.physics_countdown == 50);
+    CHECK(match.events.told<ZoneCut>().size() == 1);
+    CHECK(zone_checksum(match.state) != before);
+
+    update();
+    CHECK(zone(match).turns == 1u);
+    CHECK(zone(match).closed == 1u);
+    CHECK(match.events.told<ZoneCut>().size() == 1);
+    CHECK(match.events.told<WaterRise>().empty());
+
+    match.state.data.frame.physics_countdown = 0;
+    update();
+    CHECK(zone(match).turns == 1u);
+    CHECK(match.events.told<WaterRise>() == std::vector<WaterRise>{WaterRise{.pixels = 30, .seconds = 1}});
+    CHECK_FALSE(zone(match).water_due);
 }

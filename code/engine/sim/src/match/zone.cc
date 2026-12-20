@@ -21,7 +21,7 @@ namespace wh::sim {
 namespace {
 
 // Spreads the match's seed for the final zone's draw, apart from the teams'
-// own generators (realtime.cpp).
+// own generators (realtime.cc).
 constexpr std::uint32_t ZONE_SEED_SPREAD = 0x7F4A7C15;
 constexpr std::int64_t WHOLE_PERCENT = 100;
 constexpr std::size_t CHECKSUM_BYTES = 50;

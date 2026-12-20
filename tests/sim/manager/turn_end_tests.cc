@@ -9,6 +9,7 @@
 #include <wh/math/random.hh>
 #include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/rules.hh>
+#include <wh/sim/state/zone.hh>
 
 #include <support/test_match.hh>
 
@@ -354,6 +355,16 @@ TEST_CASE("a wish for the instant replay asks for it however long ago its snapsh
 TEST_CASE("an instant replay cannot restore a turn played with WORMHEAD rules", "[turn end]") {
     TestMatch match = replay_match();
     match.state.settings.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION;
+    match.state.data.teams.turn_kills = 1;
+    request(match);
+    CHECK_FALSE(replay_requested(match));
+    CHECK(match.state.transient.sync.snapshot_taken == 1u);
+}
+
+TEST_CASE("a zone match takes no instant replay", "[turn end]") {
+    TestMatch match = replay_match();
+    enable_zone(match.state, ZoneRule{});
+    REQUIRE(match.state.zone.has_value());
     match.state.data.teams.turn_kills = 1;
     request(match);
     CHECK_FALSE(replay_requested(match));

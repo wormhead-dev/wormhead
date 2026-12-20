@@ -45,8 +45,9 @@ public:
     // land (the driver's region save restores all of it).
     LandView(const renderer::LandArt& land, const sim::MatchState& match);
 
-    // ExplosionEffects carves its crater, and LandCut cuts its shape; every
-    // other event leaves the land (LandImaged's pictures are the frontend's,
+    // ExplosionEffects carves its crater, LandCut cuts its shape, and
+    // ZoneCut clears the land outside its span; every other event leaves the
+    // land (LandImaged's pictures are the frontend's,
     // which lands them with land()).
     void on_event(const sim::MatchEvent& event);
 

@@ -550,7 +550,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     turn.last_worm = 0;
     match.data.frame.movement_speed = 1;
 
-    if (static_cast<std::int32_t>(turn.turn_end_phase) <= 1) {
+    if (turn.turn_end_phase == 1) {
         end_zone_turn(match, turn);
         send_children(delivery, TurnOver{}, PAYLOAD_SIZE);  // WA.exe's 1032 bytes
     }
