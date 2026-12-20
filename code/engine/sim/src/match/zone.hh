@@ -32,6 +32,11 @@ void close_zone(MatchDelivery& delivery);
 // when no rise is due.
 [[nodiscard]] std::optional<std::int32_t> zone_water_due(const MatchState& match);
 
+// Whether an active zone's rule raises water. When it does, the zone alone
+// controls the match's water and sudden death's own rise does not happen,
+// before the zone's first rise or after it.
+[[nodiscard]] bool zone_water_rises(const MatchState& match);
+
 // The zone's rise has started.
 void zone_water_started(MatchState& match);
 

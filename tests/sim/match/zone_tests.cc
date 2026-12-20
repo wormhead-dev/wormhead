@@ -135,6 +135,7 @@ TEST_CASE("without the zone nothing changes and the checksum gains nothing", "[z
     CHECK_FALSE(zone_of(match.state).has_value());
     CHECK_FALSE(zone_close_due(match.state));
     CHECK_FALSE(zone_water_due(match.state).has_value());
+    CHECK_FALSE(zone_water_rises(match.state));
     CHECK(zone_checksum(match.state) == 0);
     CHECK(match_checksum(match.state) == checksum);
 }
@@ -143,10 +144,12 @@ TEST_CASE("the zone acts only under the WORMHEAD logic version", "[zone]") {
     TestMatch match = zoned();
     CHECK(match.state.settings.logic_version == WORMHEAD_LOGIC_VERSION);
     CHECK(zone_of(match.state).has_value());
+    CHECK(zone_water_rises(match.state));
     CHECK(zone_checksum(match.state) != 0);
 
     match.state.settings.logic_version = 500;
     CHECK_FALSE(zone_of(match.state).has_value());
+    CHECK_FALSE(zone_water_rises(match.state));
     CHECK(zone_checksum(match.state) == 0);
     end_zone_turn(match.state, match.manager().turn);
     CHECK(zone(match).turns == 0);
@@ -352,6 +355,7 @@ TEST_CASE("a zone whose edges stay cuts nothing", "[zone]") {
 
 TEST_CASE("the water rises after every turn from its turn", "[zone]") {
     TestMatch match = zoned();
+    CHECK(zone_water_rises(match.state));
 
     for (std::uint32_t turn = 1; turn <= 6; ++turn) {
         end_zone_turn(match.state, match.manager().turn);
@@ -364,6 +368,7 @@ TEST_CASE("the water rises after every turn from its turn", "[zone]") {
     for (const ZoneRule rule :
          {ZoneRule{.water_turn = 0, .water_pixels = 30}, ZoneRule{.water_turn = 1, .water_pixels = 0}}) {
         TestMatch dry = zoned(rule);
+        CHECK_FALSE(zone_water_rises(dry.state));
         end_zone_turn(dry.state, dry.manager().turn);
         CHECK_FALSE(zone_water_due(dry.state).has_value());
         CHECK_FALSE(zone_of(dry.state).value().turns_to_water.has_value());
@@ -459,9 +464,9 @@ TEST_CASE("a recorded match's turns close its zone and raise the water", "[zone]
     REQUIRE(first.has_value());
     const MatchState start = std::move(first).value();
 
-    // Steps after the second turn and the third; after every turn the water
-    // rises sudden death's 10 pixels and then the zone's 30. Four turns, and
-    // the last rises.
+    // Steps after the second turn and the third; the zone's rule controls the
+    // water, so sudden death's 10 pixels never rises and the zone's 30 rises
+    // after every turn. Four turns, and the last rises.
     const auto play = [&](EventLog& log) {
         MatchState state = start;
         enable_zone(
@@ -497,24 +502,10 @@ TEST_CASE("a recorded match's turns close its zone and raise the water", "[zone]
     CHECK_FALSE(any_land(state, state.landscape.clip_left, 0, zone.target.left, height));
     CHECK_FALSE(any_land(state, zone.target.right, 0, state.landscape.clip_right, height));
 
-    // The zone's rise followed sudden death's after each of the four turns
-    // (and the round's time running out started sudden death's once more),
-    // and every rise rose whole: none started over another.
-    const std::vector<WaterRise> rises = log.told<WaterRise>();
-    std::int32_t risen = 0;
-    std::size_t zone_rises = 0;
-    for (std::size_t index = 0; index < rises.size(); ++index) {
-        risen += rises[index].pixels;
-
-        if (rises[index] == WaterRise{.pixels = 30, .seconds = 1}) {
-            ++zone_rises;
-            REQUIRE(index > 0);
-            CHECK(rises[index - 1] == WaterRise{.pixels = 10, .seconds = 1});
-        }
-    }
-
-    CHECK(zone_rises == 4);
-    CHECK(start.data.frame.water_level - state.data.frame.water_level == risen);
+    // The zone's rule controls the water: sudden death never raises its own 10
+    // pixels, and the zone's 30 rises once after each of the four turns, whole.
+    CHECK(log.told<WaterRise>() == std::vector<WaterRise>(4, WaterRise{.pixels = 30, .seconds = 1}));
+    CHECK(start.data.frame.water_level - state.data.frame.water_level == 4 * 30);
 
     // Every worm that stood outside the zone has drowned.
     std::size_t outside = 0;

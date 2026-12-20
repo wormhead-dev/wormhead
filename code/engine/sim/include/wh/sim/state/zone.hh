@@ -17,9 +17,11 @@
 // `first_turn` turns have been played and every `every` turns after, the zone
 // closes a step: the collision mask outside it is cleared, the whole height
 // of the clip, an indestructible landscape's too, and what stood there falls.
-// From turn `water_turn` on the water rises `water_pixels` after every turn,
-// once sudden death's rise is over. The turns counted are those played: not
-// the match's start, nor its placement turns.
+// From turn `water_turn` on the water rises `water_pixels` after every turn.
+// A rule that raises water controls the match's water alone: sudden death's
+// own rise does not happen, before the zone's first rise or after it; a rule
+// that never raises water leaves sudden death's rise as it is. The turns
+// counted are those played: not the match's start, nor its placement turns.
 #pragma once
 
 #include <cstdint>

@@ -568,8 +568,12 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
 
     if (turn.water_rise_pending != 0 &&
         (!settings.rules().water_rise_needs_amount() || settings.water_rise_per_turn != 0)) {
-        send_registered(delivery, 0, RegistryKind::MANAGER,
-                        WaterRise{.pixels = settings.water_rise_per_turn, .seconds = 1});
+        // A zone rule that raises water controls the match's water alone.
+        if (!zone_water_rises(match)) {
+            send_registered(delivery, 0, RegistryKind::MANAGER,
+                            WaterRise{.pixels = settings.water_rise_per_turn, .seconds = 1});
+        }
+
         turn.water_rise_pending = 0;
 
         if (settings.sudden_death_health_drop > 0 && !settings.sudden_death_ends_round) {
@@ -593,14 +597,18 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
 
             if (settings.sudden_death_ends_round) {
                 // The camera holds no longer and looks at the water's middle,
-                // the water rises for eight seconds, the screen flashes, the
-                // nuclear test's sound plays (step sound 7 on the screen,
-                // priority 8), and every worm is poisoned by the scheme's health
-                // drop.
+                // the water rises for eight seconds unless the zone's rule
+                // raises the match's water, the screen flashes, the nuclear
+                // test's sound plays (step sound 7 on the screen, priority 8),
+                // and every worm is poisoned by the scheme's health drop.
                 send_registered(delivery, 0, RegistryKind::MANAGER, HoldCamera{});
                 set_focus(match, half_of_pixels(match.setup.map_width), Fixed::from_int(match.data.frame.water_level));
-                send_registered(delivery, 0, RegistryKind::MANAGER,
-                                WaterRise{.pixels = settings.water_rise_per_turn, .seconds = NUCLEAR_SECONDS});
+
+                if (!zone_water_rises(match)) {
+                    send_registered(delivery, 0, RegistryKind::MANAGER,
+                                    WaterRise{.pixels = settings.water_rise_per_turn, .seconds = NUCLEAR_SECONDS});
+                }
+
                 send_registered(delivery, 0, RegistryKind::MANAGER, Flash{.seconds = NUCLEAR_SECONDS});
                 queue_screen_sound(delivery, ids::EffectSample::INDIAN_ANTHEM);
 

@@ -241,6 +241,8 @@ void close_zone(MatchDelivery& delivery) {
     delivery.emit(ZoneCut{.left = edges.left, .right = edges.right});
 }
 
+bool zone_water_rises(const MatchState& match) { return active(match) && water_rises(match.zone.value().rule); }
+
 std::optional<std::int32_t> zone_water_due(const MatchState& match) {
     if (!active(match) || !match.zone.value().water_due) {
         return std::nullopt;

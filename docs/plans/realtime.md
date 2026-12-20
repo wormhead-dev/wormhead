@@ -139,7 +139,8 @@ Port the design from old `code/libs/sim/src/match/realtime.cpp` and
   `ZoneView`, `enable_zone`, `zone_of`, `zone_checksum`.
 - Pick the final zone from the match seed among spans holding enough land
   above the water; schedule steps on turn end; clear collision mask columns,
-  save terrain undo, emit `ZoneCut`; water rise follows sudden death.
+  save terrain undo, emit `ZoneCut`; a rule that raises water sets the water
+  rise itself, without sudden death's.
 - Add `ZoneCut` to `MatchEvent` and handle it in the match view's land art.
 - Keep land sizing (`TerrainSize`, rules record 5) as a later small PR in
   `wh-assets` / `wh-match-setup`.

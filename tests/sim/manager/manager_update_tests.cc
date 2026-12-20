@@ -11,6 +11,7 @@
 #include <wh/math/random.hh>
 #include <wh/sim/events/camera.hh>
 #include <wh/sim/events/line_queued.hh>
+#include <wh/sim/state/zone.hh>
 
 #include <support/match_checks.hh>
 #include <support/test_match.hh>
@@ -1564,6 +1565,154 @@ TEST_CASE("sudden death's nuclear test raises the water for eight seconds, flash
     update(clean);
     CHECK(clean.worm(1, 1).block.poisoned_by == 0U);
     CHECK(clean.record(1, 1).health == 100);
+}
+
+TEST_CASE("a zone that raises water keeps sudden death from raising its own water before the zone's first turn",
+          "[manager update]") {
+    TestMatch match = between_turns();
+    enable_zone(match.state, ZoneRule{.water_turn = 4, .water_pixels = 30});
+    match.state.settings.water_rise_per_turn = 10;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.sudden_death = 1;
+    turn.water_rise_pending = 1;
+    update(match);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(match.manager().frame.water_rise_seconds == 0);
+    CHECK(turn.water_rise_pending == 0u);
+    CHECK(turn.team == 0u);
+    CHECK(zone_of(match.state).value().turns_to_water == 3U);
+
+    // The next turn starts with sudden death still before the zone's first
+    // water turn, and its pending rise is set for that turn's end.
+    update(match);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(turn.team == 1u);
+    CHECK(turn.water_rise_pending == 1u);
+}
+
+TEST_CASE("a zone's first water turn raises only the zone's water, not sudden death's", "[manager update]") {
+    TestMatch match = between_turns();
+    enable_zone(match.state, ZoneRule{.water_turn = 1, .water_pixels = 30});
+    match.state.settings.water_rise_per_turn = 10;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.sudden_death = 1;
+    turn.water_rise_pending = 1;
+    update(match);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(match.manager().frame.water_rise_seconds == 0);
+    CHECK(turn.water_rise_pending == 0u);
+    CHECK(match.state.zone.value().water_due);
+
+    // The zone's first water turn then raises its 30 pixels alone.
+    update(match);
+    CHECK(match.events.told<WaterRise>() == std::vector<WaterRise>{WaterRise{.pixels = 30, .seconds = 1}});
+    CHECK(match.manager().frame.water_rise_from == 900 << 16);
+    CHECK(match.manager().frame.water_rise_to == 870 << 16);
+    CHECK(match.manager().frame.water_rise_seconds == 1);
+    CHECK_FALSE(match.state.zone.value().water_due);
+    CHECK(match.state.data.frame.physics_countdown == 12);
+}
+
+TEST_CASE("a zone's water leaves sudden death's health drop alone", "[manager update]") {
+    TestMatch match = between_turns();
+    enable_zone(match.state, ZoneRule{.water_turn = 4, .water_pixels = 30});
+    Settings& settings = match.state.settings;
+    settings.water_rise_per_turn = 10;
+    settings.sudden_death_health_drop = 30;
+    match.manager().turn.water_rise_pending = 1;
+    TeamRegion& teams = match.state.data.teams;
+    teams.turn_kills = 3;
+    teams.teams[0].previous_alliance_group = 50;
+    update(match);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(match.manager().frame.water_rise_seconds == 0);
+    CHECK(match.record(1, 1).health == 70);
+    CHECK(match.record(2, 1).health == 70);
+    CHECK(teams.turn_kills == 0u);
+    CHECK(teams.teams[0].previous_alliance_group == 0);
+    CHECK(match.manager().turn.water_rise_pending == 0u);
+    CHECK(match.manager().turn.team == 0u);
+}
+
+TEST_CASE("with a zone's water, sudden death begins without its own rise", "[manager update]") {
+    TestMatch match = between_turns();
+    enable_zone(match.state, ZoneRule{.water_turn = 4, .water_pixels = 30});
+    match.state.settings.water_rise_per_turn = 10;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.sudden_death_turns = 1;
+    turn.round_time_left_ms = 5000;
+    update(match);
+    CHECK(turn.sudden_death_turns == 0u);
+    CHECK(turn.sudden_death == 1u);
+    CHECK(turn.water_rise_pending == 1u);
+    CHECK(turn.poison_pending == 1u);
+    CHECK(turn.round_time_left_ms == 0u);
+    CHECK(match.state.transient.sudden_death_begun == 1u);
+    CHECK(match.state.data.frame.physics_countdown == 50);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(match.manager().frame.water_rise_seconds == 0);
+}
+
+TEST_CASE("with a zone's water, sudden death's nuclear test raises no water but still flashes, poisons and sounds",
+          "[manager update]") {
+    TestMatch match = between_turns();
+    enable_zone(match.state, ZoneRule{.water_turn = 4, .water_pixels = 30});
+    Settings& settings = match.state.settings;
+    settings.sudden_death_ends_round = true;
+    settings.sudden_death_health_drop = 5;
+    settings.water_rise_per_turn = 20;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.sudden_death_turns = 1;
+    turn.poison_pending = 0;
+    update(match);
+    CHECK(match.events.told<WaterRise>().empty());
+    CHECK(match.manager().frame.water_rise_seconds == 0);
+    CHECK(match.events.told<CameraHold>() == std::vector{CameraHold{.frames = 0}});
+    CHECK(match.state.transient.camera_focus.set.used == 1);
+    CHECK(match.state.transient.camera_focus.set.left == half_of_pixels(match.state.setup.map_width));
+    REQUIRE_FALSE(match.events.told<Flash>().empty());
+    CHECK(match.events.told<Flash>()[0].seconds == 8);
+    CHECK(match.worm(1, 1).block.poisoned_by == 4U);
+
+    const auto queued = match.events.told<SoundQueued>();
+    const auto nuclear = std::ranges::find_if(queued, [](const SoundQueued& sound) {
+        return sound.sound == wh::ids::Sound{wh::ids::EffectSample::INDIAN_ANTHEM};
+    });
+    REQUIRE(nuclear != queued.end());
+    CHECK(nuclear->priority == 8);
+    CHECK(nuclear->source.from == Heard::SCREEN);
+    CHECK(turn.sudden_death == 1u);
+    CHECK(turn.poison_pending == 1u);
+    CHECK(turn.round_time_left_ms == 0u);
+    CHECK(match.state.transient.sudden_death_begun == 1u);
+    CHECK(match.state.data.frame.physics_countdown == 50);
+}
+
+TEST_CASE("a zone that raises no water leaves sudden death's rise alone", "[manager update]") {
+    for (const ZoneRule& rule :
+         {ZoneRule{.water_turn = 0, .water_pixels = 30}, ZoneRule{.water_turn = 1, .water_pixels = 0}}) {
+        CAPTURE(rule.water_turn, rule.water_pixels);
+        TestMatch match = between_turns();
+        enable_zone(match.state, rule);
+        match.state.settings.water_rise_per_turn = 30;
+        ManagerTurnBlock& turn = match.manager().turn;
+        turn.water_rise_pending = 1;
+        update(match);
+        CHECK(match.events.told<WaterRise>() == std::vector<WaterRise>{WaterRise{.pixels = 30, .seconds = 1}});
+        CHECK(match.manager().frame.water_rise_to == 870 << 16);
+        CHECK(match.manager().frame.water_rise_seconds == 1);
+        CHECK(turn.water_rise_pending == 0u);
+        CHECK(match.state.data.frame.physics_countdown == 12);
+
+        TestMatch nuclear = between_turns();
+        enable_zone(nuclear.state, rule);
+        nuclear.state.settings.sudden_death_ends_round = true;
+        nuclear.state.settings.water_rise_per_turn = 20;
+        nuclear.manager().turn.sudden_death_turns = 1;
+        update(nuclear);
+        CHECK(nuclear.events.told<WaterRise>() == std::vector<WaterRise>{WaterRise{.pixels = 20, .seconds = 8}});
+        CHECK(nuclear.manager().frame.water_rise_seconds == 8);
+    }
 }
 
 TEST_CASE("logic versions -1 to 1 clear the scheme's worm select when sudden death takes it away", "[manager update]") {
