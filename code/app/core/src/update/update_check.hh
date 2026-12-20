@@ -3,6 +3,8 @@
 // starts. The read runs on a thread of its own and never holds a frame.
 #pragma once
 
+#include <wh/utils/background.hh>
+
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -48,15 +50,16 @@ struct UpdateOutcome {
 
 // One GitHub latest-release answer, read over HTTPS with curl, for a build
 // on `current`: `latest` names the newer release, when there is one. Only
-// loopback HTTP addresses are read in plain HTTP, for the tests. The answer
-// is capped, redirects are followed only within the same rule, and the whole
-// exchange has a short time limit. An expected failure reads "why".
+// loopback HTTP addresses are read in plain HTTP, for the tests. Host names
+// are resolved through wh-app-network's lookup, and curl connects to the
+// resolved addresses. The answer is capped, redirects are followed only
+// within the same rule, and the whole exchange has a short time limit. An
+// expected failure reads "why".
 [[nodiscard]] UpdateOutcome check_release(std::string_view url, std::string_view current,
                                           std::atomic<bool>* cancelled = nullptr);
 
-// The check on its thread, started once and followed each frame. Its thread
-// is detached, so stopping it asks curl to abort and never waits for native
-// DNS.
+// The check on its thread, started once and followed each frame. The thread
+// joins before the app ends, and never waits on a native name lookup itself.
 class UpdateCheck {
 public:
     UpdateCheck() = default;
@@ -68,16 +71,16 @@ public:
     // starts nothing.
     void start(std::string url, std::string current);
 
-    // Asks a read still running to stop; stopping never waits for it.
+    // Stops a read still running, waiting for its worker to stop; the worker
+    // doesn't hold a native lookup.
     void cancel();
 
     // Its outcome once the read is done, taken once; none while it isn't.
     [[nodiscard]] std::optional<UpdateOutcome> follow();
 
 private:
-    struct Shared;
-
-    std::shared_ptr<Shared> shared_;
+    std::optional<utils::Background<UpdateOutcome>> work_;
+    std::shared_ptr<std::atomic<bool>> cancelled_;
     std::optional<UpdateOutcome> immediate_;
 };
 

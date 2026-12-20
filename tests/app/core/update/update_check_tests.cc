@@ -121,7 +121,11 @@ std::vector<std::uint8_t> bytes(std::string_view text) {
     return out;
 }
 
-UpdateOutcome check_against_many(std::vector<std::string> responses) {
+std::string http_answer(std::string_view status, std::string_view body) {
+    return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, body.size(), body);
+}
+
+UpdateOutcome check_against_many(std::vector<std::string> responses, std::vector<std::string> wanted_requests = {}) {
     auto opened = TcpListener::open({.address = wh::network::LOOPBACK, .port = wh::network::ANY_PORT});
     REQUIRE(opened.has_value());
     const auto at = opened->local_endpoint();
@@ -152,7 +156,10 @@ UpdateOutcome check_against_many(std::vector<std::string> responses) {
                 request.push_back(static_cast<char>(byte));
             }
             if (request.find("\r\n\r\n") != std::string::npos) {
-                const std::vector<std::uint8_t> answer = bytes(responses[answered]);
+                const bool wanted = answered >= wanted_requests.size() || wanted_requests[answered].empty() ||
+                                    request.find(wanted_requests[answered]) != std::string::npos;
+                const std::string wrong = http_answer("404 Not Found", R"({"message":"Not Found"})");
+                const std::vector<std::uint8_t> answer = bytes(wanted ? responses[answered] : wrong);
                 server->send(answer);
                 server->close();
                 ++answered;
@@ -169,10 +176,6 @@ UpdateOutcome check_against_many(std::vector<std::string> responses) {
 }
 
 UpdateOutcome check_against(std::string response) { return check_against_many({std::move(response)}); }
-
-std::string http_answer(std::string_view status, std::string_view body) {
-    return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, body.size(), body);
-}
 
 }  // namespace
 
@@ -193,6 +196,13 @@ TEST_CASE("the release check follows a redirect and refuses one outside its prot
                             "Connection: close\r\n\r\n",
                             http_answer("200 OK", R"({"tag_name":"v0.3.0"})")});
     CHECK(redirected == UpdateOutcome{.available = true, .latest = "0.3.0"});
+
+    // A query-only Location replaces the query and keeps the path.
+    const UpdateOutcome query_only =
+        check_against_many({"HTTP/1.1 302 Found\r\nLocation: ?x=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            http_answer("200 OK", R"({"tag_name":"v0.3.0"})")},
+                           {"", "GET /releases/latest?x=1 HTTP/1.1"});
+    CHECK(query_only == UpdateOutcome{.available = true, .latest = "0.3.0"});
 
     const UpdateOutcome to_https =
         check_against_many({"HTTP/1.1 302 Found\r\nLocation: https://example.com/releases\r\nContent-Length: 0\r\n"
@@ -240,7 +250,16 @@ TEST_CASE("the release check says why it couldn't tell", "[app]") {
     CHECK_FALSE(not_a_release.available);
     CHECK_FALSE(not_a_release.error.empty());
 
-    const UpdateOutcome answered = check_release("http://127.0.0.1:1/releases/latest", "0.2.0");
+    std::uint16_t closed_port = 0;
+    {
+        auto temporary = TcpListener::open({.address = wh::network::LOOPBACK, .port = wh::network::ANY_PORT});
+        REQUIRE(temporary.has_value());
+        const auto endpoint = temporary->local_endpoint();
+        REQUIRE(endpoint.has_value());
+        closed_port = endpoint.value().port;
+    }
+    const UpdateOutcome answered =
+        check_release(std::format("http://127.0.0.1:{}/releases/latest", closed_port), "0.2.0");
     CHECK_FALSE(answered.available);
     CHECK_FALSE(answered.error.empty());
 
@@ -277,4 +296,9 @@ TEST_CASE("destroying a release check stops a stalled read without waiting for i
     check.reset();
     const auto waited = std::chrono::steady_clock::now() - before;
     CHECK(waited < std::chrono::seconds(3));
+    // Cancellation aborted the transfer and closed the stalled connection.
+    REQUIRE(wh::test::until([&] {
+        server->update();
+        return server->state() != wh::network::StreamState::OPEN;
+    }));
 }
