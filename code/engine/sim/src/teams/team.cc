@@ -5,7 +5,6 @@
 #include <manager/lines.hh>
 #include <manager/turn.hh>
 #include <match/camera.hh>
-#include <match/draws.hh>
 #include <match/handlers.hh>
 #include <match/realtime.hh>
 #include <match/registry.hh>
@@ -301,7 +300,7 @@ std::int32_t next_worm(Team& team, MatchState& match) {
                 return 0;
             }
 
-            const auto roll = static_cast<std::uint16_t>(draw_match_random(match));
+            const auto roll = static_cast<std::uint16_t>(draw_team_random(match, team_index));
             const auto index = static_cast<std::size_t>(roll % static_cast<std::uint32_t>(block.worm_bag_count));
             picked = block.worm_bag[index];
             block.used_worm_bag[static_cast<std::size_t>(block.used_worm_bag_count)] = picked;

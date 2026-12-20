@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <weapons/launch.hh>
@@ -604,10 +605,10 @@ void in_place_shot_sound(Worm& worm, const WeaponDef& weapon, MatchDelivery& del
     }
 }
 
-// The worm's voice as a targeted shot starts: a match draw picks INCOMING
+// The worm's voice as a targeted shot starts: a draw picks INCOMING
 // (priority 5) or ORDERS.
 void say_targeted_line(const Worm& worm, MatchDelivery& delivery) {
-    const bool incoming = (draw_match_random(delivery.context()) & 0x10000) != 0;
+    const bool incoming = (draw_team_random(delivery.context(), worm.block.team) & 0x10000) != 0;
     queue_sound_at(delivery, worm.entity.block,
                    team_line(worm, incoming ? ids::SpeechCategory::INCOMING : ids::SpeechCategory::ORDERS),
                    incoming ? INCOMING_PRIORITY : WEAPON_SOUND_PRIORITY);
@@ -786,8 +787,8 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
             set_state(worm, WormState::FIRING, delivery);
             break;
         case FiringMode::CHARGED: {
-            // The worm's voice, a match draw picking the line.
-            const bool fire_line = (draw_match_random(match) & 0x10000) != 0;
+            // The worm's voice, a draw picking the line.
+            const bool fire_line = (draw_team_random(match, block.team) & 0x10000) != 0;
             restart_voice(worm, delivery,
                           team_line(worm, fire_line ? ids::SpeechCategory::FIRE : ids::SpeechCategory::WATCH_THIS),
                           UNIT_SOUND, WORM_VOICE_PRIORITY);
@@ -995,7 +996,7 @@ LaunchAim launch_aim(Worm& worm, const WeaponDef& weapon, MatchState& match) {
     switch (weapon.aim_style) {
     case AimStyle::AIMED: {
         std::int32_t angle = facing_angle();
-        const std::int32_t wobble = static_cast<std::int32_t>(draw_match_random(match) & 0xFFFF) - 0x8000;
+        const std::int32_t wobble = static_cast<std::int32_t>(draw_team_random(match, block.team) & 0xFFFF) - 0x8000;
 
         if (firing_mode(weapon) == FiringMode::GUNFIRE) {
             angle = math::wrapping_add(

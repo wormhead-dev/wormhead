@@ -2,7 +2,7 @@
 #include <weapons/gunfire.hh>
 
 #include <effects/effects.hh>
-#include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <weapons/melee.hh>
@@ -37,9 +37,9 @@ std::int32_t times(std::int32_t a, std::int32_t b) {
 GunSettings gun_of(const WeaponDef& weapon) { return weapon_settings<GunSettings>(weapon); }
 
 // The damage, varied by up to `spread` percent either way by a draw from
-// the match's generator (its low byte).
-std::int32_t varied(MatchState& match, std::int32_t damage, std::int32_t spread) {
-    const std::uint32_t roll = draw_match_random(match) & 0xFFU;
+// the shooter's generator (its low byte).
+std::int32_t varied(MatchState& match, std::uint32_t team, std::int32_t damage, std::int32_t spread) {
+    const std::uint32_t roll = draw_team_random(match, team) & 0xFFU;
     const std::int32_t share = wrapping_mul(spread, damage) / 100;
     const std::uint32_t part = static_cast<std::uint32_t>(share) * roll / 0xFFU;
     return wrapping_sub(static_cast<std::int32_t>(static_cast<std::uint32_t>(damage) + part), share);
@@ -48,7 +48,7 @@ std::int32_t varied(MatchState& match, std::int32_t damage, std::int32_t spread)
 // One pellet along `shot`'s speed.
 void pellet(MatchDelivery& delivery, Worm& worm, const GunSettings& gun, const LaunchParams& shot) {
     MatchState& match = delivery.context();
-    const std::int32_t damage = varied(match, gun.damage, gun.damage_spread);
+    const std::int32_t damage = varied(match, worm.block.team, gun.damage, gun.damage_spread);
     const std::int32_t x = shot.x.raw();
     const std::int32_t y = shot.y.raw();
     const std::int32_t dx = shot.speed_x.raw();
@@ -68,8 +68,8 @@ void pellet(MatchDelivery& delivery, Worm& worm, const GunSettings& gun, const L
     if (distance < 0) {
         // Smoke at the end of the range, up to sixteen speeds further along
         // each axis: the first draw picks how far down, the second across.
-        const std::int32_t down = static_cast<std::int32_t>(draw_match_random(match) & 0xFFFFU);
-        const std::int32_t across = static_cast<std::int32_t>(draw_match_random(match) & 0xFFFFU);
+        const std::int32_t down = static_cast<std::int32_t>(draw_team_random(match, worm.block.team) & 0xFFFFU);
+        const std::int32_t across = static_cast<std::int32_t>(draw_team_random(match, worm.block.team) & 0xFFFFU);
         const auto beyond = [&](std::int32_t from, std::int32_t speed, std::int32_t share) {
             constexpr std::int32_t TIMES_SIXTEEN = 4;
             const auto part = static_cast<std::int32_t>((std::int64_t{share} * speed) >> 16);
@@ -183,7 +183,7 @@ void fire_gun(MatchDelivery& delivery, const WeaponDef& weapon, const LaunchPara
     const GunSettings gun = gun_of(weapon);
     for (std::int32_t index = 0; index < gun.pellets; ++index) {
         // Each pellet turned off the aim by up to half the fan either way.
-        const std::uint32_t roll = draw_match_random(match) & 0xFFFFU;
+        const std::uint32_t roll = draw_team_random(match, worm.block.team) & 0xFFFFU;
         const std::int32_t units = wrapping_mul(gun.spread, static_cast<std::int32_t>(roll) - 0x8000) / 360;
         const math::Angle turn{static_cast<std::uint16_t>(units)};
         const std::int32_t cosine = math::cosine(turn).raw();

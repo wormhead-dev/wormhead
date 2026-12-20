@@ -107,6 +107,13 @@ TEST_CASE("an idle worm whose turn is ending or whose charge is held shows its t
 }
 
 TEST_CASE("under WORMHEAD's realtime rule a worm idle with its turn calls out in its frame", "[presentation]") {
+    // The frame's presentation tick leaves the call to the frame's own.
+    TestMatch match_tick({1});
+    enable_realtime(match_tick.state, RealtimeRule{});
+    idle_for(match_tick, 500);
+    tick(match_tick);
+    CHECK(match_tick.worm(1, 1).block.idle_ticks == 500);
+
     for (const auto& [ticks, calls] : {std::pair{500, true}, std::pair{499, false}}) {
         CAPTURE(ticks);
         TestMatch match({1});

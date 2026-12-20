@@ -637,6 +637,10 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
     case MessageId::SHOW_DAMAGE: {
         receive_base(manager, message, delivery);
 
+        if (race_turn(match)) {
+            return;
+        }
+
         if (react_to_turn(manager, delivery) && settings.rules().shown_damage_cuts_waits()) {
             match.data.frame.physics_countdown = std::min(match.data.frame.physics_countdown, -100);
             match.transient.lose_control_timer = std::min(match.transient.lose_control_timer, -100);

@@ -4,7 +4,12 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/realtime.hh>
+#include <objects/crate.hh>
+#include <weapons/weapon_settings.hh>
 #include <worms/idle_animations.hh>
+#include <worms/worm_actions.hh>
+#include <worms/worm_pickup.hh>
+#include <worms/worm_weapons.hh>
 
 #include <wh/ids/weapon.hh>
 #include <wh/math/random.hh>
@@ -21,6 +26,7 @@
 #include <support/match_checks.hh>
 #include <support/raw_payload.hh>
 #include <support/test_match.hh>
+#include <support/test_world.hh>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -40,6 +46,7 @@ using namespace wh::sim;
 using wh::ids::Weapon;
 using wh::sim::testing::px;
 using wh::sim::testing::TestMatch;
+using wh::sim::testing::TestWorld;
 
 namespace {
 
@@ -351,31 +358,140 @@ TEST_CASE("the race runs no clock and its turn has no time to run out", "[realti
     CHECK(turn.round_time_left_ms == 60000u);
     CHECK(match.state.data.frame.turn_time_ms == 0u);
 
-    // A turn of no time left runs on.
+    // A turn of no time left runs on, and a settled frame without damage
+    // or a dead worm changes nothing.
     turn.turn_time_left_ms = 0;
     update(match);
     CHECK(turn.team == 1u);
     CHECK(turn.retreat_active == 0u);
     CHECK(playing(match) == 0b110);
+    match.state.data.frame.physics_countdown = 0;
+    update(match);
+    CHECK(turn.team == 1u);
+    CHECK(turn.worm_turn_ended == 0u);
+    CHECK(playing(match) == 0b110);
 }
 
 TEST_CASE("the race's turn goes on while the holder's worm is out of control or hurt", "[realtime]") {
-    TestMatch match = race();
+    TestWorld match({1, 1, 1});
+    match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    enable_realtime(match.state, RealtimeRule{});
+    EventListener listener{};
+    listener.keys = {.first = 0, .second = static_cast<std::uint8_t>(RegistryKind::LAUNCHER)};
+    match.state.objects.add(match.root, listener);
+    match.place_worm(1, 1, 20, 20);
+    match.state.setup.shapes[5] = wh::sim::testing::solid_shape(1, 1);
+    match.state.data.handles.free_slots[0] = 9;
+    match.state.data.handles.free_slot_count = 1;
     start(match, 1);
+    match.manager().frame.team_count = 3;
+    match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            spend_health(object, 60, true, 1, delivery);
+        }
+    });
     match.state.data.frame.physics_countdown = 5;
     match.record(1, 1).control_state = WormState::FLYING;
-    match.record(1, 1).pending_damage = 10;
     update(match);
     CHECK(match.manager().turn.team == 1u);
     CHECK(match.manager().turn.turn_end_phase == 0u);
     CHECK(playing(match) == 0b110);
+    CHECK(match.record(1, 1).pending_damage == 60u);
+    CHECK(match.worm(1, 1).block.damage_taken == 60);
 
-    // Settled, the hurt worm's damage waits: the turn does not pause for it.
+    // Settled, damage shows and clears the pickup blocker without asking
+    // for the turn's end or waiting for the standings panel.
     match.state.data.frame.physics_countdown = 0;
-    match.manager().frame.team_count = 3;
     update(match);
+    CHECK(match.record(1, 1).pending_damage == 0u);
+    CHECK(match.worm(1, 1).block.damage_taken == 0);
+    CHECK(match.worm(1, 1).block.health_popup_active == 1u);
+    CHECK(match.manager().turn.reacted == 0u);
     CHECK(match.manager().turn.worm_turn_ended == 0u);
     CHECK(match.manager().turn.team == 1u);
+    CHECK(match.team(2).block.has_turn == 1u);
+    CHECK_FALSE(may_choose_worm(match.state, 0));
+    CHECK_FALSE(may_choose_worm(match.state, 7));
+
+    match.with_delivery([&](MatchDelivery& delivery) {
+        CrateContents contents{};
+        contents.drop_x = px(20);
+        contents.drop_y = px(20);
+        contents.kind = CrateKind::HEALTH;
+        contents.health = 25;
+        REQUIRE(spawn_crate(delivery, contents, CrateEntry::PARACHUTE) != NO_OBJECT);
+    });
+    match.call(match.worm_id(1, 1), [&](auto&, MatchDelivery& delivery) {
+        CHECK(collect_crate(match.worm(1, 1), delivery, nullptr) == CrateKind::HEALTH);
+    });
+    CHECK(match.record(1, 1).health == 65);
+}
+
+TEST_CASE("a racer without a valid active worm takes over with a spare", "[realtime]") {
+    for (const std::uint32_t stale : {0u, 9u}) {
+        CAPTURE(stale);
+        TestMatch match = teams({1, 2, 1});
+        enable_realtime(match.state, RealtimeRule{});
+        start(match, 1);
+        match.state.data.teams.teams[1].active_worm = stale;
+        match.state.data.frame.physics_countdown = 0;
+        update(match);
+        CHECK(realtime_plays(match.state, 2));
+        CHECK(match.team(2).block.has_turn == 1u);
+        CHECK(match.state.data.teams.teams[1].active_worm == 1u);
+        CHECK(match.manager().turn.team == 1u);
+    }
+}
+
+TEST_CASE("a defeated worm collapses while the other racers keep their turns", "[realtime]") {
+    TestMatch match = race();
+    start(match, 1);
+    match.manager().frame.team_count = 3;
+    match.state.data.frame.physics_countdown = 0;
+    match.record(2, 1).health = 0;
+    update(match);
+    CHECK(match.worm(2, 1).block.landing_kind == LandingKind::FALLEN);
+    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK(match.team(2).block.has_turn == 0u);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK(match.manager().turn.worm_turn_ended == 0u);
+    CHECK(match.team(3).block.has_turn == 1u);
+}
+
+TEST_CASE("a racer takes over with a spare worm after drowning without restarting other turns", "[realtime]") {
+    TestMatch match = teams({1, 4, 1});
+    enable_realtime(match.state, RealtimeRule{});
+    start(match, 1);
+    REQUIRE(match.state.data.teams.teams[1].active_worm == 2u);
+    REQUIRE_FALSE(may_choose_worm(match.state, 2));
+    match.record(2, 2).health = 0;
+    match.record(2, 2).control_state = WormState::DROWNING;
+    match.state.objects.remove(match.worm_id(2, 2));
+    // A drowning spare and a dead spare cannot take over.
+    match.record(2, 1).control_state = WormState::DROWNING;
+    match.record(2, 3).control_state = WormState::DEAD;
+
+    const bool spare = GENERATE(true, false);
+    if (!spare) {
+        match.state.objects.remove(match.worm_id(2, 4));
+    }
+
+    match.state.data.frame.physics_countdown = 12;
+    const auto holder_turns = match.team(1).block.turns_taken;
+    const auto peer_turns = match.team(3).block.turns_taken;
+    update(match);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK(match.team(1).block.turns_taken == holder_turns);
+    CHECK(match.team(3).block.turns_taken == peer_turns);
+    CHECK(realtime_plays(match.state, 2) == spare);
+    if (spare) {
+        CHECK(match.state.data.teams.teams[1].active_worm == 4u);
+        tell(match, MessageId::WALK_LEFT, {2});
+        CHECK(match.worm(2, 4).block.left_held == 1u);
+    } else {
+        CHECK(match.team(2).block.has_turn == 0u);
+        CHECK(match.state.data.teams.teams[1].active_worm == 0u);
+    }
 }
 
 TEST_CASE("the race's turn ignores the end-turn key and a used weapon starts no retreat", "[realtime]") {
@@ -475,6 +591,40 @@ TEST_CASE("under the rule a worm fidgets the same whatever another team's worm d
     CHECK(std::get<0>(plain_alone) != std::get<0>(plain_after));
 }
 
+TEST_CASE("a racer's random worm choice and gun aim do not use another racer's draws", "[realtime]") {
+    const auto play = [](bool other_acts) {
+        TestMatch match = teams({2, 2});
+        enable_realtime(match.state, RealtimeRule{});
+        start(match, 1);
+        match.state.data.frame.frame = 37;
+        match.state.settings.worm_select = WormSelect::RANDOM;
+        WeaponDef gun{};
+        gun.aim_style = AimStyle::AIMED;
+        gun.options = static_cast<std::int32_t>(FiringMode::GUNFIRE);
+        change_weapon_settings<GunSettings>(gun, [](GunSettings& settings) { settings.wobble_degrees = 90; });
+        for (std::uint32_t team = 1; team <= 2; ++team) {
+            TeamBlock& block = match.team(team).block;
+            block.worm_bag_count = 2;
+            block.worm_bag[0] = 1;
+            block.worm_bag[1] = 2;
+            set_worm_choice(match.state, team, true);
+        }
+
+        if (other_acts) {
+            tell(match, MessageId::NEXT_WORM, {2});
+            const auto picked = match.state.data.teams.teams[1].active_worm;
+            static_cast<void>(launch_aim(match.worm(2, picked), gun, match.state));
+        }
+
+        tell(match, MessageId::NEXT_WORM, {1});
+        const auto picked = match.state.data.teams.teams[0].active_worm;
+        const LaunchAim aim = launch_aim(match.worm(1, picked), gun, match.state);
+        return std::tuple{picked, aim.dx.raw(), aim.dy.raw(), match.state.realtime.value().team_random[0]};
+    };
+
+    CHECK(play(true) == play(false));
+}
+
 TEST_CASE("the checksum follows each team's generator", "[realtime]") {
     TestMatch match = race();
     const std::uint32_t before = realtime_checksum(match.state);
@@ -523,11 +673,11 @@ TEST_CASE("the first team whose worm reaches the finish wins and the others are 
     CHECK(match.state.data.teams.teams[1].eliminated == 1);
     CHECK(match.state.data.teams.teams[2].eliminated == 0);
 
-    // A team that gets there later is noted with its frame; the winner stays.
+    // The race is already decided, so there is no later finish.
     place(match, 1, 350);
     match.state.data.frame.frame = 60;
     finish_race(match.state);
-    CHECK(state.finished[0] == 61u);
+    CHECK(state.finished[0] == 0u);
     CHECK(state.finished[2] == 42u);
     CHECK(state.winner == 3u);
 }
@@ -540,6 +690,26 @@ TEST_CASE("teams that reach the finish on one frame are taken in team order", "[
     CHECK(match.state.realtime.value().finished[2] == 42u);
     CHECK(match.state.realtime.value().winner == 2u);
     CHECK(match.state.data.teams.teams[2].eliminated == 1);
+}
+
+TEST_CASE("only teams still competing can finish the race", "[realtime]") {
+    TestMatch match = to_finish();
+    const RealtimeState& state = match.state.realtime.value();
+    SECTION("a passive team") { match.state.settings.roster[2].passive = 1; }
+
+    SECTION("an eliminated team") { match.state.data.teams.teams[2].eliminated = 1; }
+
+    SECTION("a team not given a simultaneous turn") { match.state.realtime.value().playing = 0b010; }
+
+    finish_race(match.state);
+    CHECK(state.finished[2] == 0u);
+    CHECK(state.winner == 0u);
+    CHECK(match.state.data.teams.teams[0].eliminated == 0u);
+
+    place(match, 2, 350);
+    finish_race(match.state);
+    CHECK(state.finished[1] == 42u);
+    CHECK(state.winner == 2u);
 }
 
 TEST_CASE("a dead, drowning or healthless worm does not finish", "[realtime]") {
@@ -578,9 +748,21 @@ TEST_CASE("without a finish, the race mode or the rule nobody finishes", "[realt
     finish_race(open.state);
     CHECK(open.state.realtime.value().winner == 0u);
 
+    TestMatch other_mode = race();
+    other_mode.state.realtime.value().rule.mode = static_cast<RealtimeMode>(1);
+    CHECK_FALSE(realtime_race(other_mode.state));
+
     TestMatch plain = teams({1, 1, 1});
     finish_race(plain.state);
     CHECK_FALSE(plain.state.realtime.has_value());
+
+    // A team whose finish was noted on an earlier frame is not noted again.
+    TestMatch earlier = to_finish();
+    earlier.state.data.frame.frame = 10;
+    earlier.state.realtime.value().finished[2] = 5;
+    finish_race(earlier.state);
+    CHECK(earlier.state.realtime.value().finished[2] == 5u);
+    CHECK(earlier.state.realtime.value().winner == 0u);
 
     // A worm removed from the tree, and a slot whose object has left, are
     // passed over.
@@ -613,6 +795,21 @@ TEST_CASE("reaching the race finish ends the round even when the scheme would pl
     CHECK(match.state.realtime.value().winner == 3u);
     CHECK(match.manager().turn.team == 0u);
     CHECK(round_over(match.manager(), match.state));
+}
+
+TEST_CASE("a race finish ends control before the physics countdown settles", "[realtime]") {
+    TestMatch match = to_finish();
+    match.state.data.frame.physics_countdown = 12;
+    update(match);
+    CHECK(match.state.realtime.value().winner == 3u);
+    CHECK(match.state.data.frame.physics_countdown != 0);
+    CHECK(match.manager().turn.team == 0u);
+    CHECK(playing(match) == 0u);
+    for (std::uint32_t team = 1; team <= 3; ++team) {
+        CHECK(match.team(team).block.has_turn == 0u);
+        tell(match, MessageId::WALK_LEFT, {static_cast<std::int32_t>(team)});
+        CHECK(match.worm(team, 1).block.left_held == 0u);
+    }
 }
 
 TEST_CASE("the rule's options compare", "[realtime]") {

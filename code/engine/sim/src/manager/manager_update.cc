@@ -714,8 +714,16 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     run_turn_clocks(turn, delivery);
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
-    // WORMHEAD's realtime race: who has reached the finish.
-    finish_race(match);
+    // Let the physics settle after the finish, but not under player control.
+    if (finish_race(match)) {
+        end_turn(manager, delivery);
+        return;
+    }
+
+    if (race_turn(match)) {
+        keep_racers_playing(delivery);
+    }
+
     // The turn's time has run out.
     const std::uint32_t team = turn.team;
     if (team != 0 && !realtime_keeps_turn(match) && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 &&
@@ -749,8 +757,22 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
             return;
         }
 
+        // A race has no break between turns. Settle the damage and dead
+        // worms when the physics settles, without ending anyone's control.
+        if (race_turn(match)) {
+            if (damage_to_show(manager, match)) {
+                show_damage(manager, delivery);
+                match.data.teams.teams[0].previous_alliance_group = 0;
+                match.data.teams.turn_kills = 0;
+            } else if (dead_worm_standing(manager, match)) {
+                blow_up_dead_worm(manager, delivery);
+            }
+
+            return;
+        }
+
         if (turn.worm_turn_ended == 0 && turn.retreat_active == 0 && turn.retreat_time_ms == 0 &&
-            !realtime_keeps_turn(match) && damage_to_show(manager, match)) {
+            damage_to_show(manager, match)) {
             const WormRecord& worm = worm_record(match, turn.team, turn.worm);
             if (worm.turn_running == 0) {
                 const WormState state = worm.control_state;

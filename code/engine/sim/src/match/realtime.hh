@@ -29,6 +29,9 @@ void start_realtime_turns(Manager& manager, MatchDelivery& delivery);
 // started hears 55, 57 and 61 after the holder. Nothing without the rule.
 void end_realtime_turns(MatchDelivery& delivery);
 
+// Replace a fallen peer's worm or end only that peer's turn.
+void keep_racers_playing(MatchDelivery& delivery);
+
 // A draw for what team `team`'s own worms do: under the rule from the team's
 // generator, with the frame mixed in as the match's is; else, and for a team
 // past the six, the match's own draw.
@@ -37,7 +40,8 @@ std::uint32_t draw_team_random(MatchState& match, std::uint32_t team);
 // The race's finish, each frame of the manager's update under the
 // race mode with a finish: each team's first living worm in it is noted with
 // the frame; the first to reach it wins and every other team is out.
-void finish_race(MatchState& match);
+// Returns whether this frame decided the race.
+bool finish_race(MatchState& match);
 
 // Whether the manager's turn stays as it is whatever a team's worm does (a
 // used weapon, its loss of control or its hurt, the end-turn key, or the turn's time). Not during placement.

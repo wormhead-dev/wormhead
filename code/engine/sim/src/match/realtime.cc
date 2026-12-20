@@ -5,12 +5,14 @@
 #include <match/draws.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
+#include <teams/team_records.hh>
 #include <world/entities.hh>
 #include <worms/worm.hh>
 
 #include <wh/math/random.hh>
 #include <wh/sim/checksum/sync_hash.hh>
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/messages/worm_message.hh>
 #include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/rules.hh>
 #include <wh/sim/state/worm_state.hh>
@@ -72,6 +74,37 @@ bool standing(const MatchState& match, const Worm& worm) {
 
     const WormRecord& record = match.data.teams.teams[team - 1].worms[slot - 1];
     return record.health > 0 && record.control_state != WormState::DROWNING && record.control_state != WormState::DEAD;
+}
+
+void end_peer(MatchDelivery& delivery, std::uint32_t team) {
+    const auto number = static_cast<std::int32_t>(team);
+    send_manager(delivery, TurnEnds{.team = number});
+    send_manager(delivery, WormTurnOver{.team = number});
+    send_manager(delivery, RetreatEnds{.team = number});
+}
+
+bool can_play(const WormRecord& worm) {
+    return worm.health > 0 && worm.control_state != WormState::DROWNING && worm.control_state != WormState::DEAD;
+}
+
+bool take_over_with_spare(MatchDelivery& delivery, std::int32_t team, const TeamRecord& record) {
+    const auto count =
+        static_cast<std::size_t>(std::clamp(record.worm_count, 0, static_cast<std::int32_t>(record.worms.size())));
+    for (std::size_t index = 0; index < count; ++index) {
+        const WormRecord& spare = record.worms[index];
+        if (!can_play(spare)) {
+            continue;
+        }
+
+        const auto slot = static_cast<std::int32_t>(index + 1);
+        if (const ObjectId worm = find_worm(delivery.objects(), team, slot); worm != NO_OBJECT) {
+            send_registered(delivery, team, RegistryKind::TEAM, SwitchWorm{.team = team, .worm = slot});
+            send_to(delivery, worm, TurnStarted{.team = team});
+            return true;
+        }
+    }
+
+    return false;
 }
 
 }  // namespace
@@ -220,19 +253,49 @@ void end_realtime_turns(MatchDelivery& delivery) {
             continue;
         }
 
-        const auto number = static_cast<std::int32_t>(team);
-        send_manager(delivery, TurnEnds{.team = number});
-        send_manager(delivery, WormTurnOver{.team = number});
-        send_manager(delivery, RetreatEnds{.team = number});
+        end_peer(delivery, team);
     }
 }
 
-void finish_race(MatchState& match) {
+void keep_racers_playing(MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    RealtimeState& state = match.realtime.value();
+    for (std::uint32_t team = 1; team <= team_count(match); ++team) {
+        const std::uint8_t bit = team_bit(team);
+        if ((state.playing & bit) == 0) {
+            continue;
+        }
+
+        const TeamRecord& record = team_record(match, team);
+        const auto number = static_cast<std::int32_t>(team);
+        const auto active = static_cast<std::size_t>(record.active_worm);
+        const bool active_plays =
+            record.active_worm >= 1 && active <= record.worms.size() && can_play(record.worms[active - 1]);
+        if (in_play(match, team)) {
+            if (active_plays || take_over_with_spare(delivery, number, record)) {
+                continue;
+            }
+        }
+
+        state.playing = static_cast<std::uint8_t>(state.playing & ~bit);
+        state.choosing_worm = static_cast<std::uint8_t>(state.choosing_worm & ~bit);
+        const auto held_physics = match.data.frame.physics_countdown;
+        end_peer(delivery, team);
+        // A racer leaving does not pause the others' physics.
+        match.data.frame.physics_countdown = held_physics;
+    }
+}
+
+bool finish_race(MatchState& match) {
     if (!race_turn(match) || !match.realtime.value().rule.finish) {
-        return;
+        return false;
     }
 
     RealtimeState& state = match.realtime.value();
+    if (state.winner != 0) {
+        return false;
+    }
+
     const FinishZone& zone = state.rule.finish.value();
     const std::uint32_t step = match.data.frame.frame + 1;
 
@@ -244,14 +307,14 @@ void finish_race(MatchState& match) {
         }
 
         const std::uint32_t team = worm->block.team;
+        if (!realtime_plays(match, team) || !in_play(match, team)) {
+            continue;
+        }
+
         const EntityBlock& entity = worm->entity.block;
         if (state.finished[team - 1] == 0 && contains(zone, entity.x.whole(), entity.y.whole())) {
             state.finished[team - 1] = step;
         }
-    }
-
-    if (state.winner != 0) {
-        return;
     }
 
     // The first team to finish this frame, in team order.
@@ -263,7 +326,7 @@ void finish_race(MatchState& match) {
     }
 
     if (state.winner == 0) {
-        return;
+        return false;
     }
 
     for (std::uint32_t team = 1; team <= team_count(match); ++team) {
@@ -271,6 +334,8 @@ void finish_race(MatchState& match) {
             match.data.teams.teams[team - 1].eliminated = 1;
         }
     }
+
+    return true;
 }
 
 std::uint32_t realtime_checksum(const MatchState& match) {

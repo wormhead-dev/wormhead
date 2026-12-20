@@ -101,7 +101,8 @@ Port the design from old `code/libs/sim/src/match/realtime.cpp` and
   them (`TurnEnds`, `WormTurnOver`, `RetreatEnds`).
 - Race: no clock, no turn end from losing control, a used weapon or the
   end-turn key; messages 73 and 74 from other teams leave the holder's turn
-  alone; used weapon starts no retreat.
+  alone; used weapon starts no retreat. This slice keeps the scheme's
+  collision rules; ghost movement belongs to hidden turns.
 - Hidden modes: the clock runs and its expiry ends all teams; nothing else
   ends the turn; no instant replay or ready time.
 - Per-team random streams seeded from the match seed and team number; route
