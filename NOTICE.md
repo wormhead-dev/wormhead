@@ -66,6 +66,8 @@ Fetched at configure time (CPM.cmake), not stored in this repository:
 | [toml++](https://github.com/marzer/tomlplusplus) | 3.4.0 | MIT | the app's settings (cmake/tomlplusplus.cmake) |
 | [cxxopts](https://github.com/jarro2783/cxxopts) | 3.3.1 | MIT | the app's command line (cmake/cxxopts.cmake) |
 | [curl](https://github.com/curl/curl) | 8.24.0 | curl (MIT-like) | the app's release check (cmake/curl.cmake); on Linux it uses the system's OpenSSL |
+| [CPR](https://github.com/libcpr/cpr) | 1.15.1 | MIT | the app's HTTPS requests for the release check (cmake/cpr.cmake) |
+| [simdjson](https://github.com/simdjson/simdjson) | 5.4.1 | Apache-2.0 | the app's reading of GitHub's latest-release answer (cmake/simdjson.cmake) |
 
 Some parts of these libraries, built into the app, carry licences of their
 own. The release archives ship each one in `third-party/`:

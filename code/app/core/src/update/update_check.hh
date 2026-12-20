@@ -56,7 +56,7 @@ struct UpdateOutcome {
 // within the same rule, and the whole exchange has a short time limit. An
 // expected failure reads "why".
 [[nodiscard]] UpdateOutcome check_release(std::string_view url, std::string_view current,
-                                          std::atomic<bool>* cancelled = nullptr);
+                                          const std::shared_ptr<std::atomic<bool>>& cancelled = {});
 
 // The check on its thread, started once and followed each frame. The thread
 // joins before the app ends, and never waits on a native name lookup itself.
@@ -69,7 +69,7 @@ public:
 
     // Starts the read of `url` for a build on `current`; a URL that is empty
     // starts nothing.
-    void start(std::string url, std::string current);
+    void start(std::string_view url, std::string_view current);
 
     // Stops a read still running, waiting for its worker to stop; the worker
     // doesn't hold a native lookup.

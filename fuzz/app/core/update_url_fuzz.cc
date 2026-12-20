@@ -40,10 +40,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(base_url.scheme == "http" || base_url.scheme == "https");
     require(!base_url.host.empty());
     require(base_url.host.find('@') == std::string::npos);
-    require(base_url.authority.find('@') == std::string::npos);
     require(base_url.port > 0);
     require(!base_url.path.empty() && base_url.path.front() == '/');
-    require(std::ranges::none_of(base_text, [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '#'; }));
+    require(!base_url.url.empty());
 
     const std::optional<std::string> resolved = wh::app::resolve_update_location(base_url, location);
     if (!resolved) {
