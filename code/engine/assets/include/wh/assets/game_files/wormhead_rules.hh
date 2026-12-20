@@ -18,13 +18,13 @@
 //                has one
 //     ZONE       4, 24 bytes: the first turn, every, the steps, the final
 //                percentage, the water's turn and its pixels (int32 each)
-//     LAND       5, 4 bytes: the width and the height a generated map's land
-//                is built at (uint16 each, a size the land builder takes)
+//     LAND       5, 4 bytes: reserved width and height for generated land
+//                (uint16 each); the current generator uses 1920 × 696
 //
-// Every machine must play a game's rules as the host does, so a reader takes
-// only its own version and the kinds it knows, each once, whole, and with
-// its enums and flags in their ranges; anything else refuses the block, and
-// its player cannot play the game.
+// The codec checks the version, record kinds, uniqueness, lengths, enum and
+// flag ranges, and the land size's range and alignment. A readable block is
+// not necessarily playable: match setup checks which rules it can apply and
+// whether their settings make sense together.
 #pragma once
 
 #include <cstdint>
