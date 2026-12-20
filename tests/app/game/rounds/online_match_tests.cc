@@ -26,6 +26,7 @@
 #include <wh/match_engine/tell_loading.hh>
 #include <wh/match_setup/match_setup.hh>
 #include <wh/match_setup/online_request.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/protocol/commands.hh>
 #include <wh/protocol/framing.hh>
 #include <wh/protocol/lobby/client.hh>
@@ -579,7 +580,7 @@ TEST_CASE("an online round's Escape menu is the lobby's, which the start checksu
     const auto set_up_with = [&](const wh::match_setup::OnlineMenu& menu) {
         launch->menu = menu;
         wh::match_setup::SetupTrace trace;
-        auto set_up = wh::game::set_up_online(launch.value(), machines.game.folder(), trace);
+        auto set_up = wh::game::set_up_online(launch.value(), {}, machines.game.folder(), trace);
         REQUIRE(set_up);
         // The pre-match as the land left it, for counting the round.
         CHECK(trace.launched != nullptr);
@@ -762,6 +763,24 @@ TEST_CASE("an online round that doesn't start says why in the player's words", "
     }
 
     CHECK(machines.wire.host_end.channel == Channel::LOBBY);
+}
+
+TEST_CASE("an online round with WORMHEAD rules ends without writing WA recordings", "[game][online]") {
+    Machines machines;
+    auto host_choices = round_choices(HOST_ROW);
+    auto guest_choices = round_choices(GUEST_ROW);
+    host_choices.wormhead_rules = wh::match_setup::write_wormhead_rules({.zone = wh::sim::ZoneRule{}});
+    guest_choices.wormhead_rules = host_choices.wormhead_rules;
+    auto host = machines.start(host_choices);
+    auto guest = machines.start(guest_choices);
+    REQUIRE(host);
+    REQUIRE(guest);
+    REQUIRE(play_both(*host, *guest));
+    CHECK(host->save_recording().value() == std::nullopt);
+    CHECK(guest->save_recording().value() == std::nullopt);
+    CHECK(host->finish_online(RANDOM).value().played.has_value());
+    CHECK(guest->finish_online(RANDOM).value().played.has_value());
+    CHECK(wh::game::list_replays(machines.game.folder().root()).empty());
 }
 
 TEST_CASE("an online round's session takes 50 ticks a second of the app's time, at most five behind",

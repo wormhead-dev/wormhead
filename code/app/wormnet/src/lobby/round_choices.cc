@@ -36,6 +36,7 @@ match_setup::OnlineChoices joined_choices(const protocol::lobby::Client& client,
     }
 
     choices.from_wormnet = from_wormnet;
+    choices.wormhead_rules = client.wormhead_rules();
     // The blood and rope-knock defaults stay OnlineChoices' own, not the
     // player's settings: the lobby doesn't carry them, and every machine
     // must set the round up alike.
@@ -67,6 +68,7 @@ match_setup::OnlineChoices hosted_choices(const protocol::lobby::Host& host, std
     choices.seed = seed;
     choices.logic_version = host.logic_version();
     choices.from_wormnet = from_wormnet;
+    choices.wormhead_rules = host.wormhead_rules();
     return choices;
 }
 

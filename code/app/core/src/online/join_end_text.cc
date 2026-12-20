@@ -41,6 +41,8 @@ std::string join_end_text(protocol::lobby::End end) {
     case End::ROUND_UNFINISHED:
     case End::QUIT_TAKEN:
         return "The match ended.";
+    case End::UNPLAYABLE_RULES:
+        return "The game's WORMHEAD rules are ones this version can't play.";
     }
 
     return {};

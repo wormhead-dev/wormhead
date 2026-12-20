@@ -70,6 +70,11 @@ struct OnlineChoices {
     std::uint8_t blood_default = 1;
     std::uint8_t rope_knock_default = 0;
     sim::setup::HostSwitches host;
+    // WORMHEAD's own: the game's WORMHEAD rules as its host greeted the
+    // players with them (wh/assets/game_files/wormhead_rules.hh), empty for a
+    // game WA.exe plays. WA's setup takes no part in them: the match plays
+    // them once it has run.
+    std::vector<std::uint8_t> wormhead_rules{};
 };
 
 // What WA.exe sets after the match's start, which the request does not carry:

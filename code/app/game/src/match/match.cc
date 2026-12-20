@@ -45,6 +45,7 @@
 #include <wh/match_setup/match_setup.hh>
 #include <wh/match_setup/replay_map.hh>
 #include <wh/match_setup/replay_request.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/math/fixed.hh>
 #include <wh/protocol/wagame.hh>
 #include <wh/protocol/wagame_header.hh>
@@ -227,6 +228,7 @@ match_setup::LiveChoices live_choices(const LocalChoices& local) {
     choices.builtin_scheme = static_cast<std::int8_t>(local.scheme.builtin());
     choices.teams.assign(local.teams.teams().begin(), local.teams.teams().end());
     choices.rolling_seed = local.rolling_seed;
+    choices.wormhead_rules = local.wormhead_rules;
     if (const auto* library = std::get_if<LibraryMap>(&local.map)) {
         choices.named_map = library->name;
         choices.rolling_seed = library->seed;
@@ -1020,16 +1022,30 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
         return std::unexpected("the game's files don't set it up");
     }
 
+    if (!live.wormhead_rules.empty()) {
+        const auto rules = match_setup::read_wormhead_rules(live.wormhead_rules);
+        if (!rules) {
+            spdlog::warn("the match's WORMHEAD rules don't read");
+            return std::unexpected("the match's WORMHEAD rules don't read");
+        }
+
+        match_setup::apply_wormhead_rules(*set_up, *rules);
+    }
+
     spdlog::info("{} of {} teams starts on {}, scheme {}",
                  before == nullptr ? std::string("a match") : std::format("round {}", rounds_before + 1),
                  choices.teams.teams().size(), local_map_text(choices.map), choices.scheme.name());
     auto heard_with =
         sound_loaded(request->request, set_up->built->settings, filesystem::GameFolder(game_folder), steps);
-    RoundLog log({.request = request->request,
-                  .map_block = map_block(request->request.map, std::move(live.map_thm)),
-                  .started = sdl::utc_seconds().value_or(0),
-                  .kind = RecordingKind::OFFLINE,
-                  .before = rounds_before});
+    std::optional<RoundLog> log;
+    // The WA recording cannot set up a match with WORMHEAD's rules again.
+    if (!set_up->built->state.settings.rules().wormhead()) {
+        log.emplace(RoundLog::Round{.request = request->request,
+                                    .map_block = map_block(request->request.map, std::move(live.map_thm)),
+                                    .started = sdl::utc_seconds().value_or(0),
+                                    .kind = RecordingKind::OFFLINE,
+                                    .before = rounds_before});
+    }
 
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat),
@@ -1055,7 +1071,7 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
 
     const filesystem::GameFolder folder(game_folder);
     match_setup::SetupTrace trace;
-    auto set_up = set_up_online(*launch, folder, trace);
+    auto set_up = set_up_online(*launch, round.choices.wormhead_rules, folder, trace);
     if (!set_up) {
         spdlog::warn("the round doesn't set up: {}", set_up.error().detail);
         return std::unexpected("the game's files don't set the round up");
@@ -1075,11 +1091,15 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
                  set_up->built->state.settings.participant_count);
     // Every machine records its own copy of the round: the host's as it
     // launches the match, a guest's as it joins it, and both in later rounds.
-    RoundLog log({.request = launch->live.request,
-                  .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                  .started = sdl::utc_seconds().value_or(0),
-                  .kind = RecordingKind::ONLINE,
-                  .before = round.rounds_before});
+    std::optional<RoundLog> log;
+    if (!set_up->built->state.settings.rules().wormhead()) {
+        log.emplace(
+            RoundLog::Round{.request = launch->live.request,
+                            .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
+                            .started = sdl::utc_seconds().value_or(0),
+                            .kind = RecordingKind::ONLINE,
+                            .before = round.rounds_before});
+    }
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat), nullptr,
                                              bindings, std::move(log), std::move(play));

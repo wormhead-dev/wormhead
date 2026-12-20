@@ -32,6 +32,7 @@
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/replay_map.hh>
 #include <wh/match_setup/scheme_rules.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/math/fixed.hh>
 #include <wh/protocol/wagame.hh>
 #include <wh/protocol/wagame_header.hh>
@@ -1193,6 +1194,20 @@ TEST_CASE("a match played here is saved as WA saves its round's recording, which
     // Once: a second save writes nothing.
     REQUIRE(std::filesystem::remove(saved[0].file));
     CHECK(match.save_recording().value() == std::nullopt);
+    CHECK(recordings(game).empty());
+}
+
+TEST_CASE("a local round with WORMHEAD rules ends without writing a WA recording", "[game]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    LocalChoices chosen = ending_soon();
+    chosen.wormhead_rules = wh::match_setup::write_wormhead_rules({.zone = wh::sim::ZoneRule{}});
+    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings());
+    REQUIRE(match);
+    REQUIRE(play_to_end(*match).has_value());
+    CHECK(match->save_recording().value() == std::nullopt);
+    CHECK(match->finish_offline(0).value().played.has_value());
     CHECK(recordings(game).empty());
 }
 

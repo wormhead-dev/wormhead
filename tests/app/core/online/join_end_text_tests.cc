@@ -19,7 +19,7 @@ TEST_CASE("each way a join ends has its own words, but the player's own leaving"
     for (const End end :
          {End::TIMED_OUT, End::CONNECTION_LOST, End::PASSWORD_TIMED_OUT, End::WRONG_PASSWORD, End::NICK_REFUSED,
           End::GAME_FULL, End::WRONG_GAME_ID, End::WRONG_PROTOCOL, End::UNSUPPORTED_HOST, End::INVALID_DATA,
-          End::GAME_CLOSED, End::START_REFUSED, End::STARTED, End::ROUND_UNFINISHED}) {
+          End::GAME_CLOSED, End::START_REFUSED, End::STARTED, End::ROUND_UNFINISHED, End::UNPLAYABLE_RULES}) {
         CAPTURE(end);
         CHECK_FALSE(join_end_text(end).empty());
         CHECK(said.insert(join_end_text(end)).second);
