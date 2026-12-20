@@ -128,9 +128,9 @@ bool replay_requested(const TestMatch& match) {
 
 }  // namespace
 
-TEST_CASE("WORMHEAD's Race takes no instant replay", "[turn end]") {
+TEST_CASE("WORMHEAD's hidden move takes no instant replay", "[turn end]") {
     TestMatch match = replay_match();
-    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::RACE, .finish = {}});
+    enable_realtime(match.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
     match.state.data.teams.turn_kills = 1;
     request(match);
     CHECK_FALSE(replay_requested(match));

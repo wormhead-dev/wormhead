@@ -1402,6 +1402,28 @@ const WeaponDef* weapon_in_hand(const Worm& worm, const MatchState& match) {
     return &definition_of(match, worm.block.weapon);
 }
 
+bool fire_uses_weapon(WormState state) {
+    switch (state) {
+    case WormState::AWAITING_SPAWN:
+    case WormState::IDLE:
+    case WormState::WALKING:
+    case WormState::AIMING:
+    case WormState::IDLE_BLOCKED:
+    case WormState::JUMP_WIND_UP:
+    case WormState::JUMPING:
+    case WormState::LANDING:
+    case WormState::FALLING:
+    case WormState::STUCK:
+    case WormState::JET_PACK:
+    case WormState::NINJA_ROPE:
+    case WormState::BUNGEE:
+    case WormState::PARACHUTE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool receive_weapon_message(Worm& worm, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const WormBlock& block = worm.block;

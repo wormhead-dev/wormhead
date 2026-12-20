@@ -4,6 +4,7 @@
 
 #include <manager/lines.hh>
 #include <manager/turn.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <objects/crate.hh>
 #include <teams/team_records.hh>
@@ -76,6 +77,22 @@ std::optional<Found> find_crate(MatchState& match, ObjectId self, const EntityBl
     }
 
     return std::nullopt;
+}
+
+// WORMHEAD's hidden move (realtime.hh): every crate within reach, but a TIMED
+// one, is claimed for the collecting team, its contents left hidden.
+void claim_crates(MatchState& match, ObjectId self, const EntityBlock& at, std::uint32_t team) {
+    for (const ObjectId id : match.world.entities.slots()) {
+        const EntityBase* const entity = entity_of(match, id);
+        if (entity == nullptr || id == self || !crate_in_reach(entity->block, at)) {
+            continue;
+        }
+
+        const auto* const crate = std::get_if<Crate>(&match.objects.at(id).kind);
+        if (crate != nullptr && crate->block.contents.kind != CrateKind::TIMED) {
+            claim_crate(match, id, team);
+        }
+    }
 }
 
 // Under SettingsBlock::instant_utilities the Damage x2, the Crate
@@ -234,12 +251,32 @@ CrateKind collect_crate(Worm& worm, MatchDelivery& delivery, bool* double_time) 
 
 CrateKind collect_crate(MatchDelivery& delivery, const EntityBlock& at, std::uint32_t team, std::uint32_t slot,
                         bool* double_time) {
-    const std::optional<Found> found = find_crate(delivery.context(), delivery.self(), at);
+    MatchState& match = delivery.context();
+    if (move_phase(match)) {
+        claim_crates(match, delivery.self(), at, team);
+        return CrateKind::NONE;
+    }
+
+    const std::optional<Found> found = find_crate(match, delivery.self(), at);
     if (!found) {
         return CrateKind::NONE;
     }
 
     return take_crate(delivery, *found, at, team, slot, double_time);
+}
+
+CrateKind take_claimed_crate(Worm& worm, MatchDelivery& delivery, ObjectId crate) {
+    MatchState& match = delivery.context();
+    auto* const node = match.objects.find(crate);
+    auto* const object = node == nullptr || node->removed ? nullptr : std::get_if<Crate>(&node->kind);
+    if (object == nullptr) {
+        return CrateKind::NONE;
+    }
+
+    // Its hidden weapon is drawn now, from the match's generator.
+    reveal_contents(*object, match);
+    return take_crate(delivery, Found{.crate = crate, .contents = object->block.contents}, worm.entity.block,
+                      worm.block.team, worm.block.slot, nullptr);
 }
 
 std::int32_t collect_crates(Worm& worm, MatchDelivery& delivery) {

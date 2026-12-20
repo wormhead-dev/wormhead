@@ -23,7 +23,14 @@ CrateKind collect_crate(Worm& worm, MatchDelivery& delivery, bool* double_time);
 
 // The same for the delivering entity `at` taking crates for worm `slot` of
 // `team` (1-based): a walking shot takes them for the worm that fired it.
+// In a hidden move, any such touch instead claims all non-timed crates in
+// reach for the team and returns NONE, without revealing their contents.
 CrateKind collect_crate(MatchDelivery& delivery, const EntityBlock& at, std::uint32_t team, std::uint32_t slot,
                         bool* double_time);
+
+// WORMHEAD's hidden move (realtime.hh): crate `crate`, claimed for the worm's
+// team, taken by the worm wherever it is, as the pickup scan takes a crate
+// within reach. Returns what it held, NONE when the crate has gone.
+[[nodiscard]] CrateKind take_claimed_crate(Worm& worm, MatchDelivery& delivery, ObjectId crate);
 
 }  // namespace wh::sim

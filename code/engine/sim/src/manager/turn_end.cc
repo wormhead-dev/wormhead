@@ -100,6 +100,9 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
+    // WORMHEAD's hidden move ends with the turn: its crates go to their first
+    // claims while the worms still have their turns.
+    give_claimed_crates(delivery);
     // The game log's line is statistics.
     // WA.exe sends the three from one buffer; no handler writes into it, so
     // each is sent with its own words, the same.
@@ -123,6 +126,8 @@ void end_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     match.data.frame.turn_team = 0;
+    // Once the turns are over, its worms that overlap move apart.
+    move_worms_apart(match);
 }
 
 bool round_over(const Manager& manager, const MatchState& match) {

@@ -56,6 +56,10 @@ bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
         return false;
     }
 
+    if (hidden_turn(match)) {
+        return hidden_move(match);
+    }
+
     if (turn.worm_turn_ended != 0 || turn.retreat_active != 0 || turn.retreat_time_ms != 0) {
         return false;
     }
@@ -468,7 +472,8 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
         return true;
     }
 
-    if (worm.control_state == WormState::DEAD) {
+    // The holder's dead worm ends no turn of WORMHEAD's hidden modes.
+    if (worm.control_state == WormState::DEAD && !hidden_turn(match)) {
         hold_physics(match, 12);
         end_turn(manager, delivery);
         turn.turn_end_phase = 1;
@@ -716,6 +721,32 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     update_timer_box(turn, delivery);
     // WORMHEAD's realtime race: who has reached the finish.
     finish_race(match);
+    // WORMHEAD's hidden move: where each team's worm arrived, and when; and
+    // in the move and shoot mode, each team's retreat.
+    track_hidden_moves(match);
+    run_hidden_retreats(delivery);
+
+    // WORMHEAD's hidden move, and its aim: the time running out ends every
+    // team's move or aim at once, wherever its worm is. The turn ends, or
+    // its next phase starts.
+    if (hidden_move(match) && turn.turn_time_left_ms == 0) {
+        if (!next_hidden_phase(delivery)) {
+            hold_physics(match, 12);
+            end_turn(manager, delivery);
+            turn.turn_end_phase = 1;
+        }
+
+        return;
+    }
+
+    // Its look and its fire run their frames; the fire's end ends the turn.
+    if (run_hidden_phase(turn, delivery)) {
+        hold_physics(match, 12);
+        end_turn(manager, delivery);
+        turn.turn_end_phase = 1;
+        return;
+    }
+
     // The turn's time has run out.
     const std::uint32_t team = turn.team;
     if (team != 0 && !realtime_keeps_turn(match) && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 &&

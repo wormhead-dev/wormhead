@@ -59,7 +59,7 @@ TEST_CASE("worm select in a simultaneous turn uses the local team's own choice")
     match.state.data.frame.turn_team = 1;
     match.state.settings.local_player = 1;
     match.team(2).block.has_turn = 1;
-    sim::enable_realtime(match.state, {.mode = sim::RealtimeMode::RACE, .finish = {}});
+    sim::enable_realtime(match.state, {.mode = sim::RealtimeMode::HIDDEN_MOVE, .finish = {}});
     match.state.realtime.value().playing = 0b10;
     match.state.realtime.value().choosing_worm = 0b10;
     match.start_turn(2);

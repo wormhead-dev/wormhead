@@ -9,6 +9,7 @@
 #include <wh/sim/events/effects_thrown.hh>
 #include <wh/sim/messages/payload.hh>
 #include <wh/sim/messages/push.hh>
+#include <wh/sim/state/realtime.hh>
 
 #include <support/raw_payload.hh>
 #include <support/test_world.hh>
@@ -422,6 +423,17 @@ TEST_CASE("a mine under water, between checks or with its proximity off is not s
         field.frame(id);
         CHECK(field.block(id).set_off == 0);
     }
+}
+
+TEST_CASE("a mine senses no worm in a hidden move", "[mine]") {
+    Minefield field;
+    const ObjectId id = field.lay(at(130, 510));
+    field.ready_to_check(id);
+    field.manager().turn.team = 1;
+    enable_realtime(field.state, RealtimeRule{.mode = RealtimeMode::HIDDEN_MOVE, .finish = {}});
+    field.state.realtime.value().phase = HiddenPhase::MOVE;
+    field.frame(id);
+    CHECK(field.block(id).set_off == 0);
 }
 
 TEST_CASE("a mine of nobody's takes the team of the worm that set it off when the sides phase", "[mine]") {

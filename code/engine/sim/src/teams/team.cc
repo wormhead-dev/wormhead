@@ -438,7 +438,7 @@ void turn_starts(Team& team, const Message& message, MatchDelivery& delivery) {
         return;
     }
 
-    if (match.settings.ready_seconds != 0) {
+    if (match.settings.ready_seconds != 0 && !hidden_move(match)) {
         send_registered(delivery, 0, RegistryKind::MANAGER, Wait{});
         team.block.ready_countdown_ms = 1000 * match.settings.ready_seconds;
     }
