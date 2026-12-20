@@ -30,8 +30,8 @@ namespace {
 // How much of GitHub's answer is kept: the release object is a few thousand
 // bytes, and anything far larger isn't read.
 constexpr std::size_t MOST_ANSWER_BYTES = std::size_t{256} * 1024;
-constexpr long CONNECT_TIMEOUT_MS = 4000;
-constexpr long TOTAL_TIMEOUT_MS = 6000;
+constexpr std::int64_t CONNECT_TIMEOUT_MS = 4000;
+constexpr std::int64_t TOTAL_TIMEOUT_MS = 6000;
 constexpr long MOST_REDIRECTS = 3;
 constexpr auto LOOKUP_WAIT = std::chrono::milliseconds(10);
 
@@ -55,21 +55,12 @@ bool numeric_less(const std::string& left, const std::string& right) {
     return left < right;
 }
 
-std::string lower_ascii(std::string_view text) {
-    std::string result;
-    result.reserve(text.size());
-    for (const char c : text) {
-        result.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
-    }
-    return result;
-}
-
-long remaining_ms(std::chrono::steady_clock::time_point deadline) {
+std::int64_t remaining_ms(std::chrono::steady_clock::time_point deadline) {
     const auto now = std::chrono::steady_clock::now();
     if (now >= deadline) {
         return 0;
     }
-    return static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+    return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
 }
 
 enum class Resolved {
@@ -87,22 +78,22 @@ struct Resolution {
 Resolution resolve_host(const UpdateUrl& url, const std::atomic<bool>* cancelled,
                         std::chrono::steady_clock::time_point deadline) {
     if (const std::optional<std::uint32_t> literal = network::written_address(url.host); literal) {
-        return {.outcome = Resolved::OK, .address = network::address_text(*literal)};
+        return {Resolved::OK, network::address_text(*literal)};
     }
     network::NameLookup lookup(std::string(url.host));
     while (!lookup.done()) {
         if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) {
-            return {.outcome = Resolved::CANCELLED};
+            return {Resolved::CANCELLED, {}};
         }
         if (std::chrono::steady_clock::now() >= deadline) {
-            return {.outcome = Resolved::TIMED_OUT};
+            return {Resolved::TIMED_OUT, {}};
         }
         std::this_thread::sleep_for(LOOKUP_WAIT);
     }
     if (lookup.addresses().empty()) {
-        return {.outcome = Resolved::UNKNOWN};
+        return {Resolved::UNKNOWN, {}};
     }
-    return {.outcome = Resolved::OK, .address = network::address_text(lookup.addresses().front())};
+    return {Resolved::OK, network::address_text(lookup.addresses().front())};
 }
 
 }  // namespace
@@ -201,11 +192,11 @@ UpdateOutcome check_release(std::string_view url, std::string_view current,
                 break;
             }
         }
-        const long remaining = remaining_ms(deadline);
+        const std::int64_t remaining = remaining_ms(deadline);
         if (remaining <= 0) {
             return {.error = "the update check timed out"};
         }
-        const long connect = remaining < CONNECT_TIMEOUT_MS ? remaining : CONNECT_TIMEOUT_MS;
+        const std::int64_t connect = remaining < CONNECT_TIMEOUT_MS ? remaining : CONNECT_TIMEOUT_MS;
 
         std::string body;
         bool too_large = false;
