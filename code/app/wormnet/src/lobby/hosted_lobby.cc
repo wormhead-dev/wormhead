@@ -93,6 +93,7 @@ void HostedLobby::update(std::int64_t now) {
                 lose_player(host, slot);
             }
         } else {
+            host.tick(now);
             read_players(host);
             call_back(host, now);
             // What the lobby holds for a slot goes before the pass, which
