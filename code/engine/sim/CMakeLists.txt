@@ -153,6 +153,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/world.hh
     include/wh/sim/state/worm.hh
     include/wh/sim/state/worm_state.hh
+    include/wh/sim/state/zone.hh
     include/wh/sim/teams/cursor_view.hh
     src/checksum/match_checksum.cc
     src/checksum/sync_hash.cc
@@ -209,6 +210,8 @@ add_library(wh-sim STATIC
     src/match/send.hh
     src/match/spawn_keys.cc
     src/match/step.cc
+    src/match/zone.cc
+    src/match/zone.hh
     src/objects/crate.cc
     src/objects/crate.hh
     src/objects/drop_point.cc

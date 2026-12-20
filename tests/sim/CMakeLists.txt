@@ -37,6 +37,7 @@ add_executable(wh-sim-tests
     match/setup_recordings_tests.cc
     match/spawn_keys_tests.cc
     match/step_tests.cc
+    match/zone_tests.cc
     messages/payload_tests.cc
     objects/crate_tests.cc
     objects/mine_tests.cc

@@ -33,6 +33,7 @@
 #include <wh/sim/state/unported.hh>
 #include <wh/sim/state/world.hh>
 #include <wh/sim/state/worm.hh>
+#include <wh/sim/state/zone.hh>
 
 #include <array>
 #include <cstdint>
@@ -81,6 +82,9 @@ struct MatchState {
     // Realtime play, a WORMHEAD rule (realtime.hh): outside the stream, and
     // kept by the reload like the landscape.
     std::optional<RealtimeState> realtime;
+    // The zone, a WORMHEAD rule (zone.hh): outside the stream, and kept by
+    // the reload like realtime play.
+    std::optional<ZoneState> zone;
 };
 
 }  // namespace wh::sim

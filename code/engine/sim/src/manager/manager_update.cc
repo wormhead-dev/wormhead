@@ -13,6 +13,7 @@
 #include <match/draws.hh>
 #include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/zone.hh>
 #include <objects/drop_point.hh>
 #include <teams/team_records.hh>
 
@@ -42,6 +43,9 @@ using math::wrapping_add;
 using math::wrapping_sub;
 // Sudden death's nuclear test: the water's rise and the flash last eight seconds.
 constexpr std::int32_t NUCLEAR_SECONDS = 8;
+// What stood outside the zone as it closed starts to fall before the next
+// turn, as sudden death's start holds the physics.
+constexpr std::int32_t ZONE_HOLD_FRAMES = 50;
 constexpr std::int32_t WARNING_MS = 5000;      // the last seconds tick
 constexpr std::uint32_t URGENCY_STEP = 1638;   // the timer box's pulse, 0.025 a frame
 constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a frame
@@ -547,6 +551,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     match.data.frame.movement_speed = 1;
 
     if (static_cast<std::int32_t>(turn.turn_end_phase) <= 1) {
+        end_zone_turn(match, turn);
         send_children(delivery, TurnOver{}, PAYLOAD_SIZE);  // WA.exe's 1032 bytes
     }
 
@@ -633,6 +638,21 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
             hold_physics(match, 50);
             return true;
         }
+    }
+
+    // WORMHEAD's zone: it closes a step, and the water rises for it. No rise
+    // is under way here: a rise keeps the physics running, and the turn's end
+    // waits for them.
+    if (zone_close_due(match)) {
+        close_zone(delivery);
+        hold_physics(match, ZONE_HOLD_FRAMES);
+        return true;
+    }
+
+    if (const std::optional<std::int32_t> pixels = zone_water_due(match)) {
+        send_registered(delivery, 0, RegistryKind::MANAGER, WaterRise{.pixels = *pixels, .seconds = 1});
+        zone_water_started(match);
+        return true;
     }
 
     if (turn.drop_pending != 0 && !worm_awaits_placement(match)) {

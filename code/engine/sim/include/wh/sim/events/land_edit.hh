@@ -33,4 +33,12 @@ struct LandImaged {
     friend bool operator==(const LandImaged&, const LandImaged&) = default;
 };
 
+// The zone closed a step: the land outside its span of columns remains,
+// from `left` up to but not including `right`.
+struct ZoneCut {
+    std::int32_t left = 0;
+    std::int32_t right = 0;
+    friend bool operator==(const ZoneCut&, const ZoneCut&) = default;
+};
+
 }  // namespace wh::sim

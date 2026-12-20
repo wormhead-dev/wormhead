@@ -164,6 +164,12 @@ LandRect cut_land(LandArt& land, const LandShape& shape, std::int32_t x, std::in
 // the collision mask.
 LandRect flood_land_row(LandArt& land, std::int32_t water_level);
 
+// WORMHEAD's zone closing a step: the columns from `left` up to but not
+// including `right`, the clip's whole height, cut away from the art, the
+// recoloured art and both masks, a frozen land's too. None when they miss the
+// clip.
+std::optional<LandRect> cut_land_columns(LandArt& land, std::int32_t left, std::int32_t right);
+
 // The edges of the map the border paints. The match asks for all four when the
 // map has an indestructible border (indestructible_border), and for the top
 // alone when only land.dat has one.
