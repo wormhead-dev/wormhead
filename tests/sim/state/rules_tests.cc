@@ -273,7 +273,7 @@ constexpr std::array FROM_RULES{
     From{"no_next_worm_no_error", &Rules::no_next_worm_no_error, 491},
     From{"timeout_takes_owed_ammo", &Rules::timeout_takes_owed_ammo, 487},
     // Wormhead.
-    From{"wormhead", &Rules::wormhead, WORMHEAD_LOGIC_VERSION},
+    From{"wormhead", &Rules::wormhead, 0x10000},
     // World: moving and colliding.
     From{"probe_by_collision", &Rules::probe_by_collision, 24},
     From{"slide_saturates", &Rules::slide_saturates, 196},
@@ -472,6 +472,24 @@ TEST_CASE("a span's rule holds from its first version to the one before its end"
         CHECK_FALSE(holds(span.rule, span.end));
         CHECK_FALSE(holds(span.rule, span.end + 1));
     }
+}
+
+TEST_CASE("the WORMHEAD logic version adds its gate without changing the WA 3.8.1 rules", "[rules]") {
+    constexpr std::int32_t WA_381 = 500;
+    constexpr std::int32_t WORMHEAD = 0x10000;
+    CHECK_FALSE(holds(&Rules::wormhead, WA_381));
+    CHECK(holds(&Rules::wormhead, WORMHEAD));
+    for (const From& cutoff : FROM_RULES) {
+        if (cutoff.rule != &Rules::wormhead) {
+            INFO(cutoff.name);
+            CHECK(holds(cutoff.rule, WORMHEAD) == holds(cutoff.rule, WA_381));
+        }
+    }
+    for (const Within& span : WITHIN_RULES) {
+        INFO(span.name);
+        CHECK(holds(span.rule, WORMHEAD) == holds(span.rule, WA_381));
+    }
+    CHECK(holds(&Rules::launch_ahead_of_worm, WORMHEAD) == holds(&Rules::launch_ahead_of_worm, WA_381));
 }
 
 TEST_CASE("a mortar or a homing missile leaves ahead of the worm at every logic version but 33", "[rules]") {
