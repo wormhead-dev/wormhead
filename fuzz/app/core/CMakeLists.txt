@@ -6,6 +6,7 @@ add_executable(wh-app-core-release_json-fuzz release_json_fuzz.cc
 target_include_directories(wh-app-core-release_json-fuzz PRIVATE
                            ${PROJECT_SOURCE_DIR}/code/app/core/src)
 target_compile_features(wh-app-core-release_json-fuzz PRIVATE cxx_std_23)
+target_link_libraries(wh-app-core-release_json-fuzz PRIVATE simdjson::simdjson)
 wh_warnings(wh-app-core-release_json-fuzz)
 target_link_options(wh-app-core-release_json-fuzz PRIVATE ${WH_FUZZER_LINK_OPTIONS})
 
@@ -14,5 +15,6 @@ add_executable(wh-app-core-update_url-fuzz update_url_fuzz.cc
 target_include_directories(wh-app-core-update_url-fuzz PRIVATE
                            ${PROJECT_SOURCE_DIR}/code/app/core/src)
 target_compile_features(wh-app-core-update_url-fuzz PRIVATE cxx_std_23)
+target_link_libraries(wh-app-core-update_url-fuzz PRIVATE CURL::libcurl)
 wh_warnings(wh-app-core-update_url-fuzz)
 target_link_options(wh-app-core-update_url-fuzz PRIVATE ${WH_FUZZER_LINK_OPTIONS})

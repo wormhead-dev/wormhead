@@ -2,11 +2,11 @@
 #include <update/update_url.hh>
 
 #include <charconv>
-#include <cstddef>
+#include <curl/curl.h>
+#include <curl/urlapi.h>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 namespace wh::app {
 
@@ -21,92 +21,82 @@ std::string lower_ascii(std::string_view text) {
     return result;
 }
 
-bool valid_port(std::string_view port) {
-    if (port.empty()) {
-        return false;
-    }
-    unsigned int value = 0;
-    const auto [end, error] = std::from_chars(port.data(), port.data() + port.size(), value);
-    return error == std::errc() && end == port.data() + port.size() && value > 0 && value <= 65535;
-}
+struct CurlUrl {
+    CurlUrl() : handle(curl_url()) {}
 
-bool has_bad_byte(std::string_view text) {
-    for (const char c : text) {
-        if (static_cast<unsigned char>(c) <= 0x20 || c == '#') {
-            return true;
+    CurlUrl(const CurlUrl&) = delete;
+    CurlUrl(CurlUrl&&) = delete;
+    CurlUrl& operator=(const CurlUrl&) = delete;
+    CurlUrl& operator=(CurlUrl&&) = delete;
+
+    ~CurlUrl() {
+        if (handle != nullptr) {
+            curl_url_cleanup(handle);
         }
     }
-    return false;
-}
 
-bool valid_host(std::string_view host) {
-    if (host.empty()) {
-        return false;
+    CURLU* handle;
+};
+
+std::optional<std::string> part(CURLU* handle, CURLUPart which, unsigned int flags) {
+    char* raw = nullptr;
+    if (curl_url_get(handle, which, &raw, flags) != CURLUE_OK || raw == nullptr) {
+        return std::nullopt;
     }
-    for (const char c : host) {
-        const bool allowed =
-            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
-        if (!allowed) {
-            return false;
-        }
-    }
-    return true;
+    std::string value(raw);
+    curl_free(raw);
+    return value;
 }
 
 }  // namespace
 
 std::optional<UpdateUrl> parse_update_url(std::string_view text) {
-    if (has_bad_byte(text)) {
+    CurlUrl url;
+    if (url.handle == nullptr) {
         return std::nullopt;
     }
-    const std::size_t scheme_end = text.find("://");
-    if (scheme_end == std::string_view::npos) {
+    const std::string input(text);
+    if (curl_url_set(url.handle, CURLUPART_URL, input.c_str(), CURLU_DISALLOW_USER) != CURLUE_OK) {
         return std::nullopt;
     }
-    std::string scheme = lower_ascii(text.substr(0, scheme_end));
+    if (part(url.handle, CURLUPART_FRAGMENT, CURLU_GET_EMPTY)) {
+        return std::nullopt;
+    }
+    const std::optional<std::string> scheme_raw = part(url.handle, CURLUPART_SCHEME, 0);
+    const std::optional<std::string> host_raw = part(url.handle, CURLUPART_HOST, 0);
+    const std::optional<std::string> port_raw = part(url.handle, CURLUPART_PORT, CURLU_DEFAULT_PORT);
+    if (!scheme_raw || !host_raw || !port_raw) {
+        return std::nullopt;
+    }
+    const std::string scheme = lower_ascii(*scheme_raw);
     if (scheme != "http" && scheme != "https") {
         return std::nullopt;
     }
-    const std::string_view rest = text.substr(scheme_end + 3);
-    const std::size_t authority_end = rest.find_first_of("/?");
-    const std::string_view authority =
-        rest.substr(0, authority_end == std::string_view::npos ? rest.size() : authority_end);
-    std::string path;
-    if (authority_end == std::string_view::npos) {
-        path = "/";
-    } else if (rest[authority_end] == '?') {
-        path = "/" + std::string(rest.substr(authority_end));
-    } else {
-        path = std::string(rest.substr(authority_end));
-    }
-    if (authority.empty() || authority.find('@') != std::string_view::npos) {
+    const std::string host = lower_ascii(*host_raw);
+    if (host.empty() || host.find(':') != std::string::npos) {
         return std::nullopt;
     }
-
-    std::string_view name = authority;
-    std::uint16_t port = scheme == "https" ? 443 : 80;
-    const std::size_t colon = authority.rfind(':');
-    if (colon != std::string_view::npos) {
-        if (authority.find(':') != colon || !valid_port(authority.substr(colon + 1))) {
-            return std::nullopt;
-        }
-        unsigned int number = 0;
-        const auto [end, error] =
-            std::from_chars(authority.data() + colon + 1, authority.data() + authority.size(), number);
-        if (error != std::errc() || end != authority.data() + authority.size()) {
-            return std::nullopt;
-        }
-        port = static_cast<std::uint16_t>(number);
-        name = authority.substr(0, colon);
-    }
-    if (!valid_host(name)) {
+    unsigned int number = 0;
+    const auto [end, error] = std::from_chars(port_raw->data(), port_raw->data() + port_raw->size(), number);
+    if (error != std::errc() || end != port_raw->data() + port_raw->size() || number == 0 || number > 65535) {
         return std::nullopt;
     }
-    return UpdateUrl{.scheme = std::move(scheme),
-                     .authority = std::string(authority),
-                     .host = lower_ascii(name),
-                     .port = port,
-                     .path = std::move(path)};
+    std::string path = part(url.handle, CURLUPART_PATH, 0).value_or("/");
+    if (path.empty() || path.front() != '/') {
+        path.insert(path.begin(), '/');
+    }
+    if (const std::optional<std::string> query = part(url.handle, CURLUPART_QUERY, CURLU_GET_EMPTY); query) {
+        path += "?" + *query;
+    }
+    const std::optional<std::string> normalized = part(url.handle, CURLUPART_URL, 0);
+    if (!normalized) {
+        return std::nullopt;
+    }
+    return UpdateUrl{.scheme = scheme,
+                     .host = host,
+                     .port = static_cast<std::uint16_t>(number),
+                     .path = std::move(path),
+                     .url = *normalized};
 }
 
 bool loopback_http_url(const UpdateUrl& url) {
@@ -114,29 +104,23 @@ bool loopback_http_url(const UpdateUrl& url) {
 }
 
 std::optional<std::string> resolve_update_location(const UpdateUrl& base, std::string_view location) {
-    if (location.empty() || has_bad_byte(location)) {
+    CurlUrl url;
+    if (url.handle == nullptr || location.empty()) {
         return std::nullopt;
     }
-    std::string resolved;
-    if (location.starts_with("//")) {
-        resolved = base.scheme + ":" + std::string(location);
-    } else if (location.starts_with('/')) {
-        resolved = base.scheme + "://" + base.authority + std::string(location);
-    } else if (location.find("://") != std::string_view::npos) {
-        resolved = std::string(location);
-    } else if (location.starts_with('?')) {
-        resolved =
-            base.scheme + "://" + base.authority + base.path.substr(0, base.path.find('?')) + std::string(location);
-    } else {
-        std::string folder = base.path.substr(0, base.path.find('?'));
-        const std::size_t slash = folder.rfind('/');
-        folder.resize(slash == std::string::npos ? 0 : slash + 1);
-        resolved = base.scheme + "://" + base.authority + folder + std::string(location);
-    }
-    if (!parse_update_url(resolved)) {
+    const std::string base_text(base.url);
+    const std::string relative(location);
+    if (curl_url_set(url.handle, CURLUPART_URL, base_text.c_str(), CURLU_DISALLOW_USER) != CURLUE_OK) {
         return std::nullopt;
     }
-    return resolved;
+    if (curl_url_set(url.handle, CURLUPART_URL, relative.c_str(), CURLU_DISALLOW_USER) != CURLUE_OK) {
+        return std::nullopt;
+    }
+    const std::optional<UpdateUrl> target = parse_update_url(part(url.handle, CURLUPART_URL, 0).value_or(""));
+    if (!target) {
+        return std::nullopt;
+    }
+    return target->url;
 }
 
 }  // namespace wh::app

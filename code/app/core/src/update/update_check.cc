@@ -9,14 +9,15 @@
 
 #include <array>
 #include <atomic>
-#include <charconv>
 #include <chrono>  // NOLINT(portability-restrict-system-includes): the whole exchange's deadline
+#include <cpr/cpr.h>
 #include <cstddef>
-#include <curl/curl.h>
+#include <cstdint>
 #include <exception>
 #include <format>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>  // NOLINT(portability-restrict-system-includes): waiting for a lookup while checking cancellation
@@ -62,102 +63,6 @@ std::string lower_ascii(std::string_view text) {
     }
     return result;
 }
-
-struct Answer {
-    std::string body;
-    std::string location;
-    bool too_large = false;
-};
-
-std::size_t collect(char* bytes, std::size_t size, std::size_t count, void* data) {
-    auto& answer = *static_cast<Answer*>(data);
-    if (size != 0 && count > MOST_ANSWER_BYTES / size) {
-        answer.too_large = true;
-        return 0;
-    }
-    const std::size_t length = size * count;
-    if (answer.body.size() + length > MOST_ANSWER_BYTES) {
-        answer.too_large = true;
-        return 0;
-    }
-    answer.body.append(bytes, length);
-    return length;
-}
-
-std::size_t collect_header(char* bytes, std::size_t size, std::size_t count, void* data) {
-    auto& answer = *static_cast<Answer*>(data);
-    if (size != 0 && count > MOST_ANSWER_BYTES / size) {
-        return 0;
-    }
-    const std::size_t length = size * count;
-    const std::string_view line(bytes, length);
-    const std::size_t colon = line.find(':');
-    if (colon == std::string_view::npos || lower_ascii(line.substr(0, colon)) != "location") {
-        return length;
-    }
-    std::string_view value = line.substr(colon + 1);
-    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
-        value.remove_prefix(1);
-    }
-    while (!value.empty() &&
-           (value.back() == ' ' || value.back() == '\t' || value.back() == '\r' || value.back() == '\n')) {
-        value.remove_suffix(1);
-    }
-    answer.location = std::string(value);
-    return length;
-}
-
-int abort_when_cancelled(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    auto* cancelled = static_cast<std::atomic<bool>*>(data);
-    return cancelled != nullptr && cancelled->load(std::memory_order_acquire) ? 1 : 0;
-}
-
-template <typename Value>
-bool curl_set(CURL* curl, CURLoption option, Value value) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): curl takes options by varargs
-    return curl_easy_setopt(curl, option, value) == CURLE_OK;
-}
-
-struct CurlEasy {
-    explicit CurlEasy(CURL* handle) : handle(handle) {}
-
-    CurlEasy(const CurlEasy&) = delete;
-    CurlEasy(CurlEasy&&) = delete;
-    CurlEasy& operator=(const CurlEasy&) = delete;
-    CurlEasy& operator=(CurlEasy&&) = delete;
-
-    ~CurlEasy() {
-        if (handle != nullptr) {
-            curl_easy_cleanup(handle);
-        }
-    }
-
-    CURL* handle;
-};
-
-struct CurlHeaders {
-    CurlHeaders() = default;
-    CurlHeaders(const CurlHeaders&) = delete;
-    CurlHeaders(CurlHeaders&&) = delete;
-    CurlHeaders& operator=(const CurlHeaders&) = delete;
-    CurlHeaders& operator=(CurlHeaders&&) = delete;
-
-    ~CurlHeaders() {
-        if (list != nullptr) {
-            curl_slist_free_all(list);
-        }
-    }
-
-    bool reset(curl_slist* next) {
-        if (list != nullptr) {
-            curl_slist_free_all(list);
-        }
-        list = next;
-        return list != nullptr;
-    }
-
-    curl_slist* list = nullptr;
-};
 
 long remaining_ms(std::chrono::steady_clock::time_point deadline) {
     const auto now = std::chrono::steady_clock::now();
@@ -256,7 +161,8 @@ std::optional<std::string> latest_release_tag(std::string_view json) {
     return std::format("{}.{}.{}", version->major, version->minor, version->patch);
 }
 
-UpdateOutcome check_release(std::string_view url, std::string_view current, std::atomic<bool>* cancelled) {
+UpdateOutcome check_release(std::string_view url, std::string_view current,
+                            const std::shared_ptr<std::atomic<bool>>& cancelled) {
     const std::optional<UpdateUrl> first = parse_update_url(url);
     if (!first) {
         return {.error = "the release address doesn't read"};
@@ -264,42 +170,6 @@ UpdateOutcome check_release(std::string_view url, std::string_view current, std:
     const bool loopback_test = loopback_http_url(*first);
     if (!loopback_test && first->scheme != "https") {
         return {.error = "the release address isn't HTTPS"};
-    }
-
-    static const bool CURL_STARTED = [] { return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK; }();
-    if (!CURL_STARTED) {
-        return {.error = "curl doesn't start"};
-    }
-    CurlEasy curl(curl_easy_init());
-    if (curl.handle == nullptr) {
-        return {.error = "curl doesn't start"};
-    }
-
-    Answer answer;
-    const std::string agent = "WORMHEAD";
-    CurlHeaders headers;
-    if (!headers.reset(curl_slist_append(nullptr, "Accept: application/vnd.github+json"))) {
-        return {.error = "curl doesn't start"};
-    }
-
-    bool configured = curl_set(curl.handle, CURLOPT_USERAGENT, agent.c_str()) &&
-                      curl_set(curl.handle, CURLOPT_HTTPHEADER, headers.list) &&
-                      curl_set(curl.handle, CURLOPT_NOSIGNAL, 1L) && curl_set(curl.handle, CURLOPT_FAILONERROR, 1L) &&
-                      curl_set(curl.handle, CURLOPT_PROTOCOLS_STR, loopback_test ? "http" : "https") &&
-                      curl_set(curl.handle, CURLOPT_WRITEFUNCTION, collect) &&
-                      curl_set(curl.handle, CURLOPT_WRITEDATA, &answer) &&
-                      curl_set(curl.handle, CURLOPT_HEADERFUNCTION, collect_header) &&
-                      curl_set(curl.handle, CURLOPT_HEADERDATA, &answer);
-    if (loopback_test) {
-        configured = configured && curl_set(curl.handle, CURLOPT_NOPROXY, "*");
-    }
-    if (cancelled != nullptr) {
-        configured = configured && curl_set(curl.handle, CURLOPT_NOPROGRESS, 0L) &&
-                     curl_set(curl.handle, CURLOPT_XFERINFOFUNCTION, abort_when_cancelled) &&
-                     curl_set(curl.handle, CURLOPT_XFERINFODATA, cancelled);
-    }
-    if (!configured) {
-        return {.error = "curl didn't take its settings"};
     }
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(TOTAL_TIMEOUT_MS);
@@ -318,7 +188,7 @@ UpdateOutcome check_release(std::string_view url, std::string_view current, std:
             return {.error = "the release address isn't HTTPS"};
         }
 
-        const Resolution resolution = resolve_host(*parsed, cancelled, deadline);
+        const Resolution resolution = resolve_host(*parsed, cancelled.get(), deadline);
         if (resolution.outcome != Resolved::OK) {
             switch (resolution.outcome) {
             case Resolved::CANCELLED:
@@ -336,54 +206,67 @@ UpdateOutcome check_release(std::string_view url, std::string_view current, std:
             return {.error = "the update check timed out"};
         }
         const long connect = remaining < CONNECT_TIMEOUT_MS ? remaining : CONNECT_TIMEOUT_MS;
-        const std::string entry = std::format("{}:{}:{}", parsed->host, parsed->port, resolution.address);
-        CurlHeaders resolve;
-        if (!resolve.reset(curl_slist_append(nullptr, entry.c_str()))) {
-            return {.error = "curl doesn't start"};
-        }
-        answer = Answer{};
-        if (!curl_set(curl.handle, CURLOPT_URL, current_url.c_str()) ||
-            !curl_set(curl.handle, CURLOPT_RESOLVE, resolve.list) ||
-            !curl_set(curl.handle, CURLOPT_TIMEOUT_MS, remaining) ||
-            !curl_set(curl.handle, CURLOPT_CONNECTTIMEOUT_MS, connect)) {
-            return {.error = "curl didn't take its settings"};
-        }
 
-        const CURLcode result = curl_easy_perform(curl.handle);
-        long status = 0;
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): curl takes options by varargs
-        if (curl_easy_getinfo(curl.handle, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK) {
-            return {.error = "curl didn't say how the answer went"};
+        std::string body;
+        bool too_large = false;
+        cpr::Session session;
+        session.SetUrl(cpr::Url{current_url});
+        session.SetHeader(cpr::Header{{"Accept", "application/vnd.github+json"}});
+        session.SetUserAgent(cpr::UserAgent{"WORMHEAD"});
+        session.SetConnectTimeout(cpr::ConnectTimeout{static_cast<std::int32_t>(connect)});
+        session.SetTimeout(cpr::Timeout{static_cast<std::int32_t>(remaining)});
+        session.SetRedirect(cpr::Redirect{false});
+        session.SetResolve(cpr::Resolve{parsed->host, resolution.address, std::set<std::uint16_t>{parsed->port}});
+        session.SetWriteCallback(cpr::WriteCallback([&body, &too_large](std::string_view data, std::intptr_t) {
+            if (data.size() > MOST_ANSWER_BYTES - body.size()) {
+                too_large = true;
+                return false;
+            }
+            body.append(data);
+            return true;
+        }));
+        if (loopback_test) {
+            session.SetProxies(cpr::Proxies{{"no_proxy", "*"}});
         }
-        if (result != CURLE_OK) {
-            if (answer.too_large) {
-                return {.error = "GitHub's answer is too large"};
-            }
-            if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) {
-                return {.error = "the update check was cancelled"};
-            }
-            if (result == CURLE_OPERATION_TIMEDOUT) {
+        if (cancelled) {
+            session.SetCancellationParam(cancelled);
+        }
+        const cpr::Response response = session.Get();
+        if (cancelled && cancelled->load(std::memory_order_acquire)) {
+            return {.error = "the update check was cancelled"};
+        }
+        if (too_large) {
+            return {.error = "GitHub's answer is too large"};
+        }
+        if (response.error) {
+            if (response.error.code == cpr::ErrorCode::OPERATION_TIMEDOUT) {
                 return {.error = "the update check timed out"};
             }
-            return {.error = curl_easy_strerror(result)};
+            return {.error = response.error.message.empty()
+                                 ? std::format("curl error {}", static_cast<int>(response.error.code))
+                                 : response.error.message};
         }
-        if (status >= 300 && status < 400 && !answer.location.empty()) {
+        if (response.status_code >= 300 && response.status_code < 400) {
+            const auto location = response.header.find("Location");
+            if (location == response.header.end() || location->second.empty()) {
+                return {.error = std::format("GitHub answered {}", response.status_code)};
+            }
             if (redirects >= MOST_REDIRECTS) {
                 return {.error = "GitHub redirected too many times"};
             }
             ++redirects;
-            const std::optional<std::string> next = resolve_update_location(*parsed, answer.location);
+            const std::optional<std::string> next = resolve_update_location(*parsed, location->second);
             if (!next) {
                 return {.error = "the redirect doesn't read"};
             }
             current_url = *next;
             continue;
         }
-        if (status < 200 || status >= 300) {
-            return {.error = std::format("GitHub answered {}", status)};
+        if (response.status_code < 200 || response.status_code >= 300) {
+            return {.error = std::format("GitHub answered {}", response.status_code)};
         }
 
-        const std::optional<std::string> latest = latest_release_tag(answer.body);
+        const std::optional<std::string> latest = latest_release_tag(body);
         if (!latest) {
             return {.error = "GitHub's answer names no release version"};
         }
@@ -399,7 +282,7 @@ UpdateOutcome check_release(std::string_view url, std::string_view current, std:
 
 UpdateCheck::~UpdateCheck() { cancel(); }
 
-void UpdateCheck::start(std::string url, std::string current) {
+void UpdateCheck::start(std::string_view url, std::string_view current) {
     cancel();
     immediate_.reset();
     if (url.empty()) {
@@ -407,8 +290,8 @@ void UpdateCheck::start(std::string url, std::string current) {
     }
     cancelled_ = std::make_shared<std::atomic<bool>>(false);
     try {
-        work_.emplace([address = std::move(url), now = std::move(current), flag = cancelled_] {
-            return check_release(address, now, flag.get());
+        work_.emplace([address = std::string(url), now = std::string(current), flag = cancelled_] {
+            return check_release(address, now, flag);
         });
     } catch (const std::exception& error) {
         cancelled_.reset();
