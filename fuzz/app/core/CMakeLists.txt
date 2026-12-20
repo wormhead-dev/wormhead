@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# wh-app-core's libFuzzer targets. The release answer's JSON parser is built
+# on its own, as the fuzz preset builds no app library.
+add_executable(wh-app-core-release_json-fuzz release_json_fuzz.cc
+               ${PROJECT_SOURCE_DIR}/code/app/core/src/update/release_json.cc)
+target_include_directories(wh-app-core-release_json-fuzz PRIVATE
+                           ${PROJECT_SOURCE_DIR}/code/app/core/src)
+wh_warnings(wh-app-core-release_json-fuzz)
+wh_source_groups(wh-app-core-release_json-fuzz)
+target_link_options(wh-app-core-release_json-fuzz PRIVATE ${WH_FUZZER_LINK_OPTIONS})

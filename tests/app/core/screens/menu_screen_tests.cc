@@ -992,6 +992,28 @@ TEST_CASE("in a small window a dev build's long version widens the corner and th
     const wh::rmlui::PageBox dev = version_box("0.1.0 (1a2b3c4d5e6f-modified)");
     CHECK(dev.width > number_only.width);
     CHECK(shown_box("tabs").left >= dev.left + dev.width);
+
+    // With the update notice beside it, the tabs and Quit stay in the window
+    // and Quit takes the focus.
+    wh::app::show_update(ui, "999.999.999");
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const wh::rmlui::PageBox notice = shown_box("update-notice");
+    const wh::rmlui::PageBox tabs = shown_box("tabs");
+    const wh::rmlui::PageBox quit = shown_box("quit-place");
+    CHECK(tabs.left >= notice.left + notice.width);
+    CHECK(tabs.left + tabs.width <= quit.left);
+    CHECK(quit.left + quit.width <= SMALL_WIDE);
+
+    // Quit still takes the focus and asks to quit.
+    constexpr float BLANK_X = 6.0F;
+    constexpr float BLANK_Y = 6.0F;
+    CHECK(ui.apply(
+        PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(
+        PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(UP_DOWN));
+    CHECK(ui.apply(ENTER_DOWN));
+    CHECK(ui.take_actions() == std::vector<std::string>{"quit"});
 }
 
 TEST_CASE("the General section's Reset all settings says when it asks to be pressed again, and when it's done",
@@ -8788,6 +8810,43 @@ TEST_CASE("Weapons page hides RS Value when #weapon-show has focus in gamepad mo
     const std::string show_words = foot_words();
     CHECK(show_words.contains(std::format("{} Value", STEP_CAPS)));
     CHECK_FALSE(show_words.contains("RS Value"));
+}
+
+TEST_CASE("the General section's Open button asks for the releases page from keyboard and gamepad", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto press_key = [&ui](Key key) {
+        CHECK(ui.apply(KeyChanged{.key = key, .down = true}));
+        CHECK(ui.apply(KeyChanged{.key = key, .down = false}));
+    };
+    const auto press_action = [&ui](UIAction action) {
+        CHECK(ui.apply(ActionChanged{.action = action, .down = true}));
+        CHECK(ui.apply(ActionChanged{.action = action, .down = false}));
+    };
+
+    for (int step = 0; step < 3; ++step) {
+        press_key(Key::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_key(Key::RETURN);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
+
+    REQUIRE(MenuScreen::focus(ui, "change-folder"));
+    for (int step = 0; step < 3; ++step) {
+        press_action(UIAction::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_action(UIAction::ACCEPT);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
 }
 
 TEST_CASE("Settings General footer action hint tracks Change, Reset, and hides on name field", "[app]") {

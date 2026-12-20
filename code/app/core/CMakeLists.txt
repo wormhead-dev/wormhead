@@ -145,6 +145,8 @@ add_library(wh-app-core STATIC
     src/screens/world_picture.cc
     src/screens/world_picture.hh
     src/settings.cc
+    src/update/release_json.cc
+    src/update/release_json.hh
     src/update/update_check.cc
     src/update/update_check.hh
     src/version.cc

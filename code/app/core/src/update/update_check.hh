@@ -5,6 +5,8 @@
 
 #include <wh/utils/background.hh>
 
+#include <atomic>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,18 +14,19 @@
 namespace wh::app {
 
 // A release version as tags write it: MAJOR.MINOR.PATCH, with an optional
-// leading v.
+// leading v. The components follow cmake/ReadVersion.cmake: "0" or a number
+// without a leading zero, of any length.
 struct ReleaseVersion {
-    int major = 0;
-    int minor = 0;
-    int patch = 0;
+    std::string major{};
+    std::string minor{};
+    std::string patch{};
 
     bool operator==(const ReleaseVersion&) const = default;
-    auto operator<=>(const ReleaseVersion&) const = default;
+    [[nodiscard]] bool operator<(const ReleaseVersion& other) const;
 };
 
 // `tag` as a release version: "0.2.1", "v0.2.1"; none for anything else,
-// such as a build outside a release or a pre-release.
+// such as a build outside a release, a pre-release or a leading zero.
 [[nodiscard]] std::optional<ReleaseVersion> release_version(std::string_view tag);
 
 // Whether `latest` names a release newer than `current`; false when either
@@ -39,17 +42,19 @@ struct ReleaseVersion {
 // or why it couldn't say.
 struct UpdateOutcome {
     bool available = false;
-    std::string latest;
-    std::string error;
+    std::string latest{};
+    std::string error{};
 
     bool operator==(const UpdateOutcome&) const = default;
 };
 
-// One GitHub latest-release answer, read over HTTP(S) with curl, for a build
-// on `current`: `latest` names the newer release, when there is one. The
-// answer is capped, redirects are followed, and the whole exchange has a
-// short time limit. An expected failure reads "why".
-[[nodiscard]] UpdateOutcome check_release(std::string_view url, std::string_view current);
+// One GitHub latest-release answer, read over HTTPS with curl, for a build
+// on `current`: `latest` names the newer release, when there is one. Only
+// loopback HTTP addresses are read in plain HTTP, for the tests. The answer
+// is capped, redirects are followed, and the whole exchange has a short time
+// limit. An expected failure reads "why".
+[[nodiscard]] UpdateOutcome check_release(std::string_view url, std::string_view current,
+                                           const std::atomic<bool>* cancelled = nullptr);
 
 // The check on its thread, started once and followed each frame.
 class UpdateCheck {
@@ -57,17 +62,22 @@ public:
     UpdateCheck() = default;
     UpdateCheck(UpdateCheck&&) noexcept = default;
     UpdateCheck& operator=(UpdateCheck&&) = delete;
-    ~UpdateCheck() = default;
+    ~UpdateCheck();
 
     // Starts the read of `url` for a build on `current`; a URL that is empty
     // starts nothing.
     void start(std::string url, std::string current);
+
+    // Stops a read still running, waiting for it to stop.
+    void cancel();
 
     // Its outcome once the read is done, taken once; none while it isn't.
     [[nodiscard]] std::optional<UpdateOutcome> follow();
 
 private:
     std::optional<utils::Background<UpdateOutcome>> work_;
+    std::shared_ptr<std::atomic<bool>> cancelled_;
+    std::optional<UpdateOutcome> immediate_;
 };
 
 }  // namespace wh::app

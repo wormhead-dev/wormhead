@@ -5267,10 +5267,11 @@ TEST_CASE("Reset all settings asks to be pressed again, and puts back all but th
     CHECK(AppAccess::reset_step(app) == ResetStep::ASKED);
     CHECK(app.settings() == before);
 
-    // The Settings tab left and shown again, it asks again too.
+    // The Settings tab left and shown again, it asks again too: returning
+    // remembers the button that was lit.
     keys({std::pair(SDL_SCANCODE_PAGEUP, SDLK_PAGEUP)});
     CHECK(AppAccess::reset_step(app) == ResetStep::NONE);
-    keys({PAGE_DOWN, DOWN, DOWN, ENTER});
+    keys({PAGE_DOWN, ENTER});
     CHECK(AppAccess::reset_step(app) == ResetStep::ASKED);
     CHECK(app.settings() == before);
 
