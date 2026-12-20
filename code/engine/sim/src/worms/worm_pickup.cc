@@ -283,6 +283,11 @@ std::int32_t collect_crates(Worm& worm, MatchDelivery& delivery) {
     if (worm.block.pickup_scan_pending == 0) {
         return 0;
     }
+    MatchState& match = delivery.context();
+    if (hidden_turn(match) && !move_phase(match)) {
+        worm.block.pickup_scan_pending = 0;
+        return 0;
+    }
 
     std::int32_t taken = 0;
 

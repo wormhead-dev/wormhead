@@ -8,10 +8,12 @@
 #include <manager/manager_update.hh>
 #include <manager/scales.hh>
 #include <manager/turn.hh>
+#include <match/attack_source.hh>
 #include <match/handlers.hh>
 #include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <world/entities.hh>
 #include <world/physics.hh>
 
 #include <wh/math/wrapping.hh>
@@ -122,8 +124,12 @@ void set_weapon_retreat(Manager& manager, MatchState& match, Weapon weapon) {
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const auto shooter_team = static_cast<std::int32_t>(turn.last_team);
-    const auto shooter_worm = static_cast<std::int32_t>(turn.last_worm);
+    auto shooter_team = static_cast<std::int32_t>(turn.last_team);
+    auto shooter_worm = static_cast<std::int32_t>(turn.last_worm);
+    if (realtime_active(match) && match.transient.attack_team != 0 && match.transient.attack_worm != 0) {
+        shooter_team = match.transient.attack_team;
+        shooter_worm = match.transient.attack_worm;
+    }
     if (shooter_team == 0 || shooter_worm == 0) {
         return;
     }
@@ -672,7 +678,11 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         weapon_done(manager, message, delivery);
         return;
     case MessageId::CRATE_BONUS: {
-        const std::uint32_t team = turn.last_team;
+        std::uint32_t team = turn.last_team;
+        const std::int32_t sender_team = owner_team(match, message.sender);
+        if (realtime_active(match) && sender_team >= 1 && sender_team <= 6) {
+            team = static_cast<std::uint32_t>(sender_team);
+        }
         if (team == 0) {
             return;
         }

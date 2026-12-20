@@ -3,11 +3,14 @@
 // or to the manager. The message is handled at once, as WA.exe's call does.
 #pragma once
 
+#include <match/attack_source.hh>
 #include <match/handlers.hh>
 #include <match/registry.hh>
 
 #include <wh/sim/events/match_event.hh>
+#include <wh/sim/messages/blast_message.hh>
 #include <wh/sim/messages/payload.hh>
+#include <wh/sim/messages/push.hh>
 
 #include <cstdint>
 #include <span>
@@ -41,6 +44,11 @@ inline bool send_registered(MatchDelivery& delivery, std::int32_t first, Registr
 // The byte count the game gives most messages: all 258 words for a message
 // that has words, 0 for one that has none. A site that gives another passes
 // it.
+template <typename T>
+inline constexpr bool IS_ATTACK_MESSAGE =
+    std::is_same_v<std::remove_cv_t<T>, Push> || std::is_same_v<std::remove_cv_t<T>, Explosion> ||
+    std::is_same_v<std::remove_cv_t<T>, ExplosionWarning>;
+
 template <MessageType T>
 inline constexpr std::int32_t DEFAULT_SIZE = std::is_empty_v<T> ? 0 : PAYLOAD_SIZE;
 
@@ -60,7 +68,12 @@ template <MessageType T>
 void send_to(MatchDelivery& delivery, ObjectId target, const T& sent, std::int32_t size = DEFAULT_SIZE<T>) {
     tell_if_event(delivery, sent);
     Payload words = encode(sent);
-    delivery.send(target, shared_message(delivery, T::ID, words, size));
+    if constexpr (IS_ATTACK_MESSAGE<T>) {
+        const AttackScope scope(delivery.context(), delivery.self());
+        delivery.send(target, shared_message(delivery, T::ID, words, size));
+    } else {
+        delivery.send(target, shared_message(delivery, T::ID, words, size));
+    }
 }
 
 template <MessageType T>
@@ -73,7 +86,12 @@ bool send_registered(MatchDelivery& delivery, std::int32_t first, RegistryKind s
                      std::int32_t size = DEFAULT_SIZE<T>) {
     tell_if_event(delivery, sent);
     Payload words = encode(sent);
-    return send_registered(delivery, first, second, shared_message(delivery, T::ID, words, size));
+    if constexpr (IS_ATTACK_MESSAGE<T>) {
+        const AttackScope scope(delivery.context(), delivery.self());
+        return send_registered(delivery, first, second, shared_message(delivery, T::ID, words, size));
+    } else {
+        return send_registered(delivery, first, second, shared_message(delivery, T::ID, words, size));
+    }
 }
 
 // A new message to this object's children only, past its own handler (the
@@ -82,7 +100,12 @@ template <MessageType T>
 void send_children(MatchDelivery& delivery, const T& sent, std::int32_t size = DEFAULT_SIZE<T>) {
     tell_if_event(delivery, sent);
     Payload words = encode(sent);
-    delivery.forward(shared_message(delivery, T::ID, words, size));
+    if constexpr (IS_ATTACK_MESSAGE<T>) {
+        const AttackScope scope(delivery.context(), delivery.self());
+        delivery.forward(shared_message(delivery, T::ID, words, size));
+    } else {
+        delivery.forward(shared_message(delivery, T::ID, words, size));
+    }
 }
 
 }  // namespace wh::sim

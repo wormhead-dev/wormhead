@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The entity slots by kind (world/entities.hh): which body each kind of object
 // runs, and the bookkeeping of the base constructor and destructor.
+#include <match/attack_source.hh>
+#include <objects/mine.hh>
+#include <objects/strike_worm.hh>
+#include <objects/timed_charge.hh>
+#include <weapons/arrow.hh>
+#include <weapons/projectile.hh>
 #include <world/entities.hh>
 #include <worms/worm.hh>
+
+#include <wh/sim/state/crate.hh>
+#include <wh/sim/state/dragon_ball.hh>
+#include <wh/sim/state/fire.hh>
+#include <wh/sim/state/gas_cloud.hh>
+#include <wh/sim/state/oil_drum.hh>
 
 #include <support/test_world.hh>
 
@@ -61,6 +73,61 @@ TEST_CASE("only a worm is a worm, and a gravestone has no team", "[entities]") {
     CHECK(owner_team(world.state, box) == 0);
     world.state.objects.get<Crate>(box).block.blown_up_by = 2;
     CHECK(owner_team(world.state, box) == 2);
+}
+
+TEST_CASE("an attack source knows the team and worm of each kind of sender", "[entities]") {
+    TestWorld world({1, 1});
+    const auto add = [&](auto object) { return world.state.objects.add(world.root, object); };
+
+    CHECK(attack_source_of(world.state, world.worm_id(2, 1)) == AttackSource{.team = 2, .worm = 1});
+    CHECK(attack_source_of(world.state, ObjectId{999}) == AttackSource{});
+    CHECK(attack_source_of(world.state, world.teams[0]) == AttackSource{});
+
+    Projectile projectile{};
+    projectile.block.launch.team = 2;
+    projectile.block.launch.worm = 1;
+    CHECK(attack_source_of(world.state, add(projectile)) == AttackSource{.team = 2, .worm = 1});
+
+    Mine mine{};
+    mine.block.launch.team = 2;
+    mine.block.launch.worm = 1;
+    CHECK(attack_source_of(world.state, add(mine)) == AttackSource{.team = 2, .worm = 1});
+
+    Arrow arrow{};
+    arrow.block.launch.team = 2;
+    arrow.block.launch.worm = 1;
+    CHECK(attack_source_of(world.state, add(arrow)) == AttackSource{.team = 2, .worm = 1});
+
+    TimedCharge charge{};
+    charge.block.launch.team = 2;
+    charge.block.launch.worm = 1;
+    CHECK(attack_source_of(world.state, add(charge)) == AttackSource{.team = 2, .worm = 1});
+
+    DragonBall ball{};
+    ball.block.launch.team = 2;
+    ball.block.launch.worm = 1;
+    CHECK(attack_source_of(world.state, add(ball)) == AttackSource{.team = 2, .worm = 1});
+
+    StrikeWorm strike{};
+    strike.block.team = 2;
+    strike.block.slot = 1;
+    CHECK(attack_source_of(world.state, add(strike)) == AttackSource{.team = 2, .worm = 1});
+
+    Fire fire{};
+    fire.block.launch.team = 2;
+    CHECK(attack_source_of(world.state, add(fire)) == AttackSource{.team = 2});
+
+    GasCloud cloud{};
+    cloud.block.team = 2;
+    CHECK(attack_source_of(world.state, add(cloud)) == AttackSource{.team = 2});
+
+    OilDrum drum{};
+    drum.block.set_off_by = 2;
+    CHECK(attack_source_of(world.state, add(drum)) == AttackSource{.team = 2});
+
+    Crate crate{};
+    crate.block.blown_up_by = 2;
+    CHECK(attack_source_of(world.state, add(crate)) == AttackSource{.team = 2});
 }
 
 TEST_CASE("a plain entity takes a hit; the landscape and what is not an entity do not", "[entities]") {

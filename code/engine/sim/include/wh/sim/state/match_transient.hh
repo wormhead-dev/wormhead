@@ -282,6 +282,9 @@ struct MatchTransient {
     Standings standings;
     LineQueue lines;
     TurnSync sync;
+    // The team and worm whose attack message is being handled now.
+    std::int32_t attack_team = 0;
+    std::int32_t attack_worm = 0;
     EngineFrames engine_frames;
     ReplayLog replay_log;
     ActiveTeams active_teams;

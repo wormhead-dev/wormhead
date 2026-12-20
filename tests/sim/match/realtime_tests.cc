@@ -7,8 +7,10 @@
 // retreats; the checksum and the reload.
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
+#include <match/attack_source.hh>
 #include <match/draws.hh>
 #include <match/realtime.hh>
+#include <match/send.hh>
 #include <objects/crate.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -21,9 +23,12 @@
 #include <wh/sim/frame_rate.hh>
 #include <wh/sim/match.hh>
 #include <wh/sim/match_observer.hh>
+#include <wh/sim/messages/push.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/reload.hh>
 #include <wh/sim/state/event_listener.hh>
+#include <wh/sim/state/fire.hh>
+#include <wh/sim/state/oil_drum.hh>
 #include <wh/sim/state/projectile.hh>
 #include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/rules.hh>
@@ -1361,6 +1366,216 @@ TEST_CASE("a shot in move and shoot cannot collect a crate before an earlier wor
     CHECK(world.state.objects.at(crate).removed);
     CHECK(world.record(1, 1).health == first_health + 10);
     CHECK(world.record(2, 1).health == second_health);
+}
+
+TEST_CASE("a hidden team's push credits the attacking team and worm, not the turn's holder", "[realtime]") {
+    TestMatch match = hidden();
+    start(match, 1);
+    match.state.data.frame.movement_speed = 1;
+    match.state.data.frame.frame = 1;
+    Worm& victim = match.worm(3, 1);
+    match.record(3, 1).health = 10;
+    match.call(match.worm_id(2, 1), [&](auto&, MatchDelivery& delivery) {
+        send_to(delivery, match.worm_id(3, 1),
+                Push{.kind = PushKind::PROD,
+                     .x = victim.entity.block.x,
+                     .y = victim.entity.block.y,
+                     .damage = 10,
+                     .team = 2});
+    });
+    CHECK(match.record(3, 1).health == 0);
+    CHECK(match.record(2, 1).damage_to_enemies == 10u);
+    CHECK(match.record(2, 1).kills == 1u);
+    CHECK(match.record(3, 1).killer_team == 2u);
+    CHECK(match.record(3, 1).killer_slot == 1u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.record(1, 1).kills == 0u);
+    CHECK(match.manager().turn.damage_dealt == 10u);
+    CHECK(match.manager().turn.kills == 1u);
+}
+
+TEST_CASE("attack scopes keep the source through a chain and fall back to the team's active worm", "[realtime]") {
+    TestMatch match = hidden();
+    start(match, 1);
+    CHECK(match.state.transient.attack_team == 0);
+    CHECK(match.state.transient.attack_worm == 0);
+    Fire fire{};
+    fire.block.launch.team = 2;
+    const ObjectId fire_id = match.state.objects.add(match.root, fire);
+    OilDrum drum{};
+    drum.block.set_off_by = 2;
+    const ObjectId drum_id = match.state.objects.add(match.root, drum);
+    {
+        const AttackScope outer(match.state, fire_id);
+        CHECK(match.state.transient.attack_team == 2);
+        CHECK(match.state.transient.attack_worm == 1);
+        {
+            const AttackScope inner(match.state, drum_id);
+            CHECK(match.state.transient.attack_team == 2);
+            CHECK(match.state.transient.attack_worm == 1);
+        }
+        CHECK(match.state.transient.attack_team == 2);
+        CHECK(match.state.transient.attack_worm == 1);
+    }
+    CHECK(match.state.transient.attack_team == 0);
+    CHECK(match.state.transient.attack_worm == 0);
+
+    // A team-only sender outside a scope uses the team's active worm.
+    match.state.data.teams.teams[1].active_worm = 1;
+    {
+        const AttackScope scope(match.state, fire_id);
+        CHECK(match.state.transient.attack_worm == 1);
+    }
+    // No active worm or an invalid team/worm leaves the source unset.
+    match.state.data.teams.teams[1].active_worm = 0;
+    {
+        const AttackScope scope(match.state, fire_id);
+        CHECK(match.state.transient.attack_worm == 0);
+        CHECK(match.state.transient.attack_team == 0);
+    }
+    Projectile bad_team_shot{};
+    bad_team_shot.block.launch.team = 7;
+    bad_team_shot.block.launch.worm = 1;
+    const ObjectId bad_team = match.state.objects.add(match.root, bad_team_shot);
+    Projectile bad_worm_shot{};
+    bad_worm_shot.block.launch.team = 2;
+    bad_worm_shot.block.launch.worm = 9;
+    const ObjectId bad_worm = match.state.objects.add(match.root, bad_worm_shot);
+    {
+        const AttackScope scope(match.state, bad_team);
+        CHECK(match.state.transient.attack_team == 0);
+    }
+    {
+        const AttackScope scope(match.state, bad_worm);
+        CHECK(match.state.transient.attack_team == 0);
+    }
+
+    {
+        const AttackScope scope(match.state, NO_OBJECT);
+        CHECK(match.state.transient.attack_team == 0);
+    }
+    Fire bad_fire{};
+    bad_fire.block.launch.team = 7;
+    {
+        const AttackScope scope(match.state, match.state.objects.add(match.root, bad_fire));
+        CHECK(match.state.transient.attack_team == 0);
+    }
+
+    // Outside a realtime rule an attack scope changes nothing.
+    TestMatch plain = teams({1, 1});
+    const AttackScope scope(plain.state, plain.worm_id(1, 1));
+    CHECK(plain.state.transient.attack_team == 0);
+}
+
+TEST_CASE("hidden damage without an attack source falls back to the turn's holder", "[realtime]") {
+    TestMatch match = hidden();
+    start(match, 1);
+    match.record(3, 1).health = 100;
+    tell(match, MessageId::HEALTH_LOST, {3, 1, 1, 1});
+    CHECK(match.record(1, 1).damage_to_enemies == 1u);
+    CHECK(match.record(2, 1).damage_to_enemies == 0u);
+
+    match.state.transient.attack_team = 2;
+    match.state.transient.attack_worm = 0;
+    tell(match, MessageId::HEALTH_LOST, {3, 1, 1, 1});
+    CHECK(match.record(1, 1).damage_to_enemies == 2u);
+    CHECK(match.record(2, 1).damage_to_enemies == 0u);
+}
+
+TEST_CASE("a hidden crate bonus without a known collector falls back to the holder", "[realtime]") {
+    TestMatch match = hidden();
+    start(match, 1);
+    const auto holder_before = match.state.data.teams.teams[0].hud_figure;
+    match.deliver(match.root,
+                  Message{.id = MessageId::CRATE_BONUS, .payload = payload_of({5, 0}), .size = PAYLOAD_SIZE});
+    CHECK(match.state.data.teams.teams[0].hud_figure == holder_before + 5);
+
+    Projectile bad_team{};
+    bad_team.block.launch.team = 7;
+    const ObjectId bad_team_id = match.state.objects.add(match.root, bad_team);
+    match.deliver(
+        match.root,
+        Message{
+            .id = MessageId::CRATE_BONUS, .sender = bad_team_id, .payload = payload_of({5, 0}), .size = PAYLOAD_SIZE});
+    CHECK(match.state.data.teams.teams[0].hud_figure == holder_before + 10);
+}
+
+TEST_CASE("a hidden team's claimed crate credits that claimant's HUD, not the holder's", "[realtime]") {
+    TestWorld world({1, 1});
+    world.state.settings.fixed_wind = true;
+    EventListener listener{};
+    listener.keys = {.first = 0, .second = 25};
+    static_cast<void>(world.state.objects.add(world.root, listener));
+    world.state.data.handles.free_slots[0] = 9;
+    world.state.data.handles.free_slot_count = 1;
+    world.state.setup.shapes[5] = wh::sim::testing::solid_shape(1, 1);
+    enable_realtime(world.state, KIND_A_RULE);
+    start(world, 1);
+    world.place_worm(2, 1, 20, 20);
+    CrateContents contents{};
+    contents.kind = CrateKind::HEALTH;
+    contents.health = 10;
+    contents.several_dropped = 7;
+    contents.seconds = 1;
+    contents.drop_x = px(20);
+    contents.drop_y = px(20);
+    ObjectId crate = NO_OBJECT;
+    world.with_delivery([&](MatchDelivery& delivery) { crate = spawn_crate(delivery, contents, CrateEntry::PLACED); });
+    REQUIRE(crate != NO_OBJECT);
+    const auto holder_figure = world.state.data.teams.teams[0].hud_figure;
+    const auto claimant_figure = world.state.data.teams.teams[1].hud_figure;
+    world.call(world.worm_id(2, 1), [](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            object.block.pickup_scan_pending = 1;
+            CHECK(collect_crates(object, delivery) == 0);
+        }
+    });
+    world.call(world.root, [](auto&, MatchDelivery& delivery) { give_claimed_crates(delivery); });
+    CHECK(world.state.objects.at(crate).removed);
+    CHECK(world.state.data.teams.teams[0].hud_figure == holder_figure);
+    CHECK(static_cast<std::uint32_t>(world.state.data.teams.teams[1].hud_figure) ==
+          static_cast<std::uint32_t>(claimant_figure) + 7u);
+}
+
+TEST_CASE("a pending pickup scan clears outside a hidden move's move phase", "[realtime]") {
+    TestWorld world({1, 1});
+    world.state.settings.fixed_wind = true;
+    EventListener listener{};
+    listener.keys = {.first = 0, .second = 25};
+    static_cast<void>(world.state.objects.add(world.root, listener));
+    world.state.data.handles.free_slots[0] = 9;
+    world.state.data.handles.free_slot_count = 1;
+    world.state.setup.shapes[5] = wh::sim::testing::solid_shape(1, 1);
+    enable_realtime(world.state, KIND_A_RULE);
+    start(world, 1);
+    world.place_worm(1, 1, 20, 20);
+    world.call(world.worm_id(1, 1), [](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            object.block.pickup_scan_pending = 1;
+            CHECK(collect_crates(object, delivery) == 0);
+        }
+    });
+    world.manager().turn.turn_time_left_ms = FRAME_MS;
+    update(world);
+    REQUIRE(world.state.realtime.value().phase == HiddenPhase::LOOK);
+
+    CrateContents contents{};
+    contents.kind = CrateKind::HEALTH;
+    contents.health = 10;
+    contents.drop_x = px(20);
+    contents.drop_y = px(20);
+    ObjectId crate = NO_OBJECT;
+    world.with_delivery([&](MatchDelivery& delivery) { crate = spawn_crate(delivery, contents, CrateEntry::PLACED); });
+    REQUIRE(crate != NO_OBJECT);
+    const auto health = world.record(1, 1).health;
+    world.call(world.worm_id(1, 1), [](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            CHECK(collect_crates(object, delivery) == 0);
+            CHECK(object.block.pickup_scan_pending == 0);
+        }
+    });
+    CHECK_FALSE(world.state.objects.at(crate).removed);
+    CHECK(world.record(1, 1).health == health);
 }
 
 TEST_CASE("the aim's time running out starts the fire, which gives the held keys on their frames in team order",

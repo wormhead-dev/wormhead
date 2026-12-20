@@ -189,6 +189,8 @@ add_library(wh-sim STATIC
     src/manager/turn.hh
     src/manager/turn_end.cc
     src/manager/turn_start.cc
+    src/match/attack_source.cc
+    src/match/attack_source.hh
     src/match/bubbles.hh
     src/match/camera.cc
     src/match/camera.hh
