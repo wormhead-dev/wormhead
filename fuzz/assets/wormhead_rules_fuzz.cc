@@ -31,7 +31,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
 
     const auto written = assets::write_wormhead_rules(*rules);
-    const auto again = assets::read_wormhead_rules(written);
+    if (!written) {
+        std::terminate();
+    }
+
+    const auto again = assets::read_wormhead_rules(*written);
     require(again.has_value());
     require(*again == *rules);
     require(assets::write_wormhead_rules(*again) == written);

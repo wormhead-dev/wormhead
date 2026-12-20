@@ -7,6 +7,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <ranges>
 #include <vector>
 
@@ -75,7 +76,9 @@ TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][w
                       .zone = ZONE},
         WormheadRules{.fog = FOG, .zone = ZONE, .land = LAND});
 
-    CHECK(assets::read_wormhead_rules(assets::write_wormhead_rules(rules)).value() == rules);
+    const auto written = assets::write_wormhead_rules(rules);
+    REQUIRE(written.has_value());
+    CHECK(assets::read_wormhead_rules(*written).value() == rules);
 }
 
 TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
@@ -101,7 +104,7 @@ TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
     // The records in any order; a community record with every rule off is
     // no rules.
     Bytes order = block_of(3, {0});
-    const Bytes fog = assets::write_wormhead_rules({.fog = FOG});
+    const Bytes fog = assets::write_wormhead_rules({.fog = FOG}).value();
     order.insert(order.end(), fog.begin() + 1, fog.end());
     order.insert(order.end(), {2, 3, 0, 0, 0});
     CHECK(assets::read_wormhead_rules(order).value() == WormheadRules{.fog = FOG, .realtime = WormheadRealtimeRule{}});
@@ -149,27 +152,48 @@ TEST_CASE("the blocks a reader refuses", "[assets][wormhead_rules]") {
     CHECK(assets::read_wormhead_rules(block).error() == problem);
 }
 
-TEST_CASE("a land size is a multiple of eight within the builder's bounds", "[assets][wormhead_rules]") {
-    const auto allowed = [](std::uint16_t width, std::uint16_t height) {
-        const Bytes bytes = block_of(5, {static_cast<std::uint8_t>(width), static_cast<std::uint8_t>(width >> 8),
-                                         static_cast<std::uint8_t>(height), static_cast<std::uint8_t>(height >> 8)});
-        return assets::read_wormhead_rules(bytes).has_value();
+TEST_CASE("the reader and writer agree on the bounds and grid of a land size", "[assets][wormhead_rules]") {
+    struct Case {
+        WormheadLandSize land;
+        bool allowed;
     };
 
-    CHECK(allowed(1280, 480));
-    CHECK(allowed(5760, 2088));
-    CHECK_FALSE(allowed(1272, 480));  // below the least width
-    CHECK_FALSE(allowed(5768, 480));  // above the most width
-    CHECK_FALSE(allowed(1280, 472));  // below the least height
-    CHECK_FALSE(allowed(1280, 2096)); // above the most height
-    CHECK_FALSE(allowed(1284, 480));  // width not a multiple of eight
-    CHECK_FALSE(allowed(1280, 484));  // height not a multiple of eight
+    const auto [land, allowed] = GENERATE(values<Case>({
+        {{.width = 1280, .height = 480}, true},
+        {{.width = 5760, .height = 2088}, true},
+        {{.width = 1272, .height = 480}, false},
+        {{.width = 5768, .height = 480}, false},
+        {{.width = 1280, .height = 472}, false},
+        {{.width = 1280, .height = 2096}, false},
+        {{.width = 1284, .height = 480}, false},
+        {{.width = 1280, .height = 484}, false},
+    }));
+
+    CAPTURE(land.width, land.height);
+    const Bytes bytes =
+        block_of(5, {static_cast<std::uint8_t>(land.width), static_cast<std::uint8_t>(land.width >> 8),
+                     static_cast<std::uint8_t>(land.height), static_cast<std::uint8_t>(land.height >> 8)});
+    const auto read = assets::read_wormhead_rules(bytes);
+    const auto written = assets::write_wormhead_rules({.land = land});
+    if (allowed) {
+        CHECK(read == WormheadRules{.land = land});
+        CHECK(written == bytes);
+    } else {
+        CHECK(read == std::unexpected(RulesProblem::OUT_OF_RANGE));
+        CHECK(written == std::unexpected(RulesProblem::OUT_OF_RANGE));
+    }
+}
+
+TEST_CASE("the writer refuses a rules enum the reader would refuse", "[assets][wormhead_rules]") {
+    const auto mode = static_cast<WormheadRealtimeMode>(4);
+    const auto written = assets::write_wormhead_rules({.realtime = WormheadRealtimeRule{.mode = mode}});
+    CHECK(written == std::unexpected(RulesProblem::OUT_OF_RANGE));
 }
 
 TEST_CASE("a rule's second record refuses the block", "[assets][wormhead_rules]") {
     const Bytes record =
         GENERATE(Bytes{1, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0}, Bytes{2, 3, 1, 0, 0}, Bytes{3, 1, 0},
-                 assets::write_wormhead_rules({.zone = ZONE}) | std::views::drop(1) | std::ranges::to<Bytes>(),
+                 assets::write_wormhead_rules({.zone = ZONE}).value() | std::views::drop(1) | std::ranges::to<Bytes>(),
                  Bytes{5, 4, 0x00, 0x05, 0xE0, 0x01});
     Bytes block{assets::WORMHEAD_RULES_VERSION};
     block.insert(block.end(), record.begin(), record.end());

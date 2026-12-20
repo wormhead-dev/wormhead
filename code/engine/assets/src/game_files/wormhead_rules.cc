@@ -182,7 +182,7 @@ bool any_rule(const WormheadRules& rules) {
            rules.land.has_value();
 }
 
-std::vector<std::uint8_t> write_wormhead_rules(const WormheadRules& rules) {
+std::expected<std::vector<std::uint8_t>, RulesProblem> write_wormhead_rules(const WormheadRules& rules) {
     std::vector<std::uint8_t> block{WORMHEAD_RULES_VERSION};
 
     if (rules.fog) {
@@ -229,6 +229,10 @@ std::vector<std::uint8_t> write_wormhead_rules(const WormheadRules& rules) {
         put_short(bytes, land->width);
         put_short(bytes, land->height);
         put_record(block, Kind::LAND, bytes);
+    }
+
+    if (const auto read = read_wormhead_rules(block); !read) {
+        return std::unexpected(read.error());
     }
 
     return block;

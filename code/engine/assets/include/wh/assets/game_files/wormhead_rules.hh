@@ -156,8 +156,8 @@ enum class RulesProblem : std::uint8_t {
 
 // The block of `rules`: its version and a record for each rule on, the fog,
 // the community rules, the realtime rule, the zone and the land's size in
-// that order.
-[[nodiscard]] std::vector<std::uint8_t> write_wormhead_rules(const WormheadRules& rules);
+// that order. A value the reader would refuse gives the same problem.
+[[nodiscard]] std::expected<std::vector<std::uint8_t>, RulesProblem> write_wormhead_rules(const WormheadRules& rules);
 
 // The rules a block gives.
 [[nodiscard]] std::expected<WormheadRules, RulesProblem> read_wormhead_rules(std::span<const std::uint8_t> block);
