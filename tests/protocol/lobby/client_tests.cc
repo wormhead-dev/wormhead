@@ -440,13 +440,19 @@ TEST_CASE("messages the join dialog does not know wait", "[lobby][client]") {
 }
 
 TEST_CASE("a game with WORMHEAD rules greets the join with them", "[lobby][client]") {
-    Session session;
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
     session.client.connected(0);
     session.sent();
     CHECK(session.client.wormhead_rules().empty());
 
     // The greeting is answered at once, and the join goes on.
-    session.host(lobby::wormhead_greeting(hex("01 02 03")));
+    session.host(lobby::wormhead_greeting(hex("01 02 03")).value());
     CHECK(session.client.wormhead_rules() == hex("01 02 03"));
     CHECK(session.sent() == std::vector<Bytes>{lobby::bare(Opcode::WORMHEAD_ANSWER)});
     CHECK(session.client.step() == Step::JOINING);
@@ -470,7 +476,7 @@ TEST_CASE("a player who cannot play a game's WORMHEAD rules leaves without answe
          .plays_wormhead_rules = [plays](std::span<const std::uint8_t> rules) { return plays && rules.size() == 3; }});
     session.client.connected(0);
     session.sent();
-    session.host(lobby::wormhead_greeting(hex("01 02 03")));
+    session.host(lobby::wormhead_greeting(hex("01 02 03")).value());
 
     if (plays) {
         CHECK(session.sent() == std::vector<Bytes>{lobby::bare(Opcode::WORMHEAD_ANSWER)});
@@ -488,24 +494,41 @@ TEST_CASE("a greeting after the accept, or with no rules, is invalid data", "[lo
 
     SECTION("after the accept") {
         session.host(lobby::accepted(500));
-        session.host(lobby::wormhead_greeting(hex("01")));
+        session.host(lobby::wormhead_greeting(hex("01")).value());
     }
 
-    SECTION("with no rules") { session.host(lobby::wormhead_greeting({})); }
+    SECTION("with no rules") { session.host(hex("48 57 00 00")); }
 
     CHECK(session.client.end() == End::INVALID_DATA);
     CHECK(session.client.wormhead_rules().empty());
 }
 
-TEST_CASE("a WORMHEAD greeting is refused after another greeting or a password prompt", "[lobby][client]") {
+TEST_CASE("a player who has no WORMHEAD rule support leaves without answering a greeting", "[lobby][client]") {
     Session session;
+    session.client.connected(0);
+    session.sent();
+    session.host(lobby::wormhead_greeting(hex("01")).value());
+
+    CHECK(session.client.end() == End::UNPLAYABLE_RULES);
+    CHECK(session.client.wormhead_rules().empty());
+    CHECK(session.sent().empty());
+}
+
+TEST_CASE("a WORMHEAD greeting is refused after another greeting or a password prompt", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
     session.client.connected(0);
     session.sent();
     Bytes original;
 
     SECTION("after another greeting") {
         original = hex("01");
-        session.host(lobby::wormhead_greeting(original));
+        session.host(lobby::wormhead_greeting(original).value());
     }
     SECTION("while asking for the password") {
         session.host(lobby::bare(Opcode::PASSWORD_REQUIRED));
@@ -517,7 +540,7 @@ TEST_CASE("a WORMHEAD greeting is refused after another greeting or a password p
     }
 
     session.sent();
-    session.host(lobby::wormhead_greeting(hex("01 02")));
+    session.host(lobby::wormhead_greeting(hex("01 02")).value());
     CHECK(session.client.end() == End::INVALID_DATA);
     CHECK(session.client.wormhead_rules() == original);
     CHECK(session.sent().empty());

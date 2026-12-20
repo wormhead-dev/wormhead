@@ -2410,7 +2410,7 @@ TEST_CASE("a game with WORMHEAD rules greets every joining player with them", "[
     constexpr lobby::Milliseconds STARTED = 12000;
     lobby.host.tick(STARTED);
     lobby.from(slot, join("Worm"));
-    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::wormhead_greeting(rules)});
+    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::wormhead_greeting(rules).value()});
     CHECK(lobby.host.step(slot) == SlotStep::GREETED);
 
     SECTION("wormhead answers, and the join goes on") {
@@ -2469,6 +2469,15 @@ TEST_CASE("a game with WORMHEAD rules greets every joining player with them", "[
         CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
     }
 
+    SECTION("other lobby messages leave the greeting deadline in place") {
+        lobby.from(slot, lobby::bare(Opcode::PING));
+        CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+        CHECK(lobby.to(slot).empty());
+        lobby.host.tick(STARTED + lobby::GREETING_TIMEOUT);
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+    }
+
     SECTION("starting the game closes a join still waiting for its answer") {
         REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
         REQUIRE(lobby.host.start(5));
@@ -2487,12 +2496,30 @@ TEST_CASE("a game without WORMHEAD rules greets nobody and passes over an answer
     CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::accepted(500)});
 }
 
+TEST_CASE("a game with rules that cannot fit a greeting refuses the join without admitting the player",
+          "[lobby][host]") {
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules.resize(lobby::MAX_MESSAGE_SIZE);
+    Lobby lobby(options);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+
+    lobby.from(slot, join("Worm"));
+    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+    CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+}
+
 TEST_CASE("a lobby::Client joins a game with WORMHEAD rules", "[lobby][host]") {
     lobby::HostOptions options = host_options();
     options.password = "secret";
     options.wormhead_rules = hex("57 48 01");
     Lobby lobby(options);
-    lobby::Client client({.nick = "Me", .game_id = "extern", .password = "secret", .flag = 1, .version = {}, .seed = 7},
+    lobby::Client client({.nick = "Me",
+                          .game_id = "extern",
+                          .password = "secret",
+                          .flag = 1,
+                          .version = {},
+                          .seed = 7,
+                          .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }},
                          lobby.schemes, 0);
     const std::size_t slot = lobby.host.accept(LOOPBACK).value();
 

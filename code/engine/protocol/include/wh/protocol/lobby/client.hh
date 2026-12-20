@@ -80,7 +80,7 @@ struct JoinOptions {
     // Seeds rand() for the join request's numbers.
     std::uint32_t seed = 0;
     // WORMHEAD's own: whether this player can play the WORMHEAD rules a game
-    // greets it with (WORMHEAD_GREETING); none plays any.
+    // greets it with (WORMHEAD_GREETING); no callback means it plays none.
     std::function<bool(std::span<const std::uint8_t>)> plays_wormhead_rules{};
 };
 

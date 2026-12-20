@@ -509,8 +509,9 @@ using ReturnedRows = std::array<std::uint8_t, PLAYER_ROWS>;
 
 // WORMHEAD_GREETING: {opcode, 0, the rules}, the game's WORMHEAD rules as
 // wh-assets' rules block writes them; the lobby only carries them. A greeting
-// holds at least one byte of rules. The answer is WORMHEAD_ANSWER alone (bare).
-[[nodiscard]] std::vector<std::uint8_t> wormhead_greeting(std::span<const std::uint8_t> rules);
+// holds at least one byte of rules and must fit the lobby's receive buffer
+// with both headers. The answer is WORMHEAD_ANSWER alone (bare).
+[[nodiscard]] Parsed<std::vector<std::uint8_t>> wormhead_greeting(std::span<const std::uint8_t> rules);
 [[nodiscard]] Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message);
 
 }  // namespace wh::protocol::lobby

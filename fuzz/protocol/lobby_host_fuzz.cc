@@ -454,10 +454,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const wh::protocol::test::FakeSchemes schemes;
     lobby::Host host(options_of(script.first<4>()), schemes);
 
+    lobby::Milliseconds now = 0;
     for (std::size_t at = 4; at < script.size();) {
         const std::uint8_t op = script[at++];
         const std::uint8_t argument = at < script.size() ? script[at++] : 0;
         const std::size_t slot = argument % lobby::HOST_SLOTS;
+        now += argument;
+        host.tick(now);
         switch (op % 10) {
         case 0:
             static_cast<void>(host.accept(0x0100007FU + argument));

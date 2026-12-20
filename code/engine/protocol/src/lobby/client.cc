@@ -480,7 +480,7 @@ void Client::take_wormhead_greeting(std::span<const std::uint8_t> message) {
         return;
     }
 
-    if (options_.plays_wormhead_rules && !options_.plays_wormhead_rules(*rules)) {
+    if (!options_.plays_wormhead_rules || !options_.plays_wormhead_rules(*rules)) {
         finish(End::UNPLAYABLE_RULES);
         return;
     }

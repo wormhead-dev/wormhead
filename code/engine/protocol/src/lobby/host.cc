@@ -353,7 +353,20 @@ void Host::join_message(std::size_t slot, std::span<const std::uint8_t> message)
         return;
     }
 
-    switch (opcode_of(message).value()) {
+    const Opcode opcode = opcode_of(message).value();
+    if (slots_.at(slot).step == SlotStep::GREETED) {
+        // The rules must be agreed before any ordinary join message can
+        // advance the slot or reset its greeting deadline.
+        if (opcode == Opcode::WORMHEAD_ANSWER) {
+            take_wormhead_answer(slot, message);
+        } else if (opcode == Opcode::JOIN) {
+            close(slot);
+        }
+
+        return;
+    }
+
+    switch (opcode) {
     case Opcode::JOIN:
         take_join(slot, message);
         break;
@@ -370,9 +383,6 @@ void Host::join_message(std::size_t slot, std::span<const std::uint8_t> message)
         break;
     case Opcode::PING:
         refuse(slot, Opcode::WRONG_PROTOCOL);
-        break;
-    case Opcode::WORMHEAD_ANSWER:
-        take_wormhead_answer(slot, message);
         break;
     default:
         break;
@@ -463,9 +473,16 @@ void Host::take_join(std::size_t slot, std::span<const std::uint8_t> message) {
     // WORMHEAD's own: a game with WORMHEAD rules greets the player with them
     // first, and goes on once the player answers.
     if (!options_.wormhead_rules.empty()) {
+        const auto greeting = wormhead_greeting(options_.wormhead_rules);
+        if (!greeting) {
+            refuse(slot, Opcode::WRONG_PROTOCOL);
+            close(slot);
+            return;
+        }
+
         joining.step = SlotStep::GREETED;
         joining.greeted_at = now_;
-        send(slot, wormhead_greeting(options_.wormhead_rules));
+        send(slot, *greeting);
         return;
     }
 
@@ -482,14 +499,8 @@ void Host::admit(std::size_t slot) {
     accept_join(slot);
 }
 
-// WORMHEAD's own: the answer to the greeting lets the join go on; an answer
-// to no greeting is passed over, as WA.exe passes over a message the join does
-// not know.
+// WORMHEAD's own: the bare answer to the greeting lets the join go on.
 void Host::take_wormhead_answer(std::size_t slot, std::span<const std::uint8_t> message) {
-    if (slots_.at(slot).step != SlotStep::GREETED) {
-        return;
-    }
-
     if (message.size() == OPCODE_SIZE) {
         admit(slot);
     } else {

@@ -187,7 +187,7 @@ std::vector<std::uint8_t> host_message(std::uint8_t pick, std::uint8_t detail) {
 
         return lobby::map_file(std::vector<std::uint8_t>(detail));
     case 16:
-        return lobby::wormhead_greeting(std::vector<std::uint8_t>(detail % 4, detail));
+        return lobby::wormhead_greeting(std::vector<std::uint8_t>(1U + detail % 4U, detail)).value();
     default:
         return lobby::map_file(std::vector<std::uint8_t>(detail));
     }
