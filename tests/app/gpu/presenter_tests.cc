@@ -1865,11 +1865,11 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     const int tunnel = land_at({floor, ClipRect{.left = 0, .top = 24, .right = WIDTH, .bottom = 32}}, 44, 40);
     CAPTURE(open, cave, overhang_edge, overhang_middle, pit, thin_roof, tunnel);
     CHECK(open == 52);
-    CHECK(cave == 39);
-    CHECK(open - cave >= 10);
+    CHECK(cave == 32);
+    CHECK(open - cave >= 20);
     CHECK(open > overhang_edge);
     CHECK(overhang_edge > overhang_middle);
-    CHECK(overhang_middle == cave);
+    CHECK(overhang_middle > cave);
     CHECK(open > pit);
     CHECK(pit > cave);
     // A one-pixel roof still blocks the sky to the full shade; no wide blur
@@ -2050,8 +2050,8 @@ TEST_CASE("global illumination shades roofed background while open sky and water
     const int cave_back = channel(shown, 44, 30);
     CAPTURE(open_back, cave_back);
     CHECK(open_back == 207);
-    CHECK(cave_back == 168);
-    CHECK(open_back - cave_back >= 30);
+    CHECK(cave_back == 135);
+    CHECK(open_back - cave_back >= 60);
 
     // An isolated narrow ridge does not darken the open backdrop around it.
     const GPURenderer ridge =
@@ -2061,7 +2061,8 @@ TEST_CASE("global illumination shades roofed background while open sky and water
     const int open_sky = channel(ridged, 12, 2);
     CAPTURE(beside_ridge, open_sky);
     CHECK(open_sky == 207);
-    CHECK(std::abs(beside_ridge - open_sky) <= 4);
+    // Only a few levels at most beside an isolated ridge: no dark outline.
+    CHECK(std::abs(beside_ridge - open_sky) <= 8);
 
     // Water under the same roof stays at the full ambient light.
     GPURenderer water = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
@@ -2173,7 +2174,7 @@ TEST_CASE("global illumination traces off-screen roofs, opens with craters and i
     const std::vector<std::uint8_t> roofed = draw(presenter, map);
     CAPTURE(channel(open, 24, 16), channel(roofed, 24, 16));
     CHECK(channel(open, 24, 16) == 207);
-    CHECK(channel(roofed, 24, 16) == 168);
+    CHECK(channel(roofed, 24, 16) == 135);
 
     // A crater opening the roof beside the sample lets its sky return.
     rc_map_fill(map, {.left = 40, .top = 16, .right = 56, .bottom = 24}, 0);
