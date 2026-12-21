@@ -19,6 +19,7 @@
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/match/game_input.hh>
 #include <wh/game/match/match_loading.hh>
+#include <wh/game/match/match_look.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/gpu/presenter.hh>
 #include <wh/rmlui/ui.hh>
@@ -62,6 +63,8 @@ struct PresenterAccess {
         SDL_SetError("effect buffer allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
         return nullptr;
     }
+
+    static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
 
     static void refuse_global_illumination_picture(Presenter& presenter) {
         in_radiance_cascades = false;
@@ -114,6 +117,32 @@ struct wh::app::test::AppAccess {
         }
 
         wh::gpu::testing::PresenterAccess::refuse_effect_buffers(screen->picture_.presenter_);
+        return true;
+    }
+
+    static bool refuse_palette_rendering(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        wh::gpu::testing::PresenterAccess::refuse_resolve(screen->picture_.presenter_);
+        return true;
+    }
+
+    static bool replace_match(App& app, game::Match&& match, const game::MatchLook& look) {
+        const auto size = sdl::pixel_size(app.running_->window_);
+        if (!size) {
+            return false;
+        }
+
+        auto screen = MatchScreen::create(std::move(match), app.running_->device_,
+                                          sdl::swapchain_format(app.running_->swapchain_), *size, look);
+        if (!screen) {
+            return false;
+        }
+
+        app.running_->screen_ = std::move(*screen);
         return true;
     }
 
