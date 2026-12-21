@@ -47,6 +47,36 @@ TEST_CASE("the deviations taken are noted once each, outside the stream", "[matc
     CHECK(read->deviations == Deviations{});
 }
 
+TEST_CASE("the WORMHEAD rules survive a copy and stay out of the stream", "[match state]") {
+    TestMatch match({2, 1});
+    CHECK_FALSE(match.state.wormhead_rules.has_value());
+    const StateImage without = write_state(match.state);
+    const WormheadRules rules{
+        .game_mode = WormheadGameMode::RACE,
+        .turn_mode = WormheadTurnMode::SIMULTANEOUS,
+        .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
+        .ghost_worms = true,
+        .community = {.crate_before_attack = WormheadCrateBeforeAttack::HEALTH,
+                      .require_attack_from_rope = true,
+                      .attack_target = WormheadAttackTargetRule::NOT_LAST},
+        .map = {.spawn_zone = WormheadMapRegion{.left = 1, .top = 2, .right = 3, .bottom = 4},
+                .finish_zone = WormheadMapRegion{.left = 5, .top = 6, .right = 7, .bottom = 8}},
+        .fog_of_war = WormheadFogOfWarRule{.radius = 12, .cell_size = 4, .line_of_sight = false},
+        .rising_water = WormheadRisingWaterRule{.first_turn = 2, .interval = 3, .rise_pixels = 4}};
+    match.state.wormhead_rules = rules;
+
+    const MatchState copy = match.state;
+    REQUIRE(copy.wormhead_rules.has_value());
+    CHECK(*copy.wormhead_rules == rules);
+
+    // Written without them, and read back without them.
+    const StateImage with = write_state(match.state);
+    CHECK(with == without);
+    const auto read = read_state(with, match.state.settings);
+    REQUIRE(read.has_value());
+    CHECK_FALSE(read->wormhead_rules.has_value());
+}
+
 TEST_CASE("the placement generator stays out of the stream", "[match state]") {
     TestMatch match({1, 1});
     const StateImage without = write_state(match.state);

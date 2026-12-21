@@ -18,6 +18,8 @@ enum class SetupBlocker : std::uint8_t {
     NAMED_MAP,                // descriptor kinds -2..-4 (the map library)
     UNPORTED,                 // a branch not ported yet; the detail says which
     REFUSED_BY_WA,            // WA.exe's own setup refuses it too; the detail names where
+    UNREADABLE_RULES,         // WORMHEAD rules bytes that do not read
+    UNPLAYABLE_RULES,         // WORMHEAD rules that cannot make a playable game or that this build does not play
 };
 
 }  // namespace wh::sim::setup

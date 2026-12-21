@@ -29,6 +29,7 @@ match_setup::OnlineChoices joined_choices(const protocol::lobby::Client& client,
     choices.map_name = client.map().name;
     choices.map_flag = client.map().flag;
     choices.map_thm = client.map().file;
+    choices.wormhead_rules = client.wormhead_rules();
     if (const auto& start = client.start()) {
         choices.seed = std::bit_cast<std::uint32_t>(start->seed);
         // The client already gave a start without one the lobby's version.
@@ -67,6 +68,7 @@ match_setup::OnlineChoices hosted_choices(const protocol::lobby::Host& host, std
     choices.seed = seed;
     choices.logic_version = host.logic_version();
     choices.from_wormnet = from_wormnet;
+    choices.wormhead_rules = host.wormhead_rules();
     return choices;
 }
 

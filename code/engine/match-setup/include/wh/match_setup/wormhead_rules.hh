@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// wh::match_setup::wormhead_rules -- the WORMHEAD rules block turned into the
+// simulation's own rule structs. The block is read by wh-assets; this library
+// checks that its rules make a playable game and that this build supports them,
+// and carries them into the match request and the match itself.
+#pragma once
+
+#include <wh/assets/game_files/wormhead_rules.hh>
+#include <wh/sim/setup/setup_stop.hh>
+#include <wh/sim/state/wormhead_rules.hh>
+
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+
+namespace wh::match_setup {
+
+// The simulation's copy of the rules a block gives.
+[[nodiscard]] sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules);
+
+// Why `rules` cannot make a playable game, or none. Structural problems of the
+// bytes are wh-assets' to refuse; this checks combinations and meanings.
+[[nodiscard]] std::optional<sim::setup::SetupStop> unplayable_wormhead_rules(const sim::WormheadRules& rules);
+
+// The rules a raw block gives: none for no block or a block with no active
+// rule (including the default version byte alone). An unreadable block stops as
+// UNREADABLE_RULES and an unplayable combination as UNPLAYABLE_RULES.
+[[nodiscard]] std::expected<std::optional<sim::WormheadRules>, sim::setup::SetupStop> parse_wormhead_rules(
+    std::span<const std::uint8_t> block);
+
+// Whether this build plays every rule `rules` asks for. No rule behavior other
+// than WA's is implemented yet, so only a game with no active rule is
+// supported; an active rule is refused rather than silently played as WA's.
+[[nodiscard]] bool supported_wormhead_rules(const sim::WormheadRules& rules);
+
+// The rules a match request starts from: parsed and playable, and one this
+// build supports. None for no active rule.
+[[nodiscard]] std::expected<std::optional<sim::WormheadRules>, sim::setup::SetupStop> wormhead_rules_for_match(
+    std::span<const std::uint8_t> block);
+
+// Whether a lobby greeting's block can be played here: no block or no active
+// rule is accepted, and an unreadable, unplayable or unsupported one is not.
+[[nodiscard]] bool plays_wormhead_rules(std::span<const std::uint8_t> block);
+
+}  // namespace wh::match_setup

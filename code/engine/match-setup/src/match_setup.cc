@@ -3,6 +3,7 @@
 
 #include <wh/assets/landgen/random_terrain.hh>
 #include <wh/match_setup/team_speech.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/setup/finalize.hh>
 #include <wh/sim/setup/land_limits.hh>
@@ -10,6 +11,7 @@
 #include <wh/sim/setup/match_world.hh>
 #include <wh/sim/setup/prepare_settings.hh>
 #include <wh/sim/setup/settings_finish.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <cstdint>
 #include <memory>
@@ -158,6 +160,21 @@ std::expected<SetUpMatch, sim::setup::SetupStop> set_up_match(const sim::setup::
     }
 
     built.state.setup.russian_speech = russian_speech(request, folder);
+    // WORMHEAD's own rules are applied after WA's setup has run at its logic
+    // version: the setup itself stays WA's, then the match moves to WORMHEAD's
+    // logic version and keeps its rules for the first frame and the checksum.
+    if (request.wormhead_rules) {
+        if (const auto stop = unplayable_wormhead_rules(*request.wormhead_rules)) {
+            return std::unexpected(*stop);
+        }
+
+        if (sim::any_rule(*request.wormhead_rules)) {
+            built.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+            built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+            built.state.wormhead_rules = *request.wormhead_rules;
+        }
+    }
+
     const std::uint32_t checksum = sim::match_checksum(built.state);
     return SetUpMatch{.built = std::move(*world), .start_checksum = checksum, .land_dat = std::move(land->land_dat)};
 }

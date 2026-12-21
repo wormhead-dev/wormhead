@@ -30,6 +30,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -80,8 +81,9 @@ lobby::StoredTeam stored_team(std::string_view name) {
 // joins, and the clock they share.
 struct Game {
     explicit Game(
-        lobby::HostedMap map = {.named = map_name("Generated"), .file = {}, .oldest_version = -1, .fallback = {}})
-        : hosted(local_game(std::move(map)), schemes, now) {}
+        lobby::HostedMap map = {.named = map_name("Generated"), .file = {}, .oldest_version = -1, .fallback = {}},
+        const std::vector<std::uint8_t>& rules = {})
+        : hosted(local_game(std::move(map), rules), schemes, now) {}
 
     FakeSchemes schemes;
     std::uint16_t port = wh::test::free_port();
@@ -89,24 +91,27 @@ struct Game {
     HostedLobby hosted;
     // None once the player's machine went.
     std::unique_ptr<JoinedLobby> player = std::make_unique<JoinedLobby>(
-        wh::wormnet::JoinedLobbyOptions{.address = std::string(THIS_MACHINE),
-                                        .port = port,
-                                        .join = {.nick = "Ewa",
-                                                 .game_id = std::string(wh::protocol::lan::GAME_ID),
-                                                 .password = std::nullopt,
-                                                 .flag = 1,
-                                                 .version = {},
-                                                 .seed = 1}},
+        wh::wormnet::JoinedLobbyOptions{
+            .address = std::string(THIS_MACHINE),
+            .port = port,
+            .join = {.nick = "Ewa",
+                     .game_id = std::string(wh::protocol::lan::GAME_ID),
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = 1,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }}},
         schemes, now);
     JoinedLobby& joined = *player;
 
-    [[nodiscard]] HostedLobbyOptions local_game(lobby::HostedMap&& map) const {
+    [[nodiscard]] HostedLobbyOptions local_game(lobby::HostedMap&& map, const std::vector<std::uint8_t>& rules) const {
         HostedLobbyOptions options;
         options.game.name = "Garden";
         options.game.player = "Ola";
         options.game.game_at = {.address = wh::network::LOOPBACK, .port = port};
         options.lobby.scheme = {.builtin = 5, .modified = false, .body = {}};
         options.lobby.map = std::move(map);
+        options.lobby.wormhead_rules = rules;
         return options;
     }
 
@@ -323,6 +328,16 @@ TEST_CASE("a hosted game on a map file plays its round on the file on every mach
     CHECK(hosted->choices.map_thm == file);
     CHECK(hosted->choices.map_name.empty());
     CHECK(joined->choices.map_thm == file);
+}
+
+TEST_CASE("a round carries the game's WORMHEAD rules block to both machines", "[wormnet]") {
+    const std::vector<std::uint8_t> rules{1, 2, 3};
+    Game game({.named = map_name("Generated"), .file = {}, .oldest_version = -1, .fallback = {}}, rules);
+    REQUIRE(game.start());
+    REQUIRE(game.hosted.round() != nullptr);
+    REQUIRE(game.joined.round() != nullptr);
+    CHECK(game.hosted.round()->choices.wormhead_rules == rules);
+    CHECK(game.joined.round()->choices.wormhead_rules == rules);
 }
 
 TEST_CASE("the host who leaves during a round has no round left", "[wormnet]") {

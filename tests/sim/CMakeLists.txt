@@ -90,6 +90,7 @@ add_executable(wh-sim-tests
     state/shot_looks_tests.cc
     state/state_stream_tests.cc
     state/transient_image_tests.cc
+    state/wormhead_rules_tests.cc
     teams/cursor_view_tests.cc
     teams/team_cursor_tests.cc
     teams/team_records_tests.cc

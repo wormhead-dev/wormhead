@@ -8,6 +8,7 @@
 // a map of the map library (descriptor kind -2) is chosen by its name, as the
 // screen chooses it, and the rest by their theme file.
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/match_setup/live_request.hh>
@@ -336,6 +337,34 @@ TEST_CASE("an offline match stops on no teams, seven, a computer team or a refus
     unknown_map.map_thm = {9, 0, 0, 0};
     CHECK(wh::match_setup::live_request(unknown_map, wh::assets::test::made_builtin_schemes()).error().blocker ==
           SetupBlocker::REFUSED_BY_WA);
+}
+
+TEST_CASE("an offline match checks its WORMHEAD rules block", "[live request]") {
+    LiveChoices choices = two_teams();
+    const auto plain = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(plain.has_value());
+    CHECK_FALSE(plain->request.wormhead_rules.has_value());
+
+    // The default block with no active rule is the WA path, request and all.
+    choices.wormhead_rules = *assets::write_wormhead_rules(assets::WormheadRules{});
+    const auto defaulted = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(defaulted.has_value());
+    CHECK_FALSE(defaulted->request.wormhead_rules.has_value());
+    CHECK(defaulted->request == plain->request);
+
+    // Unreadable bytes are unreadable, not unplayable.
+    choices.wormhead_rules = {assets::WORMHEAD_RULES_VERSION, 1};
+    CHECK(wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNREADABLE_RULES);
+
+    // Active rules this build cannot play are refused, as are a race without
+    // a finish zone.
+    choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
+    CHECK(wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNPLAYABLE_RULES);
+    choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
+    CHECK(wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNPLAYABLE_RULES);
 }
 
 TEST_CASE("WA.exe's offline matches set up from the team file give their recorded start", "[live request]") {

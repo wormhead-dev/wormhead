@@ -9,6 +9,7 @@
 #include <wh/sim/setup/player_choice.hh>
 #include <wh/sim/setup/team_choice.hh>
 #include <wh/sim/state/settings_block.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <array>
 #include <cstdint>
@@ -63,6 +64,9 @@ struct MatchRequest {
     std::uint32_t rolling_seed = 0;  // as the header stores it
     MapRequest map;
     HostSwitches host;
+    // The game's WORMHEAD rules, parsed and playable; none for a game WA.exe
+    // could play.
+    std::optional<WormheadRules> wormhead_rules;
 
     friend bool operator==(const MatchRequest&, const MatchRequest&) = default;
 };

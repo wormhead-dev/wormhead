@@ -211,6 +211,19 @@ TEST_CASE("the round's winner the screens after a round report", "[next round]")
     CHECK_FALSE(round_winner(results).has_value());
 }
 
+TEST_CASE("the next round carries the WORMHEAD rules on", "[next round]") {
+    auto match = launched();
+    MatchRequest counted = played();
+    counted.wormhead_rules = WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
+    const MatchRequest next = next_round_request(counted, *match, won_by(1));
+    CHECK(next.wormhead_rules == counted.wormhead_rules);
+    // A later round over the lobby's tables keeps them too.
+    MatchRequest lobby = counted;
+    lobby.wormhead_rules.reset();
+    const MatchRequest kept = next_round_request(counted, *match, won_by(1), lobby);
+    CHECK(kept.wormhead_rules == counted.wormhead_rules);
+}
+
 TEST_CASE("the next round moves the order on and carries the scheme and the seed", "[next round]") {
     auto match = launched();
     // A team weapon's store of the expansion.

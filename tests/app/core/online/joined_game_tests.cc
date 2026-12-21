@@ -294,6 +294,38 @@ TEST_CASE("a join the game turns away says why once, on a toast, and the lobby s
     CHECK(hosted.players().size() == 1);
 }
 
+TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player away, and a default block is joined",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Joining joining;
+    HostedLobbyOptions options = joining.local_game("Garden");
+    // A valid block with ghost worms on: an active rule this build can't play.
+    options.lobby.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
+    JoinedGame joined;
+    REQUIRE_FALSE(joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
+    REQUIRE(joining.run({&hosted}, joined, [&] { return !joining.toasts.empty(); }));
+    CHECK(joining.toasts ==
+          std::vector<Toast::Words>{{.heading = "You couldn't join",
+                                     .name = "Garden",
+                                     .reason = "This version of WORMHEAD can't play the game's rules."}});
+    CHECK(logged(joining.logs,
+                 "couldn't join the game Garden: This version of WORMHEAD can't play the game's rules.") == 1);
+    CHECK(hosted.players().size() == 1);
+
+    // The default block with no active rule is answered and joins.
+    HostedLobbyOptions allowed = joining.local_game("Pond");
+    allowed.lobby.wormhead_rules = {1};
+    HostedLobby pond(HostedLobbyOptions(allowed), joining.schemes, 0);
+    REQUIRE_FALSE(joined.join(Joining::listed(allowed, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
+    REQUIRE(joining.run({&pond}, joined, [&] { return pond.players().size() == 2; }));
+    CHECK(joined.joined());
+    CHECK(joining.toasts.size() == 1);
+}
+
 TEST_CASE("a game its host closes puts the player out of it, on a toast", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");

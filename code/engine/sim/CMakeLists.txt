@@ -152,6 +152,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/world.hh
     include/wh/sim/state/worm.hh
     include/wh/sim/state/worm_state.hh
+    include/wh/sim/state/wormhead_rules.hh
     include/wh/sim/teams/cursor_view.hh
     src/checksum/match_checksum.cc
     src/checksum/sync_hash.cc

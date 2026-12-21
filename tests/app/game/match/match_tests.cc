@@ -1300,9 +1300,11 @@ TEST_CASE("an offline match's next round on a map of the library takes the seed 
     constexpr std::uint32_t PICKED = 0x5EED;
     LocalChoices chosen = choices(2);
     chosen.map = wh::game::LibraryMap{.name = "Woods", .seed = 1};
+    chosen.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
     const LocalChoices next = wh::game::next_round_choices(chosen, PICKED);
     CHECK(next.rolling_seed == PICKED);
     CHECK(next.map == wh::game::MatchMapSource(wh::game::LibraryMap{.name = "Woods", .seed = PICKED}));
+    CHECK(next.wormhead_rules == chosen.wormhead_rules);
 }
 
 TEST_CASE("an offline match whose scheme asks for no wins is over after its first round", "[game]") {
@@ -1883,6 +1885,22 @@ TEST_CASE("a match that doesn't start says why in the player's words, and the lo
     REQUIRE(warnings.size() == 2);
     CHECK(warnings[0].text.starts_with("the match isn't set up: "));
     CHECK(warnings[1].text.starts_with("the match doesn't set up: "));
+}
+
+TEST_CASE("a match whose WORMHEAD rules don't read or can't be played says which", "[game]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    const auto start = [&](const LocalChoices& chosen) {
+        return Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                            wh::controls::default_bindings());
+    };
+
+    LocalChoices chosen = choices(2);
+    chosen.wormhead_rules = {1, 1};
+    CHECK(start(chosen).error() == "the WORMHEAD rules don't read");
+
+    chosen.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    CHECK(start(chosen).error() == "WORMHEAD doesn't play these rules yet");
 }
 
 TEST_CASE("a match this machine plays takes no step while the window is minimized, and lets go of the keys", "[game]") {

@@ -123,6 +123,50 @@ TEST_CASE("the match checksum is record 0's hash plus the landscape's", "[match 
     CHECK(match_checksum(match.state) != record + hash_bytes(Bytes{7, 9}));
 }
 
+TEST_CASE("the checksum includes the WORMHEAD rules only under the WORMHEAD logic version", "[match checksum]") {
+    TestMatch match({2, 1});
+    const std::uint32_t wa_without = match_checksum(match.state);
+    const WormheadRules ghost{.ghost_worms = true};
+
+    // At WA's logic version the rule state stays out of the checksum.
+    match.state.wormhead_rules = ghost;
+    CHECK(match_checksum(match.state) == wa_without);
+    match.state.wormhead_rules = WormheadRules{};
+    CHECK(match_checksum(match.state) == wa_without);
+
+    // At WORMHEAD's, no rule state or no active rule adds nothing.
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules.reset();
+    const std::uint32_t wormhead_without = match_checksum(match.state);
+    match.state.wormhead_rules = WormheadRules{};
+    CHECK(match_checksum(match.state) == wormhead_without);
+
+    // An active rule enters it, deterministically.
+    match.state.wormhead_rules = ghost;
+    const std::uint32_t ghost_checksum = match_checksum(match.state);
+    CHECK(ghost_checksum != wormhead_without);
+    CHECK(match_checksum(match.state) == ghost_checksum);
+
+    // Every field and optional part takes part: zones, community, fog and
+    // water too.
+    match.state.wormhead_rules =
+        WormheadRules{.game_mode = WormheadGameMode::RACE,
+                      .turn_mode = WormheadTurnMode::SIMULTANEOUS,
+                      .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
+                      .ghost_worms = true,
+                      .community = {.crate_before_attack = WormheadCrateBeforeAttack::HEALTH,
+                                    .require_attack_from_rope = true,
+                                    .attack_target = WormheadAttackTargetRule::NOT_LAST},
+                      .map = {.spawn_zone = WormheadMapRegion{.left = 1, .top = 2, .right = 3, .bottom = 4},
+                              .finish_zone = WormheadMapRegion{.left = 5, .top = 6, .right = 7, .bottom = 8}},
+                      .fog_of_war = WormheadFogOfWarRule{.radius = 12, .cell_size = 4, .line_of_sight = false},
+                      .rising_water = WormheadRisingWaterRule{.first_turn = 2, .interval = 3, .rise_pixels = 4}};
+    const std::uint32_t all_checksum = match_checksum(match.state);
+    CHECK(all_checksum != wormhead_without);
+    CHECK(all_checksum != ghost_checksum);
+    CHECK(match_checksum(match.state) == all_checksum);
+}
+
 TEST_CASE("a step takes a sync point when the turn's worm has acted, and the next does not", "[match checksum]") {
     TestMatch match({1, 1});
     CHECK_FALSE(took_sync_point(match.state));

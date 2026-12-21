@@ -69,6 +69,9 @@ struct OnlineChoices {
     // The blood and rope defaults, as for an offline match.
     std::uint8_t blood_default = 1;
     std::uint8_t rope_knock_default = 0;
+    // The game's WORMHEAD rules block, from the host's greeting, empty for
+    // WA's rules.
+    std::vector<std::uint8_t> wormhead_rules;
     sim::setup::HostSwitches host;
 };
 
@@ -90,7 +93,9 @@ struct OnlineRequest {
 
 // Stops on no team, a computer team (SetupBlocker::COMPUTER_TEAM), a named map
 // whose byte from the host is not what a replay of it would derive from its
-// name (named_map_cavern) and a map file WA.exe's theme loader refuses.
+// name (named_map_cavern), a map file WA.exe's theme loader refuses and
+// WORMHEAD rules that do not read (UNREADABLE_RULES) or cannot be played
+// (UNPLAYABLE_RULES).
 [[nodiscard]] std::expected<OnlineRequest, sim::setup::SetupStop> online_request(
     const OnlineChoices& choices, const assets::BuiltinSchemes& builtins);
 

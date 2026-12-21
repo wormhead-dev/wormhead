@@ -91,6 +91,26 @@ TEST_CASE("with no team in play the reload keeps the last team and player", "[re
     CHECK(counted.last_player == 4);
 }
 
+TEST_CASE("a reload keeps the WORMHEAD rules beside the stream", "[reload]") {
+    TestMatch match({1});
+    const StateImage snapshot = write_state(match.state);
+    const WormheadRules rules{
+        .turn_mode = WormheadTurnMode::SIMULTANEOUS,
+        .ghost_worms = true,
+        .fog_of_war = WormheadFogOfWarRule{.radius = 100, .cell_size = 4, .line_of_sight = false},
+        .rising_water = WormheadRisingWaterRule{.first_turn = 3, .interval = 2, .rise_pixels = 8}};
+    match.state.wormhead_rules = rules;
+
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    REQUIRE(match.state.wormhead_rules.has_value());
+    CHECK(*match.state.wormhead_rules == rules);
+
+    // A match without rules reloads without them.
+    match.state.wormhead_rules.reset();
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    CHECK_FALSE(match.state.wormhead_rules.has_value());
+}
+
 TEST_CASE("a reload forgets what pointed at the old entities", "[reload]") {
     TestMatch match({1});
     const StateImage snapshot = write_state(match.state);

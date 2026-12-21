@@ -6,6 +6,7 @@
 // installed game (WA_GAME_DIR, not on CI) a match 3.8 recorded starts with the
 // checksum WA.exe sent as command 9.
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/filesystem/game_folder.hh>
@@ -343,6 +344,47 @@ TEST_CASE("an online round stops on no team, a computer team or a refused map", 
         CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
               SetupBlocker::REFUSED_BY_WA);
     }
+}
+
+TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the rules it started with",
+          "[online request]") {
+    OnlineChoices choices = two_players();
+    const auto plain = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(plain.has_value());
+    CHECK_FALSE(plain->live.request.wormhead_rules.has_value());
+
+    // The default block with no active rule is the WA path, request and all.
+    choices.wormhead_rules = *assets::write_wormhead_rules(assets::WormheadRules{});
+    const auto defaulted = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(defaulted.has_value());
+    CHECK_FALSE(defaulted->live.request.wormhead_rules.has_value());
+    CHECK(defaulted->live.request == plain->live.request);
+
+    // Unreadable bytes are unreadable; active or semantically unplayable
+    // rules are unplayable.
+    choices.wormhead_rules = {assets::WORMHEAD_RULES_VERSION, 1};
+    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNREADABLE_RULES);
+    choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
+    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNPLAYABLE_RULES);
+    choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
+    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNPLAYABLE_RULES);
+
+    // A later round keeps the counted request's rule state; the lobby's
+    // choices here carry no active rule of their own.
+    wh::sim::setup::MatchRequest counted = plain->live.request;
+    counted.wormhead_rules =
+        wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
+    OnlineChoices next_choices = two_players();
+    next_choices.seed = 0x5EED;
+    const auto next =
+        wh::match_setup::next_online_request(next_choices, wh::assets::test::made_builtin_schemes(), counted,
+                                             wh::sim::setup::PreMatch{}, wh::sim::RoundResults{});
+    REQUIRE(next.has_value());
+    CHECK(next->live.request.wormhead_rules == counted.wormhead_rules);
+    CHECK(next->live.request.logic_version == next_choices.logic_version);
 }
 
 TEST_CASE("the dataset's online matches set up again from their lobby give their recorded start", "[online request]") {

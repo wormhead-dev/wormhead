@@ -764,6 +764,15 @@ TEST_CASE("an online round that doesn't start says why in the player's words", "
     CHECK(machines.wire.host_end.channel == Channel::LOBBY);
 }
 
+TEST_CASE("an online round whose WORMHEAD rules don't read or can't be played says which", "[game][online]") {
+    Machines machines;
+    OnlineChoices choices = round_choices(HOST_ROW);
+    choices.wormhead_rules = {1, 1};
+    CHECK(machines.start(choices).error() == "the WORMHEAD rules don't read");
+    choices.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    CHECK(machines.start(choices).error() == "WORMHEAD doesn't play these rules yet");
+}
+
 TEST_CASE("an online round's session takes 50 ticks a second of the app's time, at most five behind",
           "[game][online]") {
     wh::protocol::test::ScriptedLink link;

@@ -217,6 +217,19 @@ std::string parting(const match_engine::Divergence& parted) {
     return "the recording checks a point the match didn't reach";
 }
 
+// The player's words for a set-up that stopped on its WORMHEAD rules, which
+// say more than a generic failure; the log keeps the stop's own detail.
+std::string setup_failure_text(const sim::setup::SetupStop& stop, std::string_view fallback) {
+    switch (stop.blocker) {
+    case sim::setup::SetupBlocker::UNREADABLE_RULES:
+        return "the WORMHEAD rules don't read";
+    case sim::setup::SetupBlocker::UNPLAYABLE_RULES:
+        return "WORMHEAD doesn't play these rules yet";
+    default:
+        return std::string(fallback);
+    }
+}
+
 // WA's offline screen's choices for the match (LiveChoices): a map of the map
 // library by name, with the seed picked for it as the rolling seed; else a map
 // file, as data\current.thm holds it. A seeded or generated map goes as a
@@ -227,6 +240,7 @@ match_setup::LiveChoices live_choices(const LocalChoices& local) {
     choices.builtin_scheme = static_cast<std::int8_t>(local.scheme.builtin());
     choices.teams.assign(local.teams.teams().begin(), local.teams.teams().end());
     choices.rolling_seed = local.rolling_seed;
+    choices.wormhead_rules = local.wormhead_rules;
     if (const auto* library = std::get_if<LibraryMap>(&local.map)) {
         choices.named_map = library->name;
         choices.rolling_seed = library->seed;
@@ -999,7 +1013,8 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
     auto request = match_setup::live_request(live, builtins);
     if (!request) {
         spdlog::warn("the match isn't set up: {}", request.error().detail);
-        return std::unexpected("WORMHEAD doesn't play a match set up like this yet");
+        return std::unexpected(
+            setup_failure_text(request.error(), "WORMHEAD doesn't play a match set up like this yet"));
     }
 
     if (before != nullptr) {
@@ -1009,6 +1024,10 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
         next.map = request->request.map;
         next.rolling_seed = request->request.rolling_seed;
         next.logic_version = request->request.logic_version;
+        if (request->request.wormhead_rules) {
+            next.wormhead_rules = request->request.wormhead_rules;
+        }
+
         request->request = std::move(next);
     }
 
@@ -1017,7 +1036,7 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
                                             match_setup::GfxArchive::GFX, &trace);
     if (!set_up) {
         spdlog::warn("the match doesn't set up: {}", set_up.error().detail);
-        return std::unexpected("the game's files don't set it up");
+        return std::unexpected(setup_failure_text(set_up.error(), "the game's files don't set it up"));
     }
 
     spdlog::info("{} of {} teams starts on {}, scheme {}",
@@ -1050,7 +1069,8 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
 
     if (!launch) {
         spdlog::warn("the round isn't set up: {}", launch.error().detail);
-        return std::unexpected("WORMHEAD doesn't play a round set up like this yet");
+        return std::unexpected(
+            setup_failure_text(launch.error(), "WORMHEAD doesn't play a round set up like this yet"));
     }
 
     const filesystem::GameFolder folder(game_folder);
@@ -1058,7 +1078,7 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     auto set_up = set_up_online(*launch, folder, trace);
     if (!set_up) {
         spdlog::warn("the round doesn't set up: {}", set_up.error().detail);
-        return std::unexpected("the game's files don't set the round up");
+        return std::unexpected(setup_failure_text(set_up.error(), "the game's files don't set the round up"));
     }
 
     auto session = round_session(set_up->built->state.settings, round.links);
