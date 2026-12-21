@@ -2,15 +2,17 @@
 
 The first of the graphics items on the [roadmap](../roadmap.md): the
 others are built on it. It is built, with [lighting](lighting.md),
-[particles](particles.md) and [bloom](bloom.md); the other effects are still
-to build.
+[particles](particles.md), [bloom](bloom.md) and [global
+lighting](global-lighting.md); the other effects are still to build.
 
 ## What the player sees
 
 With every effect off, nothing new: the match looks just as Worms Armageddon
 does. With lighting and particles on, the world takes a dusky ambient light,
 explosions flash and fires glow, and glowing embers and splashes are drawn
-softly. With bloom on, the brightest parts glow over what is around them.
+softly. With bloom on, the brightest parts glow over what is around them. With
+global illumination on, it replaces lighting: the sky lights open ground
+while caves, overhangs and pits fall into shade.
 The pipeline adds a place in the GPU path where each graphics effect
 can work on full colours, knowing what each pixel shows.
 
@@ -58,6 +60,11 @@ Bloom works on a coarse grid of 32-bit channels (`R32G32B32A32_UINT`):
 the bright source is summed into cells, blurred along the rows and columns
 through two small textures, then added back to the game image.
 
+Global illumination is a GPU-only pass before the resolve: its radiance
+cascades trace the lights and the sky's visibility into half-precision
+floating-point targets (`R16G16B16A16_FLOAT`), then resolve into the same
+integer game image ([global lighting](global-lighting.md)).
+
 ## The plan
 
 1. **The layer marks are made right for the effects.** Built: the two nearest
@@ -104,16 +111,22 @@ through two small textures, then added back to the game image.
 
 ## Byte for byte
 
-The plan holds the GPU to the CPU specification exactly, with no tolerance.
-So:
+For the effects with a CPU specification (`resolved()`: the drop shadow,
+ordinary lighting, particles and bloom), the plan holds the GPU to it exactly,
+with no tolerance. So:
 
 - there are no reference pictures to keep or update;
-- the cloud tests every effect on lavapipe, and Windows on Direct3D 12 and
-  Vulkan, with the same expected bytes;
-- **every effect is written twice,** in C++ and in HLSL;
-- **integer arithmetic only** (256ths, 16ths of a pixel). Integer targets
-  can't use the GPU's own blending or filtering, so effects do not draw as
-  additive quads;
+- the cloud tests the CPU-specified effects on lavapipe, and Windows on
+  Direct3D 12 and Vulkan, with the same expected bytes; global illumination
+  has its own device tests on those drivers;
+- **every effect with a CPU specification is written twice,** in C++ and in
+  HLSL;
+- **those effects use integer arithmetic only** (256ths, 16ths of a pixel).
+  Integer targets can't use the GPU's own blending or filtering, so effects do
+  not draw as additive quads. Global illumination is the exception: its
+  radiance cascades trace and store light in half-precision floating-point
+  targets (`R16G16B16A16_FLOAT`) with float shader math, then resolve into the
+  same integer game picture ([global lighting](global-lighting.md));
 - **the game picture's format** is `RGBA16_UINT` (`R16G16B16A16_UINT`), enough
   for overbright lighting and particles to reach the bloom. With bloom off,
   lighting and particles keep their 8-bit caps. Bloom's grid is `RGBA32_UINT`;
@@ -140,10 +153,12 @@ So:
   fall-off, ambient floor, light cap and layers; particles' cover the disc,
   both blends, strength and limits. Bloom's cover threshold, masks, blur,
   interpolation and add-back.
-- Device tests (`tests/app/gpu`): the presenter's full-colour path, lighting
-  particles and bloom match `resolved()` byte for byte across formats, placements,
-  random scenes, settings and limits, including resize. The cloud runs them
-  on lavapipe; Windows runs them on Direct3D 12 and Vulkan.
+- Device tests (`tests/app/gpu`): the presenter's full-colour path, lighting,
+  particles and bloom match `resolved()` byte for byte across formats,
+  placements, random scenes, settings and limits, including resize. Global
+  illumination's device tests cover its cascades, sky shadows, fallback and
+  resize the same way. The cloud runs them on lavapipe; Windows runs them on
+  Direct3D 12 and Vulkan.
 - The shader linkage test covers the new pipelines, so Direct3D 12 sees the
   same registers between each vertex and pixel shader.
 

@@ -4,8 +4,9 @@ What comes after the compatible game. The list is not in order and has no dates.
 Each item links to its research page in [roadmap/](roadmap/): what the
 player sees, how it would work, where it goes, how it is tested, and what is
 still to decide. The [effects pipeline](roadmap/effects-pipeline.md),
-[lighting](roadmap/lighting.md), [particles](roadmap/particles.md) and
-[bloom](roadmap/bloom.md) are built, and their pages say what is; the other names on the pages are
+[lighting](roadmap/lighting.md), [particles](roadmap/particles.md),
+[bloom](roadmap/bloom.md) and [global lighting](roadmap/global-lighting.md)
+are built, and their pages say what is; the other names on the pages are
 proposals.
 
 Every item here is WORMHEAD's own, beyond what the original game does, so the

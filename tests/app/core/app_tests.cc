@@ -912,6 +912,22 @@ TEST_CASE("a queued global illumination notice is dropped when the next match's 
     app.advance(3 * DURATION);
     CHECK_FALSE(AppAccess::toast(app).shown());
     CHECK(logged(logs, WARNING) == 1);
+
+    // Another match that fails global illumination logs no second warning; its
+    // notice is still delivered because the earlier queued one was cancelled.
+    auto another = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(another.has_value());
+    REQUIRE(AppAccess::replace_match(app, std::move(*another), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    CHECK(logged(logs, WARNING) == 1);
+    const auto* another_screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(another_screen != nullptr);
+    REQUIRE(another_screen->global_illumination_fallback_reason());
+    app.advance(4 * DURATION);
+    CHECK(AppAccess::toast(app).shown());
 }
 
 TEST_CASE("a queued global illumination notice is cleared before leaving its replay", "[app]") {
