@@ -2105,3 +2105,70 @@ TEST_CASE("global illumination fixes its light ceiling at 768 for either ordinar
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
+
+TEST_CASE("global illumination starts each sky ray's exemption in its entered cell", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 8;
+    constexpr std::int32_t HEIGHT = 13;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto shown_for = [&](ClipRect first_caster, ClipRect second_caster) {
+        const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, {first_caster, second_caster});
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            });
+    };
+    const std::vector<std::uint8_t> left = shown_for(ClipRect{.left = 3, .top = 10, .right = 4, .bottom = 11},
+                                                     ClipRect{.left = 4, .top = 9, .right = 5, .bottom = 10});
+    const std::vector<std::uint8_t> right = shown_for(ClipRect{.left = 4, .top = 10, .right = 5, .bottom = 11},
+                                                      ClipRect{.left = 3, .top = 9, .right = 4, .bottom = 10});
+    bool mirrored = left.size() == right.size();
+    for (std::int32_t y = 0; y < HEIGHT && mirrored; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            mirrored = mirrored && colour_in(left, WIDTH, x, y) == colour_in(right, WIDTH, (WIDTH - 1) - x, y);
+        }
+    }
+    CHECK(mirrored);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination mirrors corner-tied sky rays far across a wide picture", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 2056;
+    constexpr std::int32_t HEIGHT = 16;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 4, .top = 10, .right = 5, .bottom = 11},
+                                                  ClipRect{.left = 2051, .top = 10, .right = 2052, .bottom = 11}});
+    const std::vector<std::uint8_t> shown = presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        });
+    CHECK(colour_in(shown, WIDTH, 4, 10) == colour_in(shown, WIDTH, 2051, 10));
+    CHECK(colour_in(shown, WIDTH, 4, 9) == colour_in(shown, WIDTH, 2051, 9));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
