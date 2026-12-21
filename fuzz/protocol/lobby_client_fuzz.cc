@@ -212,9 +212,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         password = "pw";
     }
 
-    lobby::Client client(
-        {.nick = "Fuzz", .game_id = "1", .password = password, .flag = 1, .version = {}, .seed = script[1]}, schemes,
-        0);
+    // Bits 2 and 3 of the first byte pick the WORMHEAD rules callback: none,
+    // refusing, or accepting.
+    lobby::JoinOptions options{
+        .nick = "Fuzz", .game_id = "1", .password = password, .flag = 1, .version = {}, .seed = script[1]};
+
+    if ((script[0] & 4) != 0) {
+        const bool accepts = (script[0] & 8) != 0;
+        options.plays_wormhead_rules = [accepts](std::span<const std::uint8_t>) { return accepts; };
+    }
+
+    lobby::Client client(std::move(options), schemes, 0);
     lobby::Milliseconds now = 0;
     bool ended = false;
 

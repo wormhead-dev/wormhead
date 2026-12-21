@@ -963,6 +963,10 @@ Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::ui
         return std::unexpected(MessageError::OUT_OF_RANGE);
     }
 
+    if (ByteReader(message.subspan(OPCODE_SIZE)).u16() != 0) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
     const auto rules = message.subspan(HEADER_SIZE);
     return std::vector<std::uint8_t>(rules.begin(), rules.end());
 }

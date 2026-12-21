@@ -488,19 +488,30 @@ TEST_CASE("a player who cannot play a game's WORMHEAD rules leaves without answe
     }
 }
 
-TEST_CASE("a greeting after the accept, or with no rules, is invalid data", "[lobby][client]") {
-    Session session;
+TEST_CASE("a greeting after the accept, with a bad header or no rules, is invalid data", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
     session.client.connected(0);
+    session.sent();
 
     SECTION("after the accept") {
         session.host(lobby::accepted(500));
+        session.sent();
         session.host(lobby::wormhead_greeting(hex("01")).value());
     }
+
+    SECTION("with a nonzero reserved word") { session.host(hex("48 57 FF FF 01")); }
 
     SECTION("with no rules") { session.host(hex("48 57 00 00")); }
 
     CHECK(session.client.end() == End::INVALID_DATA);
     CHECK(session.client.wormhead_rules().empty());
+    CHECK(session.sent().empty());
 }
 
 TEST_CASE("a player who has no WORMHEAD rule support leaves without answering a greeting", "[lobby][client]") {

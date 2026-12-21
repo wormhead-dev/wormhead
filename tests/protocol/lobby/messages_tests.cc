@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -614,10 +615,12 @@ TEST_CASE("WORMHEAD's greeting carries the game's rules, and its answer is an op
     CHECK(lobby::read_wormhead_greeting(message).value() == hex("01 02 03"));
     CHECK(lobby::bare(Opcode::WORMHEAD_ANSWER) == hex("49 57"));
 
-    // A greeting holds at least one byte of rules.
-    CHECK(lobby::wormhead_greeting({}).error() == MessageError::TOO_SHORT);
-    CHECK(lobby::read_wormhead_greeting(hex("48 57 00 00")).error() == MessageError::TOO_SHORT);
-    CHECK(lobby::read_wormhead_greeting(hex("48 57")).error() == MessageError::TOO_SHORT);
+    // A greeting holds at least one byte of rules, and its reserved word is
+    // zero.
+    CHECK(lobby::wormhead_greeting({}) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57 00 00")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57 FF FF 01")) == std::unexpected(MessageError::OUT_OF_RANGE));
 }
 
 TEST_CASE("a WORMHEAD greeting fits the lobby receive buffer with both headers", "[lobby][messages]") {
@@ -630,8 +633,8 @@ TEST_CASE("a WORMHEAD greeting fits the lobby receive buffer with both headers",
 
     rules.push_back(1);
     message.push_back(1);
-    CHECK(lobby::wormhead_greeting(rules).error() == MessageError::OUT_OF_RANGE);
-    CHECK(lobby::read_wormhead_greeting(message).error() == MessageError::OUT_OF_RANGE);
+    CHECK(lobby::wormhead_greeting(rules) == std::unexpected(MessageError::OUT_OF_RANGE));
+    CHECK(lobby::read_wormhead_greeting(message) == std::unexpected(MessageError::OUT_OF_RANGE));
 }
 
 TEST_CASE("a piece of a map file", "[lobby][messages]") {
