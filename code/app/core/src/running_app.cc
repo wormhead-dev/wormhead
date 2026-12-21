@@ -1703,11 +1703,18 @@ std::expected<void, std::string> RunningApp::draw() {
             spdlog::warn("using palette rendering for the GPU picture: {}", *palette_fallback);
             fallback_pending_ = true;
         }
-    } else if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
-        if (const auto reason =
-                std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_)) {
-            spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
-            global_illumination_fallback_pending_ = true;
+    } else {
+        const auto reason =
+            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
+        if (reason) {
+            if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
+                spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
+                global_illumination_fallback_pending_ = true;
+            }
+        } else {
+            // A queued notice belongs to the screen that failed; leaving it
+            // for a picture where global illumination works cancels it.
+            global_illumination_fallback_pending_ = false;
         }
     }
 

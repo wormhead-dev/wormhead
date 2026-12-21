@@ -93,12 +93,14 @@ through two small textures, then added back to the game image.
    particles, and `bloom_source()`, `blurred()`, `grid_at()`, `bloom()` for
    bloom). The shaders equal it byte for byte.
 7. **Settings.** Built: `game::MatchLook` has one switch per effect beside
-   `drop_shadow` (`lighting`, `particles` and `bloom`, on out of the box). Settings >
-   Match has an "Effects" row (Off, Some, All) and the single switches under
-   it; the row shows Some when the switches are mixed. Each row says "Needs
-   an SDL renderer" when the CPU renderer is chosen, as the drop shadow's row
-   does. Fog of war will be different: chosen with the game, not here
-   ([fog-of-war.md](fog-of-war.md)).
+   `drop_shadow` (`lighting`, `particles` and `bloom`, on out of the box, and
+   `global_illumination`, off out of the box). Settings > Match has an
+   "Effects" row (Off, Some, All) and the single switches under it; the row
+   shows Some when the switches are mixed. Global illumination replaces
+   lighting when it is on, so enabling both draws global illumination alone.
+   Each row says "Needs an SDL renderer" when the CPU renderer is chosen, as
+   the drop shadow's row does. Fog of war will be different: chosen with the
+   game, not here ([fog-of-war.md](fog-of-war.md)).
 
 ## Byte for byte
 
