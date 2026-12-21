@@ -754,6 +754,20 @@ TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep t
     update();
     CHECK(MenuScreen::focused(ui) == "particles");
     CHECK(in_view("particles"));
+
+    // The longer global illumination explanation fits inside the fixed-height
+    // about card without scrolling.
+    REQUIRE(MenuScreen::focus(ui, "global-illumination"));
+    update();
+    const std::optional<wh::rmlui::PageBox> card = ui.box("menu", "match-about");
+    const std::optional<wh::rmlui::PageBox> text = ui.box("menu", "global-illumination-about");
+    REQUIRE(card.has_value());
+    REQUIRE(text.has_value());
+    const wh::rmlui::PageBox& card_box = card.value();
+    const wh::rmlui::PageBox& text_box = text.value();
+    CAPTURE(card_box.top, card_box.height, text_box.top, text_box.height);
+    CHECK(text_box.top >= card_box.top);
+    CHECK(text_box.top + text_box.height <= card_box.top + card_box.height);
     CHECK(logs.warnings().empty());
 }
 

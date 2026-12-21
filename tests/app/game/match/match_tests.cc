@@ -489,6 +489,29 @@ TEST_CASE("a match's loading tells the steps WA's loading screen counts: its sou
     CHECK(steps >= EFFECT_STEPS);
 }
 
+TEST_CASE("a match started on the CPU and switched to SDL gains its sky terrain mask", "[game]") {
+    constexpr std::int32_t VIEW_WIDTH = 640;
+    constexpr std::int32_t VIEW_HEIGHT = 480;
+
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    auto match =
+        Match::start(choices(2), game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                     wh::controls::default_bindings())
+            .value();
+    match.set_backend(wh::game::DrawBackend::CPU);
+    wh::game::MatchLook look;
+    look.global_illumination = true;
+    REQUIRE(match.show(VIEW_WIDTH, VIEW_HEIGHT, look));
+    const wh::game::MatchFrame on_cpu = match.frame();
+    CHECK(on_cpu.effects.sky.pixels.empty());
+    match.set_backend(wh::game::DrawBackend::SDL);
+    const wh::game::MatchFrame on_sdl = match.frame();
+    REQUIRE_FALSE(on_sdl.effects.sky.pixels.empty());
+    CHECK(on_sdl.effects.sky.width > 0);
+    CHECK(std::ranges::any_of(on_sdl.effects.sky.pixels, [](std::uint8_t value) { return value != 0; }));
+}
+
 TEST_CASE("a match Match setup chose is heard, its sounds from the game's files", "[game]") {
     constexpr std::uint64_t PLAYED_MS = 2000;
 
