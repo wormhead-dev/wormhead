@@ -35,10 +35,11 @@ Two kinds of light:
   narrow ridge leaves no dark outline. Water, the layers in front of the
   world and the HUD keep the full ambient. Cave shade multiplies only the
   ambient light, not the light of explosions and fires.
-- **Kept up to date as the land changes.** A crater, cut or landed girder
-  changes the land art and its revision; the next frame sends the terrain
-  mask again and the sky grid is worked out from the map, so an update
-  always equals a rebuild.
+- **Kept up to date as the land changes.** The terrain mask is the solid
+  collision land the display's landscape shows, so a crater, cut or landed
+  girder reaches it one frame later together with the visible land. Its
+  revision sends the mask again and the sky grid is worked out from the map,
+  so an update always equals a rebuild.
 - **The bounce.** Before the resolve pass, an 8-pixel grid takes the mean
   colour of its land, objects and water, times the light the lights give
   its centre. With land shading on, that light is read through the land's

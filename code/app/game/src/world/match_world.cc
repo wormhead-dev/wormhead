@@ -582,9 +582,11 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
             effects.particles = screen_particles(view_.particles(between), place);
         }
 
-        // The land's art is the terrain mask the sky's light reads, anchored
-        // to the map so moving the view keeps its cells and shadows fixed.
-        const renderer::ImageView terrain = land_.view().art();
+        // The land the display's landscape shows is the terrain mask the
+        // sky's light reads, anchored to the map so moving the view keeps
+        // its cells and shadows fixed. It trails the edited art as the
+        // displayed land does.
+        const renderer::ImageView terrain = land_.terrain();
         const auto clamp_coordinate = [](std::int64_t value) {
             return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
                                                                       std::numeric_limits<std::int32_t>::max()));

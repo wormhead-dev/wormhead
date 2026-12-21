@@ -5,10 +5,12 @@
 #include <wh/renderer/driver/display_driver.hh>
 #include <wh/renderer/match_view/world/land_art.hh>
 #include <wh/renderer/match_view/world/land_view.hh>
+#include <wh/renderer/raster/image_view.hh>
 #include <wh/sim/events/land_edit.hh>
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -33,22 +35,37 @@ public:
     // After a frame is drawn: the changes waiting reach the driver's landscape.
     void show_changes();
 
-    // The land as the match has it now, and a number that changes whenever
-    // its art does.
+    // The land as the match has it now.
     [[nodiscard]] const renderer::match_view::LandView& view() const { return land_; }
+
+    // The terrain mask the display's landscape actually shows this frame,
+    // and a number that changes whenever that mask changes. It trails the
+    // edited art by one frame, as the displayed land does.
+    [[nodiscard]] renderer::ImageView terrain() const {
+        return {.width = displayed_width_,
+                .height = displayed_height_,
+                .stride = displayed_width_,
+                .pixels = terrain_.at(terrain_shown_)};
+    }
 
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
 private:
     void land_picture(const sim::LandImaged& landed);
     void restore(std::span<const renderer::match_view::LandRect> changes);
+    void copy_rect(std::vector<std::uint8_t>& terrain, const renderer::match_view::BitMask& collision,
+                   const renderer::match_view::LandRect& change) const;
     void warn_once(const std::expected<void, renderer::RasterError>& done);
 
     const renderer::MatchArt& art_;
     renderer::DisplayDriver& driver_;
     renderer::match_view::LandView land_;
     std::vector<renderer::match_view::LandRect> waiting_;
-    std::uint64_t revision_ = 1;
+    std::array<std::vector<std::uint8_t>, 2> terrain_;
+    std::size_t terrain_shown_ = 0;
+    std::int32_t displayed_width_ = 0;
+    std::int32_t displayed_height_ = 0;
+    std::uint64_t revision_ = 0;
     bool warned_ = false;
 };
 

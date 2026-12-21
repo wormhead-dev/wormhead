@@ -1406,16 +1406,24 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                 floor_divide((map_pixel * 256) - (static_cast<std::int64_t>(cell - 1) * 128), cell);
             return floor_divide(fixed, 256);
         };
-        const std::int64_t first_column = cell_coordinate(view_left);
-        const std::int64_t last_column = cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 1;
-        const std::int64_t first_row = cell_coordinate(view_top);
-        const std::int64_t last_row = cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 1;
+        const std::int32_t map_width = map_terrain ? rc_terrain_width_ : width;
+        const std::int32_t map_height = map_terrain ? rc_terrain_height_ : height;
+        const std::int64_t last_map_column = std::max(map_width - 1, 0) / cell;
+        const std::int64_t last_map_row = std::max(map_height - 1, 0) / cell;
+        // Resolve clamps every sampled map cell to the map's own cells, so
+        // the grid holds only those clamped cells; a view outside the map
+        // keeps sampling the map's edge cells instead of an open out-of-map
+        // cell.
+        const std::int64_t first_column = std::clamp(cell_coordinate(view_left), std::int64_t{0}, last_map_column);
+        const std::int64_t last_column = std::clamp(
+            cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 1, std::int64_t{0}, last_map_column);
+        const std::int64_t first_row = std::clamp(cell_coordinate(view_top), std::int64_t{0}, last_map_row);
+        const std::int64_t last_row = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 1,
+                                                 std::int64_t{0}, last_map_row);
         const std::int32_t sky_columns = as_int(last_column - first_column + 1);
         const std::int32_t sky_rows = as_int(last_row - first_row + 1);
         const std::int32_t anchor_column = as_int(first_column);
         const std::int32_t anchor_row = as_int(first_row);
-        const std::int32_t map_width = map_terrain ? rc_terrain_width_ : width;
-        const std::int32_t map_height = map_terrain ? rc_terrain_height_ : height;
         const RcSkyUniforms sky_uniforms{.grid = {sky_columns, sky_rows, cell, 0},
                                          .map = {map_width, map_height, 0, 0},
                                          .anchor = {anchor_column, anchor_row, 0, 0}};

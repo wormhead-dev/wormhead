@@ -137,6 +137,8 @@ private:
         : device_(device)
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
+        , rc_terrain_texture_(nullptr, {.device = device})
+        , rc_terrain_transfer_(nullptr, {.device = device})
         , light_words_(nullptr, {.device = device})
         , light_transfer_(nullptr, {.device = device})
         , particle_words_(nullptr, {.device = device})

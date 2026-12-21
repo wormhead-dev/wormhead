@@ -2186,12 +2186,158 @@ TEST_CASE("global illumination traces off-screen roofs, opens with craters and i
     CHECK(opened == draw(fresh, map));
 
     // Moving objects are not part of the terrain mask and do not shade it.
-    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    // The crater still lets sky reach the sample, so were the object a sky
+    // caster covering the rays above it, the sample would darken.
     const std::vector<std::uint8_t> before_object = draw(presenter, map);
     const std::vector<std::uint8_t> with_object =
-        draw(presenter, map, {ClipRect{.left = 16, .top = 4, .right = 24, .bottom = 8}});
-    CAPTURE(channel(before_object, 24, 16), channel(with_object, 24, 16));
+        draw(presenter, map, {ClipRect{.left = 0, .top = 0, .right = WIDTH, .bottom = 8}});
+    CAPTURE(channel(opened, 24, 16), channel(before_object, 24, 16), channel(with_object, 24, 16));
+    CHECK(channel(before_object, 24, 16) == channel(opened, 24, 16));
     CHECK(channel(with_object, 24, 16) == channel(before_object, 24, 16));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination sky rays do not overshoot their segment on solid ground", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 12, .right = WIDTH, .bottom = HEIGHT}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
+    const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+
+    // Solid ground's interior is inside its own land body, so its rays leave
+    // once and see open sky: the mirror of the cell centred at (19.5, 19.5)
+    // is as bright as itself.
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            INFO("pixel " << x << ", " << y);
+            CHECK(colour_in(shown, WIDTH, x, y) == colour_in(shown, WIDTH, (WIDTH - 1) - x, y));
+        }
+    }
+
+    CHECK(colour_in(shown, WIDTH, 20, 20).at(0) == 52);
+    CHECK(colour_in(shown, WIDTH, (WIDTH - 1) - 20, 20) == colour_in(shown, WIDTH, 20, 20));
+}
+
+TEST_CASE("global illumination resolves a one-pixel roof at a partial map bottom cell", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 41;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 39, .right = WIDTH, .bottom = 40}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
+    const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+
+    // The clipped final cell is centred at y=40, directly under the roof at
+    // y=39; it sees no sky, so the full-shade backdrop value is not leaked
+    // into from the open cell above.
+    const int bottom = static_cast<int>(colour_in(shown, WIDTH, 24, 40).at(0));
+    CAPTURE(bottom);
+    CHECK(bottom == 135);
+}
+
+TEST_CASE("global illumination classifies the entered cell identically across a wide map", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t MAP_WIDTH = 4120;
+    constexpr std::int32_t HEIGHT = 13;
+    constexpr std::int32_t VIEW = 16;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, HEIGHT);
+    // The same two-pixel roof pattern beside cells centred at x=499.5 and
+    // x=4099.5: at 4099.5 an epsilon offset rounds away in single precision.
+    rc_map_fill(map, {.left = 499, .top = 10, .right = 500, .bottom = 11}, 1);
+    rc_map_fill(map, {.left = 500, .top = 9, .right = 501, .bottom = 10}, 1);
+    rc_map_fill(map, {.left = 4099, .top = 10, .right = 4100, .bottom = 11}, 1);
+    rc_map_fill(map, {.left = 4100, .top = 9, .right = 4101, .bottom = 10}, 1);
+
+    const auto draw_at = [&](std::int32_t view_left) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+    const std::vector<std::uint8_t> near = draw_at(492);
+    const std::vector<std::uint8_t> far = draw_at(4092);
+    CHECK(near == far);
+    const int shaded = static_cast<int>(colour_in(far, VIEW, 8, 11).at(0));
+    CAPTURE(shaded);
+    CHECK(shaded < 207);
+}
+
+TEST_CASE("global illumination keeps an enclosed map edge steady when panning outside it", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW = 48;
+    constexpr std::int32_t MAP = 64;
+    constexpr std::int32_t VIEW_HEIGHT = 32;
+    constexpr std::int32_t VIEW_TOP = 32;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP, MAP);
+    rc_map_fill(map, {.left = 0, .top = 24, .right = MAP, .bottom = 32}, 1);
+
+    std::vector<std::vector<std::uint8_t>> frames;
+    for (std::int32_t view_left = -52; view_left <= -47; ++view_left) {
+        CAPTURE(view_left);
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, VIEW_TOP, VIEW, VIEW_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+        frames.push_back(shown);
+    }
+
+    for (std::size_t step = 1; step < frames.size(); ++step) {
+        const std::vector<std::uint8_t>& before = frames.at(step - 1);
+        const std::vector<std::uint8_t>& after = frames.at(step);
+        for (std::int32_t y = 0; y < VIEW_HEIGHT; ++y) {
+            for (std::int32_t x = 1; x < VIEW; ++x) {
+                INFO("step " << step << ", pixel " << x << ", " << y);
+                CHECK(colour_in(after, VIEW, x - 1, y) == colour_in(before, VIEW, x, y));
+            }
+        }
+    }
+
+    const int edge = static_cast<int>(colour_in(frames.front(), VIEW, 24, 8).at(0));
+    CAPTURE(edge);
+    CHECK(edge < 207);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
