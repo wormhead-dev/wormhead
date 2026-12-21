@@ -1720,8 +1720,12 @@ std::expected<void, std::string> RunningApp::draw() {
         const auto reason =
             std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
         if (reason) {
-            if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
+            if (!global_illumination_fallback_logged_) {
                 spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
+                global_illumination_fallback_logged_ = true;
+            }
+
+            if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
                 global_illumination_fallback_pending_ = true;
             }
         } else {

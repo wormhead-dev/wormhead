@@ -227,8 +227,8 @@ std::vector<wh::testing::Colour> drawn_box(const HiddenWindow& drawn_on, UI& ui,
 // The menu screen on the pages in `folder`, after the models the app makes
 // for it.
 std::expected<MenuScreen, std::string> menu_screen(UI& ui, const std::filesystem::path& folder,
-                                                   MenuTab tab = MenuTab::GAME) {
-    if (const auto added = wh::app::add_settings_model(ui, Settings{}); !added) {
+                                                   MenuTab tab = MenuTab::GAME, const Settings& settings = Settings{}) {
+    if (const auto added = wh::app::add_settings_model(ui, settings); !added) {
         FAIL(added.error());
     }
 
@@ -709,66 +709,129 @@ TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep t
 
     constexpr int SMALL_WIDE = 640;
     constexpr int SMALL_TALL = 480;
-    const HiddenWindow window = hidden_window();
-    UI ui = fonted_ui(window);
-    const CapturedLogs logs;
-    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
-    CHECK(screen.apply_action("section:match", ui) == ScreenRequest::NONE);
-    const auto update = [&ui] { ui.update({.width = SMALL_WIDE, .height = SMALL_TALL}); };
-    update();
-    const std::optional<wh::rmlui::PageBox> list = ui.box("menu", "match-settings");
-    REQUIRE(list.has_value());
-    const auto in_view = [&ui, &list](std::string_view id) {
-        const std::optional<wh::rmlui::PageBox> box = ui.box("menu", id);
-        return box && box->top >= list->top && box->top + box->height <= list->top + list->height;
+    const auto note_for = [](std::string_view row) -> std::string_view {
+        if (row == "drop-shadow") {
+            return "drop-shadow-cpu";
+        }
+
+        if (row == "effects") {
+            return "effects-cpu";
+        }
+
+        if (row == "lighting") {
+            return "lighting-cpu";
+        }
+
+        if (row == "global-illumination") {
+            return "global-illumination-cpu";
+        }
+
+        if (row == "particles") {
+            return "particles-cpu";
+        }
+
+        if (row == "bloom") {
+            return "bloom-cpu";
+        }
+
+        return {};
     };
-    // The ninth row pushes Bloom below the well's first view.
-    CHECK(MenuScreen::focused(ui) == "detail");
-    CHECK(in_view("detail"));
-    REQUIRE_FALSE(in_view("bloom"));
-
-    const std::array<const char*, 8> rows{"see-through-tags", "replay-info",         "drop-shadow", "effects",
-                                          "lighting",         "global-illumination", "particles",   "bloom"};
-    for (const char* row : rows) {
-        CAPTURE(row, "keyboard");
-        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
-        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = false}));
+    const auto check_page = [&](const Settings& settings, bool cpu_draws) {
+        CAPTURE(cpu_draws);
+        const HiddenWindow window = hidden_window();
+        UI ui = fonted_ui(window);
+        const CapturedLogs logs;
+        MenuScreen screen = must(menu_screen(ui, must(base_folder()), MenuTab::GAME, settings));
+        CHECK(screen.apply_action("section:match", ui) == ScreenRequest::NONE);
+        const auto update = [&ui] { ui.update({.width = SMALL_WIDE, .height = SMALL_TALL}); };
         update();
-        CHECK(MenuScreen::focused(ui) == row);
-        CHECK(in_view(row));
-    }
+        const std::optional<wh::rmlui::PageBox> list = ui.box("menu", "match-settings");
+        REQUIRE(list.has_value());
+        const wh::rmlui::PageBox& list_box = list.value();
+        const auto in_view = [&ui, &list_box](std::string_view id) {
+            const std::optional<wh::rmlui::PageBox> box = ui.box("menu", id);
+            return box && box->top >= list_box.top && box->top + box->height <= list_box.top + list_box.height;
+        };
+        const auto check_note = [&](std::string_view row) {
+            const std::string_view note_id = note_for(row);
+            if (note_id.empty()) {
+                return;
+            }
 
-    REQUIRE(MenuScreen::focus(ui, "detail"));
-    update();
-    for (const char* row : rows) {
-        CAPTURE(row, "gamepad");
-        CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = true}));
-        CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = false}));
+            CAPTURE(row, note_id, cpu_draws);
+            const std::optional<wh::rmlui::PageBox> note = ui.box("menu", note_id);
+            const std::optional<wh::rmlui::PageBox> control = ui.box("menu", row);
+            if (cpu_draws) {
+                REQUIRE(note.has_value());
+                REQUIRE(control.has_value());
+                const wh::rmlui::PageBox& note_box = note.value();
+                const wh::rmlui::PageBox& control_box = control.value();
+                CHECK(shown_words(ui, "menu", note_id) == "Needs an SDL renderer");
+                CHECK(note_box.width > 0);
+                CHECK(note_box.height > 0);
+                CHECK(note_box.top >= list_box.top);
+                CHECK(note_box.top + note_box.height <= list_box.top + list_box.height);
+                CHECK(note_box.left + note_box.width <= control_box.left);
+            } else {
+                CHECK_FALSE(note.has_value());
+            }
+        };
+
+        // The ninth row pushes Bloom below the well's first view.
+        CHECK(MenuScreen::focused(ui) == "detail");
+        CHECK(in_view("detail"));
+        CHECK_FALSE(in_view("bloom"));
+
+        const std::array<const char*, 8> rows{"see-through-tags", "replay-info",         "drop-shadow", "effects",
+                                              "lighting",         "global-illumination", "particles",   "bloom"};
+        for (const char* row : rows) {
+            CAPTURE(row, "keyboard");
+            CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
+            CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = false}));
+            update();
+            CHECK(MenuScreen::focused(ui) == row);
+            CHECK(in_view(row));
+            check_note(row);
+        }
+
+        REQUIRE(MenuScreen::focus(ui, "detail"));
         update();
-        CHECK(MenuScreen::focused(ui) == row);
-        CHECK(in_view(row));
-    }
+        for (const char* row : rows) {
+            CAPTURE(row, "gamepad");
+            CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = true}));
+            CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = false}));
+            update();
+            CHECK(MenuScreen::focused(ui) == row);
+            CHECK(in_view(row));
+            check_note(row);
+        }
 
-    CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = true}));
-    CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = false}));
-    update();
-    CHECK(MenuScreen::focused(ui) == "particles");
-    CHECK(in_view("particles"));
+        CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = true}));
+        CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = false}));
+        update();
+        CHECK(MenuScreen::focused(ui) == "particles");
+        CHECK(in_view("particles"));
 
-    // The longer global illumination explanation fits inside the fixed-height
-    // about card without scrolling.
-    REQUIRE(MenuScreen::focus(ui, "global-illumination"));
-    update();
-    const std::optional<wh::rmlui::PageBox> card = ui.box("menu", "match-about");
-    const std::optional<wh::rmlui::PageBox> text = ui.box("menu", "global-illumination-about");
-    REQUIRE(card.has_value());
-    REQUIRE(text.has_value());
-    const wh::rmlui::PageBox& card_box = card.value();
-    const wh::rmlui::PageBox& text_box = text.value();
-    CAPTURE(card_box.top, card_box.height, text_box.top, text_box.height);
-    CHECK(text_box.top >= card_box.top);
-    CHECK(text_box.top + text_box.height <= card_box.top + card_box.height);
-    CHECK(logs.warnings().empty());
+        // The longer global illumination explanation fits inside the fixed-height
+        // about card without scrolling.
+        REQUIRE(MenuScreen::focus(ui, "global-illumination"));
+        update();
+        const std::optional<wh::rmlui::PageBox> card = ui.box("menu", "match-about");
+        const std::optional<wh::rmlui::PageBox> text = ui.box("menu", "global-illumination-about");
+        REQUIRE(card.has_value());
+        REQUIRE(text.has_value());
+        const wh::rmlui::PageBox& card_box = card.value();
+        const wh::rmlui::PageBox& text_box = text.value();
+        CAPTURE(card_box.top, card_box.height, text_box.top, text_box.height);
+        CHECK(text_box.top >= card_box.top);
+        CHECK(text_box.top + text_box.height <= card_box.top + card_box.height);
+        CHECK(logs.warnings().empty());
+    };
+
+    check_page(Settings{}, false);
+    Settings cpu;
+    cpu.window.backend = wh::game::DrawBackend::CPU;
+    check_page(cpu, true);
 }
 
 TEST_CASE("in Settings > Sound the arrows move between its controls, and never reach Quit", "[app]") {

@@ -581,6 +581,7 @@ private:
     // Global illumination's fallback uses ordinary lighting but keeps the
     // saved switch; tell the player once, after any notice on the screen.
     bool global_illumination_fallback_pending_ = false;
+    bool global_illumination_fallback_logged_ = false;
     bool global_illumination_fallback_shown_ = false;
     // Names this build over a match that SDL draws.
     MatchMark match_mark_;
