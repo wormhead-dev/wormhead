@@ -95,6 +95,12 @@ bool segment_blocks(float2 from, float2 to, int4 image, int2 dims, inout bool in
         return false;
     }
 
+    // A vertical ray on a pixel boundary touches both columns; checking one
+    // would let a roof one pixel to either side light the ground differently.
+    const float EDGE = 1.0e-4;
+    const bool on_vertical_boundary =
+        abs(span.x) <= 1.0e-6 && abs((from.x - floor(from.x)) - 0.5) <= EDGE;
+
     const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
     const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
     const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
@@ -129,7 +135,12 @@ bool segment_blocks(float2 from, float2 to, int4 image, int2 dims, inout bool in
             return false;
         }
 
-        const bool cast = casts[uint2(cell)] != 0u;
+        bool cast = casts[uint2(cell)] != 0u;
+        if (on_vertical_boundary && cell.x > 0)
+        {
+            cast = cast || casts[uint2(cell.x - 1, cell.y)] != 0u;
+        }
+
         if (in_start_land)
         {
             if (!cast)
