@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -1031,14 +1030,24 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     }
 
     // The cascades read the style's lighting for their ambient light when it
-    // is there, or the frame's own global lighting.
-    const Lighting rc_lighting =
-        effects.global_illumination && style.lighting ? *style.lighting : effects.global_lighting;
-    renderer::gpu::Style active = style;
-    if (effects.global_illumination && rc_ready) {
-        active.lighting = std::nullopt;
-    } else if (effects.global_illumination) {
-        active.lighting = rc_lighting;
+    // is there, or the frame's own global lighting. The full-colour resolve
+    // keeps the style's lighting unless the cascades replaced it, or fell
+    // back to the cascades' lighting.
+    Lighting rc_lighting = effects.global_lighting;
+    if (effects.global_illumination && style.lighting) {
+        rc_lighting = *style.lighting;
+    }
+
+    Lighting resolve_lighting{};
+    bool resolve_has_lighting = false;
+    if (effects.global_illumination) {
+        if (!rc_ready) {
+            resolve_lighting = rc_lighting;
+            resolve_has_lighting = true;
+        }
+    } else if (style.lighting) {
+        resolve_lighting = *style.lighting;
+        resolve_has_lighting = true;
     }
 
     if (auto fitted = fit_image(width, height, look.has_value(), rc_ready); !fitted) {
@@ -1060,22 +1069,22 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     const EffectInputs empty;
     const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
 
-    ResolveUniforms resolving = resolve_uniforms(width, height, palette, active.drop_shadow);
+    ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
     resolving.image.at(2) = look ? 65535 : 255;
     constexpr std::int32_t WHOLE_FRACTION = 0x10000;
     resolving.fade = {static_cast<std::uint32_t>(std::clamp(inputs.fade.screen_flash, 0, WHOLE_FRACTION)),
                       static_cast<std::uint32_t>(std::clamp(inputs.fade.to_black, 0, WHOLE_FRACTION)), 0, 0};
     std::size_t light_count = 0;
     std::uint32_t light_offset = 0;
-    if (active.lighting || rc_ready) {
-        if (active.lighting) {
-            light_uniforms(resolving, *active.lighting, inputs.lights);
+    if (resolve_has_lighting || rc_ready) {
+        if (resolve_has_lighting) {
+            light_uniforms(resolving, resolve_lighting, inputs.lights);
         }
 
         const LightBuffer lights = build_light_buffer(inputs.lights, width, height, light_upload_);
         light_count = lights.count;
         light_offset = lights.records_offset;
-        if (active.lighting) {
+        if (resolve_has_lighting) {
             resolving.light_limits.at(1) = static_cast<std::uint32_t>(lights.count);
             resolving.light_limits.at(3) = lights.records_offset;
         }
@@ -1088,7 +1097,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     }
 
     std::array<std::int32_t, 4> particle_setting{};
-    if (active.particles && !inputs.particles.empty()) {
+    if (style.particles && !inputs.particles.empty()) {
         constexpr std::uint32_t WHOLE = 256;
         const ParticleBuffer particles = build_particle_buffer(inputs.particles, width, height, particle_upload_);
         if (particles.count != 0) {
@@ -1099,7 +1108,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             }
 
             particle_setting = {static_cast<std::int32_t>(particles.count),
-                                static_cast<std::int32_t>(std::min(active.particles->strength, WHOLE)),
+                                static_cast<std::int32_t>(std::min(style.particles->strength, WHOLE)),
                                 static_cast<std::int32_t>(particles.records_offset), 0};
             if (!rc_ready) {
                 resolving.particle_count = particle_setting;
@@ -1177,21 +1186,26 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             return done;
         }
 
-        const auto bit_width =
-            static_cast<std::int32_t>(std::bit_width(static_cast<std::uint32_t>(std::max(width, height))));
-        for (std::int32_t pass = 0; pass < bit_width; ++pass) {
-            const std::int32_t jump = static_cast<std::int32_t>(1) << (bit_width - 1 - pass);
-            SDL_GPUTexture* from = (pass % 2 == 0) ? rc_sdf_a_.get() : rc_sdf_b_.get();
-            SDL_GPUTexture* to = (pass % 2 == 0) ? rc_sdf_b_.get() : rc_sdf_a_.get();
-            std::array<SDL_GPUTexture*, 1> flood_textures{from};
-            if (auto done = draw_full(to, rc_flood_, flood_textures, width, height,
+        std::int32_t jump = 1;
+        const std::int32_t limit = std::max(width, height);
+        while (jump <= limit / 2) {
+            jump *= 2;
+        }
+
+        SDL_GPUTexture* sdf_from = rc_sdf_a_.get();
+        SDL_GPUTexture* sdf_to = rc_sdf_b_.get();
+        for (; jump >= 1; jump /= 2) {
+            std::array<SDL_GPUTexture*, 1> flood_textures{sdf_from};
+            if (auto done = draw_full(sdf_to, rc_flood_, flood_textures, width, height,
                                       RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}});
                 !done) {
                 return done;
             }
+
+            std::swap(sdf_from, sdf_to);
         }
 
-        SDL_GPUTexture* nearest = (bit_width % 2 == 0) ? rc_sdf_a_.get() : rc_sdf_b_.get();
+        SDL_GPUTexture* nearest = sdf_from;
         for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
             const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
             const RcRaysUniforms rays{.image = {width, height, 0, 0},
