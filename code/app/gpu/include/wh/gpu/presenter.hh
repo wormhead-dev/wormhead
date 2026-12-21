@@ -45,8 +45,11 @@ struct FrameEffects {
     renderer::gpu::Style style{};
     const renderer::gpu::EffectInputs* inputs = nullptr;
     // The radiance cascades replace the style's lighting when on. Their
-    // ambient light, background share and most come from `style.lighting`
-    // when it is present, and from `global_lighting` otherwise.
+    // ambient light comes from `style.lighting` when it is present and from
+    // `global_lighting` otherwise; their background share is at least
+    // 192/256 and their channel ceiling is fixed at 768, regardless of the
+    // selected lighting's `most`. If their resources cannot be prepared,
+    // the full-colour path falls back to the ordinary lighting.
     bool global_illumination = false;
     renderer::gpu::Lighting global_lighting{};
 };
