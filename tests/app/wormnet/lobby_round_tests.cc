@@ -334,10 +334,12 @@ TEST_CASE("a round carries the game's WORMHEAD rules block to both machines", "[
     const std::vector<std::uint8_t> rules{1, 2, 3};
     Game game({.named = map_name("Generated"), .file = {}, .oldest_version = -1, .fallback = {}}, rules);
     REQUIRE(game.start());
-    REQUIRE(game.hosted.round() != nullptr);
-    REQUIRE(game.joined.round() != nullptr);
-    CHECK(game.hosted.round()->choices.wormhead_rules == rules);
-    CHECK(game.joined.round()->choices.wormhead_rules == rules);
+    const LobbyRound* const hosted = game.hosted.round();
+    const LobbyRound* const joined = game.joined.round();
+    REQUIRE(hosted != nullptr);
+    REQUIRE(joined != nullptr);
+    CHECK(hosted->choices.wormhead_rules == rules);
+    CHECK(joined->choices.wormhead_rules == rules);
 }
 
 TEST_CASE("the host who leaves during a round has no round left", "[wormnet]") {
