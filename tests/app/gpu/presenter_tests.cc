@@ -1769,15 +1769,20 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
                              ClipRect{.left = 56, .top = 8, .right = 64, .bottom = 40}},
                             44, 40);
     const int thin_roof = land_at({floor, ClipRect{.left = 0, .top = 34, .right = WIDTH, .bottom = 35}}, 44, 40);
-    CAPTURE(open, cave, overhang_edge, overhang_middle, pit, thin_roof);
-    CHECK(open == 52);
-    CHECK(cave == 40);
+    const int tunnel = land_at({floor, ClipRect{.left = 0, .top = 24, .right = WIDTH, .bottom = 32}}, 44, 40);
+    CAPTURE(open, cave, overhang_edge, overhang_middle, pit, thin_roof, tunnel);
+    CHECK(open == 64);
+    CHECK(cave == 32);
+    CHECK(open >= 2 * cave);
+    CHECK(open - overhang_middle >= 24);
+    CHECK(open - pit >= 16);
     CHECK(open > overhang_edge);
     CHECK(overhang_edge > overhang_middle);
     CHECK(overhang_middle > cave);
     CHECK(open > pit);
     CHECK(pit > cave);
-    CHECK(thin_roof == 42);
+    CHECK(thin_roof == 32);
+    CHECK(tunnel == 32);
 
     // An ambient already at the lighting's floor cannot be dimmed below it.
     const Lighting floored{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
@@ -1793,8 +1798,8 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     };
     const int floor_open = floored_at({floor}, 12, 40);
     const int floor_cave = floored_at({floor, ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24}}, 44, 40);
-    CHECK(floor_open == 32);
-    CHECK(floor_cave == floor_open);
+    CHECK(floor_open == 48);
+    CHECK(floor_cave == 32);
 }
 
 TEST_CASE("global illumination sky shadows draw deterministically and refit for another size", "[gpu]") {
@@ -1911,8 +1916,8 @@ TEST_CASE("global illumination keeps partial bottom sky cells open", "[gpu]") {
 
     for (const std::int32_t height : {41, 44, 45}) {
         CAPTURE(height);
-        CHECK(floor_channel(height, 12, 40) == 52);
-        CHECK(floor_channel(height, 44, 40) == 52);
+        CHECK(floor_channel(height, 12, 40) == 64);
+        CHECK(floor_channel(height, 44, 40) == 64);
     }
 }
 
