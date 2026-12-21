@@ -118,8 +118,8 @@ private:
 
     // The game image is made again when it was another size.
     [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom) const;
-    // The radiance cascades' floating-point targets and their lit image are
-    // made again when the game image was another size.
+    // The radiance cascades' floating-point targets, their sky grid and
+    // their lit image are made again when the game image was another size.
     [[nodiscard]] std::expected<void, std::string> fit_rc(std::int32_t width, std::int32_t height) const;
 
     // The bloom's `columns` by `rows` grid textures.
@@ -155,6 +155,7 @@ private:
     mutable wh::sdl::GPUPipeline blur_;
     mutable wh::sdl::GPUPipeline bloom_;
     mutable wh::sdl::GPUPipeline rc_emission_;
+    mutable wh::sdl::GPUPipeline rc_sky_;
     mutable wh::sdl::GPUPipeline rc_seed_;
     mutable wh::sdl::GPUPipeline rc_flood_;
     mutable wh::sdl::GPUPipeline rc_rays_;
@@ -178,12 +179,14 @@ private:
     mutable std::int32_t grid_width_ = 0;
     mutable std::int32_t grid_height_ = 0;
     // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
-    // `rc_emission_texture_` holds the frame's light field, `rc_sdf_a_` and
+    // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
+    // the integer sky visibility grid at 8-pixel cells, `rc_sdf_a_` and
     // `rc_sdf_b_` the occluders' distance field (ping-ponged), `rc_probe_`
     // the gathered nearest cascade's probes, `rc_raw_` each cascade's own
     // interval and `rc_merged_` the intervals merged. The last cascade's
     // merged interval is its own raw one, so `rc_merged_` is unused there.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
+    mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
     mutable wh::sdl::GPUTexture rc_sdf_b_;
     mutable wh::sdl::GPUTexture rc_probe_;
