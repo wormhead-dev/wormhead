@@ -43,7 +43,11 @@ static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
 static const uint TILE = 16u;
 static const uint LEAST_AMBIENT = 128u;
-static const uint SUN_DIM = 48u;
+// Enclosed terrain dims towards the ambient floor, while exposed land and
+// objects take a sun/sky gain up to full white, making sunlit and shadowed
+// areas clearly distinct.
+static const uint SUN_DIM = 128u;
+static const uint SUN_GAIN = 64u;
 // The emission field is scaled down by 64 so half-precision cascades hold
 // many lights. A gain of 8 makes the cascades' light clearly visible above
 // the ambient, and the lighting rig's raised ceiling lets it stay readable.
@@ -144,25 +148,38 @@ uint3 scattered(int2 at, uint layer, uint3 channels)
     return channels;
 }
 
-// The blurred share of open sky around `at`: 25 cells of the grid, each
-// holding 0..5 rays seen, so the sum is 0..125.
-uint sky_open_sum(int2 at, int4 grid)
+int floor_div(int value, int divisor)
+{
+    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+}
+
+// The bilinear share of open sky at `at`, in 0..125: the grid cells' 0..5
+// open rays interpolated between their centres, without a wide box blur.
+uint sky_open_at(int2 at, int4 grid)
 {
     const int cell = max(grid.z, 1);
-    const int column = clamp(at.x / cell, 0, max(grid.x - 1, 0));
-    const int row = clamp(at.y / cell, 0, max(grid.y - 1, 0));
-    uint total = 0u;
-    for (int down = -2; down <= 2; ++down)
-    {
-        for (int across = -2; across <= 2; ++across)
-        {
-            const int2 sample = int2(clamp(column + across, 0, max(grid.x - 1, 0)),
-                                     clamp(row + down, 0, max(grid.y - 1, 0)));
-            total += sky[uint2(sample)].x;
-        }
-    }
-
-    return total;
+    const int columns = max(grid.x, 1);
+    const int rows = max(grid.y, 1);
+    const int x_fixed = floor_div((at.x * 256) - ((cell - 1) * 128), cell);
+    const int y_fixed = floor_div((at.y * 256) - ((cell - 1) * 128), cell);
+    const int x0 = floor_div(x_fixed, 256);
+    const int y0 = floor_div(y_fixed, 256);
+    const uint fx = uint(x_fixed - (x0 * 256));
+    const uint fy = uint(y_fixed - (y0 * 256));
+    const int cx0 = clamp(x0, 0, columns - 1);
+    const int cx1 = clamp(x0 + 1, 0, columns - 1);
+    const int cy0 = clamp(y0, 0, rows - 1);
+    const int cy1 = clamp(y0 + 1, 0, rows - 1);
+    const uint c00 = sky[uint2(cx0, cy0)].x;
+    const uint c10 = sky[uint2(cx1, cy0)].x;
+    const uint c01 = sky[uint2(cx0, cy1)].x;
+    const uint c11 = sky[uint2(cx1, cy1)].x;
+    const uint wx0 = 256u - fx;
+    const uint wx1 = fx;
+    const uint wy0 = 256u - fy;
+    const uint wy1 = fy;
+    const uint total = (wx0 * ((wy0 * c00) + (wy1 * c01))) + (wx1 * ((wy0 * c10) + (wy1 * c11)));
+    return ((total * 25u) + 32768u) / 65536u;
 }
 
 uint4 rc_resolve_ps(Placed placed) : SV_Target0
@@ -187,11 +204,13 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0
     uint3 ambient = light_rig.xyz;
     if (layer == LAYER_LAND || layer == LAYER_OBJECT)
     {
-        const uint open = sky_open_sum(at, sky_grid);
-        const uint dim = (((125u - open) * SUN_DIM) + 62u) / 125u;
-        ambient = uint3(max(int(ambient.x) - int(dim), int(LEAST_AMBIENT)),
-                        max(int(ambient.y) - int(dim), int(LEAST_AMBIENT)),
-                        max(int(ambient.z) - int(dim), int(LEAST_AMBIENT)));
+        const uint open = sky_open_at(at, sky_grid);
+        const uint shade = 125u - open;
+        const uint3 exposed = min(ambient + uint3(SUN_GAIN, SUN_GAIN, SUN_GAIN), uint3(WHOLE, WHOLE, WHOLE));
+        const uint3 enclosed = uint3(max(int(ambient.x) - int(SUN_DIM), int(LEAST_AMBIENT)),
+                                     max(int(ambient.y) - int(SUN_DIM), int(LEAST_AMBIENT)),
+                                     max(int(ambient.z) - int(SUN_DIM), int(LEAST_AMBIENT)));
+        ambient = ((enclosed * shade) + (exposed * open) + uint3(62u, 62u, 62u)) / 125u;
     }
 
     const uint3 taken = min(ambient + added, light_limits.xxx);
