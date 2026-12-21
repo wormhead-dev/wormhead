@@ -53,27 +53,31 @@ std::optional<renderer::ImageView> landed_picture(const renderer::MatchArt& art,
 
 }  // namespace
 
-MatchLand::MatchLand(const renderer::MatchArt& art, const sim::MatchState& match, renderer::DisplayDriver& driver)
+MatchLand::MatchLand(const renderer::MatchArt& art, const sim::MatchState& match, renderer::DisplayDriver& driver,
+                     bool sky_shadows)
     : art_(art)
     , driver_(driver)
-    , land_(art.land, match) {
-    const renderer::match_view::BitMask collision = land_.collision();
-    displayed_width_ = collision.width;
-    displayed_height_ = collision.height;
-    const auto bytes = static_cast<std::size_t>(displayed_width_) * static_cast<std::size_t>(displayed_height_);
-    terrain_.at(0).assign(bytes, 0);
-    terrain_.at(1).assign(bytes, 0);
-    for (std::int32_t y = 0; y < displayed_height_; ++y) {
-        for (std::int32_t x = 0; x < displayed_width_; ++x) {
-            terrain_.at(0).at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
-                              static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
+    , land_(art.land, match)
+    , sky_shadows_(sky_shadows) {
+    if (sky_shadows_) {
+        const renderer::match_view::BitMask collision = land_.collision();
+        displayed_width_ = collision.width;
+        displayed_height_ = collision.height;
+        terrain_.assign(static_cast<std::size_t>(displayed_width_) * static_cast<std::size_t>(displayed_height_), 0);
+        for (std::int32_t y = 0; y < displayed_height_; ++y) {
+            for (std::int32_t x = 0; x < displayed_width_; ++x) {
+                terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
+                            static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
+            }
         }
+
+        revision_ = 1;
     }
 
-    revision_ = 1;
     warn_once(driver_.build_landscape(art.land.land.art.width, art.land.land.art.height));
     // The land view's first change is the whole land.
     restore(land_.take_changes());
+    sky_pending_.clear();
 }
 
 void MatchLand::on_event(const sim::MatchEvent& event) {
@@ -119,34 +123,48 @@ void MatchLand::show_changes() {
     }
 
     restore(changes);
-    const std::size_t next = 1 - terrain_shown_;
-    terrain_.at(next) = terrain_.at(terrain_shown_);
-    const match_view::BitMask collision = land_.collision();
-    for (const match_view::LandRect& change : changes) {
-        copy_rect(terrain_.at(next), collision, change);
+}
+
+void MatchLand::begin_frame() {
+    if (!sky_shadows_ || sky_pending_.empty()) {
+        return;
     }
 
-    terrain_shown_ = next;
+    const match_view::BitMask collision = land_.collision();
+    for (const match_view::LandRect& area : sky_pending_) {
+        copy_rect(collision, area);
+    }
+
+    sky_pending_.clear();
     ++revision_;
 }
 
-void MatchLand::restore(std::span<const renderer::match_view::LandRect> changes) {
-    for (const renderer::match_view::LandRect& change : changes) {
-        warn_once(driver_.restore_landscape(
-            {.left = change.left, .top = change.top, .right = change.right, .bottom = change.bottom}, land_.art()));
+void MatchLand::restore(std::span<const match_view::LandRect> changes) {
+    for (const match_view::LandRect& change : changes) {
+        const renderer::ClipRect area{
+            .left = change.left, .top = change.top, .right = change.right, .bottom = change.bottom};
+        if (sky_shadows_) {
+            if (const std::optional<renderer::ClipRect> restored = driver_.restored_landscape_area(area)) {
+                sky_pending_.push_back({.left = restored->left,
+                                        .top = restored->top,
+                                        .right = restored->right,
+                                        .bottom = restored->bottom});
+            }
+        }
+
+        warn_once(driver_.restore_landscape(area, land_.art()));
     }
 }
 
-void MatchLand::copy_rect(std::vector<std::uint8_t>& terrain, const match_view::BitMask& collision,
-                          const match_view::LandRect& change) const {
+void MatchLand::copy_rect(const match_view::BitMask& collision, const match_view::LandRect& change) {
     const std::int32_t left = std::clamp(change.left, 0, displayed_width_);
     const std::int32_t right = std::clamp(change.right, 0, displayed_width_);
     const std::int32_t top = std::clamp(change.top, 0, displayed_height_);
     const std::int32_t bottom = std::clamp(change.bottom, 0, displayed_height_);
     for (std::int32_t y = top; y < bottom; ++y) {
         for (std::int32_t x = left; x < right; ++x) {
-            terrain.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
-                       static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
+            terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
+                        static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
         }
     }
 }

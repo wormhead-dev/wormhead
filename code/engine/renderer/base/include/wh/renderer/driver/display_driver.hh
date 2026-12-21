@@ -89,6 +89,10 @@ public:
     // copies its part of the landscape. Nothing before build_landscape.
     [[nodiscard]] std::expected<void, RasterError> restore_landscape(const ClipRect& area, const ImageView& landscape);
 
+    // The clipped area of the landscape's cells restore_landscape refreshes
+    // for `area`, or nothing when it would refresh none.
+    [[nodiscard]] std::optional<ClipRect> restored_landscape_area(const ClipRect& area) const;
+
     // The device came back: the sky strips upload their picture again on the
     // next sky draw.
     void device_restored() { sky_uploaded_ = false; }

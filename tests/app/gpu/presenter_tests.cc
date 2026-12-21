@@ -105,6 +105,23 @@ struct wh::gpu::testing::PresenterAccess {
 
     static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
 
+    static SDL_GPUTexture* refuse_terrain_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R8_UINT) {
+            SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+            return nullptr;
+        }
+
+        return SDL_CreateGPUTexture(device, info);
+    }
+
+    static void refuse_terrain_textures(Presenter& presenter) {
+        presenter.create_texture_ = &PresenterAccess::refuse_terrain_texture;
+    }
+
+    static SDL_GPUTexture* raw_cascade(const Presenter& presenter, std::size_t index) {
+        return index < presenter.rc_raw_.size() ? presenter.rc_raw_.at(index).get() : nullptr;
+    }
+
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
     static inline std::size_t texture_used = 0;
     static inline int ordinary_pictures = 0;
@@ -2339,6 +2356,151 @@ TEST_CASE("global illumination keeps an enclosed map edge steady when panning ou
     CAPTURE(edge);
     CHECK(edge < 207);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination mirrors sky rays at their 256-pixel endpoint", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 520;
+    constexpr std::int32_t HEIGHT = 264;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap right_map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(right_map, {.left = WIDTH / 2, .top = 3, .right = WIDTH, .bottom = 4}, 1);
+    SkyMap left_map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(left_map, {.left = 0, .top = 3, .right = WIDTH / 2, .bottom = 4}, 1);
+    const auto draw_with = [&](const SkyMap& map) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+    const std::vector<std::uint8_t> right_roof = draw_with(right_map);
+    const std::vector<std::uint8_t> left_roof = draw_with(left_map);
+
+    std::int32_t mismatch_x = -1;
+    std::int32_t mismatch_y = -1;
+    int mismatch_right = -1;
+    int mismatch_left = -1;
+    for (std::int32_t y = 0; y < HEIGHT && mismatch_x < 0; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            const auto right = colour_in(right_roof, WIDTH, x, y);
+            const auto left = colour_in(left_roof, WIDTH, (WIDTH - 1) - x, y);
+            if (right != left) {
+                mismatch_x = x;
+                mismatch_y = y;
+                mismatch_right = right.at(0);
+                mismatch_left = left.at(0);
+                break;
+            }
+        }
+    }
+    CAPTURE(mismatch_x, mismatch_y, mismatch_right, mismatch_left);
+    CHECK(mismatch_x < 0);
+    CHECK(colour_in(right_roof, WIDTH, 260, 259).at(0) == 207);
+    CHECK(colour_in(left_roof, WIDTH, 259, 259).at(0) == 207);
+}
+
+TEST_CASE("global illumination validates a cascade step that crosses a distant caster", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t SIDE = 64;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(gpu, SIDE, SIDE,
+                                                 {ClipRect{.left = 14, .top = 27, .right = 15, .bottom = 28},
+                                                  ClipRect{.left = 22, .top = 19, .right = 23, .bottom = 20},
+                                                  ClipRect{.left = 22, .top = 43, .right = 23, .bottom = 44}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    static_cast<void>(presented_of(
+        gpu, RC_SCREEN_FORMAT, SIDE, SIDE, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = SIDE, .bottom = SIDE}, renderer,
+                                  palette, effects);
+        }));
+
+    // Cascade 2 has 4 by 4 probes, 128 rays each, an atlas 1024 by 2 entries.
+    // Probe (39.5, 39.5) is probe index (2, 2); its ray 73 crosses caster
+    // (14, 27), and its stored transmittance must be zero.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    REQUIRE(raw != nullptr);
+    constexpr std::int32_t ATLAS_WIDTH = 1024;
+    constexpr std::int32_t ATLAS_HEIGHT = 2;
+    const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
+    constexpr std::int32_t PROBE_INDEX = (2 * 4) + 2;
+    constexpr std::int32_t RAY = 73;
+    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
+                            static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
+                           8;
+    // The entry is (red, green, blue, transmittance), four half floats.
+    CHECK(entries.at(at + 6) == 0);
+    CHECK(entries.at(at + 7) == 0);
+}
+
+TEST_CASE("a refused sky terrain texture keeps ordinary lighting and later draws", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 9, .right = SCREEN_WIDTH, .bottom = SCREEN_HEIGHT}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    for (std::int32_t y = 0; y < SCREEN_HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < SCREEN_WIDTH; ++x) {
+            const bool land = map.at(x, y) != 0;
+            target.put_pixel(x, y, land ? 2 : 1);
+            planes.wrote(x, y, land ? Layer::LAND : Layer::BACK);
+        }
+    }
+
+    const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+    const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = lighting}, inputs);
+    const auto expected_screen = expected_resolved_screen(expected, WHOLE_SCREEN);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    wh::gpu::testing::PresenterAccess::refuse_terrain_textures(presenter);
+    const FrameEffects radiant{
+        .style = Style{}, .inputs = &inputs, .global_illumination = true, .global_lighting = lighting};
+    const auto draw = [&](const FrameEffects& effects) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+    for (int frame = 0; frame < 2; ++frame) {
+        INFO("frame " << frame);
+        if (frame == 1) {
+            wh::gpu::testing::PresenterAccess::allow_textures(presenter);
+        }
+
+        const std::vector<std::uint8_t> shown = draw(radiant);
+        CHECK(first_difference(shown, expected_screen, RC_SCREEN_FORMAT) == "");
+        CHECK(presenter.global_illumination_fallback_reason() == "radiance cascade allocation failed");
+        CHECK_FALSE(presenter.fallback_reason());
+    }
+
+    const FrameEffects off{.style = Style{.lighting = lighting}, .inputs = &inputs};
+    const std::vector<std::uint8_t> shown = draw(off);
+    CHECK(first_difference(shown, expected_screen, RC_SCREEN_FORMAT) == "");
     CHECK_FALSE(presenter.fallback_reason());
 }
 

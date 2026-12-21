@@ -82,12 +82,13 @@ const wh::sim::SettingsBlock& settings_of(SyntheticMatch& match, bool recording)
 // The synthetic match's world, with its frames drawn on a surface.
 struct World {
     explicit World(std::int32_t width = WIDTH, std::int32_t height = HEIGHT, Sky sky = Sky::PAINTED,
-                   const wh::game::MatchLook& look = {}, bool recording = false)
+                   const wh::game::MatchLook& look = {}, bool recording = false, DrawBackend backend = DrawBackend::SDL,
+                   bool sky_shadows = false)
         : match({.sky = sky})
         , resources(MatchResources::load(match.folder(), BASE_LANGUAGE, std::vector(match.land_dat),
                                          settings_of(match, recording), width)
                         .value())
-        , world(*resources, match.built->settings, match.built->state, width, height, look, DrawBackend::SDL)
+        , world(*resources, match.built->settings, match.built->state, width, height, look, backend, sky_shadows)
         , surface(width, height) {}
 
     void tick(const wh::sim::MatchState& state) {
@@ -856,8 +857,27 @@ TEST_CASE("the chat band is as wide as the screen, resized too", "[game]") {
     static_cast<void>(world.skipped_frame(world.match.built->state));
 }
 
+TEST_CASE("a match's world keeps no sky terrain mask when sky shadows are off or the CPU draws", "[game]") {
+    {
+        World world;
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const wh::game::WorldFrame frame = world.drawn_frame(state);
+        CHECK(frame.effects.sky.pixels.empty());
+        CHECK(frame.effects.sky.width == 0);
+        CHECK(frame.effects.sky.revision == 0);
+    }
+    {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::CPU, true);
+        world.fade_in();
+        const wh::game::WorldFrame frame = world.world.frame(world.match.built->state, world.times);
+        CHECK(frame.effects.sky.pixels.empty());
+        CHECK(frame.effects.sky.revision == 0);
+    }
+}
+
 TEST_CASE("a match's world carries the map-anchored terrain mask the sky light reads", "[game]") {
-    World world;
+    World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
     world.fade_in();
     const wh::sim::MatchState& state = world.match.built->state;
     const wh::game::WorldFrame first = world.drawn_frame(state);
@@ -919,11 +939,12 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     world.world.on_event(blast);
     world.world.after_step(state);
     const wh::game::WorldFrame pending = world.drawn_frame(state);
+    const std::vector<std::uint8_t> pending_sky(pending.effects.sky.pixels.begin(), pending.effects.sky.pixels.end());
     CHECK(pending.effects.sky.revision == start_revision);
     CHECK(world.land_shown() == whole);
-    CHECK(std::ranges::equal(pending.effects.sky.pixels, panned.effects.sky.pixels));
+    CHECK(std::ranges::equal(pending_sky, panned.effects.sky.pixels));
     const wh::game::WorldFrame edited = world.drawn_frame(state);
     CHECK(edited.effects.sky.revision > start_revision);
     CHECK(world.land_shown() < whole);
-    CHECK_FALSE(std::ranges::equal(edited.effects.sky.pixels, pending.effects.sky.pixels));
+    CHECK_FALSE(std::ranges::equal(edited.effects.sky.pixels, pending_sky));
 }
