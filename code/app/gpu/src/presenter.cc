@@ -165,6 +165,8 @@ constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
 // The cascades' own lighting rig: let lights rise past the ordinary rig's
 // ceiling, and let the far background take more of them, so the effect reads
 // clearly against the ambient while the open world stays under the same sky.
+// RC_MOST_LIGHT is the cascades' fixed channel ceiling, independent of the
+// ordinary lighting's `most`.
 constexpr std::uint32_t RC_BACK_SHARE = 192;
 constexpr std::uint32_t RC_MOST_LIGHT = 768;
 // The sky visibility grid's cells in pixels: caves, overhangs and pits dim
@@ -1309,14 +1311,13 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
 
         std::array<std::uint32_t, 4> rc_rig = lighting_rig(rc_lighting);
         rc_rig.at(3) = std::max(rc_rig.at(3), RC_BACK_SHARE);
-        const RcResolveUniforms resolve_rc{
-            .image = {width, height, look ? 65535 : 255, 0},
-            .probes = {first.spacing, first.probes_x, first.probes_y, 0},
-            .light_rig = rc_rig,
-            .light_limits = {std::max(lighting_most(rc_lighting), RC_MOST_LIGHT), 0u, 0u, 0u},
-            .particle_count = particle_setting,
-            .fade = resolving.fade,
-            .sky_grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
+        const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
+                                           .probes = {first.spacing, first.probes_x, first.probes_y, 0},
+                                           .light_rig = rc_rig,
+                                           .light_limits = {RC_MOST_LIGHT, 0u, 0u, 0u},
+                                           .particle_count = particle_setting,
+                                           .fade = resolving.fade,
+                                           .sky_grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
         std::array<SDL_GPUTexture*, 4> resolve_textures{image_.get(), renderer.layers(), rc_probe_.get(),
                                                         rc_sky_texture_.get()};
         std::array<SDL_GPUBuffer*, 1> resolve_buffers{particle_setting.at(0) == 0 ? empty_.get()
