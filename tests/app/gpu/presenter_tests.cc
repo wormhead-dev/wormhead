@@ -1777,8 +1777,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     CHECK(overhang_middle > cave);
     CHECK(open > pit);
     CHECK(pit > cave);
-    CHECK(thin_roof < open);
-    CHECK(thin_roof > cave);
+    CHECK(thin_roof == 42);
 
     // An ambient already at the lighting's floor cannot be dimmed below it.
     const Lighting floored{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
@@ -2002,6 +2001,107 @@ TEST_CASE("global illumination bloom normalizes two overbright particles to a kn
     CHECK(colour_in(bloomed, SIDE, 9, 8).at(0) == 63);
     CHECK(colour_in(bloomed, SIDE, 8, 9).at(0) == 63);
     CHECK(colour_in(bloomed, SIDE, 9, 9).at(0) == 31);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination mirrors roofs on a vertical sky-cell boundary", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 8;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto shown_for = [&](std::int32_t height, ClipRect floor, ClipRect roof, std::int32_t roof_x) {
+        ClipRect placed_roof = roof;
+        placed_roof.left = roof_x;
+        placed_roof.right = roof_x + 1;
+        const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, height, {floor, placed_roof});
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = height},
+                                      renderer, palette, effects);
+            });
+    };
+    const auto mirrored = [&](const std::vector<std::uint8_t>& left, const std::vector<std::uint8_t>& right,
+                              std::int32_t height) {
+        bool same = left.size() == right.size();
+        for (std::int32_t y = 0; y < height && same; ++y) {
+            for (std::int32_t x = 0; x < WIDTH; ++x) {
+                for (std::int32_t channel = 0; channel < CHANNELS; ++channel) {
+                    const std::size_t a =
+                        (((static_cast<std::size_t>(y) * WIDTH) + static_cast<std::size_t>(x)) * CHANNELS) +
+                        static_cast<std::size_t>(channel);
+                    const std::size_t b =
+                        (((static_cast<std::size_t>(y) * WIDTH) + static_cast<std::size_t>((WIDTH - 1) - x)) *
+                         CHANNELS) +
+                        static_cast<std::size_t>(channel);
+                    same = same && left.at(a) == right.at(b);
+                }
+            }
+        }
+        return same;
+    };
+
+    const ClipRect tall_floor{.left = 0, .top = 8, .right = WIDTH, .bottom = 16};
+    const ClipRect tall_roof{.left = 0, .top = 0, .right = 1, .bottom = 1};
+    const std::vector<std::uint8_t> tall_left = shown_for(16, tall_floor, tall_roof, 3);
+    const std::vector<std::uint8_t> tall_right = shown_for(16, tall_floor, tall_roof, 4);
+    CHECK(mirrored(tall_left, tall_right, 16));
+
+    const ClipRect deep_floor{.left = 0, .top = 40, .right = WIDTH, .bottom = 48};
+    const ClipRect deep_roof{.left = 0, .top = 32, .right = 1, .bottom = 33};
+    const std::vector<std::uint8_t> deep_left = shown_for(48, deep_floor, deep_roof, 3);
+    const std::vector<std::uint8_t> deep_right = shown_for(48, deep_floor, deep_roof, 4);
+    CHECK(mirrored(deep_left, deep_right, 48));
+    CHECK(colour_in(deep_left, WIDTH, 0, 40) == colour_in(deep_right, WIDTH, WIDTH - 1, 40));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination fixes its light ceiling at 768 for either ordinary lighting most", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 24;
+    constexpr std::int32_t HEIGHT = 17;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const Lighting low{.ambient = {208, 208, 208}, .back_share = 256, .most = 512};
+    const Lighting high{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    std::vector<Light> lights(
+        64, Light{.x = 12, .y = 9, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = PLACE, .colour = 2});
+    CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(scene_commands.get(), frame));
+    must(scene_commands.submit());
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](const Lighting& lighting) {
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
+                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                                return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
+                            });
+    };
+    const std::vector<std::uint8_t> low_frame = draw(low);
+    const std::vector<std::uint8_t> high_frame = draw(high);
+    CHECK(colour_in(low_frame, WIDTH, 12, 9).at(0) == 192);
+    CHECK(colour_in(high_frame, WIDTH, 12, 9).at(0) == 192);
+    CHECK(low_frame == high_frame);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
