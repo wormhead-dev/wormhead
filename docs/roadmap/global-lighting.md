@@ -28,13 +28,13 @@ Two kinds of light:
   sky shadows. Adjacent cells are interpolated bilinearly; there is no wide
   box blur and no temporal smoothing.
 - **Dimming by the sky's light.** Land and object pixels lose ambient light
-  by how little sky their cell sees: up to 64/256, never below the ambient
-  floor. Background pixels under the same enclosure lose up to 48/256 with
-  the dim eased in cubically from fully open sky, so open backdrop stays at
-  full ambient and an isolated narrow ridge leaves no dark outline. Water,
-  the layers in front of the world and the HUD keep the full ambient. Cave
-  shade multiplies only the ambient light, not the light of explosions and
-  fires.
+  by how little sky their cell sees: up to 96/256, never below the ambient
+  floor, so caves, overhangs and pits read clearly darker. Background pixels
+  under the same enclosure lose up to 88/256 with the dim eased in cubically
+  from fully open sky, so open backdrop stays at full ambient and an isolated
+  narrow ridge leaves no dark outline. Water, the layers in front of the
+  world and the HUD keep the full ambient. Cave shade multiplies only the
+  ambient light, not the light of explosions and fires.
 - **Kept up to date as the land changes.** A crater, cut or landed girder
   changes the land art and its revision; the next frame sends the terrain
   mask again and the sky grid is worked out from the map, so an update
