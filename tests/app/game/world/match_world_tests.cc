@@ -110,6 +110,13 @@ struct World {
 
     FrameOps frame() { return frame(match.built->state); }
 
+    wh::game::WorldFrame drawn_frame(const wh::sim::MatchState& state) {
+        wh::game::WorldFrame drawn = world.frame(state, times);
+        FrameOps ops = ops_of(drawn.world);
+        raster.run(ops, surface);
+        return drawn;
+    }
+
     // A frame no test looks at: its ops made, and none of them run.
     FrameOps skipped_frame(const wh::sim::MatchState& state) {
         FrameOps ops = ops_of(world.frame(state, times).world);
@@ -853,7 +860,7 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     World world;
     world.fade_in();
     const wh::sim::MatchState& state = world.match.built->state;
-    const wh::game::WorldFrame first = world.world.frame(state, world.times);
+    const wh::game::WorldFrame first = world.drawn_frame(state);
     REQUIRE(first.effects.sky.width > 0);
     REQUIRE(first.effects.sky.height > 0);
     CHECK(first.effects.sky.stride >= first.effects.sky.width);
@@ -869,18 +876,54 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     const Fixed centre_y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
     world.world.place_camera({.target = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)},
                               .ticked = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)}});
-    const wh::game::WorldFrame panned = world.world.frame(state, world.times);
+    const wh::game::WorldFrame panned = world.drawn_frame(state);
     CHECK(panned.effects.sky.left == start_left + 3);
     CHECK(panned.effects.sky.top > start_top);
     CHECK(panned.effects.sky.revision == start_revision);
 
-    // A land edit changes the revision so the sky's terrain mask is sent again.
+    // A land edit reaches the sky's terrain mask one frame later, together
+    // with the displayed landscape, never before it. Pick solid land inside
+    // the view so the crater visibly changes both.
+    const wh::renderer::ImageView shown_terrain{.width = panned.effects.sky.width,
+                                                .height = panned.effects.sky.height,
+                                                .stride = panned.effects.sky.width,
+                                                .pixels = panned.effects.sky.pixels};
+    std::int32_t land_x = -1;
+    std::int32_t land_y = -1;
+    for (std::int32_t y = std::max(panned.effects.sky.top + 120, 5);
+         y < std::min(panned.effects.sky.top + HEIGHT - 120, shown_terrain.height - 5) && land_x < 0; ++y) {
+        for (std::int32_t x = std::max(panned.effects.sky.left + 120, 5);
+             x < std::min(panned.effects.sky.left + WIDTH - 120, shown_terrain.width - 5); ++x) {
+            bool solid = true;
+            for (std::int32_t dy = -4; dy <= 4 && solid; ++dy) {
+                for (std::int32_t dx = -4; dx <= 4 && solid; ++dx) {
+                    solid = shown_terrain.at(x + dx, y + dy).value_or(0) != 0;
+                }
+            }
+
+            if (solid) {
+                land_x = x;
+                land_y = y;
+                break;
+            }
+        }
+    }
+
+    REQUIRE(land_x >= 0);
+    const std::size_t whole = world.land_shown();
     wh::sim::ExplosionEffects blast{};
-    blast.blast.x = centre_x;
-    blast.blast.y = centre_y;
+    blast.blast.x = Fixed::from_int(land_x);
+    blast.blast.y = Fixed::from_int(land_y);
     blast.blast.strength = 100;
+    blast.crater_radius = 100;
     world.world.on_event(blast);
     world.world.after_step(state);
-    const wh::game::WorldFrame edited = world.world.frame(state, world.times);
+    const wh::game::WorldFrame pending = world.drawn_frame(state);
+    CHECK(pending.effects.sky.revision == start_revision);
+    CHECK(world.land_shown() == whole);
+    CHECK(std::ranges::equal(pending.effects.sky.pixels, panned.effects.sky.pixels));
+    const wh::game::WorldFrame edited = world.drawn_frame(state);
     CHECK(edited.effects.sky.revision > start_revision);
+    CHECK(world.land_shown() < whole);
+    CHECK_FALSE(std::ranges::equal(edited.effects.sky.pixels, pending.effects.sky.pixels));
 }
