@@ -44,8 +44,9 @@ inline constexpr std::int32_t RADIANCE_CASCADES = 5;
 struct FrameEffects {
     renderer::gpu::Style style{};
     const renderer::gpu::EffectInputs* inputs = nullptr;
-    // The radiance cascades replace the style's lighting when on, using
-    // `global_lighting`'s ambient light, background share and most.
+    // The radiance cascades replace the style's lighting when on. Their
+    // ambient light, background share and most come from `style.lighting`
+    // when it is present, and from `global_lighting` otherwise.
     bool global_illumination = false;
     renderer::gpu::Lighting global_lighting{};
 };

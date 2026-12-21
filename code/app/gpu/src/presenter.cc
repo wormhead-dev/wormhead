@@ -817,7 +817,7 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
     if (!fits) {
-        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+        GPUTexture made(create_texture_(device_, &info), {.device = device_});
         if (!made) {
             return std::unexpected(last_error());
         }
@@ -829,7 +829,7 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
     }
 
     if (bloom && !bloomed_) {
-        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+        GPUTexture made(create_texture_(device_, &info), {.device = device_});
         if (!made) {
             return std::unexpected(last_error());
         }
@@ -927,12 +927,12 @@ std::expected<void, std::string> Presenter::fit_grid(std::int32_t columns, std::
     info.height = static_cast<std::uint32_t>(rows);
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
-    GPUTexture made_grid(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+    GPUTexture made_grid(create_texture_(device_, &info), {.device = device_});
     if (!made_grid) {
         return std::unexpected(last_error());
     }
 
-    GPUTexture made_other(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+    GPUTexture made_other(create_texture_(device_, &info), {.device = device_});
     if (!made_other) {
         return std::unexpected(last_error());
     }
@@ -1016,6 +1016,25 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     const renderer::gpu::Style& style = effects.style;
     const std::optional<Bloom> look =
         style.bloom && style.bloom->strength != 0 ? std::optional(effective_bloom(*style.bloom)) : std::nullopt;
+    // The ordinary game image and bloom grid are allocated before the
+    // optional radiance cascades, so a tight allocation budget fails GI and
+    // still draws the full-colour picture.
+    if (auto fitted = fit_image(width, height, look.has_value()); !fitted) {
+        return fallback(std::move(fitted.error()));
+    }
+
+    const std::int32_t columns = look ? renderer::gpu::grid_cells(width, look->cell) : 0;
+    const std::int32_t rows = look ? renderer::gpu::grid_cells(height, look->cell) : 0;
+    if (look) {
+        if (auto ready = ensure_bloom(); !ready) {
+            return fallback(std::move(ready.error()));
+        }
+
+        if (auto fitted = fit_grid(columns, rows); !fitted) {
+            return fallback(std::move(fitted.error()));
+        }
+    }
+
     // The radiance cascades run when asked, unless they could not be prepared:
     // the full-colour path still draws the picture with the cascades' ambient
     // lighting instead.
@@ -1051,22 +1070,6 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     } else if (style.lighting) {
         resolve_lighting = *style.lighting;
         resolve_has_lighting = true;
-    }
-
-    if (auto fitted = fit_image(width, height, look.has_value()); !fitted) {
-        return fallback(std::move(fitted.error()));
-    }
-
-    const std::int32_t columns = look ? renderer::gpu::grid_cells(width, look->cell) : 0;
-    const std::int32_t rows = look ? renderer::gpu::grid_cells(height, look->cell) : 0;
-    if (look) {
-        if (auto ready = ensure_bloom(); !ready) {
-            return fallback(std::move(ready.error()));
-        }
-
-        if (auto fitted = fit_grid(columns, rows); !fitted) {
-            return fallback(std::move(fitted.error()));
-        }
     }
 
     const EffectInputs empty;
