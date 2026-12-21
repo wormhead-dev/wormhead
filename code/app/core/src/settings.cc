@@ -397,6 +397,7 @@ Settings Settings::load(const std::filesystem::path& file) {
     settings.match.lighting = flag(table, "match.lighting", look.lighting);
     settings.match.particles = flag(table, "match.particles", look.particles);
     settings.match.bloom = flag(table, "match.bloom", look.bloom);
+    settings.match.global_illumination = flag(table, "match.global_illumination", look.global_illumination);
     settings.match.energy_bars = flag(table, "match.energy_bars", look.energy_bars);
     settings.controls.bindings = bindings(table);
     return settings;
@@ -462,6 +463,7 @@ std::expected<void, std::string> Settings::save(const std::filesystem::path& fil
                 {"lighting", match.lighting},
                 {"particles", match.particles},
                 {"bloom", match.bloom},
+                {"global_illumination", match.global_illumination},
                 {"energy_bars", match.energy_bars},
             },
         },

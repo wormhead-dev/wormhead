@@ -57,7 +57,7 @@ using wh::utils::utf8_text;
 TEST_CASE(
     "by default the Settings sections show no game folder, no name, a window not fullscreen with vsync and the "
     "modern loading screen, half the sound, off in the background, and a match with all its detail, solid tags, "
-    "replay info, drop shadow, all effects, lighting, particles and bloom",
+    "replay info, drop shadow, some effects, lighting on, global illumination off, particles and bloom on",
     "[app]") {
     CHECK(settings_values(Settings{}) == PageValues{{"game_folder", std::string()},
                                                     {"has_game_folder", false},
@@ -87,11 +87,12 @@ TEST_CASE(
                                                     {"see_through_tags", false},
                                                     {"replay_info", true},
                                                     {"drop_shadow", true},
-                                                    {"effects", std::string("ALL")},
+                                                    {"effects", std::string("SOME")},
                                                     {"effects_less", std::string("settings:match:effects:off")},
-                                                    {"effects_more", std::string()},
-                                                    {"effects_next", std::string("settings:match:effects:off")},
+                                                    {"effects_more", std::string("settings:match:effects:all")},
+                                                    {"effects_next", std::string("settings:match:effects:all")},
                                                     {"lighting", true},
+                                                    {"global_illumination", false},
                                                     {"particles", true},
                                                     {"bloom", true},
                                                     {"cpu_draws", false}});
@@ -376,6 +377,7 @@ TEST_CASE(
     settings.match.replay_info = false;
     settings.match.drop_shadow = false;
     settings.match.lighting = false;
+    settings.match.global_illumination = false;
     settings.match.particles = false;
     settings.match.bloom = false;
     const PageValues values = settings_values(settings);
@@ -387,6 +389,7 @@ TEST_CASE(
     CHECK(values.at("effects_more") == PageValue{std::string("settings:match:effects:all")});
     CHECK(values.at("effects_next") == PageValue{std::string("settings:match:effects:all")});
     CHECK(values.at("lighting") == PageValue{false});
+    CHECK(values.at("global_illumination") == PageValue{false});
     CHECK(values.at("particles") == PageValue{false});
     CHECK(values.at("bloom") == PageValue{false});
 }
@@ -418,7 +421,9 @@ TEST_CASE("each of the Match section's steppers asks for the look with its own s
         std::pair("settings:match:drop-shadow:on", now),
         std::pair("settings:match:lighting:off",
                   MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .lighting = false}),
-        std::pair("settings:match:lighting:on", now),
+        std::pair("settings:match:lighting:on", now), std::pair("settings:match:global-illumination:off", now),
+        std::pair("settings:match:global-illumination:on",
+                  MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .global_illumination = true}),
         std::pair("settings:match:particles:off",
                   MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .particles = false}),
         std::pair("settings:match:particles:on", now),
@@ -430,8 +435,15 @@ TEST_CASE("each of the Match section's steppers asks for the look with its own s
                                                           .replay_info = false,
                                                           .lighting = false,
                                                           .particles = false,
-                                                          .bloom = false}),
-        std::pair("settings:match:effects:all", now));
+                                                          .bloom = false,
+                                                          .global_illumination = false}),
+        std::pair("settings:match:effects:all", MatchLook{.detail = 2,
+                                                          .see_through_tags = true,
+                                                          .replay_info = false,
+                                                          .lighting = true,
+                                                          .particles = true,
+                                                          .bloom = true,
+                                                          .global_illumination = true}));
     CAPTURE(action);
     CHECK(look_chosen(action, now) == wanted);
 }
@@ -448,9 +460,15 @@ TEST_CASE("the Match section's Effects row turns every effect on or off, from an
                         .replay_info = false,
                         .lighting = false,
                         .particles = false,
-                        .bloom = false};
-    const MatchLook all = {
-        .detail = 2, .see_through_tags = true, .replay_info = false, .lighting = true, .particles = true};
+                        .bloom = false,
+                        .global_illumination = false};
+    const MatchLook all = {.detail = 2,
+                           .see_through_tags = true,
+                           .replay_info = false,
+                           .lighting = true,
+                           .particles = true,
+                           .bloom = true,
+                           .global_illumination = true};
     CHECK(look_chosen("settings:match:effects:off", mixed) == off);
     CHECK(look_chosen("settings:match:effects:all", mixed) == all);
 }
@@ -472,6 +490,7 @@ TEST_CASE("no other action, and no detail level out of range, is a look", "[app]
         "settings:match:detail", "settings:match:tags:on",
         "settings:match:see-through-tags:", "settings:match:see-through-tags:ON", "settings:match:replay-info:yes",
         "settings:match:drop-shadow:", "settings:match:lighting:", "settings:match:lighting:ON",
+        "settings:match:global-illumination:", "settings:match:global-illumination:ON",
         "settings:match:particles:", "settings:match:particles:yes", "settings:match:bloom:", "settings:match:bloom:ON",
         "settings:match:effects:", "settings:match:effects:some", "settings:match:effects:ALL",
         "settings:match:", "settings:ui-scale:2x", "match:rules", "");
@@ -554,7 +573,7 @@ TEST_CASE(
     "[app]") {
     const auto [file_name, controls] =
         GENERATE(std::pair("settings-sound.rml", Settings::Sound::VOLUMES.size() + 1),
-                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{8}),
+                 std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{9}),
                  std::pair("settings-general.rml", std::size_t{3}));
     CAPTURE(file_name);
     const auto base = wh::sdl::base_folder();
@@ -588,6 +607,21 @@ TEST_CASE(
     }
 
     CHECK(text.find("about !=") == std::string::npos);
+}
+
+TEST_CASE("the Match section's page has a Global illumination row with its card and the CPU note", "[app]") {
+    const auto base = wh::sdl::base_folder();
+    REQUIRE(base.has_value());
+    std::ifstream file(*base / "pages" / "settings-match.rml");
+    REQUIRE(file);
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CHECK(text.contains("9 settings"));
+    CHECK(text.contains("<div>Global illumination</div>"));
+    CHECK(text.contains("id=\"global-illumination-cpu\" class=\"note\" data-if=\"cpu_draws\">Needs an SDL renderer"));
+    CHECK(text.contains("id=\"global-illumination\""));
+    CHECK(text.contains("settings:match:global-illumination:on"));
+    CHECK(text.contains("about == 'global-illumination'"));
+    CHECK(text.contains("<div class=\"about-title\">Global illumination</div>"));
 }
 
 TEST_CASE("the General section marks the folder and Reset buttons for action hints, not the name field", "[app]") {

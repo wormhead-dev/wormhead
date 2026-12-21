@@ -37,9 +37,17 @@ struct PresenterAccess;
 // What a GPU world picture is drawn with: the style's effects and the
 // per-frame inputs they read (the lights and particles in the target's
 // pixels). The inputs are borrowed and outlive the draw.
+// The radiance cascades' cascades: the nearest covers [0, 4) pixels, each
+// further one four times the interval and twice the probe spacing.
+inline constexpr std::int32_t RADIANCE_CASCADES = 5;
+
 struct FrameEffects {
     renderer::gpu::Style style{};
     const renderer::gpu::EffectInputs* inputs = nullptr;
+    // The radiance cascades replace the style's lighting when on, using
+    // `global_lighting`'s ambient light, background share and most.
+    bool global_illumination = false;
+    renderer::gpu::Lighting global_lighting{};
 };
 
 class Presenter {
@@ -80,6 +88,10 @@ public:
     // cannot be prepared. The drop shadow still works on that path.
     [[nodiscard]] const std::optional<std::string>& fallback_reason() const { return resolve_error_; }
 
+    // Global illumination falls back to the full-colour picture's lighting
+    // when its radiance cascades cannot be prepared; this says why, once.
+    [[nodiscard]] const std::optional<std::string>& global_illumination_fallback_reason() const { return rc_error_; }
+
 private:
     friend struct testing::PresenterAccess;
 
@@ -101,9 +113,14 @@ private:
     // GPU for the integer game image's format or pipelines.
     [[nodiscard]] std::expected<void, std::string> ensure_resolve() const;
     [[nodiscard]] std::expected<void, std::string> ensure_bloom() const;
+    [[nodiscard]] std::expected<void, std::string> ensure_rc() const;
 
     // The game image is made again when it was another size.
-    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom) const;
+    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom,
+                                                             bool global_illumination) const;
+    // The radiance cascades' floating-point targets are made again when the
+    // game image was another size.
+    [[nodiscard]] std::expected<void, std::string> fit_rc(std::int32_t width, std::int32_t height) const;
 
     // The bloom's `columns` by `rows` grid textures.
     [[nodiscard]] std::expected<void, std::string> fit_grid(std::int32_t columns, std::int32_t rows) const;
@@ -137,11 +154,20 @@ private:
     mutable wh::sdl::GPUPipeline bloom_source_;
     mutable wh::sdl::GPUPipeline blur_;
     mutable wh::sdl::GPUPipeline bloom_;
+    mutable wh::sdl::GPUPipeline rc_emission_;
+    mutable wh::sdl::GPUPipeline rc_seed_;
+    mutable wh::sdl::GPUPipeline rc_flood_;
+    mutable wh::sdl::GPUPipeline rc_rays_;
+    mutable wh::sdl::GPUPipeline rc_merge_;
+    mutable wh::sdl::GPUPipeline rc_gather_;
+    mutable wh::sdl::GPUPipeline rc_resolve_;
     mutable std::optional<std::string> resolve_error_;
+    mutable std::optional<std::string> rc_error_;
     // The integer game images: R16G16B16A16_UINT, drawn and read as storage
-    // textures. `image_` holds the resolved picture and `bloomed_` its
-    // bloomed copy.
+    // textures. `image_` holds the resolved picture, `lit_image_` the
+    // radiance cascades' lit one and `bloomed_` its bloomed copy.
     mutable wh::sdl::GPUTexture image_;
+    mutable wh::sdl::GPUTexture lit_image_;
     mutable wh::sdl::GPUTexture bloomed_;
     mutable std::int32_t image_width_ = 0;
     mutable std::int32_t image_height_ = 0;
@@ -151,6 +177,20 @@ private:
     mutable wh::sdl::GPUTexture grid_other_;
     mutable std::int32_t grid_width_ = 0;
     mutable std::int32_t grid_height_ = 0;
+    // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
+    // `rc_emission_texture_` holds the frame's light field, `rc_sdf_a_` and
+    // `rc_sdf_b_` the occluders' distance field (ping-ponged), `rc_probe_`
+    // the gathered nearest cascade's probes, `rc_raw_` each cascade's own
+    // interval and `rc_merged_` the intervals merged. The last cascade's
+    // merged interval is its own raw one, so `rc_merged_` is unused there.
+    mutable wh::sdl::GPUTexture rc_emission_texture_;
+    mutable wh::sdl::GPUTexture rc_sdf_a_;
+    mutable wh::sdl::GPUTexture rc_sdf_b_;
+    mutable wh::sdl::GPUTexture rc_probe_;
+    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_raw_;
+    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_merged_;
+    mutable std::int32_t rc_width_ = 0;
+    mutable std::int32_t rc_height_ = 0;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;

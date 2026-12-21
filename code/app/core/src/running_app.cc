@@ -2915,10 +2915,11 @@ void RunningApp::set_wormnat2(bool wormnat2) {
 
 void RunningApp::set_match_look(const game::MatchLook& look) {
     spdlog::info(
-        "match detail {}, see-through tags {}, replay info {}, drop shadow {}, lighting {}, particles {}, bloom {}",
+        "match detail {}, see-through tags {}, replay info {}, drop shadow {}, lighting {}, global illumination {}, "
+        "particles {}, bloom {}",
         look.detail, look.see_through_tags ? "on" : "off", look.replay_info ? "on" : "off",
-        look.drop_shadow ? "on" : "off", look.lighting ? "on" : "off", look.particles ? "on" : "off",
-        look.bloom ? "on" : "off");
+        look.drop_shadow ? "on" : "off", look.lighting ? "on" : "off", look.global_illumination ? "on" : "off",
+        look.particles ? "on" : "off", look.bloom ? "on" : "off");
     settings_.match = look;
     settings_changed_ = true;
     show_settings(ui_, shown_settings());

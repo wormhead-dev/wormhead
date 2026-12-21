@@ -41,8 +41,9 @@ inline constexpr std::string_view RESET_ABOUT = "reset";
 // `in_background`, whether the sound plays on in the background; and how a
 // match is drawn: `detail`, its detail level as text, with its stepper's
 // actions as the scale's, `detail_less`, `detail_more` and `detail_next`;
-// `see_through_tags`, `replay_info`, `drop_shadow`, `lighting` and
-// `particles` and `bloom`, whether they are on; `effects`, whether the effects are all
+// `see_through_tags`, `replay_info`, `drop_shadow`, `lighting`,
+// `global_illumination`, `particles` and `bloom`, whether they are on;
+// `effects`, whether the effects are all
 // off, all on or some of them on, as "OFF", "ALL" or "SOME", with its
 // stepper's actions as the scale's, `effects_less`, `effects_more` and
 // `effects_next`; and `cpu_draws`, whether the CPU draws the worlds, which

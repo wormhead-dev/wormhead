@@ -85,6 +85,7 @@ constexpr std::string_view TAGS_ACTION = "settings:match:see-through-tags:";
 constexpr std::string_view REPLAY_INFO_ACTION = "settings:match:replay-info:";
 constexpr std::string_view DROP_SHADOW_ACTION = "settings:match:drop-shadow:";
 constexpr std::string_view LIGHTING_ACTION = "settings:match:lighting:";
+constexpr std::string_view GLOBAL_ILLUMINATION_ACTION = "settings:match:global-illumination:";
 constexpr std::string_view PARTICLES_ACTION = "settings:match:particles:";
 constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
 
@@ -92,7 +93,8 @@ constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
 // all of them on.
 constexpr std::string_view EFFECTS_OFF_ACTION = "settings:match:effects:off";
 constexpr std::string_view EFFECTS_ALL_ACTION = "settings:match:effects:all";
-constexpr std::array EFFECT_SWITCHES{&game::MatchLook::lighting, &game::MatchLook::particles, &game::MatchLook::bloom};
+constexpr std::array EFFECT_SWITCHES{&game::MatchLook::lighting, &game::MatchLook::global_illumination,
+                                     &game::MatchLook::particles, &game::MatchLook::bloom};
 
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
@@ -233,6 +235,7 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
     values.emplace("effects_next", all_effects ? std::string(EFFECTS_OFF_ACTION) : std::string(EFFECTS_ALL_ACTION));
     values.emplace("lighting", settings.match.lighting);
+    values.emplace("global_illumination", settings.match.global_illumination);
     values.emplace("particles", settings.match.particles);
     values.emplace("bloom", settings.match.bloom);
     values.emplace("cpu_draws", settings.window.backend == game::DrawBackend::CPU);
@@ -457,6 +460,11 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
 
     if (const auto lighting = switched(action, LIGHTING_ACTION)) {
         look.lighting = *lighting;
+        return look;
+    }
+
+    if (const auto global = switched(action, GLOBAL_ILLUMINATION_ACTION)) {
+        look.global_illumination = *global;
         return look;
     }
 

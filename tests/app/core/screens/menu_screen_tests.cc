@@ -660,7 +660,9 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
 
     // The detail level, at the most, steps down only, as Enter goes round to
     // none; the tags, off, to on only; the replay info, the drop shadow, the
-    // effects, the lighting, the particles and the bloom, on, to off only.
+    // lighting, the particles and the bloom, on, to off only; the effects,
+    // SOME by default, at either end of its cycle; and the global
+    // illumination, off, to on only.
     SettingsArrows::check(
         "section:match",
         {{{}, {"settings:match:detail:0"}},
@@ -675,19 +677,27 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:drop-shadow:off", "settings:match:drop-shadow:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:all"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:effects:off", "settings:match:effects:off"}},
+          {"settings:match:effects:off", "settings:match:effects:all"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:lighting:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:lighting:off", "settings:match:lighting:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:particles:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
+          {"settings:match:global-illumination:on"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:particles:off", "settings:match:particles:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:bloom:off"}},
+          {"settings:match:global-illumination:on"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::RIGHT},
+          {"settings:match:global-illumination:on", "settings:match:global-illumination:on"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
+          {"settings:match:particles:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:bloom:off", "settings:match:bloom:off"}},
+          {"settings:match:particles:off", "settings:match:particles:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
+          {"settings:match:bloom:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+          {"settings:match:bloom:off", "settings:match:bloom:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
           {"settings:match:bloom:off"}},
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }

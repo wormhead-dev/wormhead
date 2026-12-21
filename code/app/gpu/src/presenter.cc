@@ -9,10 +9,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -84,6 +86,50 @@ struct BloomUniforms {
     std::array<std::uint32_t, 4> setting{};
 };
 
+// The radiance cascades' uniform blocks, each a shader's cbuffer as rows of
+// four words, as resolve.hlsl's are.
+struct RcEmissionUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::uint32_t, 4> light_limits{};
+};
+
+struct RcSeedUniforms {
+    std::array<std::int32_t, 4> image{};
+};
+
+struct RcFloodUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> jump{};
+};
+
+struct RcRaysUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> cascade{};
+    std::array<std::int32_t, 4> grid{};
+    std::array<std::int32_t, 4> layout{};
+};
+
+struct RcMergeUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> lower{};
+    std::array<std::int32_t, 4> upper{};
+    std::array<std::int32_t, 4> spacing{};
+};
+
+struct RcGatherUniforms {
+    std::array<std::int32_t, 4> grid{};
+    std::array<std::int32_t, 4> layout{};
+};
+
+struct RcResolveUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> probes{};
+    std::array<std::uint32_t, 4> light_rig{};
+    std::array<std::uint32_t, 4> light_limits{};
+    std::array<std::int32_t, 4> particle_count{};
+    std::array<std::uint32_t, 4> fade{};
+};
+
 // The integer full-colour game image: 16 bits a channel, enough for the
 // effects to come without clipping between them.
 constexpr SDL_GPUTextureFormat GAME_IMAGE_FORMAT = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT;
@@ -92,8 +138,28 @@ constexpr SDL_GPUTextureUsageFlags GAME_IMAGE_USAGE =
 // The bloom's coarse grid: 32-bit channels, so bright sums cannot overflow.
 constexpr SDL_GPUTextureFormat BLOOM_GRID_FORMAT = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT;
 constexpr SDL_GPUTextureUsageFlags BLOOM_GRID_USAGE = GAME_IMAGE_USAGE;
+// The radiance cascades' targets: half-precision floats, drawn and read as
+// storage textures.
+constexpr SDL_GPUTextureFormat RC_FORMAT = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+constexpr SDL_GPUTextureUsageFlags RC_USAGE = GAME_IMAGE_USAGE;
+// The radiance cascades' fixed quality: probes every 4 pixels in the nearest
+// cascade, 8 rays a probe, and intervals of 4, 16, 64, 256 and 1024 pixels,
+// each starting where the one before ends. The probes halve in each direction
+// and the rays quadruple per cascade, so each cascade's atlas is the same
+// size. The deepest interval reaches 1364 pixels, past the longest light's
+// radius (MOST_LIGHT_RADIUS, 1024). All coordinates are the renderer target's
+// pixels (the view or zoomed world picture) and its lights are in them too;
+// running over a whole map needs map-sized index, layer and cast planes and
+// map-space lights, with the resolve sampling each view pixel at the camera's
+// map offset.
+constexpr std::int32_t RC_PROBE_SPACING = 4;
+constexpr std::int32_t RC_INTERVAL = 4;
+constexpr std::int32_t RC_RAYS = 8;
+constexpr std::int32_t RC_ATLAS_WIDTH = 1024;
+constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
 
 constexpr std::uint32_t WHOLE_COLOUR = 256;
+constexpr std::uint32_t MOST_LIGHT = 1024;
 constexpr std::uint32_t GREEN_SHIFT = 8;
 constexpr std::uint32_t BLUE_SHIFT = 16;
 
@@ -180,17 +246,77 @@ std::int64_t floor_div(std::int64_t dividend, std::int64_t divisor) {
     return dividend >= 0 ? dividend / divisor : -((-dividend + divisor - 1) / divisor);
 }
 
+// A lighting's ambient light, in 256ths, and the background's share, held to
+// the ranges lighting.hh gives them.
+std::array<std::uint32_t, 4> lighting_rig(const Lighting& lighting) {
+    return {std::clamp(lighting.ambient.at(0), renderer::gpu::LEAST_AMBIENT, WHOLE_COLOUR),
+            std::clamp(lighting.ambient.at(1), renderer::gpu::LEAST_AMBIENT, WHOLE_COLOUR),
+            std::clamp(lighting.ambient.at(2), renderer::gpu::LEAST_AMBIENT, WHOLE_COLOUR),
+            std::min(lighting.back_share, WHOLE_COLOUR)};
+}
+
+// The most a channel takes, in 256ths.
+std::uint32_t lighting_most(const Lighting& lighting) { return std::clamp(lighting.most, WHOLE_COLOUR, MOST_LIGHT); }
+
 // The resolve pass's lighting uniforms: the ambient light, the background's
 // share, and how many lights are uploaded to the light storage buffer.
 void light_uniforms(ResolveUniforms& resolving, const Lighting& lighting, std::span<const Light> lights) {
-    constexpr std::uint32_t WHOLE = 256;
-    constexpr std::uint32_t BRIGHTEST = 1024;
     const std::size_t shown = std::min(lights.size(), renderer::gpu::MOST_LIGHTS);
-    resolving.light_rig = {std::clamp(lighting.ambient.at(0), renderer::gpu::LEAST_AMBIENT, WHOLE),
-                           std::clamp(lighting.ambient.at(1), renderer::gpu::LEAST_AMBIENT, WHOLE),
-                           std::clamp(lighting.ambient.at(2), renderer::gpu::LEAST_AMBIENT, WHOLE),
-                           std::min(lighting.back_share, WHOLE)};
-    resolving.light_limits = {std::clamp(lighting.most, WHOLE, BRIGHTEST), static_cast<std::uint32_t>(shown), 1, 0};
+    resolving.light_rig = lighting_rig(lighting);
+    resolving.light_limits = {lighting_most(lighting), static_cast<std::uint32_t>(shown), 1, 0};
+}
+
+// One cascade's derived shape: its interval, probe spacing, grid and atlas.
+struct RcCascade {
+    std::int32_t spacing = 0;
+    std::int32_t start = 0;
+    std::int32_t end = 0;
+    std::int32_t rays = 0;
+    std::int32_t probes_x = 0;
+    std::int32_t probes_y = 0;
+    std::int32_t atlas_width = 0;
+    std::int32_t atlas_height = 0;
+    std::int32_t total = 0;
+};
+
+// The cascade `index`'s shape for a `width` by `height` picture, or none when
+// its atlas would not fit a GPU texture.
+std::optional<RcCascade> rc_cascade(std::int32_t width, std::int32_t height, std::int32_t index) {
+    if (width <= 0 || height <= 0 || index < 0 || index >= RADIANCE_CASCADES) {
+        return std::nullopt;
+    }
+
+    std::int64_t start = 0;
+    std::int64_t length = RC_INTERVAL;
+    for (std::int32_t step = 0; step < index; ++step) {
+        start += length;
+        length *= 4;
+    }
+
+    const std::int64_t spacing = static_cast<std::int64_t>(RC_PROBE_SPACING) << index;
+    const std::int64_t rays = static_cast<std::int64_t>(RC_RAYS) << (index * 2);
+    const std::int64_t probes_x = (static_cast<std::int64_t>(width) + spacing - 1) / spacing;
+    const std::int64_t probes_y = (static_cast<std::int64_t>(height) + spacing - 1) / spacing;
+    const std::int64_t total = probes_x * probes_y * rays;
+    if (total <= 0 || total > std::numeric_limits<std::int32_t>::max()) {
+        return std::nullopt;
+    }
+
+    const std::int64_t atlas_width = std::min<std::int64_t>(total, RC_ATLAS_WIDTH);
+    const std::int64_t atlas_height = (total + atlas_width - 1) / atlas_width;
+    if (atlas_height > RC_MOST_TEXTURE_SIDE) {
+        return std::nullopt;
+    }
+
+    return RcCascade{.spacing = static_cast<std::int32_t>(spacing),
+                     .start = static_cast<std::int32_t>(start),
+                     .end = static_cast<std::int32_t>(start + length),
+                     .rays = static_cast<std::int32_t>(rays),
+                     .probes_x = static_cast<std::int32_t>(probes_x),
+                     .probes_y = static_cast<std::int32_t>(probes_y),
+                     .atlas_width = static_cast<std::int32_t>(atlas_width),
+                     .atlas_height = static_cast<std::int32_t>(atlas_height),
+                     .total = static_cast<std::int32_t>(total)};
 }
 
 struct LightBuffer {
@@ -502,6 +628,24 @@ BloomUniforms bloom_uniforms(std::int32_t width, std::int32_t height, std::int32
         .image = {width, height, 0, 0}, .grid = {columns, rows, bloom.cell, 0}, .setting = {bloom.strength, 0, 0, 0}};
 }
 
+// A radiance cascades target `width` by `height` pixels.
+std::expected<GPUTexture, std::string> make_rc_texture(SDL_GPUDevice* device, std::int32_t width, std::int32_t height) {
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = RC_FORMAT;
+    info.usage = RC_USAGE;
+    info.width = static_cast<std::uint32_t>(width);
+    info.height = static_cast<std::uint32_t>(height);
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    GPUTexture made(SDL_CreateGPUTexture(device, &info), {.device = device});
+    if (!made) {
+        return std::unexpected(last_error());
+    }
+
+    return made;
+}
+
 }  // namespace
 
 std::expected<Presenter, std::string> Presenter::create(const wh::sdl::GpuDevice& device, SDL_GPUTextureFormat format,
@@ -601,12 +745,63 @@ std::expected<void, std::string> Presenter::ensure_bloom() const {
     return {};
 }
 
-std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height, bool bloom) const {
-    const bool fits = image_ && image_width_ == width && image_height_ == height;
-    if (fits && (!bloom || bloomed_)) {
+std::expected<void, std::string> Presenter::ensure_rc() const {
+    if (rc_resolve_) {
         return {};
     }
 
+    if (!SDL_GPUTextureSupportsFormat(device_, RC_FORMAT, SDL_GPU_TEXTURETYPE_2D, RC_USAGE)) {
+        return std::unexpected("the GPU cannot draw and read the radiance cascades' image");
+    }
+
+    GPUPipeline emission = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_EMISSION_PS, RC_FORMAT);
+    if (!emission) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline seed = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_SEED_PS, RC_FORMAT);
+    if (!seed) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline flood = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_FLOOD_PS, RC_FORMAT);
+    if (!flood) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline rays = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_RAYS_PS, RC_FORMAT);
+    if (!rays) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline merge = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_MERGE_PS, RC_FORMAT);
+    if (!merge) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline gather = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_GATHER_PS, RC_FORMAT);
+    if (!gather) {
+        return std::unexpected(last_error());
+    }
+
+    GPUPipeline resolve = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_RESOLVE_PS, GAME_IMAGE_FORMAT);
+    if (!resolve) {
+        return std::unexpected(last_error());
+    }
+
+    rc_emission_ = std::move(emission);
+    rc_seed_ = std::move(seed);
+    rc_flood_ = std::move(flood);
+    rc_rays_ = std::move(rays);
+    rc_merge_ = std::move(merge);
+    rc_gather_ = std::move(gather);
+    rc_resolve_ = std::move(resolve);
+    return {};
+}
+
+std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height, bool bloom,
+                                                      bool global_illumination) const {
+    const bool fits = image_ && image_width_ == width && image_height_ == height;
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.format = GAME_IMAGE_FORMAT;
@@ -622,12 +817,13 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
         }
 
         image_ = std::move(made);
+        lit_image_.reset();
         image_width_ = width;
         image_height_ = height;
         bloomed_.reset();
     }
 
-    if (bloom) {
+    if (bloom && !bloomed_) {
         GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
         if (!made) {
             return std::unexpected(last_error());
@@ -635,6 +831,84 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 
         bloomed_ = std::move(made);
     }
+
+    if (global_illumination && !lit_image_) {
+        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
+        if (!made) {
+            return std::unexpected(last_error());
+        }
+
+        lit_image_ = std::move(made);
+    }
+    return {};
+}
+
+std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int32_t height) const {
+    const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sdf_a_ && rc_sdf_b_ &&
+                      rc_probe_ && rc_raw_.at(0) && rc_merged_.at(0);
+    if (fits) {
+        return {};
+    }
+
+    std::array<RcCascade, RADIANCE_CASCADES> cascades{};
+    for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+        const std::optional<RcCascade> found = rc_cascade(width, height, index);
+        if (!found) {
+            return std::unexpected("the radiance cascades don't fit this picture");
+        }
+
+        cascades.at(static_cast<std::size_t>(index)) = *found;
+    }
+
+    auto emission = make_rc_texture(device_, width, height);
+    if (!emission) {
+        return std::unexpected(emission.error());
+    }
+
+    auto sdf_a = make_rc_texture(device_, width, height);
+    if (!sdf_a) {
+        return std::unexpected(sdf_a.error());
+    }
+
+    auto sdf_b = make_rc_texture(device_, width, height);
+    if (!sdf_b) {
+        return std::unexpected(sdf_b.error());
+    }
+
+    const RcCascade& first = cascades.at(0);
+    auto probe = make_rc_texture(device_, first.probes_x, first.probes_y);
+    if (!probe) {
+        return std::unexpected(probe.error());
+    }
+
+    std::array<GPUTexture, RADIANCE_CASCADES> raw;
+    std::array<GPUTexture, RADIANCE_CASCADES> merged;
+    for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+        const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
+        auto one = make_rc_texture(device_, cascade.atlas_width, cascade.atlas_height);
+        if (!one) {
+            return std::unexpected(one.error());
+        }
+
+        raw.at(static_cast<std::size_t>(index)) = std::move(*one);
+        if (index + 1 < RADIANCE_CASCADES) {
+            auto other = make_rc_texture(device_, cascade.atlas_width, cascade.atlas_height);
+            if (!other) {
+                return std::unexpected(other.error());
+            }
+
+            merged.at(static_cast<std::size_t>(index)) = std::move(*other);
+        }
+    }
+
+    rc_emission_texture_ = std::move(*emission);
+    rc_sdf_a_ = std::move(*sdf_a);
+    rc_sdf_b_ = std::move(*sdf_b);
+    rc_probe_ = std::move(*probe);
+    rc_raw_ = std::move(raw);
+    rc_merged_ = std::move(merged);
+    rc_width_ = width;
+    rc_height_ = height;
     return {};
 }
 
@@ -690,14 +964,39 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
 
     // A completed copy pass leaves the palette path usable even if the
     // next upload fails. Once a render pass starts, propagate errors.
+    const auto reset_rc = [&] {
+        rc_emission_.reset();
+        rc_seed_.reset();
+        rc_flood_.reset();
+        rc_rays_.reset();
+        rc_merge_.reset();
+        rc_gather_.reset();
+        rc_resolve_.reset();
+        rc_emission_texture_.reset();
+        rc_sdf_a_.reset();
+        rc_sdf_b_.reset();
+        rc_probe_.reset();
+        for (GPUTexture& texture : rc_raw_) {
+            texture.reset();
+        }
+
+        for (GPUTexture& texture : rc_merged_) {
+            texture.reset();
+        }
+
+        rc_width_ = 0;
+        rc_height_ = 0;
+    };
     const auto fallback = [&](std::string reason) {
         resolve_error_ = std::move(reason);
         image_.reset();
+        lit_image_.reset();
         resolve_.reset();
         present_image_.reset();
         bloom_source_.reset();
         blur_.reset();
         bloom_.reset();
+        reset_rc();
         bloomed_.reset();
         grid_.reset();
         grid_other_.reset();
@@ -711,10 +1010,38 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     if (auto ready = ensure_resolve(); !ready) {
         return fallback(std::move(ready.error()));
     }
+
     const renderer::gpu::Style& style = effects.style;
     const std::optional<Bloom> look =
         style.bloom && style.bloom->strength != 0 ? std::optional(effective_bloom(*style.bloom)) : std::nullopt;
-    if (auto fitted = fit_image(width, height, look.has_value()); !fitted) {
+    // The radiance cascades run when asked, unless they could not be prepared:
+    // the full-colour path still draws the picture with the cascades' ambient
+    // lighting instead.
+    bool rc_ready = false;
+    if (effects.global_illumination && !rc_error_) {
+        if (auto ready = ensure_rc(); !ready) {
+            rc_error_ = std::move(ready.error());
+            reset_rc();
+        } else if (auto fitted = fit_rc(width, height); !fitted) {
+            rc_error_ = std::move(fitted.error());
+            reset_rc();
+        } else {
+            rc_ready = true;
+        }
+    }
+
+    // The cascades read the style's lighting for their ambient light when it
+    // is there, or the frame's own global lighting.
+    const Lighting rc_lighting =
+        effects.global_illumination && style.lighting ? *style.lighting : effects.global_lighting;
+    renderer::gpu::Style active = style;
+    if (effects.global_illumination && rc_ready) {
+        active.lighting = std::nullopt;
+    } else if (effects.global_illumination) {
+        active.lighting = rc_lighting;
+    }
+
+    if (auto fitted = fit_image(width, height, look.has_value(), rc_ready); !fitted) {
         return fallback(std::move(fitted.error()));
     }
 
@@ -733,16 +1060,26 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     const EffectInputs empty;
     const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
 
-    ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
+    ResolveUniforms resolving = resolve_uniforms(width, height, palette, active.drop_shadow);
     resolving.image.at(2) = look ? 65535 : 255;
     constexpr std::int32_t WHOLE_FRACTION = 0x10000;
     resolving.fade = {static_cast<std::uint32_t>(std::clamp(inputs.fade.screen_flash, 0, WHOLE_FRACTION)),
                       static_cast<std::uint32_t>(std::clamp(inputs.fade.to_black, 0, WHOLE_FRACTION)), 0, 0};
-    if (style.lighting) {
-        light_uniforms(resolving, *style.lighting, inputs.lights);
+    std::size_t light_count = 0;
+    std::uint32_t light_offset = 0;
+    if (active.lighting || rc_ready) {
+        if (active.lighting) {
+            light_uniforms(resolving, *active.lighting, inputs.lights);
+        }
+
         const LightBuffer lights = build_light_buffer(inputs.lights, width, height, light_upload_);
-        resolving.light_limits.at(1) = static_cast<std::uint32_t>(lights.count);
-        resolving.light_limits.at(3) = lights.records_offset;
+        light_count = lights.count;
+        light_offset = lights.records_offset;
+        if (active.lighting) {
+            resolving.light_limits.at(1) = static_cast<std::uint32_t>(lights.count);
+            resolving.light_limits.at(3) = lights.records_offset;
+        }
+
         if (auto uploaded = upload_words(device_, commands, light_upload_, light_words_, light_words_size_,
                                          light_transfer_, light_transfer_size_, create_effect_buffer_);
             !uploaded) {
@@ -750,7 +1087,8 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         }
     }
 
-    if (style.particles && !inputs.particles.empty()) {
+    std::array<std::int32_t, 4> particle_setting{};
+    if (active.particles && !inputs.particles.empty()) {
         constexpr std::uint32_t WHOLE = 256;
         const ParticleBuffer particles = build_particle_buffer(inputs.particles, width, height, particle_upload_);
         if (particles.count != 0) {
@@ -760,9 +1098,12 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                 return fallback(std::move(uploaded.error()));
             }
 
-            resolving.particle_count = {static_cast<std::int32_t>(particles.count),
-                                        static_cast<std::int32_t>(std::min(style.particles->strength, WHOLE)),
-                                        static_cast<std::int32_t>(particles.records_offset), 0};
+            particle_setting = {static_cast<std::int32_t>(particles.count),
+                                static_cast<std::int32_t>(std::min(active.particles->strength, WHOLE)),
+                                static_cast<std::int32_t>(particles.records_offset), 0};
+            if (!rc_ready) {
+                resolving.particle_count = particle_setting;
+            }
         }
     }
 
@@ -784,7 +1125,11 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         const QuadUniforms quad{.area = {0, 0, target_width, target_height},
                                 .target = {target_width, target_height, 0, 0}};
         SDL_BindGPUGraphicsPipeline(pass.get(), pipeline.get());
-        SDL_BindGPUFragmentStorageTextures(pass.get(), 0, textures.data(), static_cast<std::uint32_t>(textures.size()));
+        if (!textures.empty()) {
+            SDL_BindGPUFragmentStorageTextures(pass.get(), 0, textures.data(),
+                                               static_cast<std::uint32_t>(textures.size()));
+        }
+
         if (!buffers.empty()) {
             SDL_BindGPUFragmentStorageBuffers(pass.get(), 0, buffers.data(),
                                               static_cast<std::uint32_t>(buffers.size()));
@@ -803,8 +1148,112 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         return done;
     }
 
+    SDL_GPUTexture* lit_picture = image_.get();
+    if (rc_ready) {
+        std::array<RcCascade, RADIANCE_CASCADES> cascades{};
+        for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+            const std::optional<RcCascade> found = rc_cascade(width, height, index);
+            if (!found) {
+                return fallback("the radiance cascades don't fit this picture");
+            }
+
+            cascades.at(static_cast<std::size_t>(index)) = *found;
+        }
+
+        const RcEmissionUniforms emission{
+            .image = {width, height, 0, 0},
+            .light_limits = {0u, static_cast<std::uint32_t>(light_count), 0u, light_offset}};
+        std::array<SDL_GPUBuffer*, 1> emission_buffers{light_count == 0 ? empty_.get() : light_words_.get()};
+        if (auto done = draw_full(rc_emission_texture_.get(), rc_emission_, std::span<SDL_GPUTexture*>{}, width, height,
+                                  emission, emission_buffers);
+            !done) {
+            return done;
+        }
+
+        std::array<SDL_GPUTexture*, 1> seed_textures{renderer.casts()};
+        if (auto done = draw_full(rc_sdf_a_.get(), rc_seed_, seed_textures, width, height,
+                                  RcSeedUniforms{.image = {width, height, 0, 0}});
+            !done) {
+            return done;
+        }
+
+        const auto bit_width =
+            static_cast<std::int32_t>(std::bit_width(static_cast<std::uint32_t>(std::max(width, height))));
+        for (std::int32_t pass = 0; pass < bit_width; ++pass) {
+            const std::int32_t jump = static_cast<std::int32_t>(1) << (bit_width - 1 - pass);
+            SDL_GPUTexture* from = (pass % 2 == 0) ? rc_sdf_a_.get() : rc_sdf_b_.get();
+            SDL_GPUTexture* to = (pass % 2 == 0) ? rc_sdf_b_.get() : rc_sdf_a_.get();
+            std::array<SDL_GPUTexture*, 1> flood_textures{from};
+            if (auto done = draw_full(to, rc_flood_, flood_textures, width, height,
+                                      RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}});
+                !done) {
+                return done;
+            }
+        }
+
+        SDL_GPUTexture* nearest = (bit_width % 2 == 0) ? rc_sdf_a_.get() : rc_sdf_b_.get();
+        for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+            const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
+            const RcRaysUniforms rays{.image = {width, height, 0, 0},
+                                      .cascade = {cascade.spacing, cascade.start, cascade.end, 0},
+                                      .grid = {cascade.probes_x, cascade.probes_y, cascade.rays, cascade.atlas_width},
+                                      .layout = {cascade.total, 0, 0, 0}};
+            std::array<SDL_GPUTexture*, 3> ray_textures{rc_emission_texture_.get(), nearest, renderer.casts()};
+            if (auto done = draw_full(rc_raw_.at(static_cast<std::size_t>(index)).get(), rc_rays_, ray_textures,
+                                      cascade.atlas_width, cascade.atlas_height, rays);
+                !done) {
+                return done;
+            }
+        }
+
+        for (std::int32_t index = RADIANCE_CASCADES - 2; index >= 0; --index) {
+            const auto lower_index = static_cast<std::size_t>(index);
+            const auto upper_index = lower_index + 1;
+            const RcCascade& lower = cascades.at(lower_index);
+            const RcCascade& upper = cascades.at(upper_index);
+            SDL_GPUTexture* upper_merged =
+                index + 1 == RADIANCE_CASCADES - 1 ? rc_raw_.at(upper_index).get() : rc_merged_.at(upper_index).get();
+            const RcMergeUniforms merge{.image = {width, height, 0, 0},
+                                        .lower = {lower.probes_x, lower.probes_y, lower.rays, lower.atlas_width},
+                                        .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
+                                        .spacing = {lower.spacing, upper.spacing, lower.total, upper.total}};
+            std::array<SDL_GPUTexture*, 2> merge_textures{rc_raw_.at(lower_index).get(), upper_merged};
+            if (auto done = draw_full(rc_merged_.at(lower_index).get(), rc_merge_, merge_textures, lower.atlas_width,
+                                      lower.atlas_height, merge);
+                !done) {
+                return done;
+            }
+        }
+
+        const RcCascade& first = cascades.at(0);
+        const RcGatherUniforms gather{.grid = {first.probes_x, first.probes_y, first.rays, first.atlas_width},
+                                      .layout = {first.total, 0, 0, 0}};
+        std::array<SDL_GPUTexture*, 1> gather_textures{rc_merged_.at(0).get()};
+        if (auto done = draw_full(rc_probe_.get(), rc_gather_, gather_textures, first.probes_x, first.probes_y, gather);
+            !done) {
+            return done;
+        }
+
+        const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
+                                           .probes = {first.spacing, first.probes_x, first.probes_y, 0},
+                                           .light_rig = lighting_rig(rc_lighting),
+                                           .light_limits = {lighting_most(rc_lighting), 0u, 0u, 0u},
+                                           .particle_count = particle_setting,
+                                           .fade = resolving.fade};
+        std::array<SDL_GPUTexture*, 3> resolve_textures{image_.get(), renderer.layers(), rc_probe_.get()};
+        std::array<SDL_GPUBuffer*, 1> resolve_buffers{particle_setting.at(0) == 0 ? empty_.get()
+                                                                                  : particle_words_.get()};
+        if (auto done =
+                draw_full(lit_image_.get(), rc_resolve_, resolve_textures, width, height, resolve_rc, resolve_buffers);
+            !done) {
+            return done;
+        }
+
+        lit_picture = lit_image_.get();
+    }
+
     if (look) {
-        std::array<SDL_GPUTexture*, 2> source_textures{image_.get(), renderer.layers()};
+        std::array<SDL_GPUTexture*, 2> source_textures{lit_picture, renderer.layers()};
         if (auto done = draw_full(grid_.get(), bloom_source_, source_textures, columns, rows,
                                   bloom_source_uniforms(width, height, columns, rows, *look));
             !done) {
@@ -825,7 +1274,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             return done;
         }
 
-        std::array<SDL_GPUTexture*, 3> add_textures{image_.get(), renderer.layers(), grid_.get()};
+        std::array<SDL_GPUTexture*, 3> add_textures{lit_picture, renderer.layers(), grid_.get()};
         if (auto done = draw_full(bloomed_.get(), bloom_, add_textures, width, height,
                                   bloom_uniforms(width, height, columns, rows, *look));
             !done) {
@@ -847,7 +1296,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             .area = {place.left, place.top, place.right, place.bottom},
             .target = {static_cast<std::int32_t>(screen.width), static_cast<std::int32_t>(screen.height), 0, 0}};
         const PresentImageUniforms uniforms = present_image_uniforms(place, width, height);
-        SDL_GPUTexture* picture = look ? bloomed_.get() : image_.get();
+        SDL_GPUTexture* picture = look ? bloomed_.get() : lit_picture;
         SDL_BindGPUGraphicsPipeline(pass.get(), present_image_.get());
         SDL_BindGPUFragmentStorageTextures(pass.get(), 0, &picture, 1);
         SDL_PushGPUVertexUniformData(commands, 0, &quad, static_cast<std::uint32_t>(sizeof(quad)));

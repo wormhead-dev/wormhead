@@ -178,6 +178,66 @@ TEST_CASE("a world's picture shows the land's drop shadow on the sky when asked,
     CHECK(shown_at(DropShadow{}, LAND.right + 2, LAND.bottom + 2) == sky);
 }
 
+TEST_CASE("a world's picture with global illumination on takes the default ambient light with no lights", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GPU gpu = make_gpu();
+    WorldPicture picture = must(WorldPicture::create(gpu.device, FORMAT, SIZE, DrawBackend::SDL));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = WHOLE, .colour = SKY});
+    const Palette palette = make_palette();
+    const auto draw = [&](const WorldEffects& effects) {
+        const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(picture.draw(commands,
+                          {.texture = screen.get(),
+                           .width = static_cast<std::uint32_t>(SIZE.width),
+                           .height = static_cast<std::uint32_t>(SIZE.height)},
+                          WHOLE, frame, palette, effects));
+        must(commands.submit());
+        return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
+    };
+    const std::vector<std::uint8_t> lit = draw({.layers = {},
+                                                .shadow = std::nullopt,
+                                                .lighting = Lighting{},
+                                                .particles = std::nullopt,
+                                                .bloom = std::nullopt,
+                                                .inputs = nullptr});
+    const std::vector<std::uint8_t> radiant = draw({.layers = {},
+                                                    .shadow = std::nullopt,
+                                                    .lighting = std::nullopt,
+                                                    .particles = std::nullopt,
+                                                    .bloom = std::nullopt,
+                                                    .inputs = nullptr,
+                                                    .global_illumination = true});
+    CHECK(radiant == lit);
+    CHECK_FALSE(picture.fallback_reason());
+    // The CPU draws the same picture, with no effects at all.
+    REQUIRE(picture.use(gpu.device, DrawBackend::CPU, "the test's world"));
+    const IndexedSurface pixels = drawn_by_cpu(SIZE);
+    const auto shown_on_cpu = [&](bool global_illumination) {
+        const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(picture.draw(commands,
+                          {.texture = screen.get(),
+                           .width = static_cast<std::uint32_t>(SIZE.width),
+                           .height = static_cast<std::uint32_t>(SIZE.height)},
+                          WHOLE, std::cref(pixels), palette,
+                          {.layers = {},
+                           .shadow = std::nullopt,
+                           .lighting = std::nullopt,
+                           .particles = std::nullopt,
+                           .bloom = std::nullopt,
+                           .inputs = nullptr,
+                           .global_illumination = global_illumination}));
+        must(commands.submit());
+        return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
+    };
+    CHECK(shown_on_cpu(true) == shown_on_cpu(false));
+}
+
 TEST_CASE("a world's picture lights and draws particles only when its effects are on", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

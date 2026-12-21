@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The radiance cascades' first pass: one probe per cell of a cascade's grid,
+// each shooting `rays` directions over its own interval [start, end). A ray
+// gathers the emission field along its way, losing its transmittance at the
+// first caster it meets, and steps no farther than the occlusion distance
+// field says is clear. Each entry is (radiance red, green, blue, transmittance).
+//
+// The cascade's entries are packed in a row-major atlas: entry = (probe * rays)
+// + ray, at (entry % atlas_width, entry / atlas_width).
+//
+// Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
+// textures in (t, space2) and its uniforms in (b, space3). The quad is
+// ops.hlsl's quad_vs over the atlas.
+
+struct Placed
+{
+    float4 position : SV_Position;
+};
+
+cbuffer RcRays : register(b0, space3)
+{
+    int4 image;   // the game image's width and height, 0, 0
+    int4 cascade; // probe spacing, interval start, interval end, 0 (in pixels)
+    int4 grid;    // probes across, probes down, rays each probe, the atlas width
+    int4 layout;  // entries in the atlas, 0, 0, 0
+};
+
+[[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
+[[vk::binding(1, 2)]] Texture2D<float4> nearest : register(t1, space2);
+[[vk::binding(2, 2)]] Texture2D<uint> casts : register(t2, space2);
+
+static const float PI = 3.14159265358979323846;
+static const int ITERATIONS = 12;
+static const int SAMPLES = 6;
+static const float LEAST_STEP = 0.25;
+
+bool in_picture(float2 at, int4 image)
+{
+    return at.x >= -0.5 && at.y >= -0.5 && at.x < float(image.x) - 0.5 && at.y < float(image.y) - 0.5;
+}
+
+float4 rc_rays_ps(Placed placed) : SV_Target0
+{
+    const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
+    if (entry_index >= layout.x)
+    {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    const int ray_index = entry_index % grid.z;
+    const int probe_index = entry_index / grid.z;
+    const int px = probe_index % grid.x;
+    const int py = probe_index / grid.x;
+    const float spacing = float(cascade.x);
+    const float2 origin = float2((float(px) * spacing) + ((spacing - 1.0) * 0.5),
+                                 (float(py) * spacing) + ((spacing - 1.0) * 0.5));
+    const float angle = (2.0 * PI * float(ray_index)) / float(grid.z);
+    const float2 direction = float2(cos(angle), sin(angle));
+    const float start = float(cascade.y);
+    const float end = float(cascade.z);
+    const float most_step = max(1.0, (end - start) / float(SAMPLES));
+    const int2 dims = int2(image.x, image.y);
+    const int2 origin_pixel = clamp(int2(floor(origin + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+    const bool origin_caster = casts[uint2(origin_pixel)] != 0u;
+
+    float t = start;
+    float3 radiance = float3(0.0, 0.0, 0.0);
+    float transmittance = 1.0;
+    for (int step = 0; step < ITERATIONS; ++step)
+    {
+        if (t >= end)
+        {
+            break;
+        }
+
+        const float2 at = origin + (direction * t);
+        const bool inside = in_picture(at, image);
+        const int2 pixel = clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+        const bool same = pixel.x == origin_pixel.x && pixel.y == origin_pixel.y;
+        if (inside && !same && casts[uint2(pixel)] != 0u)
+        {
+            transmittance = 0.0;
+            break;
+        }
+
+        float delta = min(end - t, most_step);
+        if (same)
+        {
+            // A probe on a caster leaves its own pixel before any other
+            // caster can stop it.
+            if (origin_caster)
+            {
+                delta = min(delta, 1.0);
+            }
+        }
+        else if (inside)
+        {
+            const float4 offset = nearest[uint2(pixel)];
+            if (offset.w > 0.5)
+            {
+                const float distance = length(offset.xy);
+                delta = min(delta, max(distance - 1.5, 0.5));
+            }
+        }
+
+        delta = max(delta, LEAST_STEP);
+        const float2 middle = origin + (direction * (t + (delta * 0.5)));
+        if (in_picture(middle, image))
+        {
+            const int2 sample_at = clamp(int2(floor(middle + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+            radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
+        }
+
+        t += delta;
+    }
+
+    return float4(radiance, transmittance);
+}
