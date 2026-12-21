@@ -40,6 +40,21 @@ Landscape landscape_of(std::int32_t width, std::int32_t height, std::size_t stri
     return landscape;
 }
 
+void put_word(Bytes& bytes, std::uint32_t value) {
+    for (std::size_t at = 0; at < 4; ++at) {
+        bytes.push_back(static_cast<std::uint8_t>(value >> (8 * at)));
+    }
+}
+
+void put_zone(Bytes& bytes, const std::optional<WormheadMapRegion>& zone) {
+    bytes.push_back(zone ? 1 : 0);
+    const WormheadMapRegion region = zone.value_or(WormheadMapRegion{});
+    put_word(bytes, static_cast<std::uint32_t>(region.left));
+    put_word(bytes, static_cast<std::uint32_t>(region.top));
+    put_word(bytes, static_cast<std::uint32_t>(region.right));
+    put_word(bytes, static_cast<std::uint32_t>(region.bottom));
+}
+
 // Plays a parity match through wh-sim and checks each step's sync point
 // against WA.exe's: the first way they differ, or nothing. `sync_points`
 // counts the ones that agreed.
@@ -165,6 +180,123 @@ TEST_CASE("the checksum includes the WORMHEAD rules only under the WORMHEAD logi
     CHECK(all_checksum != wormhead_without);
     CHECK(all_checksum != ghost_checksum);
     CHECK(match_checksum(match.state) == all_checksum);
+}
+
+TEST_CASE("every WORMHEAD rule field enters the checksum's rules part", "[match checksum]") {
+    TestMatch match({2, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules.reset();
+    const std::uint32_t rules_part = match_checksum(match.state);
+    const auto checksum_of = [&](const WormheadRules& rules) {
+        match.state.wormhead_rules = rules;
+        return match_checksum(match.state);
+    };
+
+    const WormheadRules all{.game_mode = WormheadGameMode::RACE,
+                            .turn_mode = WormheadTurnMode::SIMULTANEOUS,
+                            .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
+                            .ghost_worms = true,
+                            .community = {.crate_before_attack = WormheadCrateBeforeAttack::HEALTH,
+                                          .require_attack_from_rope = true,
+                                          .attack_target = WormheadAttackTargetRule::NOT_LAST},
+                            .map = {.spawn_zone = WormheadMapRegion{.left = 1, .top = 2, .right = 3, .bottom = 4},
+                                    .finish_zone = WormheadMapRegion{.left = 5, .top = 6, .right = 7, .bottom = 8}},
+                            .fog_of_war = WormheadFogOfWarRule{.radius = 12, .cell_size = 4, .line_of_sight = false},
+                            .rising_water = WormheadRisingWaterRule{.first_turn = 2, .interval = 3, .rise_pixels = 4}};
+    const std::uint32_t all_checksum = checksum_of(all);
+    REQUIRE(all_checksum != rules_part);
+
+    const auto changed = [&](auto change) {
+        WormheadRules rules = all;
+        change(rules);
+        return rules;
+    };
+
+    struct Mutation {
+        const char* name;
+        WormheadRules rules;
+    };
+
+    const std::vector<Mutation> mutations{
+        {"game_mode", changed([](WormheadRules& rules) { rules.game_mode = WormheadGameMode::STANDARD; })},
+        {"turn_mode", changed([](WormheadRules& rules) { rules.turn_mode = WormheadTurnMode::SEQUENTIAL; })},
+        {"turn_end", changed([](WormheadRules& rules) { rules.turn_end = WormheadTurnEndPolicy::SETTLE; })},
+        {"ghost_worms", changed([](WormheadRules& rules) { rules.ghost_worms = false; })},
+        {"crate_before_attack",
+         changed([](WormheadRules& rules) { rules.community.crate_before_attack = WormheadCrateBeforeAttack::OFF; })},
+        {"require_attack_from_rope",
+         changed([](WormheadRules& rules) { rules.community.require_attack_from_rope = false; })},
+        {"attack_target",
+         changed([](WormheadRules& rules) { rules.community.attack_target = WormheadAttackTargetRule::OFF; })},
+        {"spawn left", changed([](WormheadRules& rules) { rules.map.spawn_zone.value().left += 1; })},
+        {"spawn top", changed([](WormheadRules& rules) { rules.map.spawn_zone.value().top += 1; })},
+        {"spawn right", changed([](WormheadRules& rules) { rules.map.spawn_zone.value().right += 1; })},
+        {"spawn bottom", changed([](WormheadRules& rules) { rules.map.spawn_zone.value().bottom += 1; })},
+        {"finish left", changed([](WormheadRules& rules) { rules.map.finish_zone.value().left += 1; })},
+        {"finish top", changed([](WormheadRules& rules) { rules.map.finish_zone.value().top += 1; })},
+        {"finish right", changed([](WormheadRules& rules) { rules.map.finish_zone.value().right += 1; })},
+        {"finish bottom", changed([](WormheadRules& rules) { rules.map.finish_zone.value().bottom += 1; })},
+        {"spawn absent", changed([](WormheadRules& rules) { rules.map.spawn_zone.reset(); })},
+        {"finish absent", changed([](WormheadRules& rules) { rules.map.finish_zone.reset(); })},
+        {"fog absent", changed([](WormheadRules& rules) { rules.fog_of_war.reset(); })},
+        {"fog radius", changed([](WormheadRules& rules) { rules.fog_of_war.value().radius += 1; })},
+        {"fog cell_size", changed([](WormheadRules& rules) { rules.fog_of_war.value().cell_size += 1; })},
+        {"fog line_of_sight", changed([](WormheadRules& rules) { rules.fog_of_war.value().line_of_sight = true; })},
+        {"water absent", changed([](WormheadRules& rules) { rules.rising_water.reset(); })},
+        {"water first_turn", changed([](WormheadRules& rules) { rules.rising_water.value().first_turn += 1; })},
+        {"water interval", changed([](WormheadRules& rules) { rules.rising_water.value().interval += 1; })},
+        {"water rise_pixels", changed([](WormheadRules& rules) { rules.rising_water.value().rise_pixels += 1; })},
+    };
+    for (const Mutation& mutation : mutations) {
+        INFO(mutation.name);
+        const std::uint32_t checksum = checksum_of(mutation.rules);
+        CHECK(checksum != all_checksum);
+        CHECK(checksum_of(mutation.rules) == checksum);
+    }
+
+    // Each optional part's presence is serialized even when its value is the
+    // default.
+    const WormheadRules plain{.ghost_worms = true};
+    const std::uint32_t plain_checksum = checksum_of(plain);
+    const auto optional_changed = [&](auto change) {
+        WormheadRules rules = plain;
+        change(rules);
+        return rules;
+    };
+    CHECK(checksum_of(optional_changed([](WormheadRules& rules) { rules.map.spawn_zone = WormheadMapRegion{}; })) !=
+          plain_checksum);
+    CHECK(checksum_of(optional_changed([](WormheadRules& rules) { rules.map.finish_zone = WormheadMapRegion{}; })) !=
+          plain_checksum);
+    CHECK(checksum_of(optional_changed([](WormheadRules& rules) { rules.fog_of_war = WormheadFogOfWarRule{}; })) !=
+          plain_checksum);
+    CHECK(checksum_of(optional_changed([](WormheadRules& rules) { rules.rising_water = WormheadRisingWaterRule{}; })) !=
+          plain_checksum);
+
+    // The rules part's bytes and order are fixed: the contribution is the
+    // fields in this sequence.
+    Bytes expected;
+    expected.push_back(static_cast<std::uint8_t>(all.game_mode));
+    expected.push_back(static_cast<std::uint8_t>(all.turn_mode));
+    expected.push_back(static_cast<std::uint8_t>(all.turn_end));
+    expected.push_back(static_cast<std::uint8_t>(all.ghost_worms));
+    expected.push_back(static_cast<std::uint8_t>(all.community.crate_before_attack));
+    expected.push_back(static_cast<std::uint8_t>(all.community.require_attack_from_rope));
+    expected.push_back(static_cast<std::uint8_t>(all.community.attack_target));
+    put_zone(expected, all.map.spawn_zone);
+    put_zone(expected, all.map.finish_zone);
+    const WormheadFogOfWarRule fog = all.fog_of_war.value();
+    expected.push_back(1);
+    put_word(expected, static_cast<std::uint32_t>(fog.radius));
+    put_word(expected, static_cast<std::uint32_t>(fog.cell_size));
+    expected.push_back(static_cast<std::uint8_t>(fog.line_of_sight));
+    const WormheadRisingWaterRule water = all.rising_water.value();
+    expected.push_back(1);
+    put_word(expected, static_cast<std::uint32_t>(water.first_turn));
+    put_word(expected, static_cast<std::uint32_t>(water.interval));
+    put_word(expected, static_cast<std::uint32_t>(water.rise_pixels));
+    const std::uint32_t contribution = all_checksum - rules_part;
+    CHECK(contribution == hash_bytes(expected));
+    CHECK(contribution == 0x44CCBAC6u);
 }
 
 TEST_CASE("a step takes a sync point when the turn's worm has acted, and the next does not", "[match checksum]") {

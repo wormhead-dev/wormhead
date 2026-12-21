@@ -107,6 +107,14 @@ std::expected<SetUpMatch, sim::setup::SetupStop> set_up_match(const sim::setup::
                                                               const assets::LandSource& source,
                                                               const filesystem::GameFolder& folder, GfxArchive archive,
                                                               SetupTrace* trace) {
+    // A constructed request's rule state is checked before the setup builds
+    // anything; valid rules are applied after WA's setup below.
+    if (request.wormhead_rules) {
+        if (const auto stop = unplayable_wormhead_rules(*request.wormhead_rules)) {
+            return std::unexpected(*stop);
+        }
+    }
+
     auto prepared = setup::prepare_settings(request);
     if (!prepared) {
         return std::unexpected(prepared.error());
@@ -163,16 +171,10 @@ std::expected<SetUpMatch, sim::setup::SetupStop> set_up_match(const sim::setup::
     // WORMHEAD's own rules are applied after WA's setup has run at its logic
     // version: the setup itself stays WA's, then the match moves to WORMHEAD's
     // logic version and keeps its rules for the first frame and the checksum.
-    if (request.wormhead_rules) {
-        if (const auto stop = unplayable_wormhead_rules(*request.wormhead_rules)) {
-            return std::unexpected(*stop);
-        }
-
-        if (sim::any_rule(*request.wormhead_rules)) {
-            built.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
-            built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
-            built.state.wormhead_rules = *request.wormhead_rules;
-        }
+    if (request.wormhead_rules && sim::any_rule(*request.wormhead_rules)) {
+        built.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+        built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+        built.state.wormhead_rules = *request.wormhead_rules;
     }
 
     const std::uint32_t checksum = sim::match_checksum(built.state);

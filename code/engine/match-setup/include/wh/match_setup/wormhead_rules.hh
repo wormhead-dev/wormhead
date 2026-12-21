@@ -19,8 +19,10 @@ namespace wh::match_setup {
 // The simulation's copy of the rules a block gives.
 [[nodiscard]] sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules);
 
-// Why `rules` cannot make a playable game, or none. Structural problems of the
-// bytes are wh-assets' to refuse; this checks combinations and meanings.
+// Why `rules` cannot make a playable game, or none: the schema's enum, map
+// zone, fog and water ranges, which wh-assets checks on bytes and this checks
+// on sim rules constructed directly, and combinations such as a race with or
+// without a finish zone.
 [[nodiscard]] std::optional<sim::setup::SetupStop> unplayable_wormhead_rules(const sim::WormheadRules& rules);
 
 // The rules a raw block gives: none for no block or a block with no active

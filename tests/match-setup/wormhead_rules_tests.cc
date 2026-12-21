@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace assets = wh::assets;
@@ -166,6 +167,69 @@ TEST_CASE("semantic combinations that cannot be played are refused", "[wormhead 
     CHECK_FALSE(plays_wormhead_rules(composed_block));
 }
 
+TEST_CASE("constructed sim rules with invalid parameters are refused", "[wormhead rules]") {
+    const sim::WormheadRules valid{
+        .turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+        .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE,
+        .ghost_worms = true,
+        .community = {.crate_before_attack = sim::WormheadCrateBeforeAttack::OFF,
+                      .require_attack_from_rope = true,
+                      .attack_target = sim::WormheadAttackTargetRule::OFF},
+        .map = {.spawn_zone = SPAWN},
+        .fog_of_war = sim::WormheadFogOfWarRule{.radius = 1, .cell_size = 1, .line_of_sight = true},
+        .rising_water = sim::WormheadRisingWaterRule{.first_turn = 0, .interval = 1, .rise_pixels = 1}};
+    CHECK_FALSE(unplayable_wormhead_rules(valid).has_value());
+
+    struct BadRule {
+        sim::WormheadRules rules;
+        std::string_view detail;
+    };
+
+    const std::vector<BadRule> bad{
+        {.rules = {.game_mode = static_cast<sim::WormheadGameMode>(2)}, .detail = "a game mode outside the schema"},
+        {.rules = {.turn_mode = static_cast<sim::WormheadTurnMode>(2)}, .detail = "a turn mode outside the schema"},
+        {.rules = {.turn_end = static_cast<sim::WormheadTurnEndPolicy>(2)}, .detail = "a turn end outside the schema"},
+        {.rules = {.community = {.crate_before_attack = static_cast<sim::WormheadCrateBeforeAttack>(4)}},
+         .detail = "a crate before attack rule outside the schema"},
+        {.rules = {.community = {.attack_target = static_cast<sim::WormheadAttackTargetRule>(3)}},
+         .detail = "an attack target rule outside the schema"},
+        {.rules = {.map = {.spawn_zone = sim::WormheadMapRegion{.left = -1, .top = 0, .right = 10, .bottom = 10}}},
+         .detail = "a spawn zone outside the map or empty"},
+        {.rules = {.map = {.spawn_zone = sim::WormheadMapRegion{.left = 0, .top = -1, .right = 10, .bottom = 10}}},
+         .detail = "a spawn zone outside the map or empty"},
+        {.rules = {.map = {.spawn_zone = sim::WormheadMapRegion{.left = 5, .top = 0, .right = 5, .bottom = 10}}},
+         .detail = "a spawn zone outside the map or empty"},
+        {.rules = {.map = {.spawn_zone = sim::WormheadMapRegion{.left = 0, .top = 5, .right = 10, .bottom = 5}}},
+         .detail = "a spawn zone outside the map or empty"},
+        {.rules = {.map = {.finish_zone = sim::WormheadMapRegion{.left = -1, .top = 0, .right = 10, .bottom = 10}}},
+         .detail = "a finish zone outside the map or empty"},
+        {.rules = {.map = {.finish_zone = sim::WormheadMapRegion{.left = 0, .top = -1, .right = 10, .bottom = 10}}},
+         .detail = "a finish zone outside the map or empty"},
+        {.rules = {.map = {.finish_zone = sim::WormheadMapRegion{.left = 5, .top = 0, .right = 5, .bottom = 10}}},
+         .detail = "a finish zone outside the map or empty"},
+        {.rules = {.map = {.finish_zone = sim::WormheadMapRegion{.left = 0, .top = 5, .right = 10, .bottom = 5}}},
+         .detail = "a finish zone outside the map or empty"},
+        {.rules = {.fog_of_war = sim::WormheadFogOfWarRule{.radius = 0, .cell_size = 8, .line_of_sight = true}},
+         .detail = "fog of war without a positive radius"},
+        {.rules = {.fog_of_war = sim::WormheadFogOfWarRule{.radius = 960, .cell_size = 0, .line_of_sight = true}},
+         .detail = "fog of war without a positive cell size"},
+        {.rules = {.rising_water = sim::WormheadRisingWaterRule{.first_turn = -1, .interval = 1, .rise_pixels = 20}},
+         .detail = "rising water with a negative first turn"},
+        {.rules = {.rising_water = sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 0, .rise_pixels = 20}},
+         .detail = "rising water without a positive interval"},
+        {.rules = {.rising_water = sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 1, .rise_pixels = 0}},
+         .detail = "rising water without a positive rise"},
+    };
+
+    for (const BadRule& item : bad) {
+        INFO(item.detail);
+        const auto stop = unplayable_wormhead_rules(item.rules);
+        REQUIRE(stop.has_value());
+        CHECK(stop.value().blocker == SetupBlocker::UNPLAYABLE_RULES);
+        CHECK(stop.value().detail == item.detail);
+    }
+}
+
 TEST_CASE("a match with WORMHEAD rules starts at the WORMHEAD logic version with its rules and checksum",
           "[wormhead rules][setup]") {
     wh::match_setup::test::SyntheticGame game;
@@ -212,6 +276,37 @@ TEST_CASE("a match with WORMHEAD rules starts at the WORMHEAD logic version with
     CHECK(set_up->built->state.wormhead_rules.value() == rules);
     CHECK(set_up->start_checksum == sim::match_checksum(set_up->built->state));
     CHECK(set_up->start_checksum != base->start_checksum);
+}
+
+TEST_CASE("a constructed match request with invalid WORMHEAD parameters stops at setup", "[wormhead rules][setup]") {
+    wh::match_setup::test::SyntheticGame game;
+
+    struct BadRequest {
+        sim::WormheadRules rules;
+        std::string_view detail;
+    };
+
+    const std::vector<BadRequest> bad{
+        {.rules = {.game_mode = sim::WormheadGameMode::RACE, .map = {.finish_zone = sim::WormheadMapRegion{}}},
+         .detail = "a finish zone outside the map or empty"},
+        {.rules = {.fog_of_war = sim::WormheadFogOfWarRule{.radius = 960, .cell_size = 0, .line_of_sight = true}},
+         .detail = "fog of war without a positive cell size"},
+        {.rules = {.rising_water = sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 0, .rise_pixels = 20}},
+         .detail = "rising water without a positive interval"},
+        {.rules = {.map = {.spawn_zone = sim::WormheadMapRegion{.left = -1, .top = 0, .right = 10, .bottom = 10}}},
+         .detail = "a spawn zone outside the map or empty"},
+    };
+
+    for (const BadRequest& item : bad) {
+        INFO(item.detail);
+        wh::match_setup::LiveRequest live = wh::testing::offline_request();
+        live.request.wormhead_rules = item.rules;
+        const auto set_up =
+            wh::match_setup::set_up_match(live.request, live.land, game.folder(), wh::match_setup::GfxArchive::GFX);
+        REQUIRE_FALSE(set_up.has_value());
+        CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+        CHECK(set_up.error().detail == item.detail);
+    }
 }
 
 TEST_CASE("a match request with rules that cannot be played stops at setup", "[wormhead rules][setup]") {

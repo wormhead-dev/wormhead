@@ -48,6 +48,10 @@ std::optional<sim::WormheadMapRegion> region_of(const std::optional<assets::Worm
         .left = region->left, .top = region->top, .right = region->right, .bottom = region->bottom};
 }
 
+bool valid_region(const sim::WormheadMapRegion& region) {
+    return region.left >= 0 && region.top >= 0 && region.right > region.left && region.bottom > region.top;
+}
+
 }  // namespace
 
 sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules) {
@@ -89,6 +93,74 @@ sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules) {
 }
 
 std::optional<setup::SetupStop> unplayable_wormhead_rules(const sim::WormheadRules& rules) {
+    // The schema's ranges: the assets reader checks them on bytes, and this
+    // checks the same invariants on sim rules a caller constructed directly.
+    if (std::to_underlying(rules.game_mode) > std::to_underlying(sim::WormheadGameMode::RACE)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a game mode outside the schema"};
+    }
+
+    if (std::to_underlying(rules.turn_mode) > std::to_underlying(sim::WormheadTurnMode::SIMULTANEOUS)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a turn mode outside the schema"};
+    }
+
+    if (std::to_underlying(rules.turn_end) > std::to_underlying(sim::WormheadTurnEndPolicy::SETTLE)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a turn end outside the schema"};
+    }
+
+    if (std::to_underlying(rules.community.crate_before_attack) >
+        std::to_underlying(sim::WormheadCrateBeforeAttack::HEALTH)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a crate before attack rule outside the schema"};
+    }
+
+    if (std::to_underlying(rules.community.attack_target) >
+        std::to_underlying(sim::WormheadAttackTargetRule::NOT_LAST)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "an attack target rule outside the schema"};
+    }
+
+    if (rules.map.spawn_zone && !valid_region(*rules.map.spawn_zone)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a spawn zone outside the map or empty"};
+    }
+
+    if (rules.map.finish_zone && !valid_region(*rules.map.finish_zone)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "a finish zone outside the map or empty"};
+    }
+
+    if (rules.fog_of_war) {
+        if (rules.fog_of_war->radius <= 0) {
+            return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                    .detail = "fog of war without a positive radius"};
+        }
+
+        if (rules.fog_of_war->cell_size <= 0) {
+            return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                    .detail = "fog of war without a positive cell size"};
+        }
+    }
+
+    if (rules.rising_water) {
+        if (rules.rising_water->first_turn < 0) {
+            return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                    .detail = "rising water with a negative first turn"};
+        }
+
+        if (rules.rising_water->interval <= 0) {
+            return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                    .detail = "rising water without a positive interval"};
+        }
+
+        if (rules.rising_water->rise_pixels <= 0) {
+            return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                    .detail = "rising water without a positive rise"};
+        }
+    }
+
     if (rules.game_mode == sim::WormheadGameMode::RACE && !rules.map.finish_zone) {
         return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
                                 .detail = "a race without a finish zone"};
