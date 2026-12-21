@@ -35,13 +35,15 @@ constexpr std::int32_t EMPTY = 0;
 
 // The synthetic match's land on a display driver.
 struct Land {
+    explicit Land(bool sky_shadows = false) : land{resources->art(), match.built->state, driver, sky_shadows} {}
+
     wh::testing::SyntheticMatch match;
     std::unique_ptr<MatchResources> resources =
         MatchResources::load(match.folder(), BASE_LANGUAGE, std::vector(match.land_dat), match.built->settings, WIDTH)
             .value();
     wh::renderer::gpu::Recorder recorder{WIDTH, HEIGHT};
     wh::renderer::DisplayDriver driver{recorder, *resources->art().sprites, *resources};
-    MatchLand land{resources->art(), match.built->state, driver};
+    MatchLand land;
 
     [[nodiscard]] std::int32_t at(std::int32_t x, std::int32_t y) const { return land.view().art().at(x, y).value(); }
 
@@ -110,4 +112,80 @@ TEST_CASE("a picture the art doesn't have lands nothing", "[game]") {
     land.land.on_event(LandImaged{.kind = LandImageKind::ARROW, .index = PAST_THE_ARROWS, .x = x, .y = y});
     land.land.on_event(LandImaged{.kind = LandImageKind::GIRDER, .index = -1, .x = x, .y = y});
     CHECK(land.at(x, y) == EMPTY);
+}
+
+TEST_CASE("land keeps no sky terrain snapshot unless sky shadows are on", "[game]") {
+    Land plain;
+    CHECK(plain.land.terrain().pixels.empty());
+    CHECK(plain.land.revision() == 0);
+    const wh::renderer::ImageView art = plain.land.view().art();
+    const std::int32_t x = art.width / 2;
+    const std::int32_t y = plain.run_top(true, 40) + 10;
+    plain.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(x), .y = Fixed::from_int(y)}, .crater_radius = 10});
+    plain.land.after_step(plain.match.built->state);
+    plain.land.show_changes();
+    plain.land.begin_frame();
+    CHECK(plain.land.terrain().pixels.empty());
+    CHECK(plain.land.revision() == 0);
+
+    Land guarded(true);
+    CHECK_FALSE(guarded.land.terrain().pixels.empty());
+    CHECK(guarded.land.revision() > 0);
+}
+
+TEST_CASE("a restore overflow leaves the sky terrain mask in step with refreshed cells", "[game]") {
+    Land land(true);
+    const wh::renderer::ImageView art = land.land.view().art();
+    const wh::renderer::match_view::BitMask collision = land.land.view().collision();
+    std::int32_t ax = -1;
+    std::int32_t ay = -1;
+    std::int32_t bx = -1;
+    std::int32_t by = -1;
+    for (std::int32_t y = 20; y < art.height - 20 && ax < 0; y += 17) {
+        for (std::int32_t x = 20; x < art.width - 20 && ax < 0; x += 19) {
+            if (!collision.at(x, y)) {
+                continue;
+            }
+
+            const auto cell =
+                land.driver.restored_landscape_area({.left = x, .top = y, .right = x + 1, .bottom = y + 1});
+            if (!cell) {
+                continue;
+            }
+
+            for (std::int32_t cy = cell->top + 2; cy < cell->bottom - 2 && bx < 0; ++cy) {
+                for (std::int32_t cx = cell->left + 2; cx < cell->right - 2; ++cx) {
+                    if (collision.at(cx, cy) && (std::abs(cx - x) > 20 || std::abs(cy - y) > 20)) {
+                        ax = x;
+                        ay = y;
+                        bx = cx;
+                        by = cy;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    REQUIRE(ax >= 0);
+    REQUIRE(bx >= 0);
+    const auto at = [&](std::int32_t x, std::int32_t y) { return land.land.terrain().at(x, y).value_or(0); };
+    CHECK(at(ax, ay) != 0);
+    CHECK(at(bx, by) != 0);
+
+    // 256 edits at A fill the queue; the 257th at B is outside every queued
+    // rectangle but inside a landscape cell the restore refreshes.
+    for (int edit = 0; edit < 256; ++edit) {
+        land.land.on_event(wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(ax), .y = Fixed::from_int(ay)},
+                                                     .crater_radius = 1});
+    }
+
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(bx), .y = Fixed::from_int(by)}, .crater_radius = 1});
+    const std::uint64_t before = land.land.revision();
+    land.land.after_step(land.match.built->state);
+    land.land.begin_frame();
+    CHECK(land.land.revision() > before);
+    CHECK(at(bx, by) == 0);
 }

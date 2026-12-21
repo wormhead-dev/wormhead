@@ -10,7 +10,6 @@
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
 
-#include <array>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -25,8 +24,10 @@ namespace wh::game {
 class MatchLand {
 public:
     // The land of `match` as set up, all of it on `driver`'s landscape. The
-    // art and the driver outlive it.
-    MatchLand(const renderer::MatchArt& art, const sim::MatchState& match, renderer::DisplayDriver& driver);
+    // art and the driver outlive it. With `sky_shadows`, the terrain mask the
+    // sky's light reads is kept as the displayed land changes.
+    MatchLand(const renderer::MatchArt& art, const sim::MatchState& match, renderer::DisplayDriver& driver,
+              bool sky_shadows = false);
 
     // A crater, a cut, or a girder or an arrow landed.
     void on_event(const sim::MatchEvent& event);
@@ -34,18 +35,19 @@ public:
     void after_step(const sim::MatchState& match);
     // After a frame is drawn: the changes waiting reach the driver's landscape.
     void show_changes();
+    // Before a frame is drawn: the sky's terrain mask takes the changes the
+    // previous frame's restores made visible.
+    void begin_frame();
 
     // The land as the match has it now.
     [[nodiscard]] const renderer::match_view::LandView& view() const { return land_; }
 
     // The terrain mask the display's landscape actually shows this frame,
     // and a number that changes whenever that mask changes. It trails the
-    // edited art by one frame, as the displayed land does.
+    // edited art by one frame, as the displayed land does, and is empty when
+    // the match does not use sky shadows.
     [[nodiscard]] renderer::ImageView terrain() const {
-        return {.width = displayed_width_,
-                .height = displayed_height_,
-                .stride = displayed_width_,
-                .pixels = terrain_.at(terrain_shown_)};
+        return {.width = displayed_width_, .height = displayed_height_, .stride = displayed_width_, .pixels = terrain_};
     }
 
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
@@ -53,18 +55,18 @@ public:
 private:
     void land_picture(const sim::LandImaged& landed);
     void restore(std::span<const renderer::match_view::LandRect> changes);
-    void copy_rect(std::vector<std::uint8_t>& terrain, const renderer::match_view::BitMask& collision,
-                   const renderer::match_view::LandRect& change) const;
+    void copy_rect(const renderer::match_view::BitMask& collision, const renderer::match_view::LandRect& change);
     void warn_once(const std::expected<void, renderer::RasterError>& done);
 
     const renderer::MatchArt& art_;
     renderer::DisplayDriver& driver_;
     renderer::match_view::LandView land_;
     std::vector<renderer::match_view::LandRect> waiting_;
-    std::array<std::vector<std::uint8_t>, 2> terrain_;
-    std::size_t terrain_shown_ = 0;
+    std::vector<renderer::match_view::LandRect> sky_pending_;
+    std::vector<std::uint8_t> terrain_;
     std::int32_t displayed_width_ = 0;
     std::int32_t displayed_height_ = 0;
+    bool sky_shadows_ = false;
     std::uint64_t revision_ = 0;
     bool warned_ = false;
 };

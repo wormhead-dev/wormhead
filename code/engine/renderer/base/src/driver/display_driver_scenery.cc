@@ -216,6 +216,27 @@ std::expected<void, RasterError> DisplayDriver::restore_landscape(const ClipRect
     return {};
 }
 
+std::optional<ClipRect> DisplayDriver::restored_landscape_area(const ClipRect& area) const {
+    if (!landscape_) {
+        return std::nullopt;
+    }
+
+    const LandscapeCells& grid = *landscape_;
+    const std::array<std::int32_t, 2> columns{area.left / grid.cell_width, area.right / grid.cell_width};
+    const std::array<std::int32_t, 2> rows{area.top / grid.cell_height, area.bottom / grid.cell_height};
+    const auto [first_column, last_column] = std::ranges::minmax(columns);
+    const auto [first_row, last_row] = std::ranges::minmax(rows);
+    const std::int32_t left = std::max(first_column, 0) * grid.cell_width;
+    const std::int32_t top = std::max(first_row, 0) * grid.cell_height;
+    const std::int32_t right = std::min((std::min(last_column, grid.columns - 1) + 1) * grid.cell_width, grid.width);
+    const std::int32_t bottom = std::min((std::min(last_row, grid.rows - 1) + 1) * grid.cell_height, grid.height);
+    if (right <= left || bottom <= top) {
+        return std::nullopt;
+    }
+
+    return ClipRect{.left = left, .top = top, .right = right, .bottom = bottom};
+}
+
 // The cells row by row down to `max_height`, from the call's position below and
 // right of the view centre.
 std::expected<void, RasterError> DisplayDriver::draw_landscape(const driver::BlitLandscape& call) {

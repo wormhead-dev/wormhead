@@ -194,17 +194,19 @@ std::vector<renderer::gpu::Particle> screen_particles(std::span<const match_view
 }  // namespace
 
 MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& settings, const sim::MatchState& match,
-                       std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend)
+                       std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend,
+                       bool sky_shadows)
     : resources_(resources)
     , settings_(settings)
     , look_(look)
+    , sky_shadows_(sky_shadows && backend == DrawBackend::SDL)
     , world_{.width = width, .height = height}
     , hud_(world_)
     , raster_(backend, width, height)
     , driver_(raster_, *resources.art().sprites, resources)
     , hud_raster_(backend, width, height)
     , hud_driver_(hud_raster_, *resources.art().sprites, resources)
-    , land_(resources.art(), match, driver_)
+    , land_(resources.art(), match, driver_, sky_shadows && backend == DrawBackend::SDL)
     , view_({.settings = settings,
              .panel_wanted = look.energy_bars,
              .landscape = {.detail = look.detail,
@@ -451,6 +453,7 @@ void MatchWorld::ease(const sim::MatchState& match, const FrameSlew& slew) {
 }
 
 WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& times) {
+    land_.begin_frame();
     frame_toggle_ ^= 1U;
     driver_.set_frame_toggle(frame_toggle_);
     hud_driver_.set_frame_toggle(frame_toggle_);
@@ -582,22 +585,24 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
             effects.particles = screen_particles(view_.particles(between), place);
         }
 
-        // The land the display's landscape shows is the terrain mask the
-        // sky's light reads, anchored to the map so moving the view keeps
-        // its cells and shadows fixed. It trails the edited art as the
-        // displayed land does.
-        const renderer::ImageView terrain = land_.terrain();
-        const auto clamp_coordinate = [](std::int64_t value) {
-            return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
-                                                                      std::numeric_limits<std::int32_t>::max()));
-        };
-        effects.sky = {.pixels = terrain.pixels,
-                       .width = terrain.width,
-                       .height = terrain.height,
-                       .stride = terrain.stride,
-                       .revision = land_.revision(),
-                       .left = clamp_coordinate(place.camera_x - place.centre_x),
-                       .top = clamp_coordinate(place.camera_y - place.centre_y)};
+        if (sky_shadows_) {
+            // The land the display's landscape shows is the terrain mask the
+            // sky's light reads, anchored to the map so moving the view keeps
+            // its cells and shadows fixed. It trails the edited art as the
+            // displayed land does.
+            const renderer::ImageView terrain = land_.terrain();
+            const auto clamp_coordinate = [](std::int64_t value) {
+                return static_cast<std::int32_t>(std::clamp<std::int64_t>(
+                    value, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
+            };
+            effects.sky = {.pixels = terrain.pixels,
+                           .width = terrain.width,
+                           .height = terrain.height,
+                           .stride = terrain.stride,
+                           .revision = land_.revision(),
+                           .left = clamp_coordinate(place.camera_x - place.centre_x),
+                           .top = clamp_coordinate(place.camera_y - place.centre_y)};
+        }
     }
 
     // The land's changes show from the next frame.
