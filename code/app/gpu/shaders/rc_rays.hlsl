@@ -33,6 +33,8 @@ static const float PI = 3.14159265358979323846;
 static const int ITERATIONS = 12;
 static const int SAMPLES = 6;
 static const float LEAST_STEP = 0.25;
+// Stays well inside half precision even when the merge adds two cascades.
+static const float MAX_RADIANCE = 16384.0;
 
 bool in_picture(float2 at, int4 image)
 {
@@ -54,7 +56,9 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const float spacing = float(cascade.x);
     const float2 origin = float2((float(px) * spacing) + ((spacing - 1.0) * 0.5),
                                  (float(py) * spacing) + ((spacing - 1.0) * 0.5));
-    const float angle = (2.0 * PI * float(ray_index)) / float(grid.z);
+    // Each ray is its angular bin's centre, so a lower cascade's ray lines
+    // up with the middle of its four upper rays.
+    const float angle = (2.0 * PI * (float(ray_index) + 0.5)) / float(grid.z);
     const float2 direction = float2(cos(angle), sin(angle));
     const float start = float(cascade.y);
     const float end = float(cascade.z);
@@ -64,12 +68,14 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const bool origin_caster = casts[uint2(origin_pixel)] != 0u;
 
     float t = start;
+    bool reached_end = false;
     float3 radiance = float3(0.0, 0.0, 0.0);
     float transmittance = 1.0;
     for (int step = 0; step < ITERATIONS; ++step)
     {
         if (t >= end)
         {
+            reached_end = true;
             break;
         }
 
@@ -83,7 +89,8 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             break;
         }
 
-        float delta = min(end - t, most_step);
+        const float remaining = end - t;
+        float delta = min(remaining, most_step);
         if (same)
         {
             // A probe on a caster leaves its own pixel before any other
@@ -104,6 +111,12 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         }
 
         delta = max(delta, LEAST_STEP);
+        if (delta >= remaining)
+        {
+            delta = remaining;
+            reached_end = true;
+        }
+
         const float2 middle = origin + (direction * (t + (delta * 0.5)));
         if (in_picture(middle, image))
         {
@@ -112,7 +125,19 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         }
 
         t += delta;
+        if (reached_end)
+        {
+            break;
+        }
     }
 
+    // An interval the steps could not finish is treated as blocked: nothing
+    // beyond what was checked may pass through unchecked geometry.
+    if (!reached_end)
+    {
+        transmittance = 0.0;
+    }
+
+    radiance = min(max(radiance, float3(0.0, 0.0, 0.0)), float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
     return float4(radiance, transmittance);
 }

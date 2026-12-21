@@ -26,6 +26,9 @@ cbuffer RcMerge : register(b0, space3)
 [[vk::binding(0, 2)]] Texture2D<float4> raw : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<float4> upper_merged : register(t1, space2);
 
+// Bounds the half-precision targets; two cascades' merge stays inside it.
+static const float MAX_RADIANCE = 16384.0;
+
 float4 upper_at(int2 probe, int ray)
 {
     const int entry_index = ((probe.y * upper.x) + probe.x) * upper.z + ray;
@@ -78,5 +81,8 @@ float4 rc_merge_ps(Placed placed) : SV_Target0
     c11 *= 0.25;
     const float4 next = (c00 * ((1.0 - tx) * (1.0 - ty))) + (c10 * (tx * (1.0 - ty))) +
                         (c01 * ((1.0 - tx) * ty)) + (c11 * (tx * ty));
-    return float4(own.rgb + (own.a * next.rgb), own.a * next.a);
+    const float3 radiance = min(max(own.rgb + (own.a * next.rgb), float3(0.0, 0.0, 0.0)),
+                                float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
+    const float transmittance = clamp(own.a * next.a, 0.0, 1.0);
+    return float4(radiance, transmittance);
 }
