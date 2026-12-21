@@ -756,6 +756,12 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     CHECK_FALSE(std::ranges::equal(lit.frame, radiant.frame));
     CHECK_FALSE(radiant.fallback);
     CHECK_FALSE(radiant.gi_fallback);
+    // With both switches on, global illumination replaces ordinary lighting
+    // and draws the same picture as global illumination alone.
+    const auto both = picture(true, false, true);
+    CHECK(std::ranges::equal(both.frame, radiant.frame));
+    CHECK_FALSE(both.fallback);
+    CHECK_FALSE(both.gi_fallback);
     const auto zoomed = picture(false, false, false, true);
     const auto zoomed_lit = picture(true, false, false, true);
     const auto zoomed_radiant = picture(false, false, true, true);
@@ -763,6 +769,10 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     CHECK_FALSE(std::ranges::equal(zoomed_lit.frame, zoomed_radiant.frame));
     CHECK_FALSE(zoomed_radiant.fallback);
     CHECK_FALSE(zoomed_radiant.gi_fallback);
+    const auto zoomed_both = picture(true, false, true, true);
+    CHECK(std::ranges::equal(zoomed_both.frame, zoomed_radiant.frame));
+    CHECK_FALSE(zoomed_both.fallback);
+    CHECK_FALSE(zoomed_both.gi_fallback);
 }
 
 TEST_CASE("a match screen follows the size of the screen it draws on", "[app]") {

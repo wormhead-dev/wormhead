@@ -50,10 +50,10 @@ every player in a match plays under it or nobody does.
 - **[Bloom](roadmap/bloom.md).** Built. The brightest parts of the world glow over
   what is around them: flashes, fires and embers. The pixel art under the
   glow stays sharp.
-- **[Global lighting](roadmap/global-lighting.md).** Caves, overhangs and pits
-  get less of the sky's light on the land, the things in it and the backdrop
-  behind them, while open sky stays bright. A blast near brown earth lights
-  its surroundings brown.
+- **[Global lighting](roadmap/global-lighting.md).** Built. Caves, overhangs
+  and pits get less of the sky's light on the land, the things in it and the
+  backdrop behind them, while open sky stays bright. A blast near brown earth
+  lights its surroundings brown.
 - **[Light from the theme](roadmap/theme-light.md).** Planned: how the
   lighting finds its ambient light from the map's own sky, dimmer and bluer
   at night, warmer at dusk. It works on any map, custom ones too, and has no

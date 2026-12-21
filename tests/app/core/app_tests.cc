@@ -853,6 +853,67 @@ TEST_CASE("a global illumination failure before a palette toast appears still wa
     CHECK(AppAccess::toast(app).shown());
 }
 
+TEST_CASE("a queued global illumination notice is dropped when the next match's illumination works", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto first = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(first.has_value());
+    Settings settings = game.settings();
+    settings.match.global_illumination = false;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*first)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+
+    // Queue GI's failure notice behind the first match's palette toast.
+    auto failing = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(failing.has_value());
+    wh::game::MatchLook look;
+    look.global_illumination = true;
+    REQUIRE(AppAccess::replace_match(app, std::move(*failing), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    app.advance(0);
+    REQUIRE(AppAccess::toast(app).shown());
+
+    // Leaving that match for one whose global illumination works cancels the
+    // notice still waiting behind the palette toast.
+    auto working = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(working.has_value());
+    REQUIRE(AppAccess::replace_match(app, std::move(*working), look));
+    const auto* screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(screen != nullptr);
+    REQUIRE(app.draw().has_value());
+    CHECK_FALSE(screen->global_illumination_fallback_reason());
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    app.advance(DURATION);
+    CHECK(AppAccess::toast(app).shown());
+    app.advance(2 * DURATION);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(3 * DURATION);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(logged(logs, WARNING) == 1);
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

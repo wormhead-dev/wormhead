@@ -1,8 +1,10 @@
 # Global lighting
 
-A planned graphics effect from the [roadmap](../roadmap.md), built on
-the [lighting](lighting.md). With the [land shading](land-shading.md) on, the
-bounce also uses its distance field, for the lights' shadows.
+Built as an opt-in match setting, `MatchLook::global_illumination`
+("Global illumination" on Settings > Match), on top of the
+[lighting](lighting.md) pipeline. It is off out of the box and replaces the
+ordinary lighting whenever it is on; it does not need the lighting switch
+on. The bounced light described below is still proposed.
 
 ## What the player sees
 
@@ -75,8 +77,10 @@ Two kinds of light:
 
 Estimate: about 600 lines of code and 450 of tests.
 
-## Open questions
+## Setting
 
-- Should global lighting turn on plain lighting by itself, or should
-  Settings show it only when lighting is on? The proposal: it needs
-  lighting, so its row is shown under lighting's.
+Global illumination has its own switch under Settings > Match, off out of the
+box. Turning it on replaces plain lighting, so enabling both draws global
+illumination alone; the switch is kept for later and a GPU that cannot set up
+the cascades falls back to ordinary lighting with a notice. Rows say "Needs an
+SDL renderer" when the CPU renderer is chosen.
