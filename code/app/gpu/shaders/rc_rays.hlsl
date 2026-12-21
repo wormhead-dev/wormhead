@@ -60,6 +60,80 @@ float nearest_distance(int2 pixel)
     return offset.w > 0.5 ? length(offset.xy) : 1.0e30;
 }
 
+// Whether `pixel` holds a caster the ray may not pass through. The probe's
+// own four-pixel corner keeps its exemption; pixels outside the picture hold
+// no caster.
+bool blocking(int2 pixel, float2 origin, bool origin_caster, int2 dims)
+{
+    if (pixel.x < 0 || pixel.y < 0 || pixel.x >= dims.x || pixel.y >= dims.y)
+    {
+        return false;
+    }
+
+    if (casts[uint2(pixel)] == 0u)
+    {
+        return false;
+    }
+
+    return !(origin_caster && near_origin(pixel, origin));
+}
+
+// Whether the segment from `from` to `to` enters any blocking pixel cell
+// after leaving its starting cell. A ray that only touches a caster at its
+// endpoints could otherwise jump over the caster's corner.
+bool crosses_caster(float2 from, float2 to, float2 origin, bool origin_caster, int2 dims)
+{
+    const float2 span = to - from;
+    int2 cell = int2(floor(from + float2(0.5, 0.5)));
+    const int2 last = int2(floor(to + float2(0.5, 0.5)));
+    if (cell.x == last.x && cell.y == last.y)
+    {
+        return false;
+    }
+
+    const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
+    const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
+    const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
+    const float x_edge = float(cell.x) + (step.x > 0 ? 0.5 : -0.5);
+    const float y_edge = float(cell.y) + (step.y > 0 ? 0.5 : -0.5);
+    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - from.x) / span.x : 1.0e30;
+    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - from.y) / span.y : 1.0e30;
+    x_next = max(x_next, 0.0);
+    y_next = max(y_next, 0.0);
+    for (int guard = 0; guard < 256; ++guard)
+    {
+        if (abs(x_next - y_next) <= 1.0e-6)
+        {
+            cell.x += step.x;
+            cell.y += step.y;
+            x_next += x_rate;
+            y_next += y_rate;
+        }
+        else if (x_next < y_next)
+        {
+            cell.x += step.x;
+            x_next += x_rate;
+        }
+        else
+        {
+            cell.y += step.y;
+            y_next += y_rate;
+        }
+
+        if (blocking(cell, origin, origin_caster, dims))
+        {
+            return true;
+        }
+
+        if (cell.x == last.x && cell.y == last.y)
+        {
+            return false;
+        }
+    }
+
+    return false;
+}
+
 float4 rc_rays_ps(Placed placed) : SV_Target0
 {
     const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
@@ -115,6 +189,7 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             break;
         }
 
+        bool guaranteed_clear = false;
         const float remaining = end - t;
         float delta = min(remaining, most_step);
         if (near)
@@ -140,6 +215,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             {
                 delta = min(delta, max(distance - 1.5, 0.5));
             }
+
+            // The distance field bounds the step far enough from every caster
+            // cell when the nearest is more than two pixels away.
+            guaranteed_clear = distance > 2.0;
         }
 
         delta = max(delta, LEAST_STEP);
@@ -147,25 +226,31 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         if (finishing)
         {
             delta = remaining;
-            const float2 next_at = origin + (direction * (t + delta));
-            if (in_picture(next_at, image))
-            {
-                const int2 next_pixel = pixel_at(next_at, dims);
-                const bool next_near = origin_caster && near_origin(next_pixel, origin);
-                if (casts[uint2(next_pixel)] != 0u && !next_near)
-                {
-                    transmittance = 0.0;
-                    break;
-                }
-            }
+        }
 
+        const float2 next_at = origin + (direction * (t + delta));
+        const float2 middle = origin + (direction * (t + (delta * 0.5)));
+        if (!guaranteed_clear && (inside || in_picture(next_at, image) || in_picture(middle, image)) &&
+            crosses_caster(at, next_at, origin, origin_caster, dims))
+        {
+            transmittance = 0.0;
+            break;
+        }
+
+        if (finishing)
+        {
             reached_end = true;
         }
 
-        const float2 middle = origin + (direction * (t + (delta * 0.5)));
         if (in_picture(middle, image))
         {
             const int2 sample_at = pixel_at(middle, dims);
+            if (blocking(sample_at, origin, origin_caster, dims))
+            {
+                transmittance = 0.0;
+                break;
+            }
+
             radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
         }
 
