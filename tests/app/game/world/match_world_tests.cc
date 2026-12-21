@@ -891,15 +891,75 @@ TEST_CASE("a match's world owns its sky terrain mask across backend switches", "
         const wh::game::WorldFrame again = world.drawn_frame(state);
         CHECK_FALSE(again.effects.sky.pixels.empty());
     }
-    // A CPU-created match with shadows requested gains the mask on SDL.
+    // A CPU-created match with shadows requested gains the mask on SDL, from
+    // the displayed land, while a pending crater waits its frame.
     {
+        World reference(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
+        reference.fade_in();
+        const wh::sim::MatchState& reference_state = reference.match.built->state;
+        const wh::game::WorldFrame reference_frame = reference.drawn_frame(reference_state);
+        REQUIRE_FALSE(reference_frame.effects.sky.pixels.empty());
+        const std::size_t before = reference.land_shown();
+        REQUIRE(before > 0);
+        const wh::renderer::ImageView reference_terrain{.width = reference_frame.effects.sky.width,
+                                                        .height = reference_frame.effects.sky.height,
+                                                        .stride = reference_frame.effects.sky.width,
+                                                        .pixels = reference_frame.effects.sky.pixels};
+        std::int32_t land_x = -1;
+        std::int32_t land_y = -1;
+        for (std::int32_t y = std::max(reference_frame.effects.sky.top + 120, 5);
+             y < std::min(reference_frame.effects.sky.top + HEIGHT - 120, reference_terrain.height - 5) && land_x < 0;
+             ++y) {
+            for (std::int32_t x = std::max(reference_frame.effects.sky.left + 120, 5);
+                 x < std::min(reference_frame.effects.sky.left + WIDTH - 120, reference_terrain.width - 5); ++x) {
+                bool solid = true;
+                for (std::int32_t dy = -4; dy <= 4 && solid; ++dy) {
+                    for (std::int32_t dx = -4; dx <= 4 && solid; ++dx) {
+                        solid = reference_terrain.at(x + dx, y + dy).value_or(0) != 0;
+                    }
+                }
+
+                if (solid) {
+                    land_x = x;
+                    land_y = y;
+                    break;
+                }
+            }
+        }
+
+        REQUIRE(land_x >= 0);
         World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::CPU, true);
         world.fade_in();
         const wh::sim::MatchState& state = world.match.built->state;
         CHECK(world.world.frame(state, world.times).effects.sky.pixels.empty());
+
+        wh::sim::ExplosionEffects blast{};
+        blast.blast.x = Fixed::from_int(land_x);
+        blast.blast.y = Fixed::from_int(land_y);
+        blast.blast.strength = 100;
+        blast.crater_radius = 100;
+        world.world.on_event(blast);
+        world.world.after_step(state);
+
+        // Switching to SDL with the crater pending keeps the normal one-frame
+        // delay: the first frame shows and masks the old displayed land.
         world.world.set_backend(DrawBackend::SDL);
-        const wh::game::WorldFrame on_sdl = world.world.frame(state, world.times);
-        CHECK_FALSE(on_sdl.effects.sky.pixels.empty());
+        const wh::game::WorldFrame first = world.drawn_frame(state);
+        REQUIRE_FALSE(first.effects.sky.pixels.empty());
+        CHECK(world.land_shown() == before);
+        CHECK(first.effects.sky.width == reference_frame.effects.sky.width);
+        CHECK(first.effects.sky.height == reference_frame.effects.sky.height);
+        CHECK(first.effects.sky.left == reference_frame.effects.sky.left);
+        CHECK(first.effects.sky.top == reference_frame.effects.sky.top);
+        CHECK(std::ranges::equal(first.effects.sky.pixels, reference_frame.effects.sky.pixels));
+        const std::uint64_t first_revision = first.effects.sky.revision;
+        const std::vector<std::uint8_t> first_mask(first.effects.sky.pixels.begin(), first.effects.sky.pixels.end());
+
+        // The second frame shows the crater and its mask in step.
+        const wh::game::WorldFrame second = world.drawn_frame(state);
+        CHECK(second.effects.sky.revision > first_revision);
+        CHECK_FALSE(std::ranges::equal(second.effects.sky.pixels, first_mask));
+        CHECK(world.land_shown() < before);
     }
 }
 

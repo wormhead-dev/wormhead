@@ -2504,7 +2504,112 @@ TEST_CASE("a refused sky terrain texture keeps ordinary lighting and later draws
     CHECK_FALSE(presenter.fallback_reason());
 }
 
-TEST_CASE("global illumination skips a corner pixel at the 256-pixel endpoint on both sides", "[gpu]") {
+TEST_CASE("global illumination mirrors a one-pixel roof at a partial-row sky segment boundary", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 32;
+    constexpr std::int32_t HEIGHT = 15;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap right_map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(right_map, {.left = 16, .top = 7, .right = 17, .bottom = 8}, 1);
+    SkyMap left_map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(left_map, {.left = 15, .top = 7, .right = 16, .bottom = 8}, 1);
+    SkyMap open_map = rc_sky_map(WIDTH, HEIGHT);
+    const auto draw_with = [&](const SkyMap& map, const ClipRect& object) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT, {object});
+        const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+    const ClipRect right_object{.left = 12, .top = 11, .right = 13, .bottom = 12};
+    const ClipRect left_object{.left = 19, .top = 11, .right = 20, .bottom = 12};
+    const std::vector<std::uint8_t> right = draw_with(right_map, right_object);
+    const std::vector<std::uint8_t> left = draw_with(left_map, left_object);
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            INFO("pixel " << x << ", " << y);
+            CHECK(colour_in(right, WIDTH, x, y) == colour_in(left, WIDTH, (WIDTH - 1) - x, y));
+        }
+    }
+
+    const std::vector<std::uint8_t> open = draw_with(open_map, right_object);
+    CHECK(colour_in(right, WIDTH, 12, 11).at(0) < colour_in(open, WIDTH, 12, 11).at(0));
+    CHECK(colour_in(left, WIDTH, 19, 11).at(0) < colour_in(open, WIDTH, 19, 11).at(0));
+}
+
+TEST_CASE("global illumination cascade rays own wide-picture start pixels symmetrically", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 9472;
+    constexpr std::int32_t HEIGHT = 64;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{
+                .x = 8991, .y = 31, .radius = 1024, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256},
+            Light{.x = 8992,
+                  .y = 31,
+                  .radius = 1024,
+                  .colour = {.red = 255, .green = 255, .blue = 255},
+                  .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 8652, .top = 32, .right = 8653, .bottom = 33},
+                                                  ClipRect{.left = 9331, .top = 32, .right = 9332, .bottom = 33}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    static_cast<void>(presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        }));
+
+    // Cascade 4 has spacing 64, 148 by 1 probes, 2048 rays each, an atlas
+    // 1024 by 296 entries. Probe (8991.5, 31.5) is probe index 140; rays 0 and
+    // 1023 start in the two mirrored casters, while rays 1 and 1022 pass by
+    // them through the symmetric lights.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 4);
+    REQUIRE(raw != nullptr);
+    constexpr std::int32_t ATLAS_WIDTH = 1024;
+    constexpr std::int32_t ATLAS_HEIGHT = 296;
+    const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
+    constexpr std::int32_t PROBE_INDEX = 140;
+    constexpr std::int32_t RAYS = 2048;
+    const auto entry_at = [&](std::int32_t ray) {
+        const std::int32_t entry = (PROBE_INDEX * RAYS) + ray;
+        return ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
+                static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
+               8;
+    };
+    for (const std::int32_t ray : {0, 1023}) {
+        CAPTURE(ray);
+        const std::size_t at = entry_at(ray);
+        for (std::size_t byte = 0; byte < 8; ++byte) {
+            CHECK(entries.at(at + byte) == 0);
+        }
+    }
+    for (const std::int32_t ray : {1, 1022}) {
+        CAPTURE(ray);
+        const std::size_t at = entry_at(ray);
+        CHECK(std::ranges::any_of(entries.begin() + static_cast<std::ptrdiff_t>(at),
+                                  entries.begin() + static_cast<std::ptrdiff_t>(at + 6),
+                                  [](std::uint8_t byte) { return byte != 0; }));
+    }
+}
+
+TEST_CASE("global illumination skips a corner pixel at a short sky segment boundary on both sides", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
