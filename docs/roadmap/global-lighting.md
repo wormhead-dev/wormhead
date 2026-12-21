@@ -16,19 +16,29 @@ Two kinds of light:
 
 ## How it works
 
-- **The sky's light.** On a grid of 8-pixel cells over the land, count the
-  share of five rays (straight up, and up to 45 degrees to each side) that
-  reach open sky from the cell's centre. Each ray steps 4 pixels at a time,
-  up to 256 pixels. A ray that leaves the land the cell is in and meets
-  land again sees no sky. The grid is blurred 2 cells each way.
+- **The sky's light.** On a grid of 8-pixel cells anchored to the map's
+  pixels, count the share of sixteen upward rays (slopes from -45 to 45
+  degrees, mirrored exactly) that reach open sky from the cell's centre,
+  clipped to the map's edge. Each ray steps 4 pixels up to 256 pixels,
+  checking every terrain pixel it crosses. A ray that leaves the terrain it
+  started in and meets terrain again sees no sky; rays leaving the map's top
+  see open sky. The terrain mask is the match's own land art, including
+  terrain outside the view, so panning slides the view over fixed cells and
+  off-screen roofs still cast. Moving objects and readable marks do not cast
+  sky shadows. Adjacent cells are interpolated bilinearly; there is no wide
+  box blur and no temporal smoothing.
 - **Dimming by the sky's light.** Land and object pixels lose ambient light
-  by how little sky their cell sees: up to 48/256, never below the ambient
-  floor. The background is far behind the land and the water is open, so
-  both keep the full ambient light.
-- **Kept up to date as the land changes.** Rays look up, so a crater
-  changes only the cells below it and to its sides within the rays' reach.
-  The grid is updated once per frame over the union of the restored
-  rectangles. An update always equals a rebuild.
+  by how little sky their cell sees: up to 64/256, never below the ambient
+  floor. Background pixels under the same enclosure lose up to 48/256 with
+  the dim eased in cubically from fully open sky, so open backdrop stays at
+  full ambient and an isolated narrow ridge leaves no dark outline. Water,
+  the layers in front of the world and the HUD keep the full ambient. Cave
+  shade multiplies only the ambient light, not the light of explosions and
+  fires.
+- **Kept up to date as the land changes.** A crater, cut or landed girder
+  changes the land art and its revision; the next frame sends the terrain
+  mask again and the sky grid is worked out from the map, so an update
+  always equals a rebuild.
 - **The bounce.** Before the resolve pass, an 8-pixel grid takes the mean
   colour of its land, objects and water, times the light the lights give
   its centre. With land shading on, that light is read through the land's
@@ -46,8 +56,13 @@ Two kinds of light:
 
 - The sky grid:
   - open ground, a cave, an overhang and a pit;
-  - the rays' reach;
-  - an update after random craters equal to a rebuild.
+  - roofed background versus open sky and water, and no outline beside an
+    isolated ridge;
+  - panning a pixel at a time over a cave and open ridge keeping each map
+    pixel's shade fixed;
+  - an off-screen roof, a crater opening the roof, moving objects not casting,
+    and an update equal to a rebuild;
+  - mirror symmetry of roofs and corner-tied rays.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between

@@ -65,6 +65,11 @@ void MatchLand::on_event(const sim::MatchEvent& event) {
     land_.on_event(event);
     if (const auto* landed = std::get_if<sim::LandImaged>(&event)) {
         land_picture(*landed);
+        return;
+    }
+
+    if (std::holds_alternative<sim::LandCut>(event) || std::holds_alternative<sim::ExplosionEffects>(event)) {
+        ++revision_;
     }
 }
 
@@ -74,9 +79,20 @@ void MatchLand::land_picture(const sim::LandImaged& landed) {
     }
 
     const auto picture = landed_picture(art_, landed);
-    if (picture && !land_.land(*picture, landed.x, landed.y) && !std::exchange(warned_, true)) {
-        spdlog::warn("a picture landed at {}, {} doesn't fit its rows: the land is left as it was", landed.x, landed.y);
+    if (!picture) {
+        return;
     }
+
+    if (!land_.land(*picture, landed.x, landed.y)) {
+        if (!std::exchange(warned_, true)) {
+            spdlog::warn("a picture landed at {}, {} doesn't fit its rows: the land is left as it was", landed.x,
+                         landed.y);
+        }
+
+        return;
+    }
+
+    ++revision_;
 }
 
 void MatchLand::after_step(const sim::MatchState& match) {
@@ -87,6 +103,7 @@ void MatchLand::after_step(const sim::MatchState& match) {
         }
 
         waiting_.push_back(change);
+        ++revision_;
     }
 }
 

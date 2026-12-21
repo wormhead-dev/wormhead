@@ -45,6 +45,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -580,6 +581,21 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
         if (look_.particles) {
             effects.particles = screen_particles(view_.particles(between), place);
         }
+
+        // The land's art is the terrain mask the sky's light reads, anchored
+        // to the map so moving the view keeps its cells and shadows fixed.
+        const renderer::ImageView terrain = land_.view().art();
+        const auto clamp_coordinate = [](std::int64_t value) {
+            return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
+                                                                      std::numeric_limits<std::int32_t>::max()));
+        };
+        effects.sky = {.pixels = terrain.pixels,
+                       .width = terrain.width,
+                       .height = terrain.height,
+                       .stride = terrain.stride,
+                       .revision = land_.revision(),
+                       .left = clamp_coordinate(place.camera_x - place.centre_x),
+                       .top = clamp_coordinate(place.camera_y - place.centre_y)};
     }
 
     // The land's changes show from the next frame.

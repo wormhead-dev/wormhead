@@ -48,8 +48,12 @@ struct FrameEffects {
     // ambient light comes from `style.lighting` when it is present and from
     // `global_lighting` otherwise; their background share is at least
     // 192/256 and their channel ceiling is fixed at 768, regardless of the
-    // selected lighting's `most`. If their resources cannot be prepared,
-    // the full-colour path falls back to the ordinary lighting.
+    // selected lighting's `most`. Their sky light reads the map-anchored
+    // terrain mask in `inputs->sky`: terrain and objects dim toward the
+    // ambient floor in enclosures while the background takes a weaker dim
+    // that eases in from open sky; water, front layers and the HUD keep the
+    // full ambient. If their resources cannot be prepared, the full-colour
+    // path falls back to the ordinary lighting.
     bool global_illumination = false;
     renderer::gpu::Lighting global_lighting{};
 };
@@ -183,11 +187,13 @@ private:
     mutable std::int32_t grid_height_ = 0;
     // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
     // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
-    // the integer sky visibility grid at 8-pixel cells, `rc_sdf_a_` and
-    // `rc_sdf_b_` the occluders' distance field (ping-ponged), `rc_probe_`
-    // the gathered nearest cascade's probes, `rc_raw_` each cascade's own
-    // interval and `rc_merged_` the intervals merged. The last cascade's
-    // merged interval is its own raw one, so `rc_merged_` is unused there.
+    // the integer map-anchored sky visibility grid at 8-pixel cells,
+    // `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance field (ping-ponged),
+    // `rc_probe_` the gathered nearest cascade's probes, `rc_raw_` each
+    // cascade's own interval and `rc_merged_` the intervals merged. The last
+    // cascade's merged interval is its own raw one, so `rc_merged_` is unused
+    // there. The sky's terrain mask, R8_UINT, is cached here and uploaded only
+    // when its revision changes.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
     mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
@@ -197,6 +203,17 @@ private:
     mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_merged_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
+    // The sky's map terrain mask: R8_UINT, one byte a map pixel, nonzero
+    // where terrain casts sky shadows.
+    mutable wh::sdl::GPUTexture rc_terrain_texture_;
+    mutable wh::sdl::GPUTransferBuffer rc_terrain_transfer_;
+    mutable std::uint32_t rc_terrain_transfer_size_ = 0;
+    mutable std::int32_t rc_terrain_width_ = 0;
+    mutable std::int32_t rc_terrain_height_ = 0;
+    mutable std::int32_t rc_terrain_stride_ = 0;
+    mutable std::uint64_t rc_terrain_revision_ = 0;
+    mutable const std::uint8_t* rc_terrain_source_ = nullptr;
+    mutable bool rc_terrain_uploaded_ = false;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
