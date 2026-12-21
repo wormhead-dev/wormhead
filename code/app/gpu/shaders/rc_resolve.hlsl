@@ -23,24 +23,31 @@ cbuffer RcResolve : register(b0, space3)
     uint4 light_limits;  // the most a channel takes (256..1024), 0, 0, 0
     int4 particle_count; // the particles (at most 256), their strength (0..256), the records' byte offset, 0
     uint4 fade;          // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
+    int4 sky_grid;       // sky grid cells across, cells down, cell side, 0
 };
 
 // The game image before the lights (the palette's colours after the drop
 // shadow), the layer each pixel was drawn by, the averaged cascade-0 probes,
-// and the particles as a grid of 16-by-16 pixel tiles.
+// the sky's open-ray grid, and the particles as a grid of 16-by-16 pixel
+// tiles.
 [[vk::binding(0, 2)]] Texture2D<uint4> picture : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<uint> layers : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<float4> lit_probes : register(t2, space2);
-[[vk::binding(3, 2)]] ByteAddressBuffer particle_words : register(t3, space2);
+[[vk::binding(3, 2)]] Texture2D<uint4> sky : register(t3, space2);
+[[vk::binding(4, 2)]] ByteAddressBuffer particle_words : register(t4, space2);
 
 static const uint WHOLE = 256u;
 static const uint LAYER_BACK = 0u;
+static const uint LAYER_LAND = 1u;
 static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
 static const uint TILE = 16u;
-// The emission field was scaled down by 64 and the average light integral is
-// held to 1/32 of its whole-number value, so 64 / 32 = 2.
-static const float TRANSPORT_SCALE = 2.0;
+static const uint LEAST_AMBIENT = 128u;
+static const uint SUN_DIM = 48u;
+// The emission field is scaled down by 64 so half-precision cascades hold
+// many lights. A gain of 8 makes the cascades' light clearly visible above
+// the ambient, and the lighting rig's raised ceiling lets it stay readable.
+static const float TRANSPORT_SCALE = 8.0;
 static const float MOST_ADDED = 65535.0;
 
 bool in_world(uint layer)
@@ -137,6 +144,27 @@ uint3 scattered(int2 at, uint layer, uint3 channels)
     return channels;
 }
 
+// The blurred share of open sky around `at`: 25 cells of the grid, each
+// holding 0..5 rays seen, so the sum is 0..125.
+uint sky_open_sum(int2 at, int4 grid)
+{
+    const int cell = max(grid.z, 1);
+    const int column = clamp(at.x / cell, 0, max(grid.x - 1, 0));
+    const int row = clamp(at.y / cell, 0, max(grid.y - 1, 0));
+    uint total = 0u;
+    for (int down = -2; down <= 2; ++down)
+    {
+        for (int across = -2; across <= 2; ++across)
+        {
+            const int2 sample = int2(clamp(column + across, 0, max(grid.x - 1, 0)),
+                                     clamp(row + down, 0, max(grid.y - 1, 0)));
+            total += sky[uint2(sample)].x;
+        }
+    }
+
+    return total;
+}
+
 uint4 rc_resolve_ps(Placed placed) : SV_Target0
 {
     const int2 at = int2(int(placed.position.x), int(placed.position.y));
@@ -156,7 +184,17 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0
         added = (added * light_rig.w) / WHOLE;
     }
 
-    const uint3 taken = min(light_rig.xyz + added, light_limits.xxx);
+    uint3 ambient = light_rig.xyz;
+    if (layer == LAYER_LAND || layer == LAYER_OBJECT)
+    {
+        const uint open = sky_open_sum(at, sky_grid);
+        const uint dim = (((125u - open) * SUN_DIM) + 62u) / 125u;
+        ambient = uint3(max(int(ambient.x) - int(dim), int(LEAST_AMBIENT)),
+                        max(int(ambient.y) - int(dim), int(LEAST_AMBIENT)),
+                        max(int(ambient.z) - int(dim), int(LEAST_AMBIENT)));
+    }
+
+    const uint3 taken = min(ambient + added, light_limits.xxx);
     channels = min((channels * taken) / WHOLE, uint(image.z));
     if (particle_count.x != 0)
     {

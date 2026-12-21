@@ -44,6 +44,7 @@ SHADERS = [
     ('bloom_ps', 'bloom.hlsl', 'fragment'),
     ('lens_ps', 'lens.hlsl', 'fragment'),
     ('rc_emission_ps', 'rc_emission.hlsl', 'fragment'),
+    ('rc_sky_ps', 'rc_sky.hlsl', 'fragment'),
     ('rc_seed_ps', 'rc_seed.hlsl', 'fragment'),
     ('rc_flood_ps', 'rc_flood.hlsl', 'fragment'),
     ('rc_rays_ps', 'rc_rays.hlsl', 'fragment'),
