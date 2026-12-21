@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The radiance cascades' sky visibility grid: on 8-pixel cells over the
-// picture, five rays leave each cell's centre towards the sky (straight up
-// and up to 45 degrees either side), stepping 4 pixels up to 256. A ray that
-// leaves the land it started in and meets a caster again sees no sky. The
-// cell writes how many of its five rays reach open sky, 0..5.
+// picture, five rays leave each cell's covered centre towards the sky
+// (straight up and up to 45 degrees either side), stepping 4 pixels up to
+// 256 while checking every pixel cell the steps cross. A ray that leaves the
+// land it started in and meets a caster again sees no sky. The cell writes
+// how many of its five rays reach open sky, 0..5.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is
@@ -81,6 +82,75 @@ bool touches_caster(float2 at, int4 image, int2 dims)
     return caster_pixel(chosen, dims);
 }
 
+// Whether the segment from `from` to `to` enters a blocking caster after
+// leaving the starting terrain. Every pixel cell along the segment is
+// visited, so a thin roof between two four-pixel samples still blocks.
+bool segment_blocks(float2 from, float2 to, int4 image, int2 dims, inout bool in_start_land)
+{
+    const float2 span = to - from;
+    int2 cell = int2(floor(from + float2(0.5, 0.5)));
+    const int2 last = int2(floor(to + float2(0.5, 0.5)));
+    if (cell.x == last.x && cell.y == last.y)
+    {
+        return false;
+    }
+
+    const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
+    const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
+    const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
+    const float x_edge = float(cell.x) + (step.x > 0 ? 0.5 : -0.5);
+    const float y_edge = float(cell.y) + (step.y > 0 ? 0.5 : -0.5);
+    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - from.x) / span.x : 1.0e30;
+    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - from.y) / span.y : 1.0e30;
+    x_next = max(x_next, 0.0);
+    y_next = max(y_next, 0.0);
+    for (int guard = 0; guard < 256; ++guard)
+    {
+        if (abs(x_next - y_next) <= 1.0e-6)
+        {
+            cell.x += step.x;
+            cell.y += step.y;
+            x_next += x_rate;
+            y_next += y_rate;
+        }
+        else if (x_next < y_next)
+        {
+            cell.x += step.x;
+            x_next += x_rate;
+        }
+        else
+        {
+            cell.y += step.y;
+            y_next += y_rate;
+        }
+
+        if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
+        {
+            return false;
+        }
+
+        const bool cast = casts[uint2(cell)] != 0u;
+        if (in_start_land)
+        {
+            if (!cast)
+            {
+                in_start_land = false;
+            }
+        }
+        else if (cast)
+        {
+            return true;
+        }
+
+        if (cell.x == last.x && cell.y == last.y)
+        {
+            return false;
+        }
+    }
+
+    return false;
+}
+
 uint4 rc_sky_ps(Placed placed) : SV_Target0
 {
     const int2 cell_index = int2(int(placed.position.x), int(placed.position.y));
@@ -90,8 +160,17 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
     }
 
     const int side = max(grid.z, 1);
-    const float2 centre = float2((float(cell_index.x * side) + ((float(side) - 1.0) * 0.5)),
-                                 (float(cell_index.y * side) + ((float(side) - 1.0) * 0.5)));
+    const int first_x = cell_index.x * side;
+    const int first_y = cell_index.y * side;
+    const int covered_x = min(side, image.x - first_x);
+    const int covered_y = min(side, image.y - first_y);
+    if (covered_x <= 0 || covered_y <= 0)
+    {
+        return uint4(0u, 0u, 0u, 255u);
+    }
+
+    const float2 centre = float2(float(first_x) + ((float(covered_x) - 1.0) * 0.5),
+                                 float(first_y) + ((float(covered_y) - 1.0) * 0.5));
     const int2 dims = int2(image.x, image.y);
     const bool started_in_land = touches_caster(centre, image, dims);
     uint open_rays = 0u;
@@ -102,28 +181,23 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
         bool in_start_land = started_in_land;
         bool sees_sky = true;
         bool left_picture = false;
+        float2 from = centre;
         for (int step = 1; step <= SKY_STEPS; ++step)
         {
             const float2 at = centre + (direction * float(step * SKY_STEP));
+            if (segment_blocks(from, at, image, dims, in_start_land))
+            {
+                sees_sky = false;
+                break;
+            }
+
             if (!in_picture(at, image))
             {
                 left_picture = true;
                 break;
             }
 
-            const bool cast = touches_caster(at, image, dims);
-            if (in_start_land)
-            {
-                if (!cast)
-                {
-                    in_start_land = false;
-                }
-            }
-            else if (cast)
-            {
-                sees_sky = false;
-                break;
-            }
+            from = at;
         }
 
         if (started_in_land && in_start_land && !left_picture)
