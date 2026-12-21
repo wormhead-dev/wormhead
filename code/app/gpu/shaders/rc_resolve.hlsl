@@ -149,20 +149,63 @@ uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     return sky[uint2(x, y)].x;
 }
 
+int axis_last_cell(int map_size, int cell) {
+    return map_size > 0 ? (map_size - 1) / cell : 0;
+}
+
+// The map cell whose full-width centre is at or before `map_pixel`,
+// clamped to the map's own cells.
+int axis_cell(int map_pixel, int map_size, int cell) {
+    const int nominal = floor_div((map_pixel * 2) - (cell - 1), 2 * cell);
+    return clamp(nominal, 0, axis_last_cell(map_size, cell));
+}
+
+// A map cell's centre in half pixels, clipped to the map's covered pixels
+// at its partial edge cells, as rc_sky places its ray origins.
+int axis_center2(int map_cell, int map_size, int cell) {
+    const int start = map_cell * cell;
+    const int end = min(start + cell, map_size);
+    const int covered = max(end - start, 1);
+    return (start * 2) + covered - 1;
+}
+
+// How far, in 256ths, `map_pixel` lies from the lower cell's centre to the
+// next cell's centre, clamped at the map's edge cells.
+uint axis_weight(int map_pixel, int map_cell, int map_size, int cell) {
+    const int last = axis_last_cell(map_size, cell);
+    const int next = min(map_cell + 1, last);
+    if (next == map_cell) {
+        return 0u;
+    }
+
+    const int p2 = map_pixel * 2;
+    const int low = axis_center2(map_cell, map_size, cell);
+    const int high = axis_center2(next, map_size, cell);
+    if (high <= low || p2 <= low) {
+        return 0u;
+    }
+
+    if (p2 >= high) {
+        return 256u;
+    }
+
+    return uint((((p2 - low) * 256) + ((high - low) / 2)) / (high - low));
+}
+
 // The bilinear share of open sky at `at`, in 0..256: the map-anchored grid
-// cells' open shares interpolated between their centres, without a wide box
-// blur.
+// cells' open shares interpolated between their clipped centres, without a
+// wide box blur.
 uint sky_open_at(int2 at, int4 grid, int4 anchor, int4 map) {
     const int cell = max(grid.z, 1);
-    const int2 map_cells = int2(max(map.x - 1, 0) / cell, max(map.y - 1, 0) / cell);
+    const int map_width = max(map.x, 1);
+    const int map_height = max(map.y, 1);
+    const int2 map_cells = int2(axis_last_cell(map_width, cell), axis_last_cell(map_height, cell));
     const int map_x = at.x + anchor.x;
     const int map_y = at.y + anchor.y;
-    const int x_fixed = floor_div((map_x * 256) - ((cell - 1) * 128), cell);
-    const int y_fixed = floor_div((map_y * 256) - ((cell - 1) * 128), cell);
-    const int x0 = floor_div(x_fixed, 256);
-    const int y0 = floor_div(y_fixed, 256);
-    const uint fx = uint(x_fixed - (x0 * 256));
-    const uint fy = uint(y_fixed - (y0 * 256));
+    const int x0 = axis_cell(map_x, map_width, cell);
+    const int y0 = axis_cell(map_y, map_height, cell);
+    const uint fx = axis_weight(map_x, x0, map_width, cell);
+    const uint fy = axis_weight(map_y, y0, map_height, cell);
     const uint c00 = sky_cell(x0, y0, grid, anchor, map_cells);
     const uint c10 = sky_cell(x0 + 1, y0, grid, anchor, map_cells);
     const uint c01 = sky_cell(x0, y0 + 1, grid, anchor, map_cells);

@@ -49,38 +49,34 @@ bool terrain_pixel(int2 pixel, int2 dims)
     return terrain[uint2(pixel)] != 0u;
 }
 
-// Whether the point touches terrain, treating a point on a pixel boundary as
-// touching all four pixels around it so reflected scenes stay symmetric.
-bool touches_terrain(float2 at, int2 dims)
+// Whether the terrain cell the ray enters from `centre` in `direction` is
+// solid. A centre on a pixel boundary enters the column and row its
+// direction heads into; deriving that from the direction's sign keeps wide
+// maps exact, where adding a tiny epsilon to `centre` rounds away.
+bool entered_terrain(float2 centre, float2 direction, int2 dims)
 {
-    if (!in_map(at, dims))
+    if (!in_map(centre, dims))
     {
         return false;
     }
 
-    const int2 chosen = pixel_at(at, dims);
-    const float2 fraction = at - floor(at);
+    const int2 chosen = pixel_at(centre, dims);
+    const float2 fraction = centre - floor(centre);
     const float EDGE = 1.0e-4;
     const bool on_x = abs(fraction.x - 0.5) <= EDGE;
     const bool on_y = abs(fraction.y - 0.5) <= EDGE;
-    if (on_x && on_y)
+    int2 pixel = chosen;
+    if (on_x && direction.x < 0.0)
     {
-        return terrain_pixel(chosen, dims) || terrain_pixel(int2(chosen.x - 1, chosen.y), dims) ||
-               terrain_pixel(int2(chosen.x, chosen.y - 1), dims) ||
-               terrain_pixel(int2(chosen.x - 1, chosen.y - 1), dims);
+        --pixel.x;
     }
 
-    if (on_x)
+    if (on_y && direction.y < 0.0)
     {
-        return terrain_pixel(chosen, dims) || terrain_pixel(int2(chosen.x - 1, chosen.y), dims);
+        --pixel.y;
     }
 
-    if (on_y)
-    {
-        return terrain_pixel(chosen, dims) || terrain_pixel(int2(chosen.x, chosen.y - 1), dims);
-    }
-
-    return terrain_pixel(chosen, dims);
+    return terrain_pixel(pixel, dims);
 }
 
 // Whether the segment from `from` with local offset `span` enters a blocking
@@ -115,6 +111,12 @@ bool segment_blocks(float2 from, float2 span, int2 dims, inout bool in_start_lan
     y_next = max(y_next, 0.0);
     for (int guard = 0; guard < 256; ++guard)
     {
+        const float next = min(x_next, y_next);
+        if (next > 1.0 + 1.0e-5)
+        {
+            return false;
+        }
+
         if (abs(x_next - y_next) <= 1.0e-6)
         {
             cell.x += step.x;
@@ -194,8 +196,7 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
         const int slope = (ray < 8) ? -(16 - (2 * ray)) : (2 * (ray - 8) + 2);
         const float2 direction = float2(float(slope) * 0.0625, -1.0);
         const float2 step_span = direction * float(SKY_STEP);
-        const float2 entry = centre + (direction * 1.0e-3);
-        const bool started_in_land = touches_terrain(entry, dims);
+        const bool started_in_land = entered_terrain(centre, direction, dims);
         bool in_start_land = started_in_land;
         bool sees_sky = true;
         bool left_map = false;
