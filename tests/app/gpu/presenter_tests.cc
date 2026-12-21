@@ -1230,7 +1230,7 @@ TEST_CASE("global illumination lights the world near a light, falls off and cast
             Light{.x = 3, .y = 8, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
     constexpr std::int32_t AMBIENT = 127;
     constexpr std::int32_t NEAR_X = 3;
-    constexpr std::int32_t PROBE_X = 18;
+    constexpr std::int32_t PROBE_X = 22;
     constexpr std::int32_t PROBE_Y = 8;
     constexpr ClipRect WALL{.left = 12, .top = 0, .right = 16, .bottom = SCREEN_HEIGHT};
     const std::string driver = GENERATE(from_range(drivers()));
@@ -1527,8 +1527,8 @@ TEST_CASE("global illumination with many overlapping bright lights and occlusion
     const std::vector<std::uint8_t> lit = draw(open);
     const std::vector<std::uint8_t> blocked = draw(walled);
     CHECK(screen_channel(lit, 3, 8).at(0) > AMBIENT);
-    const auto open_probe = screen_channel(lit, 18, 8).at(0);
-    const auto shadowed = screen_channel(blocked, 18, 8).at(0);
+    const auto open_probe = screen_channel(lit, 22, 8).at(0);
+    const auto shadowed = screen_channel(blocked, 22, 8).at(0);
     CHECK(open_probe > shadowed);
     CHECK(shadowed >= AMBIENT);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
@@ -1729,4 +1729,151 @@ TEST_CASE("global illumination does not accumulate a wall's own light before blo
     CHECK(colour_in(shown, WIDTH, 0, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 1, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
+}
+
+TEST_CASE("global illumination dims land by the sky it sees and keeps the ambient floor", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 80;
+    constexpr std::int32_t HEIGHT = 48;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto land_at = [&](std::initializer_list<ClipRect> walls, std::int32_t x, std::int32_t y) {
+        const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, walls);
+        const std::vector<std::uint8_t> shown = presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            });
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+
+    const ClipRect floor{.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT};
+    const int open = land_at({floor}, 12, 40);
+    const int cave = land_at({floor, ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24}}, 44, 40);
+    const int overhang_edge = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 72, .bottom = 24}}, 20, 40);
+    const int overhang_middle = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 72, .bottom = 24}}, 44, 40);
+    const int pit = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 32, .bottom = 40},
+                             ClipRect{.left = 56, .top = 8, .right = 64, .bottom = 40}},
+                            44, 40);
+    CAPTURE(open, cave, overhang_edge, overhang_middle, pit);
+    CHECK(open == 52);
+    CHECK(cave == 40);
+    CHECK(open > overhang_edge);
+    CHECK(overhang_edge > overhang_middle);
+    CHECK(overhang_middle > cave);
+    CHECK(open > pit);
+    CHECK(pit > cave);
+
+    // An ambient already at the lighting's floor cannot be dimmed below it.
+    const Lighting floored{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const FrameEffects floor_effects = rc_effects(inputs, floored);
+    const auto floored_at = [&](std::initializer_list<ClipRect> walls, std::int32_t x, std::int32_t y) {
+        const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, walls);
+        const std::vector<std::uint8_t> shown = presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, floor_effects);
+            });
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+    const int floor_open = floored_at({floor}, 12, 40);
+    const int floor_cave = floored_at({floor, ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24}}, 44, 40);
+    CHECK(floor_open == 32);
+    CHECK(floor_cave == floor_open);
+}
+
+TEST_CASE("global illumination sky shadows draw deterministically and refit for another size", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const GPURenderer scene = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                              {ClipRect{.left = 0, .top = 24, .right = WIDTH, .bottom = HEIGHT},
+                                               ClipRect{.left = 8, .top = 0, .right = 40, .bottom = 8}});
+    const auto draw = [&](const GPURenderer& renderer, std::int32_t width, std::int32_t height) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, width, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = height},
+                                      renderer, palette, effects);
+            });
+    };
+    const std::vector<std::uint8_t> first = draw(scene, WIDTH, HEIGHT);
+    const std::vector<std::uint8_t> second = draw(scene, WIDTH, HEIGHT);
+    CHECK(first == second);
+
+    const GPURenderer other = rc_blocks_scene(gpu, 32, 24,
+                                              {ClipRect{.left = 0, .top = 16, .right = 32, .bottom = 24},
+                                               ClipRect{.left = 4, .top = 0, .right = 28, .bottom = 4}});
+    static_cast<void>(draw(other, 32, 24));
+    const std::vector<std::uint8_t> again = draw(scene, WIDTH, HEIGHT);
+    CHECK(again == first);
+}
+
+TEST_CASE("global illumination bloom glows around bright lights and existing bright pixels", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 32;
+    constexpr std::int32_t HEIGHT = 24;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    std::vector<Light> lights(
+        64, Light{.x = 20, .y = 12, .radius = 3, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    Palette palette{};
+    palette[1] = {.red = 255, .green = 255, .blue = 255};
+    palette[2] = {.red = 128, .green = 128, .blue = 128};
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = PLACE, .colour = 2});
+    frame.ops.emplace_back(Fill{.area = {.left = 4, .top = 4, .right = 5, .bottom = 5}, .colour = 1});
+    frame.ops.emplace_back(Fill{.area = {.left = 28, .top = 0, .right = 32, .bottom = HEIGHT}, .colour = 0});
+    CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(scene_commands.get(), frame));
+    must(scene_commands.submit());
+
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](std::optional<Bloom> bloom) {
+        const FrameEffects effects = rc_effects(inputs, lighting, bloom);
+        return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
+                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                                return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
+                            });
+    };
+    const std::vector<std::uint8_t> plain = draw(std::nullopt);
+    const std::vector<std::uint8_t> bloomed = draw(Bloom{.threshold = 180, .cell = 2, .radius = 4, .strength = 256});
+    const auto channel = [&](const std::vector<std::uint8_t>& shown, std::int32_t x, std::int32_t y) {
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+    CAPTURE(channel(plain, 5, 4), channel(bloomed, 5, 4), channel(plain, 16, 12), channel(bloomed, 16, 12),
+            channel(plain, 12, 12), channel(bloomed, 12, 12));
+    // Existing bright white pixel glows onto its dimmer neighbour.
+    CHECK(channel(bloomed, 5, 4) > channel(plain, 5, 4));
+    // The bright light's glow reaches outside its own footprint.
+    CHECK(channel(bloomed, 12, 12) > channel(plain, 12, 12));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
 }

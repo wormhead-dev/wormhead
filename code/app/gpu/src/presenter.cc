@@ -92,6 +92,11 @@ struct RcEmissionUniforms {
     std::array<std::uint32_t, 4> light_limits{};
 };
 
+struct RcSkyUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> grid{};
+};
+
 struct RcSeedUniforms {
     std::array<std::int32_t, 4> image{};
 };
@@ -127,6 +132,7 @@ struct RcResolveUniforms {
     std::array<std::uint32_t, 4> light_limits{};
     std::array<std::int32_t, 4> particle_count{};
     std::array<std::uint32_t, 4> fade{};
+    std::array<std::int32_t, 4> sky_grid{};
 };
 
 // The integer full-colour game image: 16 bits a channel, enough for the
@@ -156,6 +162,14 @@ constexpr std::int32_t RC_INTERVAL = 4;
 constexpr std::int32_t RC_RAYS = 8;
 constexpr std::int32_t RC_ATLAS_WIDTH = 1024;
 constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
+// The cascades' own lighting rig: let lights rise past the ordinary rig's
+// ceiling, and let the far background take more of them, so the effect reads
+// clearly against the ambient while the open world stays under the same sky.
+constexpr std::uint32_t RC_BACK_SHARE = 192;
+constexpr std::uint32_t RC_MOST_LIGHT = 768;
+// The sky visibility grid's cells in pixels: caves, overhangs and pits dim
+// the ambient of land and objects, never below the lighting's ambient floor.
+constexpr std::int32_t RC_SKY_CELL = 8;
 
 constexpr std::uint32_t WHOLE_COLOUR = 256;
 constexpr std::uint32_t MOST_LIGHT = 1024;
@@ -609,9 +623,10 @@ Bloom effective_bloom(const Bloom& given) {
 // The bloom source pass's uniforms: the game image's size, the grid's shape
 // and the threshold.
 BloomSourceUniforms bloom_source_uniforms(std::int32_t width, std::int32_t height, std::int32_t columns,
-                                          std::int32_t rows, const Bloom& bloom) {
-    return {
-        .image = {width, height, 0, 0}, .grid = {columns, rows, bloom.cell, 0}, .setting = {bloom.threshold, 0, 0, 0}};
+                                          std::int32_t rows, const Bloom& bloom, bool radiometric) {
+    return {.image = {width, height, 0, 0},
+            .grid = {columns, rows, bloom.cell, 0},
+            .setting = {bloom.threshold, radiometric ? 1u : 0u, 0, 0}};
 }
 
 // One blur pass's uniforms: the grid's shape, the radius and the axis.
@@ -766,6 +781,11 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
         return std::unexpected(last_error());
     }
 
+    GPUPipeline sky = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_SKY_PS, GAME_IMAGE_FORMAT);
+    if (!sky) {
+        return std::unexpected(last_error());
+    }
+
     GPUPipeline seed = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_SEED_PS, RC_FORMAT);
     if (!seed) {
         return std::unexpected(last_error());
@@ -797,6 +817,7 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
     }
 
     rc_emission_ = std::move(emission);
+    rc_sky_ = std::move(sky);
     rc_seed_ = std::move(seed);
     rc_flood_ = std::move(flood);
     rc_rays_ = std::move(rays);
@@ -840,8 +861,8 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 }
 
 std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int32_t height) const {
-    const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sdf_a_ && rc_sdf_b_ &&
-                      rc_probe_ && rc_raw_.at(0) && rc_merged_.at(0) && lit_image_;
+    const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sky_texture_ &&
+                      rc_sdf_a_ && rc_sdf_b_ && rc_probe_ && rc_raw_.at(0) && rc_merged_.at(0) && lit_image_;
     if (fits) {
         return {};
     }
@@ -859,6 +880,13 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     auto emission = make_rc_texture(device_, create_texture_, width, height);
     if (!emission) {
         return std::unexpected(emission.error());
+    }
+
+    const std::int32_t sky_columns = (width + RC_SKY_CELL - 1) / RC_SKY_CELL;
+    const std::int32_t sky_rows = (height + RC_SKY_CELL - 1) / RC_SKY_CELL;
+    auto sky = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, sky_columns, sky_rows);
+    if (!sky) {
+        return std::unexpected(sky.error());
     }
 
     auto sdf_a = make_rc_texture(device_, create_texture_, width, height);
@@ -903,6 +931,7 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     }
 
     rc_emission_texture_ = std::move(*emission);
+    rc_sky_texture_ = std::move(*sky);
     rc_sdf_a_ = std::move(*sdf_a);
     rc_sdf_b_ = std::move(*sdf_b);
     rc_probe_ = std::move(*probe);
@@ -968,6 +997,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     // next upload fails. Once a render pass starts, propagate errors.
     const auto reset_rc = [&] {
         rc_emission_.reset();
+        rc_sky_.reset();
         rc_seed_.reset();
         rc_flood_.reset();
         rc_rays_.reset();
@@ -975,6 +1005,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         rc_gather_.reset();
         rc_resolve_.reset();
         rc_emission_texture_.reset();
+        rc_sky_texture_.reset();
         rc_sdf_a_.reset();
         rc_sdf_b_.reset();
         rc_probe_.reset();
@@ -1223,6 +1254,16 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             std::swap(sdf_from, sdf_to);
         }
 
+        const std::int32_t sky_columns = (width + RC_SKY_CELL - 1) / RC_SKY_CELL;
+        const std::int32_t sky_rows = (height + RC_SKY_CELL - 1) / RC_SKY_CELL;
+        const RcSkyUniforms sky_uniforms{.image = {width, height, 0, 0},
+                                         .grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
+        std::array<SDL_GPUTexture*, 1> sky_textures{renderer.casts()};
+        if (auto done = draw_full(rc_sky_texture_.get(), rc_sky_, sky_textures, sky_columns, sky_rows, sky_uniforms);
+            !done) {
+            return done;
+        }
+
         SDL_GPUTexture* nearest = sdf_from;
         for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
             const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
@@ -1266,13 +1307,18 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             return done;
         }
 
-        const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
-                                           .probes = {first.spacing, first.probes_x, first.probes_y, 0},
-                                           .light_rig = lighting_rig(rc_lighting),
-                                           .light_limits = {lighting_most(rc_lighting), 0u, 0u, 0u},
-                                           .particle_count = particle_setting,
-                                           .fade = resolving.fade};
-        std::array<SDL_GPUTexture*, 3> resolve_textures{image_.get(), renderer.layers(), rc_probe_.get()};
+        std::array<std::uint32_t, 4> rc_rig = lighting_rig(rc_lighting);
+        rc_rig.at(3) = std::max(rc_rig.at(3), RC_BACK_SHARE);
+        const RcResolveUniforms resolve_rc{
+            .image = {width, height, look ? 65535 : 255, 0},
+            .probes = {first.spacing, first.probes_x, first.probes_y, 0},
+            .light_rig = rc_rig,
+            .light_limits = {std::max(lighting_most(rc_lighting), RC_MOST_LIGHT), 0u, 0u, 0u},
+            .particle_count = particle_setting,
+            .fade = resolving.fade,
+            .sky_grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
+        std::array<SDL_GPUTexture*, 4> resolve_textures{image_.get(), renderer.layers(), rc_probe_.get(),
+                                                        rc_sky_texture_.get()};
         std::array<SDL_GPUBuffer*, 1> resolve_buffers{particle_setting.at(0) == 0 ? empty_.get()
                                                                                   : particle_words_.get()};
         if (auto done =
@@ -1287,7 +1333,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     if (look) {
         std::array<SDL_GPUTexture*, 2> source_textures{lit_picture, renderer.layers()};
         if (auto done = draw_full(grid_.get(), bloom_source_, source_textures, columns, rows,
-                                  bloom_source_uniforms(width, height, columns, rows, *look));
+                                  bloom_source_uniforms(width, height, columns, rows, *look, rc_ready));
             !done) {
             return done;
         }
