@@ -54,6 +54,12 @@ bool near_origin(int2 pixel, float2 origin)
     return apart.x <= 0.5 && apart.y <= 0.5;
 }
 
+float nearest_distance(int2 pixel)
+{
+    const float4 offset = nearest[uint2(pixel)];
+    return offset.w > 0.5 ? length(offset.xy) : 1.0e30;
+}
+
 float4 rc_rays_ps(Placed placed) : SV_Target0
 {
     const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
@@ -100,7 +106,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         const bool inside = in_picture(at, image);
         const int2 pixel = pixel_at(at, dims);
         const bool near = origin_caster && near_origin(pixel, origin);
-        if (inside && casts[uint2(pixel)] != 0u && !near)
+        // The nearest cascade starts on the probe's pixel corner, which
+        // belongs to no one pixel; the corner stops no ray before it moves.
+        const bool at_corner = t <= 0.0;
+        if (inside && casts[uint2(pixel)] != 0u && !near && !at_corner)
         {
             transmittance = 0.0;
             break;
@@ -116,10 +125,19 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         }
         else if (inside)
         {
-            const float4 offset = nearest[uint2(pixel)];
-            if (offset.w > 0.5)
+            float distance = nearest_distance(pixel);
+            if (at_corner)
             {
-                const float distance = length(offset.xy);
+                // All four pixels around the corner bound the first step, so
+                // neither side of a wall reflected about the probe is nearer.
+                distance = min(min(nearest_distance(int2(low_pixel.x, low_pixel.y)),
+                                   nearest_distance(int2(high_pixel.x, low_pixel.y))),
+                               min(nearest_distance(int2(low_pixel.x, high_pixel.y)),
+                                   nearest_distance(int2(high_pixel.x, high_pixel.y))));
+            }
+
+            if (distance < 1.0e29)
+            {
                 delta = min(delta, max(distance - 1.5, 0.5));
             }
         }
