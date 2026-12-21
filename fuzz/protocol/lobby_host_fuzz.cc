@@ -102,6 +102,8 @@ bool host_message_size(lobby::Opcode opcode, std::size_t size) {
         return size > 16 && size <= 16 + lobby::MAP_PIECE_SIZE;
     case Opcode::CHAT:
         return size >= 3;
+    case Opcode::WORMHEAD_GREETING:
+        return size > 4;
     default:
         return false;
     }
@@ -141,7 +143,7 @@ lobby::TeamData team_of(std::uint8_t detail) {
 std::vector<std::uint8_t> client_message(std::uint8_t pick, std::uint8_t detail) {
     const std::string nick = NICKS.at(detail % NICKS.size());
 
-    switch (pick % 13) {
+    switch (pick % 14) {
     case 0: {
         lobby::JoinBlock block{};
         block[0] = 16000000U + (detail < 128 ? 500U : detail);
@@ -189,6 +191,8 @@ std::vector<std::uint8_t> client_message(std::uint8_t pick, std::uint8_t detail)
         return lobby::word_message(lobby::Opcode::QUITTING, detail % 14);
     case 11:
         return lobby::word_message(lobby::Opcode::ROUND_WINNER, detail % 6);
+    case 12:
+        return lobby::bare(lobby::Opcode::WORMHEAD_ANSWER);
     default:
         return std::vector<std::uint8_t>(detail % 4, detail);
     }
@@ -205,6 +209,10 @@ lobby::HostOptions options_of(std::span<const std::uint8_t, 4> game) {
     options.wormnet = (game[0] & 2) != 0;
     options.max_players = 2 + (game[0] >> 2) % 6;
     options.team_worms = static_cast<std::int8_t>(game[1]) % 4;
+
+    if ((game[1] & 0x40) != 0) {
+        options.wormhead_rules.assign(1 + (game[1] & 7U), game[1]);
+    }
 
     options.scheme.builtin = static_cast<std::int8_t>(game[2]) % 18;
     options.scheme.modified = (game[2] & 0x80) != 0;
@@ -412,6 +420,7 @@ void check(const lobby::Host& host) {
     for (std::size_t slot = 0; slot < lobby::HOST_SLOTS; ++slot) {
         const std::int32_t row = host.row_of(slot);
         require(host.step(slot) != lobby::SlotStep::FREE || row < 0);
+        require(host.step(slot) != lobby::SlotStep::GREETED || !host.wormhead_rules().empty());
 
         if (row >= 0) {
             ++with_rows;
@@ -445,10 +454,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const wh::protocol::test::FakeSchemes schemes;
     lobby::Host host(options_of(script.first<4>()), schemes);
 
+    lobby::Milliseconds now = 0;
     for (std::size_t at = 4; at < script.size();) {
         const std::uint8_t op = script[at++];
         const std::uint8_t argument = at < script.size() ? script[at++] : 0;
         const std::size_t slot = argument % lobby::HOST_SLOTS;
+        now += argument;
+        host.tick(now);
         switch (op % 10) {
         case 0:
             static_cast<void>(host.accept(0x0100007FU + argument));

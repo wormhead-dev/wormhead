@@ -79,6 +79,9 @@ struct JoinOptions {
     VersionInfo version;
     // Seeds rand() for the join request's numbers.
     std::uint32_t seed = 0;
+    // WORMHEAD's own: whether this player can play the WORMHEAD rules a game
+    // greets it with (WORMHEAD_GREETING); no callback means it plays none.
+    std::function<bool(std::span<const std::uint8_t>)> plays_wormhead_rules{};
 };
 
 enum class Step : std::uint8_t {
@@ -108,6 +111,7 @@ enum class End : std::uint8_t {
     STARTED,            // the host started and this player is in
     ROUND_UNFINISHED,   // the round played did not end (end state 0 or 1): WA.exe leaves
     QUIT_TAKEN,         // the host took this player's quit between rounds (opcode 41)
+    UNPLAYABLE_RULES,   // WORMHEAD's own: the game's WORMHEAD rules are ones this player cannot play
 };
 
 // The map the host chose, as the match's start reads it: a map of the map
@@ -298,6 +302,11 @@ public:
     // The chat lines the host relayed, oldest first (the last 100).
     [[nodiscard]] const std::deque<ChatLine>& chat() const { return chat_; }
 
+    // WORMHEAD's own: the WORMHEAD rules the host greeted this player with
+    // (WORMHEAD_GREETING, answered at once unless the player cannot play
+    // them), none from a host WA.exe runs or a game without them.
+    [[nodiscard]] const std::vector<std::uint8_t>& wormhead_rules() const { return wormhead_rules_; }
+
 private:
     // The join dialog's progress.
     enum class Joining : std::uint8_t {
@@ -330,6 +339,7 @@ private:
     void forget_brought_team();
 
     void accept(std::span<const std::uint8_t> message);
+    void take_wormhead_greeting(std::span<const std::uint8_t> message);
     void take_join_list(std::span<const std::uint8_t> message);
     void take_lobby_list(std::span<const std::uint8_t> message);
     void set_player_list(const PlayerList& list);
@@ -415,6 +425,7 @@ private:
     bool next_round_ = false;
     std::optional<StartGame> start_;
     std::deque<ChatLine> chat_;
+    std::vector<std::uint8_t> wormhead_rules_;
 };
 
 }  // namespace wh::protocol::lobby

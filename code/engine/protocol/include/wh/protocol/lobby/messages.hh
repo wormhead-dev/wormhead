@@ -74,6 +74,11 @@ enum class Opcode : std::uint16_t {
     PING = 48,
     ROUND_WINNER = 49,  // the end screen's report of the round's winner
     TEAM_COLOUR_GROUP = 50,
+    // WORMHEAD's own, which no WA.exe sends or reads (docs/roadmap/
+    // battle-royale.md): a game with WORMHEAD rules greets a joining player
+    // with them, and wormhead answers.
+    WORMHEAD_GREETING = 0x5748,
+    WORMHEAD_ANSWER = 0x5749,
 };
 
 // The most a client reads of one message, header included (the receive buffer
@@ -499,5 +504,15 @@ using ReturnedRows = std::array<std::uint8_t, PLAYER_ROWS>;
 
 // Messages that are an opcode alone: 2 bytes.
 [[nodiscard]] std::vector<std::uint8_t> bare(Opcode opcode);
+
+// ---- WORMHEAD's own ------------------------------------------------------
+
+// WORMHEAD_GREETING: {opcode, 0, the rules}, the game's WORMHEAD rules as
+// wh-assets' rules block writes them; the lobby only carries them. The
+// reserved word at +2 is zero (a nonzero one is refused), a greeting holds at
+// least one byte of rules and must fit the lobby's receive buffer with both
+// headers. The answer is WORMHEAD_ANSWER alone (bare).
+[[nodiscard]] Parsed<std::vector<std::uint8_t>> wormhead_greeting(std::span<const std::uint8_t> rules);
+[[nodiscard]] Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message);
 
 }  // namespace wh::protocol::lobby

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // wh::protocol::lobby: every lobby message's layout, and what its reader
 // refuses.
+#include <wh/protocol/framing.hh>
 #include <wh/protocol/lobby/messages.hh>
 
 #include <support/bytes_text.hh>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -605,6 +607,34 @@ TEST_CASE("a whole map file", "[lobby][messages]") {
     CHECK(lobby::read_map_file(std::span(message).first(10)).error() == MessageError::TOO_SHORT);
     CHECK(lobby::read_map_file(std::span(message).first(7)).error() == MessageError::TOO_SHORT);
     CHECK(lobby::read_map_file(hex("21 00 00 00 FF FF FF FF")).error() == MessageError::OUT_OF_RANGE);
+}
+
+TEST_CASE("WORMHEAD's greeting carries the game's rules, and its answer is an opcode alone", "[lobby][messages]") {
+    const Bytes message = lobby::wormhead_greeting(hex("01 02 03")).value();
+    CHECK(message == hex("48 57 00 00 01 02 03"));
+    CHECK(lobby::read_wormhead_greeting(message).value() == hex("01 02 03"));
+    CHECK(lobby::bare(Opcode::WORMHEAD_ANSWER) == hex("49 57"));
+
+    // A greeting holds at least one byte of rules, and its reserved word is
+    // zero.
+    CHECK(lobby::wormhead_greeting({}) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57 00 00")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_greeting(hex("48 57 FF FF 01")) == std::unexpected(MessageError::OUT_OF_RANGE));
+}
+
+TEST_CASE("a WORMHEAD greeting fits the lobby receive buffer with both headers", "[lobby][messages]") {
+    namespace framing = wh::protocol::framing;
+    constexpr std::size_t GREETING_HEADER = 4;
+    Bytes rules(lobby::MAX_MESSAGE_SIZE - framing::HEADER_SIZE - GREETING_HEADER, 1);
+    Bytes message = lobby::wormhead_greeting(rules).value();
+    CHECK(framing::frame(framing::Channel::LOBBY, message).size() == lobby::MAX_MESSAGE_SIZE);
+    CHECK(lobby::read_wormhead_greeting(message).value() == rules);
+
+    rules.push_back(1);
+    message.push_back(1);
+    CHECK(lobby::wormhead_greeting(rules) == std::unexpected(MessageError::OUT_OF_RANGE));
+    CHECK(lobby::read_wormhead_greeting(message) == std::unexpected(MessageError::OUT_OF_RANGE));
 }
 
 TEST_CASE("a piece of a map file", "[lobby][messages]") {

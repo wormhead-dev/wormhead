@@ -65,7 +65,8 @@ void check_outgoing(std::span<const std::uint8_t> bytes) {
                 (opcode == lobby::Opcode::TEAM_REMOVED && size == 22) ||
                 (opcode == lobby::Opcode::RETURNED && size == 8) || (opcode == lobby::Opcode::QUITTING && size == 8) ||
                 (opcode == lobby::Opcode::ROUND_WINNER && size == 8) ||
-                (opcode == lobby::Opcode::MATCH_WINNER && size == 8));
+                (opcode == lobby::Opcode::MATCH_WINNER && size == 8) ||
+                (opcode == lobby::Opcode::WORMHEAD_ANSWER && size == 2));
         }
 
         at += length;
@@ -106,7 +107,7 @@ std::vector<std::uint8_t> host_message(std::uint8_t pick, std::uint8_t detail) {
     list.rows[0] = row_of(0);
     list.rows[static_cast<std::size_t>(list.own_row)] = row_of(1);
 
-    switch (pick % 17) {
+    switch (pick % 18) {
     case 0:
         return lobby::accepted(detail < 128 ? 500 : 59 + detail);
     case 1:
@@ -185,6 +186,8 @@ std::vector<std::uint8_t> host_message(std::uint8_t pick, std::uint8_t detail) {
         }
 
         return lobby::map_file(std::vector<std::uint8_t>(detail));
+    case 16:
+        return lobby::wormhead_greeting(std::vector<std::uint8_t>(1U + detail % 4U, detail)).value();
     default:
         return lobby::map_file(std::vector<std::uint8_t>(detail));
     }
@@ -209,9 +212,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         password = "pw";
     }
 
-    lobby::Client client(
-        {.nick = "Fuzz", .game_id = "1", .password = password, .flag = 1, .version = {}, .seed = script[1]}, schemes,
-        0);
+    // Bits 2 and 3 of the first byte pick the WORMHEAD rules callback: none,
+    // refusing, or accepting.
+    lobby::JoinOptions options{
+        .nick = "Fuzz", .game_id = "1", .password = password, .flag = 1, .version = {}, .seed = script[1]};
+
+    if ((script[0] & 4) != 0) {
+        const bool accepts = (script[0] & 8) != 0;
+        options.plays_wormhead_rules = [accepts](std::span<const std::uint8_t>) { return accepts; };
+    }
+
+    lobby::Client client(std::move(options), schemes, 0);
     lobby::Milliseconds now = 0;
     bool ended = false;
 

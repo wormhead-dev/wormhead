@@ -4,6 +4,7 @@
 #include <wh/protocol/lobby/messages.hh>
 
 #include <wh/protocol/bytes.hh>
+#include <wh/protocol/framing.hh>
 
 #include <algorithm>
 #include <iterator>
@@ -14,6 +15,7 @@ namespace {
 
 constexpr std::size_t HEADER_SIZE = 4;
 constexpr std::size_t OPCODE_SIZE = 2;
+constexpr std::size_t MAX_GREETING_SIZE = MAX_MESSAGE_SIZE - framing::HEADER_SIZE;
 
 constexpr std::uint32_t RAND_MULTIPLIER = 214013;
 constexpr std::uint32_t RAND_INCREMENT = 2531011;
@@ -937,6 +939,37 @@ std::vector<std::uint8_t> chat(std::string_view line) {
 }
 
 std::vector<std::uint8_t> bare(Opcode opcode) { return blank(opcode, OPCODE_SIZE); }
+
+Parsed<std::vector<std::uint8_t>> wormhead_greeting(std::span<const std::uint8_t> rules) {
+    if (rules.empty()) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    if (rules.size() > MAX_GREETING_SIZE - HEADER_SIZE) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    auto message = blank(Opcode::WORMHEAD_GREETING, HEADER_SIZE + rules.size());
+    std::ranges::copy(rules, std::next(message.begin(), static_cast<std::ptrdiff_t>(HEADER_SIZE)));
+    return message;
+}
+
+Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message) {
+    if (message.size() <= HEADER_SIZE) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    if (message.size() > MAX_GREETING_SIZE) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    if (ByteReader(message.subspan(OPCODE_SIZE)).u16() != 0) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    const auto rules = message.subspan(HEADER_SIZE);
+    return std::vector<std::uint8_t>(rules.begin(), rules.end());
+}
 
 // The end screen's and the match-over screen's word messages, the client's and
 // the host's

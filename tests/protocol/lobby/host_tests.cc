@@ -2395,6 +2395,147 @@ TEST_CASE("a lobby message kept in the game too large for the lobby holds back t
     CHECK(lobby.host.rows()[1][lobby::row::LOADED] == 0);
 }
 
+TEST_CASE("a game with WORMHEAD rules greets every joining player with them", "[lobby][host]") {
+    const Bytes rules = hex("01 02 03");
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = rules;
+    const bool password = GENERATE(false, true);
+    if (password) {
+        options.password = "secret";
+    }
+
+    Lobby lobby(options);
+    CHECK(lobby.host.wormhead_rules() == rules);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    constexpr lobby::Milliseconds STARTED = 12000;
+    lobby.host.tick(STARTED);
+    lobby.from(slot, join("Worm"));
+    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::wormhead_greeting(rules).value()});
+    CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+
+    SECTION("wormhead answers, and the join goes on") {
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+
+        if (password) {
+            CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::PASSWORD_REQUIRED)});
+            CHECK(lobby.host.step(slot) == SlotStep::PASSWORD);
+            lobby.from(slot, lobby::password_answer("secret"));
+        }
+
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::accepted(500)});
+        CHECK(lobby.host.step(slot) == SlotStep::ACCEPTED);
+
+        // A second answer is passed over.
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+        CHECK(lobby.to(slot).empty());
+        CHECK(lobby.host.step(slot) == SlotStep::ACCEPTED);
+    }
+
+    SECTION("a WA.exe player does not answer, and is refused as a build WA.exe cannot talk to") {
+        lobby.host.tick(STARTED - 1);
+        CHECK(lobby.to(slot).empty());
+        CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+        for (const lobby::Milliseconds elapsed : {10, 87, 320, 4000, 4999}) {
+            lobby.host.tick(STARTED + elapsed);
+            lobby.host.pass(ALL_SENT);
+            CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+        }
+
+        CHECK(lobby.to(slot).empty());
+        lobby.host.tick(STARTED + lobby::GREETING_TIMEOUT);
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+        lobby.host.pass(ALL_SENT);
+        CHECK(lobby.host.step(slot) == SlotStep::FREE);
+    }
+
+    SECTION("a lost connection is not refused by the greeting timer") {
+        lobby.host.connection_lost(slot);
+        lobby.host.tick(STARTED + lobby::GREETING_TIMEOUT);
+        CHECK(lobby.to(slot).empty());
+        CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+    }
+
+    SECTION("an answer with trailing bytes is refused") {
+        Bytes answer = lobby::bare(Opcode::WORMHEAD_ANSWER);
+        answer.push_back(0);
+        lobby.from(slot, answer);
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+    }
+
+    SECTION("a second request closes the slot") {
+        lobby.from(slot, join("Worm"));
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+    }
+
+    SECTION("other lobby messages leave the greeting deadline in place") {
+        lobby.host.tick(STARTED + 4000);
+        lobby.from(slot, lobby::bare(Opcode::PING));
+        CHECK(lobby.host.step(slot) == SlotStep::GREETED);
+        CHECK(lobby.to(slot).empty());
+        lobby.host.tick(STARTED + lobby::GREETING_TIMEOUT);
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+    }
+
+    SECTION("starting the game closes a join still waiting for its answer") {
+        REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+        REQUIRE(lobby.host.start(5));
+        CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+    }
+}
+
+TEST_CASE("a game without WORMHEAD rules greets nobody and passes over an answer", "[lobby][host]") {
+    Lobby lobby;
+    CHECK(lobby.host.wormhead_rules().empty());
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    CHECK(lobby.to(slot).empty());
+    CHECK(lobby.host.step(slot) == SlotStep::JOINING);
+    lobby.from(slot, join("Worm"));
+    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::accepted(500)});
+}
+
+TEST_CASE("a game with rules that cannot fit a greeting refuses the join without admitting the player",
+          "[lobby][host]") {
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules.resize(lobby::MAX_MESSAGE_SIZE);
+    Lobby lobby(options);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+
+    lobby.from(slot, join("Worm"));
+    CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::WRONG_PROTOCOL)});
+    CHECK(lobby.host.step(slot) == SlotStep::CLOSED);
+}
+
+TEST_CASE("a lobby::Client joins a game with WORMHEAD rules", "[lobby][host]") {
+    lobby::HostOptions options = host_options();
+    options.password = "secret";
+    options.wormhead_rules = hex("57 48 01");
+    Lobby lobby(options);
+    lobby::Client client({.nick = "Me",
+                          .game_id = "extern",
+                          .password = "secret",
+                          .flag = 1,
+                          .version = {},
+                          .seed = 7,
+                          .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }},
+                         lobby.schemes, 0);
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+
+    client.connected(0);
+    for (int round = 0; round < 8; ++round) {
+        lobby.host.received(slot, client.take_outgoing());
+        lobby.host.pass(ALL_SENT);
+        client.received(lobby.host.take_outgoing(slot), 1);
+    }
+
+    CHECK(client.step() == lobby::Step::LOBBY);
+    CHECK(client.wormhead_rules() == hex("57 48 01"));
+    CHECK(lobby.host.step(slot) == SlotStep::LOBBY);
+}
+
 TEST_CASE("a lobby::Client plays a match with the host", "[lobby][host]") {
     Lobby lobby;
     lobby::Client client({.nick = "Me", .game_id = "extern", .password = {}, .flag = 1, .version = {}, .seed = 3},

@@ -29,6 +29,8 @@ std::string join_end_text(protocol::lobby::End end) {
         return "Its host is an old build this one can't join.";
     case End::INVALID_DATA:
         return "It sent something this one couldn't read.";
+    case End::UNPLAYABLE_RULES:
+        return "This version of WORMHEAD can't play the game's rules.";
     case End::GAME_CLOSED:
         // The host closed the game, or sent the player away: WA.exe's
         // player is told the same for both.

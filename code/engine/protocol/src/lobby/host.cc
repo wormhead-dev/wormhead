@@ -198,6 +198,7 @@ std::optional<std::size_t> Host::accept(std::uint32_t address) {
             free.address = address;
             free.nick.clear();
             free.lost = false;
+            free.greeted_at = 0;
             free.quitting = false;
             return slot;
         }
@@ -260,6 +261,19 @@ void Host::connection_lost(std::size_t slot) {
     }
 
     gone.lost = true;
+}
+
+void Host::tick(Milliseconds now) {
+    now_ = now;
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        const Slot& each = slots_.at(slot);
+        if (each.step == SlotStep::GREETED && !each.lost && now >= each.greeted_at &&
+            static_cast<std::uint64_t>(now) - static_cast<std::uint64_t>(each.greeted_at) >=
+                static_cast<std::uint64_t>(GREETING_TIMEOUT)) {
+            refuse(slot, Opcode::WRONG_PROTOCOL);
+            close(slot);
+        }
+    }
 }
 
 void Host::pass(const std::array<std::size_t, HOST_SLOTS>& unsent) {
@@ -339,7 +353,20 @@ void Host::join_message(std::size_t slot, std::span<const std::uint8_t> message)
         return;
     }
 
-    switch (opcode_of(message).value()) {
+    const Opcode opcode = opcode_of(message).value();
+    if (slots_.at(slot).step == SlotStep::GREETED) {
+        // The rules must be agreed before any ordinary join message can
+        // advance the slot or reset its greeting deadline.
+        if (opcode == Opcode::WORMHEAD_ANSWER) {
+            take_wormhead_answer(slot, message);
+        } else if (opcode == Opcode::JOIN) {
+            close(slot);
+        }
+
+        return;
+    }
+
+    switch (opcode) {
     case Opcode::JOIN:
         take_join(slot, message);
         break;
@@ -443,6 +470,22 @@ void Host::take_join(std::size_t slot, std::span<const std::uint8_t> message) {
         return;
     }
 
+    // WORMHEAD's own: a game with WORMHEAD rules greets the player with them
+    // first, and goes on once the player answers.
+    if (!options_.wormhead_rules.empty()) {
+        const auto greeting = wormhead_greeting(options_.wormhead_rules);
+        if (!greeting) {
+            refuse(slot, Opcode::WRONG_PROTOCOL);
+            close(slot);
+            return;
+        }
+
+        joining.step = SlotStep::GREETED;
+        joining.greeted_at = now_;
+        send(slot, *greeting);
+        return;
+    }
+
     admit(slot);
 }
 
@@ -454,6 +497,16 @@ void Host::admit(std::size_t slot) {
     }
 
     accept_join(slot);
+}
+
+// WORMHEAD's own: the bare answer to the greeting lets the join go on.
+void Host::take_wormhead_answer(std::size_t slot, std::span<const std::uint8_t> message) {
+    if (message.size() == OPCODE_SIZE) {
+        admit(slot);
+    } else {
+        refuse(slot, Opcode::WRONG_PROTOCOL);
+        close(slot);
+    }
 }
 
 void Host::accept_join(std::size_t slot) {
@@ -1205,7 +1258,8 @@ bool Host::start(std::int32_t seed) {
 
     for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
         const SlotStep step = slots_.at(slot).step;
-        if (step == SlotStep::JOINING || step == SlotStep::PASSWORD || step == SlotStep::ACCEPTED) {
+        if (step == SlotStep::JOINING || step == SlotStep::GREETED || step == SlotStep::PASSWORD ||
+            step == SlotStep::ACCEPTED) {
             close(slot);
         }
     }
