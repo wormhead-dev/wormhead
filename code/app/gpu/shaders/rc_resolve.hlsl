@@ -43,12 +43,12 @@ static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
 static const uint TILE = 16u;
 static const uint LEAST_AMBIENT = 128u;
-// Enclosed terrain and objects dim toward the ambient floor by a modest share
-// near the original global lighting's 48/256; the background behind them
-// dims more weakly, eased in from fully open sky so isolated ridges leave no
-// outline.
-static const uint SKY_SHADE = 64u;
-static const uint BACK_SKY_SHADE = 48u;
+// Enclosed terrain and objects dim most of the way to the ambient floor, so
+// caves, overhangs and pits read clearly darker; the background behind them
+// dims slightly more weakly, eased in from fully open sky so isolated ridges
+// leave no outline.
+static const uint SKY_SHADE = 96u;
+static const uint BACK_SKY_SHADE = 88u;
 // The emission field is scaled down by 64 so half-precision cascades hold
 // many lights. A gain of 8 makes the cascades' light clearly visible above
 // the ambient, and the lighting rig's raised ceiling lets it stay readable.
