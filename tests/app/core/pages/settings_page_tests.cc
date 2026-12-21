@@ -622,6 +622,7 @@ TEST_CASE("the Match section's page has a Global illumination row with its card 
     CHECK(text.contains("settings:match:global-illumination:on"));
     CHECK(text.contains("about == 'global-illumination'"));
     CHECK(text.contains("<div class=\"about-title\">Global illumination</div>"));
+    CHECK(text.contains("caves, overhangs and pits fall into shade"));
 }
 
 TEST_CASE("the General section marks the folder and Reset buttons for action hints, not the name field", "[app]") {
