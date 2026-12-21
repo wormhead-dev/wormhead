@@ -4,6 +4,7 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/maps/map.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -97,7 +98,13 @@ std::expected<LiveRequest, setup::SetupStop> live_request(const LiveChoices& cho
             setup::SetupStop{.blocker = setup::SetupBlocker::UNPORTED, .detail = "an offline match of 1 to 6 teams"});
     }
 
+    auto rules = wormhead_rules_for_match(choices.wormhead_rules);
+    if (!rules) {
+        return std::unexpected(rules.error());
+    }
+
     setup::MatchRequest request;
+    request.wormhead_rules = *rules;
     std::optional<assets::LandSource> land;
 
     if (choices.named_map) {

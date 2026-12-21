@@ -116,7 +116,7 @@ public:
     // The round the host started, once the player is in it, until it is
     // played: the lobby takes none of the connection's bytes meanwhile, and
     // its link carries them. None otherwise.
-    [[nodiscard]] const LobbyRound* round() const { return round_ ? &round_.value() : nullptr; }
+    [[nodiscard]] const LobbyRound* round() const { return round_ ? &*round_ : nullptr; }
 
     // The round is played, and its session gone, which put the link back on
     // the lobby's channel: the lobby takes the connection back, with what

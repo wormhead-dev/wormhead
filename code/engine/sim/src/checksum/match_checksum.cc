@@ -3,9 +3,13 @@
 
 #include <wh/sim/checksum/sync_hash.hh>
 #include <wh/sim/state/state_stream.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace wh::sim {
 
@@ -13,6 +17,53 @@ namespace {
 
 // The collision mask keeps one bit a pixel.
 constexpr std::size_t MASK_BITS_PER_PIXEL = 1;
+
+void put_word(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
+    for (std::size_t at = 0; at < 4; ++at) {
+        bytes.push_back(static_cast<std::uint8_t>(value >> (8 * at)));
+    }
+}
+
+void put_zone(std::vector<std::uint8_t>& bytes, const std::optional<WormheadMapRegion>& zone) {
+    bytes.push_back(zone ? 1 : 0);
+    const WormheadMapRegion region = zone.value_or(WormheadMapRegion{});
+    put_word(bytes, static_cast<std::uint32_t>(region.left));
+    put_word(bytes, static_cast<std::uint32_t>(region.top));
+    put_word(bytes, static_cast<std::uint32_t>(region.right));
+    put_word(bytes, static_cast<std::uint32_t>(region.bottom));
+}
+
+// The WORMHEAD rule state's part of the checksum: its bytes, only under the
+// WORMHEAD logic version and only when the match has rules. A WA match keeps
+// the checksum it always had.
+std::uint32_t wormhead_rules_checksum(const MatchState& state) {
+    if (!state.settings.rules().wormhead() || !state.wormhead_rules || !any_rule(*state.wormhead_rules)) {
+        return 0;
+    }
+
+    const WormheadRules& rules = *state.wormhead_rules;
+    std::vector<std::uint8_t> bytes;
+    bytes.push_back(static_cast<std::uint8_t>(rules.game_mode));
+    bytes.push_back(static_cast<std::uint8_t>(rules.turn_mode));
+    bytes.push_back(static_cast<std::uint8_t>(rules.turn_end));
+    bytes.push_back(static_cast<std::uint8_t>(rules.ghost_worms));
+    bytes.push_back(static_cast<std::uint8_t>(rules.community.crate_before_attack));
+    bytes.push_back(static_cast<std::uint8_t>(rules.community.require_attack_from_rope));
+    bytes.push_back(static_cast<std::uint8_t>(rules.community.attack_target));
+    put_zone(bytes, rules.map.spawn_zone);
+    put_zone(bytes, rules.map.finish_zone);
+    bytes.push_back(static_cast<std::uint8_t>(rules.fog_of_war.has_value()));
+    const WormheadFogOfWarRule fog = rules.fog_of_war.value_or(WormheadFogOfWarRule{});
+    put_word(bytes, static_cast<std::uint32_t>(fog.radius));
+    put_word(bytes, static_cast<std::uint32_t>(fog.cell_size));
+    bytes.push_back(static_cast<std::uint8_t>(fog.line_of_sight));
+    bytes.push_back(static_cast<std::uint8_t>(rules.rising_water.has_value()));
+    const WormheadRisingWaterRule water = rules.rising_water.value_or(WormheadRisingWaterRule{});
+    put_word(bytes, static_cast<std::uint32_t>(water.first_turn));
+    put_word(bytes, static_cast<std::uint32_t>(water.interval));
+    put_word(bytes, static_cast<std::uint32_t>(water.rise_pixels));
+    return hash_bytes(bytes);
+}
 
 }  // namespace
 
@@ -30,7 +81,7 @@ std::uint32_t landscape_checksum(const Landscape& landscape) {
 // The local checksum's broadcast and the sync point's single pass: record 0
 // folded from 0, plus the landscape's part.
 std::uint32_t match_checksum(const MatchState& state) {
-    return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape);
+    return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape) + wormhead_rules_checksum(state);
 }
 
 // The game's snapshot branch sets a flag and stores the frame counter,

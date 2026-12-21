@@ -39,6 +39,7 @@
 #include <wh/sim/setup/match_request.hh>
 #include <wh/sim/setup/pre_match.hh>
 #include <wh/sim/state/settings.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/builtin_schemes_program.hh>
 #include <support/installed_schemes.hh>
@@ -762,6 +763,32 @@ TEST_CASE("an online round that doesn't start says why in the player's words", "
     }
 
     CHECK(machines.wire.host_end.channel == Channel::LOBBY);
+}
+
+TEST_CASE("an online round whose WORMHEAD rules don't read or can't be played says which", "[game][online]") {
+    Machines machines;
+    OnlineChoices choices = round_choices(HOST_ROW);
+    choices.wormhead_rules = {1, 1};
+    const auto unreadable = machines.start(choices);
+    REQUIRE_FALSE(unreadable.has_value());
+    CHECK(unreadable.error() == "the WORMHEAD rules don't read");
+    choices.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    const auto unsupported = machines.start(choices);
+    REQUIRE_FALSE(unsupported.has_value());
+    CHECK(unsupported.error() == "WORMHEAD doesn't play these rules yet");
+}
+
+TEST_CASE("an online later round inheriting unsupported WORMHEAD rules says so", "[game][online]") {
+    Machines machines;
+    const OnlineChoices choices = round_choices(HOST_ROW);
+    const auto first = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(first.has_value());
+    PlayedRound before{};
+    before.counted = first->live.request;
+    before.counted.wormhead_rules = wh::sim::WormheadRules{.ghost_worms = true};
+    const auto started = machines.start(choices, before);
+    REQUIRE_FALSE(started.has_value());
+    CHECK(started.error() == "WORMHEAD doesn't play these rules yet");
 }
 
 TEST_CASE("an online round's session takes 50 ticks a second of the app's time, at most five behind",

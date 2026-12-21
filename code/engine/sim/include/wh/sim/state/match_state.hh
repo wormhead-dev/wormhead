@@ -32,6 +32,7 @@
 #include <wh/sim/state/unported.hh>
 #include <wh/sim/state/world.hh>
 #include <wh/sim/state/worm.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <array>
 #include <cstdint>
@@ -77,6 +78,9 @@ struct MatchState {
     Unported unported;
     // Where it went on past a fault of WA.exe's (deviations.hh).
     Deviations deviations;
+    // WORMHEAD's own rules (wormhead_rules.hh): not in the stream, kept by the
+    // reload, and in the checksum from the WORMHEAD logic version on.
+    std::optional<WormheadRules> wormhead_rules;
 };
 
 }  // namespace wh::sim

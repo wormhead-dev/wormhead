@@ -67,6 +67,8 @@ struct LiveChoices {
     std::uint8_t blood_default = 1;
     // The registry's option divided by 20, 0 by default.
     std::uint8_t rope_knock_default = 0;
+    // The game's WORMHEAD rules block, empty for WA's rules.
+    std::vector<std::uint8_t> wormhead_rules;
     sim::setup::HostSwitches host;
 };
 
@@ -76,8 +78,9 @@ struct LiveRequest {
 };
 
 // Stops on no team or more than six, a computer team (SetupBlocker::
-// COMPUTER_TEAM) and a map WA.exe's theme loader refuses. A built-in scheme
-// is read from `builtins`, the player's game's.
+// COMPUTER_TEAM), a map WA.exe's theme loader refuses and WORMHEAD rules that
+// do not read (UNREADABLE_RULES) or cannot be played (UNPLAYABLE_RULES). A
+// built-in scheme is read from `builtins`, the player's game's.
 [[nodiscard]] std::expected<LiveRequest, sim::setup::SetupStop> live_request(const LiveChoices& choices,
                                                                              const assets::BuiltinSchemes& builtins);
 

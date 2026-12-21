@@ -4,6 +4,7 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/maps/map.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/sim/setup/next_round.hh>
 
 #include <algorithm>
@@ -164,7 +165,13 @@ setup::TeamChoice team_choice(const OnlineTeam& selector, std::int32_t logic_ver
 
 std::expected<OnlineRequest, setup::SetupStop> online_request(const OnlineChoices& choices,
                                                               const assets::BuiltinSchemes& builtins) {
+    auto rules = wormhead_rules_for_match(choices.wormhead_rules);
+    if (!rules) {
+        return std::unexpected(rules.error());
+    }
+
     setup::MatchRequest request;
+    request.wormhead_rules = *rules;
     std::optional<assets::LandSource> land;
     std::uint32_t rolling_seed = choices.seed;
 
@@ -272,6 +279,14 @@ std::expected<OnlineRequest, setup::SetupStop> next_online_request(const OnlineC
     next.map = fresh->live.request.map;
     next.rolling_seed = fresh->live.request.rolling_seed;
     next.logic_version = choices.logic_version;
+    // next_round_request kept the counted round's WORMHEAD rules; the
+    // effective round still has to pass this build's gate.
+    if (next.wormhead_rules) {
+        if (const auto stop = playable_wormhead_rules(*next.wormhead_rules)) {
+            return std::unexpected(*stop);
+        }
+    }
+
     fresh->live.request = std::move(next);
     return fresh;
 }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # wh-match-setup's libFuzzer targets.
-foreach(target land_facts)
+foreach(target land_facts wormhead_rules)
     add_executable(wh-match-setup-${target}-fuzz ${target}_fuzz.cc)
     wh_warnings(wh-match-setup-${target}-fuzz)
     wh_source_groups(wh-match-setup-${target}-fuzz)
