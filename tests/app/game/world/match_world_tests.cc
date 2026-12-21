@@ -299,9 +299,16 @@ TEST_CASE("a match's world builds no effects when they are off or the CPU draws 
     const auto off = effects(DrawBackend::SDL, {.lighting = false, .particles = false});
     CHECK(off.lights.empty());
     CHECK(off.particles.empty());
+    const auto radiant =
+        effects(DrawBackend::SDL, {.lighting = false, .particles = false, .global_illumination = true});
+    CHECK_FALSE(radiant.lights.empty());
+    CHECK(radiant.particles.empty());
     const auto cpu = effects(DrawBackend::CPU, {});
     CHECK(cpu.lights.empty());
     CHECK(cpu.particles.empty());
+    const auto cpu_radiant = effects(DrawBackend::CPU, {.global_illumination = true});
+    CHECK(cpu_radiant.lights.empty());
+    CHECK(cpu_radiant.particles.empty());
 }
 
 TEST_CASE("a reload clears the world's lights and particles", "[game]") {

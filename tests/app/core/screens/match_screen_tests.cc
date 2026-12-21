@@ -1562,6 +1562,23 @@ void check_app_bloom(bool on) {
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
 }
 
+// Whether the app uses the persisted global illumination switch when it
+// opens a match, and says so.
+void check_app_global_illumination(bool on) {
+    const Recorded recorded;
+    Settings settings;
+    settings.match.global_illumination = on;
+    const wh::testing::CapturedLogs logs;
+    const App app = App::create({.settings = settings,
+                                 .game_folder = recorded.game.folder().root(),
+                                 .visibility = Visibility::HIDDEN,
+                                 .match = recorded.load()})
+                        .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    const std::string said = on ? "match: global illumination on" : "match: global illumination off";
+    CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
+}
+
 }  // namespace
 
 // An app a test, each quick.
@@ -1611,6 +1628,22 @@ TEST_CASE("an app shows its match without the bloom its settings keep off", "[ap
     }
 
     check_app_bloom(false);
+}
+
+TEST_CASE("an app shows its match with the global illumination its settings keep on", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_global_illumination(true);
+}
+
+TEST_CASE("an app shows its match without the global illumination its settings keep off", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    check_app_global_illumination(false);
 }
 
 TEST_CASE("an app given a match it can't show warns and starts on the menu", "[app]") {
