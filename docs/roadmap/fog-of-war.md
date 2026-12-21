@@ -99,7 +99,7 @@ worms:
 ## Things to decide before building
 
 - **Sight radius:** a fixed size, or a scheme option? The proposal is a
-  scheme option, 400 pixels by default. A standard map is 1920 by 696
+  scheme option, 960 pixels by default. A standard map is 1920 by 696
   pixels, so a much larger radius would cover the whole map, and only the
   land in the way would hide anything.
 - **What reveals:** explosions reveal a small area for a moment; firing

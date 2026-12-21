@@ -14,32 +14,31 @@ namespace {
 
 // The records' kinds and lengths.
 enum class Kind : std::uint8_t {
-    FOG = 1,
-    COMMUNITY = 2,
-    REALTIME = 3,
-    ZONE = 4,
-    LAND = 5,
+    GAME = 1,
+    MAP = 2,
+    COMMUNITY = 3,
+    FOG = 4,
+    WATER = 5,
 };
 
-constexpr std::size_t FOG_LENGTH = 9;
+constexpr std::size_t GAME_LENGTH = 4;
 constexpr std::size_t COMMUNITY_LENGTH = 3;
-constexpr std::size_t RACE_LENGTH = 1;
-constexpr std::size_t RACE_FINISH_LENGTH = 17;
+constexpr std::size_t FOG_LENGTH = 9;
+constexpr std::size_t WATER_LENGTH = 12;
 constexpr std::size_t RECORD_HEAD = 2;
 constexpr std::size_t INT_BYTES = 4;
-constexpr std::size_t ZONE_WORDS = 6;
-constexpr std::size_t ZONE_LENGTH = ZONE_WORDS * INT_BYTES;
-constexpr std::size_t SHORT_BYTES = 2;
-constexpr std::size_t LAND_LENGTH = 2 * SHORT_BYTES;
+constexpr std::size_t REGION_WORDS = 4;
+constexpr std::size_t REGION_LENGTH = REGION_WORDS * INT_BYTES;
+constexpr std::size_t MAP_FLAGS_LENGTH = 1;
 constexpr unsigned BYTE_BITS = 8;
-constexpr std::uint8_t LAST_CRATE_RULE = static_cast<std::uint8_t>(WormheadCrateRule::HEALTH);
-constexpr std::uint8_t LAST_TARGET_RULE = static_cast<std::uint8_t>(WormheadTargetRule::NOT_LAST);
-constexpr std::uint8_t LAST_MODE = static_cast<std::uint8_t>(WormheadRealtimeMode::MOVE_AND_SHOOT);
-constexpr std::uint16_t LAND_CELL = 8;
-constexpr std::uint16_t LEAST_LAND_WIDTH = 1280;
-constexpr std::uint16_t LEAST_LAND_HEIGHT = 480;
-constexpr std::uint16_t MOST_LAND_WIDTH = 5760;
-constexpr std::uint16_t MOST_LAND_HEIGHT = 2088;
+constexpr std::uint8_t SPAWN_FLAG = 1;
+constexpr std::uint8_t FINISH_FLAG = 2;
+constexpr std::uint8_t MAP_FLAGS = SPAWN_FLAG | FINISH_FLAG;
+constexpr std::uint8_t LAST_GAME_MODE = static_cast<std::uint8_t>(WormheadGameMode::BATTLE_ROYALE);
+constexpr std::uint8_t LAST_TURN_MODE = static_cast<std::uint8_t>(WormheadTurnMode::SIMULTANEOUS);
+constexpr std::uint8_t LAST_TURN_END = static_cast<std::uint8_t>(WormheadTurnEndPolicy::SETTLE);
+constexpr std::uint8_t LAST_CRATE_RULE = static_cast<std::uint8_t>(WormheadCrateBeforeAttack::HEALTH);
+constexpr std::uint8_t LAST_TARGET_RULE = static_cast<std::uint8_t>(WormheadAttackTargetRule::NOT_LAST);
 
 void put_int(std::vector<std::uint8_t>& block, std::int32_t value) {
     const auto bits = static_cast<std::uint32_t>(value);
@@ -57,13 +56,22 @@ std::int32_t int_at(std::span<const std::uint8_t> bytes, std::size_t at) {
     return static_cast<std::int32_t>(bits);
 }
 
-void put_short(std::vector<std::uint8_t>& block, std::uint16_t value) {
-    block.push_back(static_cast<std::uint8_t>(value));
-    block.push_back(static_cast<std::uint8_t>(value >> BYTE_BITS));
+void put_region(std::vector<std::uint8_t>& bytes, const WormheadMapRegion& region) {
+    put_int(bytes, region.left);
+    put_int(bytes, region.top);
+    put_int(bytes, region.right);
+    put_int(bytes, region.bottom);
 }
 
-std::uint16_t short_at(std::span<const std::uint8_t> bytes, std::size_t at) {
-    return static_cast<std::uint16_t>(std::uint32_t{bytes[at]} | (std::uint32_t{bytes[at + 1]} << BYTE_BITS));
+WormheadMapRegion region_at(std::span<const std::uint8_t> bytes, std::size_t at) {
+    return WormheadMapRegion{.left = int_at(bytes, at),
+                             .top = int_at(bytes, at + INT_BYTES),
+                             .right = int_at(bytes, at + (2 * INT_BYTES)),
+                             .bottom = int_at(bytes, at + (3 * INT_BYTES))};
+}
+
+bool region_allowed(const WormheadMapRegion& region) {
+    return region.left >= 0 && region.top >= 0 && region.right > region.left && region.bottom > region.top;
 }
 
 void put_record(std::vector<std::uint8_t>& block, Kind kind, const std::vector<std::uint8_t>& bytes) {
@@ -80,23 +88,67 @@ std::optional<bool> flag_of(std::uint8_t byte) {
     return byte == 1;
 }
 
-bool land_size_allowed(WormheadLandSize size) {
-    return size.width % LAND_CELL == 0 && size.height % LAND_CELL == 0 && size.width >= LEAST_LAND_WIDTH &&
-           size.width <= MOST_LAND_WIDTH && size.height >= LEAST_LAND_HEIGHT && size.height <= MOST_LAND_HEIGHT;
-}
+struct GameOptions {
+    WormheadGameMode game_mode = WormheadGameMode::STANDARD;
+    WormheadTurnMode turn_mode = WormheadTurnMode::SEQUENTIAL;
+    WormheadTurnEndPolicy turn_end = WormheadTurnEndPolicy::SETTLE;
+    bool ghost_worms = false;
+};
 
-std::expected<WormheadFogRule, RulesProblem> read_fog(std::span<const std::uint8_t> bytes) {
-    if (bytes.size() != FOG_LENGTH) {
+std::expected<GameOptions, RulesProblem> read_game(std::span<const std::uint8_t> bytes) {
+    if (bytes.size() != GAME_LENGTH) {
         return std::unexpected(RulesProblem::WRONG_LENGTH);
     }
 
-    const auto line_of_sight = flag_of(bytes[2 * INT_BYTES]);
-    if (!line_of_sight) {
+    const auto ghost_worms = flag_of(bytes[3]);
+    if (bytes[0] > LAST_GAME_MODE || bytes[1] > LAST_TURN_MODE || bytes[2] > LAST_TURN_END || !ghost_worms) {
         return std::unexpected(RulesProblem::OUT_OF_RANGE);
     }
 
-    return WormheadFogRule{
-        .radius = int_at(bytes, 0), .cell = int_at(bytes, INT_BYTES), .line_of_sight = *line_of_sight};
+    return GameOptions{.game_mode = static_cast<WormheadGameMode>(bytes[0]),
+                       .turn_mode = static_cast<WormheadTurnMode>(bytes[1]),
+                       .turn_end = static_cast<WormheadTurnEndPolicy>(bytes[2]),
+                       .ghost_worms = *ghost_worms};
+}
+
+std::expected<WormheadMapRules, RulesProblem> read_map(std::span<const std::uint8_t> bytes) {
+    if (bytes.empty()) {
+        return std::unexpected(RulesProblem::WRONG_LENGTH);
+    }
+
+    const std::uint8_t flags = bytes[0];
+    if ((flags & static_cast<std::uint8_t>(~MAP_FLAGS)) != 0) {
+        return std::unexpected(RulesProblem::OUT_OF_RANGE);
+    }
+
+    const std::size_t zones = (flags & SPAWN_FLAG) != 0 ? 1 : 0;
+    const std::size_t zones_with_finish = zones + ((flags & FINISH_FLAG) != 0 ? 1 : 0);
+    if (bytes.size() != MAP_FLAGS_LENGTH + (zones_with_finish * REGION_LENGTH)) {
+        return std::unexpected(RulesProblem::WRONG_LENGTH);
+    }
+
+    WormheadMapRules rules;
+    std::size_t at = MAP_FLAGS_LENGTH;
+    if ((flags & SPAWN_FLAG) != 0) {
+        const WormheadMapRegion spawn = region_at(bytes, at);
+        if (!region_allowed(spawn)) {
+            return std::unexpected(RulesProblem::OUT_OF_RANGE);
+        }
+
+        rules.spawn_zone = spawn;
+        at += REGION_LENGTH;
+    }
+
+    if ((flags & FINISH_FLAG) != 0) {
+        const WormheadMapRegion finish = region_at(bytes, at);
+        if (!region_allowed(finish)) {
+            return std::unexpected(RulesProblem::OUT_OF_RANGE);
+        }
+
+        rules.finish_zone = finish;
+    }
+
+    return rules;
 }
 
 std::expected<WormheadCommunityRules, RulesProblem> read_community(std::span<const std::uint8_t> bytes) {
@@ -109,55 +161,38 @@ std::expected<WormheadCommunityRules, RulesProblem> read_community(std::span<con
         return std::unexpected(RulesProblem::OUT_OF_RANGE);
     }
 
-    return WormheadCommunityRules{.crate_before_attack = static_cast<WormheadCrateRule>(bytes[0]),
-                                  .attack_from_rope = *rope,
-                                  .target = static_cast<WormheadTargetRule>(bytes[2])};
+    return WormheadCommunityRules{.crate_before_attack = static_cast<WormheadCrateBeforeAttack>(bytes[0]),
+                                  .require_attack_from_rope = *rope,
+                                  .attack_target = static_cast<WormheadAttackTargetRule>(bytes[2])};
 }
 
-std::expected<WormheadRealtimeRule, RulesProblem> read_realtime(std::span<const std::uint8_t> bytes) {
-    if (bytes.size() != RACE_LENGTH && bytes.size() != RACE_FINISH_LENGTH) {
+std::expected<WormheadFogOfWarRule, RulesProblem> read_fog(std::span<const std::uint8_t> bytes) {
+    if (bytes.size() != FOG_LENGTH) {
         return std::unexpected(RulesProblem::WRONG_LENGTH);
     }
 
-    if (bytes[0] > LAST_MODE) {
+    const auto line_of_sight = flag_of(bytes[2 * INT_BYTES]);
+    if (int_at(bytes, 0) <= 0 || int_at(bytes, INT_BYTES) <= 0 || !line_of_sight) {
         return std::unexpected(RulesProblem::OUT_OF_RANGE);
     }
 
-    WormheadRealtimeRule rule{.mode = static_cast<WormheadRealtimeMode>(bytes[0])};
-    if (bytes.size() == RACE_FINISH_LENGTH) {
-        rule.finish = WormheadFinishZone{.left = int_at(bytes, 1),
-                                         .top = int_at(bytes, 1 + INT_BYTES),
-                                         .right = int_at(bytes, 1 + (2 * INT_BYTES)),
-                                         .bottom = int_at(bytes, 1 + (3 * INT_BYTES))};
+    return WormheadFogOfWarRule{
+        .radius = int_at(bytes, 0), .cell_size = int_at(bytes, INT_BYTES), .line_of_sight = *line_of_sight};
+}
+
+std::expected<WormheadRisingWaterRule, RulesProblem> read_water(std::span<const std::uint8_t> bytes) {
+    if (bytes.size() != WATER_LENGTH) {
+        return std::unexpected(RulesProblem::WRONG_LENGTH);
+    }
+
+    WormheadRisingWaterRule rule{.first_turn = int_at(bytes, 0),
+                                 .interval = int_at(bytes, INT_BYTES),
+                                 .rise_pixels = int_at(bytes, 2 * INT_BYTES)};
+    if (rule.first_turn < 0 || rule.interval <= 0 || rule.rise_pixels <= 0) {
+        return std::unexpected(RulesProblem::OUT_OF_RANGE);
     }
 
     return rule;
-}
-
-std::expected<WormheadZoneRule, RulesProblem> read_zone(std::span<const std::uint8_t> bytes) {
-    if (bytes.size() != ZONE_LENGTH) {
-        return std::unexpected(RulesProblem::WRONG_LENGTH);
-    }
-
-    return WormheadZoneRule{.first_turn = int_at(bytes, 0),
-                            .every = int_at(bytes, INT_BYTES),
-                            .steps = int_at(bytes, 2 * INT_BYTES),
-                            .final_percent = int_at(bytes, 3 * INT_BYTES),
-                            .water_turn = int_at(bytes, 4 * INT_BYTES),
-                            .water_pixels = int_at(bytes, 5 * INT_BYTES)};
-}
-
-std::expected<WormheadLandSize, RulesProblem> read_land(std::span<const std::uint8_t> bytes) {
-    if (bytes.size() != LAND_LENGTH) {
-        return std::unexpected(RulesProblem::WRONG_LENGTH);
-    }
-
-    const WormheadLandSize size{.width = short_at(bytes, 0), .height = short_at(bytes, SHORT_BYTES)};
-    if (!land_size_allowed(size)) {
-        return std::unexpected(RulesProblem::OUT_OF_RANGE);
-    }
-
-    return size;
 }
 
 // A record's rule taken into `into`, unless the record is the kind's second.
@@ -178,57 +213,63 @@ std::optional<RulesProblem> take(std::optional<Rule>& into, const std::expected<
 }  // namespace
 
 bool any_rule(const WormheadRules& rules) {
-    return rules.fog.has_value() || any_rule(rules.community) || rules.realtime.has_value() || rules.zone.has_value() ||
-           rules.land.has_value();
+    return rules.game_mode != WormheadGameMode::STANDARD || rules.turn_mode != WormheadTurnMode::SEQUENTIAL ||
+           rules.turn_end != WormheadTurnEndPolicy::SETTLE || rules.ghost_worms || any_rule(rules.community) ||
+           rules.map.spawn_zone.has_value() || rules.map.finish_zone.has_value() || rules.fog_of_war.has_value() ||
+           rules.rising_water.has_value();
 }
 
 std::expected<std::vector<std::uint8_t>, RulesProblem> write_wormhead_rules(const WormheadRules& rules) {
     std::vector<std::uint8_t> block{WORMHEAD_RULES_VERSION};
 
-    if (rules.fog) {
-        std::vector<std::uint8_t> bytes;
-        put_int(bytes, rules.fog->radius);
-        put_int(bytes, rules.fog->cell);
-        bytes.push_back(static_cast<std::uint8_t>(rules.fog->line_of_sight ? 1 : 0));
-        put_record(block, Kind::FOG, bytes);
+    if (rules.game_mode != WormheadGameMode::STANDARD || rules.turn_mode != WormheadTurnMode::SEQUENTIAL ||
+        rules.turn_end != WormheadTurnEndPolicy::SETTLE || rules.ghost_worms) {
+        put_record(block, Kind::GAME,
+                   {static_cast<std::uint8_t>(rules.game_mode), static_cast<std::uint8_t>(rules.turn_mode),
+                    static_cast<std::uint8_t>(rules.turn_end), static_cast<std::uint8_t>(rules.ghost_worms ? 1 : 0)});
+    }
+
+    if (rules.map.spawn_zone || rules.map.finish_zone) {
+        std::uint8_t flags = 0;
+        if (rules.map.spawn_zone) {
+            flags |= SPAWN_FLAG;
+        }
+        if (rules.map.finish_zone) {
+            flags |= FINISH_FLAG;
+        }
+
+        std::vector<std::uint8_t> bytes{flags};
+        if (rules.map.spawn_zone) {
+            put_region(bytes, *rules.map.spawn_zone);
+        }
+        if (rules.map.finish_zone) {
+            put_region(bytes, *rules.map.finish_zone);
+        }
+
+        put_record(block, Kind::MAP, bytes);
     }
 
     if (any_rule(rules.community)) {
         put_record(block, Kind::COMMUNITY,
                    {static_cast<std::uint8_t>(rules.community.crate_before_attack),
-                    static_cast<std::uint8_t>(rules.community.attack_from_rope ? 1 : 0),
-                    static_cast<std::uint8_t>(rules.community.target)});
+                    static_cast<std::uint8_t>(rules.community.require_attack_from_rope ? 1 : 0),
+                    static_cast<std::uint8_t>(rules.community.attack_target)});
     }
 
-    if (rules.realtime) {
-        std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(rules.realtime->mode)};
-
-        if (const auto& finish = rules.realtime->finish) {
-            put_int(bytes, finish->left);
-            put_int(bytes, finish->top);
-            put_int(bytes, finish->right);
-            put_int(bytes, finish->bottom);
-        }
-
-        put_record(block, Kind::REALTIME, bytes);
-    }
-
-    if (const auto& zone = rules.zone) {
+    if (const auto& fog = rules.fog_of_war) {
         std::vector<std::uint8_t> bytes;
-
-        for (const std::int32_t word :
-             {zone->first_turn, zone->every, zone->steps, zone->final_percent, zone->water_turn, zone->water_pixels}) {
-            put_int(bytes, word);
-        }
-
-        put_record(block, Kind::ZONE, bytes);
+        put_int(bytes, fog->radius);
+        put_int(bytes, fog->cell_size);
+        bytes.push_back(static_cast<std::uint8_t>(fog->line_of_sight ? 1 : 0));
+        put_record(block, Kind::FOG, bytes);
     }
 
-    if (const auto& land = rules.land) {
+    if (const auto& water = rules.rising_water) {
         std::vector<std::uint8_t> bytes;
-        put_short(bytes, land->width);
-        put_short(bytes, land->height);
-        put_record(block, Kind::LAND, bytes);
+        put_int(bytes, water->first_turn);
+        put_int(bytes, water->interval);
+        put_int(bytes, water->rise_pixels);
+        put_record(block, Kind::WATER, bytes);
     }
 
     if (const auto read = read_wormhead_rules(block); !read) {
@@ -248,6 +289,8 @@ std::expected<WormheadRules, RulesProblem> read_wormhead_rules(std::span<const s
     }
 
     WormheadRules rules;
+    std::optional<GameOptions> game;
+    std::optional<WormheadMapRules> map;
     std::optional<WormheadCommunityRules> community;
 
     for (std::size_t at = 1; at < block.size();) {
@@ -261,20 +304,20 @@ std::expected<WormheadRules, RulesProblem> read_wormhead_rules(std::span<const s
         std::optional<RulesProblem> problem;
 
         switch (kind) {
-        case Kind::FOG:
-            problem = take(rules.fog, read_fog(bytes));
+        case Kind::GAME:
+            problem = take(game, read_game(bytes));
+            break;
+        case Kind::MAP:
+            problem = take(map, read_map(bytes));
             break;
         case Kind::COMMUNITY:
             problem = take(community, read_community(bytes));
             break;
-        case Kind::REALTIME:
-            problem = take(rules.realtime, read_realtime(bytes));
+        case Kind::FOG:
+            problem = take(rules.fog_of_war, read_fog(bytes));
             break;
-        case Kind::ZONE:
-            problem = take(rules.zone, read_zone(bytes));
-            break;
-        case Kind::LAND:
-            problem = take(rules.land, read_land(bytes));
+        case Kind::WATER:
+            problem = take(rules.rising_water, read_water(bytes));
             break;
         default:
             problem = RulesProblem::UNKNOWN_RULE;
@@ -286,6 +329,14 @@ std::expected<WormheadRules, RulesProblem> read_wormhead_rules(std::span<const s
         }
     }
 
+    if (game) {
+        rules.game_mode = game->game_mode;
+        rules.turn_mode = game->turn_mode;
+        rules.turn_end = game->turn_end;
+        rules.ghost_worms = game->ghost_worms;
+    }
+
+    rules.map = map.value_or(WormheadMapRules{});
     rules.community = community.value_or(WormheadCommunityRules{});
     return rules;
 }

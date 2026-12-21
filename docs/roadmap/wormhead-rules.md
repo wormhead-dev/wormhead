@@ -42,11 +42,15 @@ This page is about those four, built once and shared.
 ### The rules block
 
 - **The bytes.** A small block that holds the rules of one game: a version
-  byte, then one record per rule (community rules, fog of war, battle
-  royale), each with its kind and its values.
+  byte, then one record per rule the game has, each with its kind and its
+  values: the game options (game mode, turn mode, turn end and ghost worms),
+  the map's spawn and finish zones, community rules, fog of war and rising
+  water. The records are little-endian and each kind appears at most once.
 - **The reader** refuses another version, a kind it doesn't know, a record
-  twice, or a broken one. It reads outside bytes, so it gets a fuzz target
-  (rule 14).
+  twice, a wrong length, an enum, flag or value out of range, or a map zone
+  with negative or misordered bounds. A readable block is not necessarily
+  playable: match setup checks whether its rules can be combined and applied.
+  It reads outside bytes, so it gets a fuzz target (rule 14).
 - **Saved beside the scheme.** The original game refuses a `.wsc` file with
   extra bytes. So WORMHEAD's rules for a scheme are saved in their own file
   beside it, a `.wscx` with the same name.

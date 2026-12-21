@@ -30,6 +30,29 @@ worm blocks another; a racer is held back only by the land.
 
 ## How it works
 
+### The rules it composes
+
+Battle royale and race are game modes, not one realtime mode with fixed
+behaviour. The rules block composes them with independent settings:
+
+- **Game mode:** `STANDARD` (the original game's victory), `RACE` (reach the
+  finish zone first and show a leaderboard) or `BATTLE_ROYALE` (the last
+  surviving team or alliance wins).
+- **Turn mode:** `SEQUENTIAL` (one team after another) or `SIMULTANEOUS`
+  (every team in play plays in the same turn window).
+- **Turn end:** `IMMEDIATE` starts the next turn after the final input frame
+  while physics continues; `SETTLE` waits for physics and pending actions to
+  resolve.
+- **Ghost worms:** an independent rule making worms pass through each other
+  without knocking.
+- **Map zones:** optional spawn and finish rectangles in map pixels; a race
+  uses the finish zone, and battle royale may use the spawn zone.
+- **Other rules:** community rules, fog of war and an optional rising water
+  schedule (first turn, interval and pixels per rise) can be combined on top.
+
+Match setup decides which combinations are playable, such as requiring a
+finish zone for a race and checking simultaneous turns with ghost worms.
+
 It needs no real-time netcode. Commands are already the simulation's only
 input (architecture principle 3). Each player sends one round's inputs
 once, and every machine plays the same inputs from the same state, so all
@@ -143,9 +166,10 @@ largest single change on the roadmap.
   so a play-out shows each player what they already saw while recording.
   A round's end also cuts a rope swing in the middle. Is a race played in
   rounds, or as one run each, shown together at the end?
-- **How the field closes in.** Many battle royales shrink the playable
-  area. The original's rising water is one way already in the game. A
-  shrinking zone could be added later, if wanted.
+- **How the field closes in.** The rules carry an optional rising water
+  schedule (first turn, interval and pixels per rise) on top of the
+  original's rising water. A shrinking zone is not part of this redesign and
+  could be added later, if wanted.
 - **How many teams.** The mode works with the original's 6 teams from the
   first step. More needs the match's team tables widened under the
   WORMHEAD logic version, which is its own large piece (see below). The
