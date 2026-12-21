@@ -36,23 +36,28 @@ static const float LEAST_STEP = 0.25;
 // Stays well inside half precision even when the merge adds two cascades.
 static const float MAX_RADIANCE = 16384.0;
 
-bool in_picture(float2 at, int4 image)
+// Positions below are relative to the integer probe base cell, where every
+// coordinate stays small on a wide picture and ownership matches exact
+// floating-point geometry.
+bool in_picture(float2 at, int2 base, int4 image)
 {
-    return at.x >= -0.5 && at.y >= -0.5 && at.x < float(image.x) - 0.5 && at.y < float(image.y) - 0.5;
+    const float2 low = float2(-0.5 - float(base.x), -0.5 - float(base.y));
+    const float2 high = float2(float(image.x) - 0.5 - float(base.x), float(image.y) - 0.5 - float(base.y));
+    return at.x >= low.x && at.y >= low.y && at.x < high.x && at.y < high.y;
 }
 
-int2 pixel_at(float2 at, int2 dims)
+int2 pixel_at(float2 at, int2 base, int2 dims)
 {
-    return clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+    return clamp(base + int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
 }
 
 // Whether the segment from `from` to `to` passes through the picture's
 // pixel rectangle. Unlike checking only a few sampled points, the slab test
 // finds a segment that cuts across a corner of the picture.
-bool segment_in_picture(float2 from, float2 to, int4 image)
+bool segment_in_picture(float2 from, float2 to, int2 base, int4 image)
 {
-    const float2 low = float2(-0.5, -0.5);
-    const float2 high = float2(float(image.x) - 0.5, float(image.y) - 0.5);
+    const float2 low = float2(-0.5 - float(base.x), -0.5 - float(base.y));
+    const float2 high = float2(float(image.x) - 0.5 - float(base.x), float(image.y) - 0.5 - float(base.y));
     const float2 span = to - from;
     float t_min = 0.0;
     float t_max = 1.0;
@@ -99,9 +104,10 @@ bool segment_in_picture(float2 from, float2 to, int4 image)
 
 // A probe lies on the corner between four pixels. Its own caster exemption
 // covers all four equally, so a wall reflected about a probe stays mirrored.
-bool near_origin(int2 pixel, float2 origin)
+// `offset` is the pixel's cell relative to the probe base.
+bool near_origin(int2 offset, float2 local_origin)
 {
-    const float2 apart = abs(float2(float(pixel.x), float(pixel.y)) - origin);
+    const float2 apart = abs(float2(float(offset.x), float(offset.y)) - local_origin);
     return apart.x <= 0.5 && apart.y <= 0.5;
 }
 
@@ -114,7 +120,7 @@ float nearest_distance(int2 pixel)
 // Whether `pixel` holds a caster the ray may not pass through. The probe's
 // own four-pixel corner keeps its exemption; pixels outside the picture hold
 // no caster.
-bool blocking(int2 pixel, float2 origin, bool origin_caster, int2 dims)
+bool blocking(int2 pixel, int2 base, float2 local_origin, bool origin_caster, int2 dims)
 {
     if (pixel.x < 0 || pixel.y < 0 || pixel.x >= dims.x || pixel.y >= dims.y)
     {
@@ -126,13 +132,14 @@ bool blocking(int2 pixel, float2 origin, bool origin_caster, int2 dims)
         return false;
     }
 
-    return !(origin_caster && near_origin(pixel, origin));
+    return !(origin_caster && near_origin(pixel - base, local_origin));
 }
 
 // Whether the segment from `from` to `to` enters any blocking pixel cell
 // after leaving its starting cell. A ray that only touches a caster at its
-// endpoints could otherwise jump over the caster's corner.
-bool crosses_caster(float2 from, float2 to, float2 origin, bool origin_caster, int2 dims)
+// endpoints could otherwise jump over the caster's corner. `cell` is kept
+// relative to the probe base so crossings are computed on small coordinates.
+bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool origin_caster, int2 dims)
 {
     const float2 span = to - from;
     int2 cell = int2(floor(from + float2(0.5, 0.5)));
@@ -171,7 +178,7 @@ bool crosses_caster(float2 from, float2 to, float2 origin, bool origin_caster, i
             y_next += y_rate;
         }
 
-        if (blocking(cell, origin, origin_caster, dims))
+        if (blocking(base + cell, base, local_origin, origin_caster, dims))
         {
             return true;
         }
@@ -208,8 +215,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const float end = float(cascade.z);
     const float most_step = max(1.0, (end - start) / float(SAMPLES));
     const int2 dims = int2(image.x, image.y);
-    const int2 low_pixel = pixel_at(origin - float2(0.5, 0.5), dims);
-    const int2 high_pixel = pixel_at(origin + float2(0.5, 0.5), dims);
+    const int2 base = int2(floor(origin + float2(0.5, 0.5)));
+    const float2 local_origin = origin - float2(base);
+    const int2 low_pixel = pixel_at(local_origin - float2(0.5, 0.5), base, dims);
+    const int2 high_pixel = pixel_at(local_origin + float2(0.5, 0.5), base, dims);
     const bool origin_caster = casts[uint2(low_pixel.x, low_pixel.y)] != 0u &&
                                casts[uint2(high_pixel.x, low_pixel.y)] != 0u &&
                                casts[uint2(low_pixel.x, high_pixel.y)] != 0u &&
@@ -227,10 +236,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             break;
         }
 
-        const float2 at = origin + (direction * t);
-        const bool inside = in_picture(at, image);
-        const int2 pixel = pixel_at(at, dims);
-        const bool near = origin_caster && near_origin(pixel, origin);
+        const float2 at = local_origin + (direction * t);
+        const bool inside = in_picture(at, base, image);
+        const int2 pixel = pixel_at(at, base, dims);
+        const bool near = origin_caster && near_origin(pixel - base, local_origin);
         // The nearest cascade starts on the probe's pixel corner, which
         // belongs to no one pixel; the corner stops no ray before it moves.
         const bool at_corner = t <= 0.0;
@@ -274,13 +283,13 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             delta = remaining;
         }
 
-        const float2 next_at = origin + (direction * (t + delta));
-        const float2 middle = origin + (direction * (t + (delta * 0.5)));
+        const float2 next_at = local_origin + (direction * (t + delta));
+        const float2 middle = local_origin + (direction * (t + (delta * 0.5)));
         // The jump-flooded distance is an approximation, so every step is
         // checked against the caster pixels it spans rather than trusting a
         // clearance bound from it.
-        if (segment_in_picture(at, next_at, image) &&
-            crosses_caster(at, next_at, origin, origin_caster, dims))
+        if (segment_in_picture(at, next_at, base, image) &&
+            crosses_caster(at, next_at, base, local_origin, origin_caster, dims))
         {
             transmittance = 0.0;
             break;
@@ -291,10 +300,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             reached_end = true;
         }
 
-        if (in_picture(middle, image))
+        if (in_picture(middle, base, image))
         {
-            const int2 sample_at = pixel_at(middle, dims);
-            if (blocking(sample_at, origin, origin_caster, dims))
+            const int2 sample_at = pixel_at(middle, base, dims);
+            if (blocking(sample_at, base, local_origin, origin_caster, dims))
             {
                 transmittance = 0.0;
                 break;

@@ -69,6 +69,35 @@ bool entered_terrain(int2 center_cell, float2 center_local, float2 direction, in
     return terrain_pixel(pixel, dims);
 }
 
+// Checks one traversed cell: 0 when it is clear, 1 when it blocks after the
+// ray has left its starting terrain, and 2 when it lies outside the map.
+int check_sky_cell(int2 origin, int2 offset, int2 dims, bool on_vertical_boundary, inout bool in_start_land)
+{
+    const int2 cell = origin + offset;
+    if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
+    {
+        return 2;
+    }
+
+    bool cast = terrain[uint2(cell)] != 0u;
+    if (on_vertical_boundary && cell.x > 0)
+    {
+        cast = cast || terrain[uint2(cell.x - 1, cell.y)] != 0u;
+    }
+
+    if (in_start_land)
+    {
+        if (!cast)
+        {
+            in_start_land = false;
+        }
+
+        return 0;
+    }
+
+    return cast ? 1 : 0;
+}
+
 // Whether the segment from `local_from` (relative to `origin`) with offset
 // `span` enters a blocking terrain pixel after leaving the starting terrain.
 // Traversal stays in local coordinates relative to the ray's starting cell,
@@ -76,22 +105,46 @@ bool entered_terrain(int2 center_cell, float2 center_local, float2 direction, in
 // independent of the map position.
 bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inout bool in_start_land)
 {
-    const int2 start_offset = int2(floor(local_from + float2(0.5, 0.5)));
-    const float2 rel_from = local_from - float2(start_offset);
+    const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
+    int2 start_offset = int2(floor(local_from + float2(0.5, 0.5)));
+    float2 rel_from = local_from - float2(start_offset);
+
+    // A segment starting on a pixel boundary owns the cell its direction
+    // enters, not always the right or lower one.
+    const float EDGE = 1.0e-4;
+    if (step.x < 0 && abs(rel_from.x + 0.5) <= EDGE)
+    {
+        --start_offset.x;
+        rel_from.x += 1.0;
+    }
+
+    if (step.y < 0 && abs(rel_from.y + 0.5) <= EDGE)
+    {
+        --start_offset.y;
+        rel_from.y += 1.0;
+    }
+
     const float2 rel_to = rel_from + span;
     int2 offset = start_offset;
     const int2 last_offset = start_offset + int2(floor(rel_to + float2(0.5, 0.5)));
+
+    // A vertical ray on a pixel boundary touches both columns; checking one
+    // would let a roof one pixel to either side light the ground differently.
+    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(rel_from.x + 0.5) <= EDGE;
+
+    // The endpoint of the segment before this one belongs to this segment's
+    // direction-owned starting cell; check it before advancing across it.
+    const int start_state = check_sky_cell(origin, offset, dims, on_vertical_boundary, in_start_land);
+    if (start_state != 0)
+    {
+        return start_state == 1;
+    }
+
     if (offset.x == last_offset.x && offset.y == last_offset.y)
     {
         return false;
     }
 
-    // A vertical ray on a pixel boundary touches both columns; checking one
-    // would let a roof one pixel to either side light the ground differently.
-    const float EDGE = 1.0e-4;
-    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(rel_from.x + 0.5) <= EDGE;
-
-    const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
     const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
     const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
     const float x_edge = step.x > 0 ? 0.5 : -0.5;
@@ -105,10 +158,9 @@ bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inou
         const float next = min(x_next, y_next);
         if (next >= 1.0 - 1.0e-5)
         {
-            // The segment stops before crossing this boundary: the cell it is
-            // in already holds the segment's interior up to its endpoint, and
-            // the endpoint cell's boundary ownership is the same on every
-            // side of the ray.
+            // The segment stops before crossing its far boundary: cells it
+            // only enters at the endpoint belong to the next segment's
+            // direction-owned start, or to no segment at the ray's end.
             return false;
         }
 
@@ -130,28 +182,10 @@ bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inou
             y_next += y_rate;
         }
 
-        const int2 cell = origin + offset;
-        if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
+        const int state = check_sky_cell(origin, offset, dims, on_vertical_boundary, in_start_land);
+        if (state != 0)
         {
-            return false;
-        }
-
-        bool cast = terrain[uint2(cell)] != 0u;
-        if (on_vertical_boundary && cell.x > 0)
-        {
-            cast = cast || terrain[uint2(cell.x - 1, cell.y)] != 0u;
-        }
-
-        if (in_start_land)
-        {
-            if (!cast)
-            {
-                in_start_land = false;
-            }
-        }
-        else if (cast)
-        {
-            return true;
+            return state == 1;
         }
 
         if (offset.x == last_offset.x && offset.y == last_offset.y)
