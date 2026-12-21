@@ -46,6 +46,57 @@ int2 pixel_at(float2 at, int2 dims)
     return clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
 }
 
+// Whether the segment from `from` to `to` passes through the picture's
+// pixel rectangle. Unlike checking only a few sampled points, the slab test
+// finds a segment that cuts across a corner of the picture.
+bool segment_in_picture(float2 from, float2 to, int4 image)
+{
+    const float2 low = float2(-0.5, -0.5);
+    const float2 high = float2(float(image.x) - 0.5, float(image.y) - 0.5);
+    const float2 span = to - from;
+    float t_min = 0.0;
+    float t_max = 1.0;
+    if (abs(span.x) <= 1.0e-6)
+    {
+        if (from.x < low.x || from.x >= high.x)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        const float a = (low.x - from.x) / span.x;
+        const float b = (high.x - from.x) / span.x;
+        t_min = max(t_min, min(a, b));
+        t_max = min(t_max, max(a, b));
+        if (t_min > t_max)
+        {
+            return false;
+        }
+    }
+
+    if (abs(span.y) <= 1.0e-6)
+    {
+        if (from.y < low.y || from.y >= high.y)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        const float a = (low.y - from.y) / span.y;
+        const float b = (high.y - from.y) / span.y;
+        t_min = max(t_min, min(a, b));
+        t_max = min(t_max, max(a, b));
+        if (t_min > t_max)
+        {
+            return false;
+        }
+    }
+
+    return t_min <= t_max && t_max >= 0.0 && t_min <= 1.0;
+}
+
 // A probe lies on the corner between four pixels. Its own caster exemption
 // covers all four equally, so a wall reflected about a probe stays mirrored.
 bool near_origin(int2 pixel, float2 origin)
@@ -100,7 +151,7 @@ bool crosses_caster(float2 from, float2 to, float2 origin, bool origin_caster, i
     float y_next = abs(span.y) > 1.0e-6 ? (y_edge - from.y) / span.y : 1.0e30;
     x_next = max(x_next, 0.0);
     y_next = max(y_next, 0.0);
-    for (int guard = 0; guard < 256; ++guard)
+    for (int guard = 0; guard < 1024; ++guard)
     {
         if (abs(x_next - y_next) <= 1.0e-6)
         {
@@ -228,7 +279,7 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         // The jump-flooded distance is an approximation, so every step is
         // checked against the caster pixels it spans rather than trusting a
         // clearance bound from it.
-        if ((inside || in_picture(next_at, image) || in_picture(middle, image)) &&
+        if (segment_in_picture(at, next_at, image) &&
             crosses_caster(at, next_at, origin, origin_caster, dims))
         {
             transmittance = 0.0;

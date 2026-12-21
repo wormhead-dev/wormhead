@@ -103,20 +103,16 @@ bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inou
     for (int guard = 0; guard < 256; ++guard)
     {
         const float next = min(x_next, y_next);
-        const bool at_end = next >= 1.0 - 1.0e-5;
-        if (at_end)
+        if (next >= 1.0 - 1.0e-5)
         {
-            // Ownership of the segment's far end is the pixel containing it
-            // under floor(at + 0.5), the same cell `last` names, on every
+            // The segment stops before crossing this boundary: the cell it is
+            // in already holds the segment's interior up to its endpoint, and
+            // the endpoint cell's boundary ownership is the same on every
             // side of the ray.
-            if (offset.x == last_offset.x && offset.y == last_offset.y)
-            {
-                return false;
-            }
-
-            offset = last_offset;
+            return false;
         }
-        else if (abs(x_next - y_next) <= 1.0e-6)
+
+        if (abs(x_next - y_next) <= 1.0e-6)
         {
             offset.x += step.x;
             offset.y += step.y;
@@ -158,7 +154,7 @@ bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inou
             return true;
         }
 
-        if (at_end || (offset.x == last_offset.x && offset.y == last_offset.y))
+        if (offset.x == last_offset.x && offset.y == last_offset.y)
         {
             return false;
         }
