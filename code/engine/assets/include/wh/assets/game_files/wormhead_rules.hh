@@ -58,14 +58,14 @@ enum class WormheadTurnEndPolicy : std::uint8_t {
 };
 
 enum class WormheadCrateBeforeAttack : std::uint8_t {
-    OFF,
+    OFF,     // no crate-before-attack requirement
     ANY,     // any crate
     WEAPON,  // a weapon crate; a utility crate and a donor card count
     HEALTH,  // a health crate
 };
 
 enum class WormheadAttackTargetRule : std::uint8_t {
-    OFF,
+    OFF,       // no extra attack-target restriction
     LEADER,    // hurt the leading team (KTL)
     NOT_LAST,  // attack the best, not the last (ABL)
 };
@@ -119,8 +119,9 @@ struct WormheadFogOfWarRule {
 
 // The rising water's schedule.
 struct WormheadRisingWaterRule {
-    // The turn the water first rises on, from 0; the turns between later
-    // rises, at least 1; and the pixels each rise adds, at least 1.
+    // The number of completed turns before the water first rises, from 0; the
+    // turns between later rises, at least 1; and the pixels each rise adds, at
+    // least 1.
     std::int32_t first_turn = 16;
     std::int32_t interval = 1;
     std::int32_t rise_pixels = 20;
