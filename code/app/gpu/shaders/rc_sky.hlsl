@@ -82,14 +82,17 @@ bool touches_caster(float2 at, int4 image, int2 dims)
     return caster_pixel(chosen, dims);
 }
 
-// Whether the segment from `from` to `to` enters a blocking caster after
-// leaving the starting terrain. Every pixel cell along the segment is
-// visited, so a thin roof between two four-pixel samples still blocks.
-bool segment_blocks(float2 from, float2 to, int4 image, int2 dims, inout bool in_start_land)
+// Whether the segment from `from` with local offset `span` enters a blocking
+// caster after leaving the starting terrain. Traversal stays in coordinates
+// local to the starting cell, so corner crossings do not depend on the screen
+// position, and every pixel cell crossed is visited.
+bool segment_blocks(float2 from, float2 span, int4 image, int2 dims, inout bool in_start_land)
 {
-    const float2 span = to - from;
-    int2 cell = int2(floor(from + float2(0.5, 0.5)));
-    const int2 last = int2(floor(to + float2(0.5, 0.5)));
+    const int2 start = int2(floor(from + float2(0.5, 0.5)));
+    const float2 local_from = from - float2(start);
+    const float2 local_to = local_from + span;
+    int2 cell = start;
+    const int2 last = start + int2(floor(local_to + float2(0.5, 0.5)));
     if (cell.x == last.x && cell.y == last.y)
     {
         return false;
@@ -98,16 +101,15 @@ bool segment_blocks(float2 from, float2 to, int4 image, int2 dims, inout bool in
     // A vertical ray on a pixel boundary touches both columns; checking one
     // would let a roof one pixel to either side light the ground differently.
     const float EDGE = 1.0e-4;
-    const bool on_vertical_boundary =
-        abs(span.x) <= 1.0e-6 && abs((from.x - floor(from.x)) - 0.5) <= EDGE;
+    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(local_from.x + 0.5) <= EDGE;
 
     const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
     const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
     const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
-    const float x_edge = float(cell.x) + (step.x > 0 ? 0.5 : -0.5);
-    const float y_edge = float(cell.y) + (step.y > 0 ? 0.5 : -0.5);
-    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - from.x) / span.x : 1.0e30;
-    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - from.y) / span.y : 1.0e30;
+    const float x_edge = step.x > 0 ? 0.5 : -0.5;
+    const float y_edge = step.y > 0 ? 0.5 : -0.5;
+    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - local_from.x) / span.x : 1.0e30;
+    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - local_from.y) / span.y : 1.0e30;
     x_next = max(x_next, 0.0);
     y_next = max(y_next, 0.0);
     for (int guard = 0; guard < 256; ++guard)
@@ -183,20 +185,32 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
     const float2 centre = float2(float(first_x) + ((float(covered_x) - 1.0) * 0.5),
                                  float(first_y) + ((float(covered_y) - 1.0) * 0.5));
     const int2 dims = int2(image.x, image.y);
-    const bool started_in_land = touches_caster(centre, image, dims);
     uint open_rays = 0u;
     for (int ray = 0; ray < SKY_RAYS; ++ray)
     {
-        const float angle = (float(ray) - 2.0) * (PI / 8.0);
-        const float2 direction = float2(sin(angle), -cos(angle));
+        const float side = float(ray) - 2.0;
+        const float angle = abs(side) * (PI / 8.0);
+        float sine = sin(angle);
+        float cosine = cos(angle);
+        if (ray == 0 || ray == 4)
+        {
+            sine = 0.7071067811865475;
+            cosine = sine;
+        }
+
+        const float sign_x = side < 0.0 ? -1.0 : (side > 0.0 ? 1.0 : 0.0);
+        const float2 direction = float2(sign_x * sine, -cosine);
+        const float2 step_span = direction * float(SKY_STEP);
+        const float2 entry = centre + (direction * 1.0e-3);
+        const bool started_in_land = touches_caster(entry, image, dims);
         bool in_start_land = started_in_land;
         bool sees_sky = true;
         bool left_picture = false;
         float2 from = centre;
         for (int step = 1; step <= SKY_STEPS; ++step)
         {
-            const float2 at = centre + (direction * float(step * SKY_STEP));
-            if (segment_blocks(from, at, image, dims, in_start_land))
+            const float2 at = from + step_span;
+            if (segment_blocks(from, step_span, image, dims, in_start_land))
             {
                 sees_sky = false;
                 break;
