@@ -803,6 +803,56 @@ TEST_CASE("a palette fallback while global illumination is off leaves the next m
     CHECK(AppAccess::toast(app).shown());
 }
 
+TEST_CASE("a global illumination failure before a palette toast appears still warns once and shows its notice",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto first = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(first.has_value());
+    Settings settings = game.settings();
+    settings.match.global_illumination = false;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*first)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+
+    // The next match fails GI before the first match's palette toast appears.
+    auto next = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                      wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                      wh::controls::default_bindings());
+    REQUIRE(next.has_value());
+    wh::game::MatchLook look;
+    look.global_illumination = true;
+    REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+
+    app.advance(0);
+    REQUIRE(AppAccess::toast(app).shown());
+    // Drawing under the palette toast must not log the GI warning again.
+    REQUIRE(app.draw().has_value());
+    CHECK(logged(logs, WARNING) == 1);
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    app.advance(DURATION);
+    CHECK(AppAccess::toast(app).shown());
+    app.advance(2 * DURATION);
+    CHECK(AppAccess::toast(app).shown());
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
