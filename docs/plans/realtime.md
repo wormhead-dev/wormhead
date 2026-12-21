@@ -31,11 +31,14 @@ edge cases, but the code here is organized into the new libraries
 
 - Races: rollback with an input delay the player sets (0 to 2 frames) over the
   existing TCP session. Lockstep with a fixed delay is the base rollback uses.
-- Battle royale: hidden simultaneous play uses commit and reveal between
-  players; SHA-256 lives in `wh-protocol`. The same simultaneous turn window
-  composes with a race's finish zone and ghost worms.
-- The rules compose independent settings: a game mode (standard, race or
-  battle royale), a turn mode (sequential or simultaneous), a turn-end policy
+- Battle royale: a preset composition, not a separate game mode. It uses
+  `STANDARD` victory conditions with `SIMULTANEOUS` turns and its independent
+  rules (map zones, community rules, fog of war, optional rising water), with
+  hidden simultaneous play using commit and reveal between players; SHA-256
+  lives in `wh-protocol`. The same simultaneous turn window composes with a
+  race's finish zone and ghost worms.
+- The rules compose independent settings: a game mode (standard or race), a
+  turn mode (sequential or simultaneous), a turn-end policy
   (immediate or settle), ghost worms, optional map spawn and finish zones,
   community rules, fog of war and an optional rising water schedule. There is
   no shrinking zone.
@@ -103,8 +106,8 @@ and the new state layout.
 
 ### 1a. Turn modes, turn end and game modes
 
-- Add the simulation state for the game mode (`STANDARD`, `RACE`,
-  `BATTLE_ROYALE`), turn mode (`SEQUENTIAL`, `SIMULTANEOUS`), turn-end policy
+- Add the simulation state for the game mode (`STANDARD`, `RACE`), turn mode
+  (`SEQUENTIAL`, `SIMULTANEOUS`), turn-end policy
   (`IMMEDIATE`, `SETTLE`), ghost worms, map spawn and finish zones, and
   rising water. Sequential play with the default policy follows WA's turn
   order without changing WA matches.
@@ -118,13 +121,15 @@ and the new state layout.
   independent rule beside the turn mode. A race's finish starts from the `MAP`
   record's finish zone, with each team's finishing frame, the first team
   winning and ties broken by team order.
-- Battle royale ends with the last surviving team or surviving alliance.
+- `STANDARD` keeps WA's normal victory conditions: the last surviving team or
+  surviving alliance wins. Battle royale is a preset composing `STANDARD`,
+  `SIMULTANEOUS` turns and its independent rules, not a game-mode value.
 - Per-team random streams seeded from the match seed and team number; route
   team-owned draws through `src/match/draws.hh`; shared events keep the match
   generator.
 - Tests: two scripted teams alone and merged, both turn modes, both turn-end
-  policies, ghost worms, race finish, battle-royale victory, determinism and
-  checksums.
+  policies, ghost worms, race finish, standard victory, a battle-royale preset
+  composition, determinism and checksums.
 
 ### 1b. Simultaneous play and hidden input
 
@@ -191,12 +196,13 @@ Port old `code/libs/engine/src/realtime_frame.cpp`, `hidden_script.*`,
 ## Phase 3: app and front end
 
 1. **Choices and settings.**
-   - Host page: game mode (standard, race, battle royale), turn mode
-     (sequential, simultaneous), turn-end policy (immediate, settle), ghost
-     worms, map spawn and finish zones, community rules, fog of war and the
-     rising water schedule. Defaults leave out the WORMHEAD block; carry rules
-     through `HostedLobby` / `JoinedLobby` / `OnlineChoices` / `OnlineRound` /
-     `LocalChoices` and into match setup.
+   - Host page: game mode (standard, race), turn mode (sequential,
+     simultaneous), turn-end policy (immediate, settle), ghost worms, map
+     spawn and finish zones, community rules, fog of war and the rising water
+     schedule, plus the Battle Royale preset that composes `STANDARD`,
+     `SIMULTANEOUS` turns and its independent rules. Defaults leave out the
+     WORMHEAD block; carry rules through `HostedLobby` / `JoinedLobby` /
+     `OnlineChoices` / `OnlineRound` / `LocalChoices` and into match setup.
    - Add the race input delay setting (0 to 2 frames) to app settings and the
      match settings page.
 2. **Input and controls.**

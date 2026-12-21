@@ -1,6 +1,6 @@
 # Battle royale
 
-A planned game mode from the [roadmap](../roadmap.md). It is a **WORMHEAD
+A planned rules preset from the [roadmap](../roadmap.md). It is a **WORMHEAD
 rule**: it changes how a match plays, so it runs only in WORMHEAD's own
 matches, never in a match or recording of the original game (rule 9). It
 needs the [WORMHEAD rules base](wormhead-rules.md).
@@ -32,21 +32,24 @@ worm blocks another; a racer is held back only by the land.
 
 ### The rules it composes
 
-Battle royale and race are game modes, not one realtime mode with fixed
-behaviour. The rules block composes them with independent settings:
+Battle Royale is a preset composition, not a separate game mode or one
+realtime mode with fixed behaviour. It composes `STANDARD` victory conditions
+with `SIMULTANEOUS` turns and its independent rules. The rules block composes
+these independent settings:
 
-- **Game mode:** `STANDARD` (the original game's victory), `RACE` (reach the
-  finish zone first and show a leaderboard) or `BATTLE_ROYALE` (the last
-  surviving team or alliance wins).
+- **Game mode:** `STANDARD` (normal WA victory conditions: the last team or
+  alliance standing) or `RACE` (reach the finish zone first and show a
+  leaderboard). Battle Royale uses `STANDARD`.
 - **Turn mode:** `SEQUENTIAL` (one team after another) or `SIMULTANEOUS`
-  (every team in play plays in the same turn window).
+  (every team in play plays in the same turn window). Battle Royale uses
+  `SIMULTANEOUS`.
 - **Turn end:** `IMMEDIATE` starts the next turn after the final input frame
   while physics continues; `SETTLE` waits for physics and pending actions to
   resolve.
 - **Ghost worms:** an independent rule making worms pass through each other
   without knocking.
 - **Map zones:** optional spawn and finish rectangles in map pixels; a race
-  uses the finish zone, and battle royale may use the spawn zone.
+  uses the finish zone, and the battle royale preset may use the spawn zone.
 - **Other rules:** community rules, fog of war and an optional rising water
   schedule (first turn, interval and pixels per rise) can be combined on top.
 

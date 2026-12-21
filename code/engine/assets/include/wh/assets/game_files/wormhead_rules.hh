@@ -9,9 +9,9 @@
 // order: the record's kind, the length of its bytes, and its bytes, the
 // numbers little-endian:
 //
-//     GAME        1, 4 bytes: the game mode (0 standard, 1 race, 2 battle
-//                 royale), the turn mode (0 sequential, 1 simultaneous), the
-//                 turn end (0 immediate, 1 settle), ghost worms (0 or 1)
+//     GAME        1, 4 bytes: the game mode (0 standard, 1 race), the turn
+//                 mode (0 sequential, 1 simultaneous), the turn end (0
+//                 immediate, 1 settle), ghost worms (0 or 1)
 //     MAP         2, 1, 17 or 33 bytes: flags with bit 0 for a spawn zone and
 //                 bit 1 for a finish zone, the other bits zero, then the
 //                 left, top, right and bottom (int32 each) of each zone
@@ -42,9 +42,8 @@ namespace wh::assets {
 inline constexpr std::uint8_t WORMHEAD_RULES_VERSION = 1;
 
 enum class WormheadGameMode : std::uint8_t {
-    STANDARD,       // the original game's victory condition
-    RACE,           // reach the finish zone first, with a leaderboard
-    BATTLE_ROYALE,  // the last survivor or surviving alliance wins
+    STANDARD,  // normal WA victory conditions: the last team or alliance standing
+    RACE,      // reach the finish zone first, with a leaderboard
 };
 
 enum class WormheadTurnMode : std::uint8_t {

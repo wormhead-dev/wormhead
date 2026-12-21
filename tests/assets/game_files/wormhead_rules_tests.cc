@@ -79,7 +79,6 @@ Bytes block_of(std::uint8_t kind, const Bytes& bytes) {
 TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][wormhead_rules]") {
     const WormheadRules rules = GENERATE(
         WormheadRules{}, WormheadRules{.game_mode = WormheadGameMode::RACE},
-        WormheadRules{.game_mode = WormheadGameMode::BATTLE_ROYALE},
         WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS},
         WormheadRules{.turn_end = WormheadTurnEndPolicy::IMMEDIATE}, WormheadRules{.ghost_worms = true},
         WormheadRules{.game_mode = WormheadGameMode::RACE,
@@ -101,7 +100,7 @@ TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][w
         WormheadRules{.fog_of_war = WormheadFogOfWarRule{.radius = 1, .cell_size = 1, .line_of_sight = false}},
         WormheadRules{.rising_water = WATER},
         WormheadRules{.rising_water = WormheadRisingWaterRule{.first_turn = 0, .interval = 1, .rise_pixels = 1}},
-        WormheadRules{.game_mode = WormheadGameMode::BATTLE_ROYALE,
+        WormheadRules{.game_mode = WormheadGameMode::STANDARD,
                       .turn_mode = WormheadTurnMode::SIMULTANEOUS,
                       .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
                       .ghost_worms = true,
@@ -120,10 +119,10 @@ TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][w
 TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
     CHECK(assets::write_wormhead_rules({}) == Bytes{1});
     CHECK(assets::write_wormhead_rules({.game_mode = WormheadGameMode::RACE}) == Bytes{1, 1, 4, 1, 0, 1, 0});
-    CHECK(assets::write_wormhead_rules({.game_mode = WormheadGameMode::BATTLE_ROYALE,
+    CHECK(assets::write_wormhead_rules({.game_mode = WormheadGameMode::STANDARD,
                                         .turn_mode = WormheadTurnMode::SIMULTANEOUS,
                                         .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
-                                        .ghost_worms = true}) == Bytes{1, 1, 4, 2, 1, 0, 1});
+                                        .ghost_worms = true}) == Bytes{1, 1, 4, 0, 1, 0, 1});
     CHECK(assets::write_wormhead_rules({.ghost_worms = true}) == Bytes{1, 1, 4, 0, 0, 1, 1});
     CHECK(assets::write_wormhead_rules({.map = WormheadMapRules{.spawn_zone = SPAWN}}) ==
           Bytes{1, 2, 17, 1, 10, 0, 0, 0, 20, 0, 0, 0, 30, 0, 0, 0, 40, 0, 0, 0});
@@ -140,13 +139,13 @@ TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
 
     // The records go in the game options, map, community, fog, water order.
     Bytes all{assets::WORMHEAD_RULES_VERSION};
-    append_record(all, 1, {2, 1, 0, 1});
+    append_record(all, 1, {0, 1, 0, 1});
     append_record(all, 2, map_payload(3, {SPAWN, FINISH}));
     append_record(all, 3, {3, 1, 2});
     append_record(all, 4, fog_payload(1, 2, 0));
     append_record(all, 5, bytes_of({0, 1, 1}));
     CHECK(assets::write_wormhead_rules(
-              {.game_mode = WormheadGameMode::BATTLE_ROYALE,
+              {.game_mode = WormheadGameMode::STANDARD,
                .turn_mode = WormheadTurnMode::SIMULTANEOUS,
                .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
                .ghost_worms = true,
@@ -208,7 +207,7 @@ TEST_CASE("the blocks a reader refuses", "[assets][wormhead_rules]") {
         {block_of(3, {0, 0}), RulesProblem::WRONG_LENGTH},
         {block_of(4, bytes_of({960, 8})), RulesProblem::WRONG_LENGTH},
         {block_of(5, bytes_of({8, 2})), RulesProblem::WRONG_LENGTH},
-        {block_of(1, {3, 0, 1, 0}), RulesProblem::OUT_OF_RANGE},
+        {block_of(1, {2, 0, 1, 0}), RulesProblem::OUT_OF_RANGE},
         {block_of(1, {0, 2, 1, 0}), RulesProblem::OUT_OF_RANGE},
         {block_of(1, {0, 0, 2, 0}), RulesProblem::OUT_OF_RANGE},
         {block_of(1, {0, 0, 1, 2}), RulesProblem::OUT_OF_RANGE},
@@ -246,7 +245,7 @@ TEST_CASE("the writer refuses the values the reader refuses", "[assets][wormhead
     };
 
     const auto [rules, problem] = GENERATE(values<Case>({
-        {.rules = {.game_mode = static_cast<WormheadGameMode>(3)}, .problem = RulesProblem::OUT_OF_RANGE},
+        {.rules = {.game_mode = static_cast<WormheadGameMode>(2)}, .problem = RulesProblem::OUT_OF_RANGE},
         {.rules = {.turn_mode = static_cast<WormheadTurnMode>(2)}, .problem = RulesProblem::OUT_OF_RANGE},
         {.rules = {.turn_end = static_cast<WormheadTurnEndPolicy>(2)}, .problem = RulesProblem::OUT_OF_RANGE},
         {.rules = {.community =
