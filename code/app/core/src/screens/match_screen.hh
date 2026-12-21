@@ -146,7 +146,7 @@ private:
     MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
                 std::optional<renderer::gpu::DropShadow> shadow, std::optional<renderer::gpu::Lighting> lighting,
                 std::optional<renderer::gpu::Particles> particles, std::optional<renderer::gpu::Bloom> bloom,
-                const sdl::PixelSize& screen);
+                bool global_illumination, const sdl::PixelSize& screen);
 
     // The sizes the match draws for: its picture's, and with it the HUD's
     // own when `zoomed`.
@@ -174,6 +174,7 @@ private:
     std::optional<renderer::gpu::Lighting> lighting_;
     std::optional<renderer::gpu::Particles> particles_;
     std::optional<renderer::gpu::Bloom> bloom_;
+    bool global_illumination_ = false;
     MatchZoom zoom_;
     // The screen drawn on last.
     sdl::PixelSize screen_;

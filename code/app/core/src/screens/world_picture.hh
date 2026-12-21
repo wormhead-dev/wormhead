@@ -37,6 +37,7 @@ struct WorldEffects {
     std::optional<renderer::gpu::Particles> particles;
     std::optional<renderer::gpu::Bloom> bloom;
     const renderer::gpu::EffectInputs* inputs = nullptr;
+    bool global_illumination = false;
 };
 
 // The picture a screen's world is drawn into, a match, the menu's sky or its
@@ -122,6 +123,8 @@ private:
     gpu::Presenter presenter_;
     // The size no picture could be made for, tried once.
     std::optional<sdl::PixelSize> refused_;
+    // Whether the log has said that global illumination fell back.
+    bool warned_global_illumination_ = false;
 };
 
 }  // namespace wh::app
