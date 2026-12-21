@@ -38,6 +38,9 @@ public:
     // Before a frame is drawn: the sky's terrain mask takes the changes the
     // previous frame's restores made visible.
     void begin_frame();
+    // Turns the sky's terrain mask on or off as the backend changes. Turning
+    // it on takes the collision mask the displayed landscape currently has.
+    void set_sky_shadows(bool enabled);
 
     // The land as the match has it now.
     [[nodiscard]] const renderer::match_view::LandView& view() const { return land_; }
@@ -53,16 +56,23 @@ public:
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
 private:
+    struct SkyPatch {
+        renderer::match_view::LandRect area{};
+        std::vector<std::uint8_t> pixels{};
+    };
+
     void land_picture(const sim::LandImaged& landed);
     void restore(std::span<const renderer::match_view::LandRect> changes);
-    void copy_rect(const renderer::match_view::BitMask& collision, const renderer::match_view::LandRect& change);
+    void capture_patch(const renderer::ClipRect& area, const renderer::match_view::BitMask& collision);
+    void apply_patch(const SkyPatch& patch);
+    void rebuild_sky_terrain();
     void warn_once(const std::expected<void, renderer::RasterError>& done);
 
     const renderer::MatchArt& art_;
     renderer::DisplayDriver& driver_;
     renderer::match_view::LandView land_;
     std::vector<renderer::match_view::LandRect> waiting_;
-    std::vector<renderer::match_view::LandRect> sky_pending_;
+    std::vector<SkyPatch> sky_pending_;
     std::vector<std::uint8_t> terrain_;
     std::int32_t displayed_width_ = 0;
     std::int32_t displayed_height_ = 0;

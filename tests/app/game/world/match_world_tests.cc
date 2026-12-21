@@ -876,6 +876,43 @@ TEST_CASE("a match's world keeps no sky terrain mask when sky shadows are off or
     }
 }
 
+TEST_CASE("a match's world owns its sky terrain mask across backend switches", "[game]") {
+    // SDL to CPU drops the mask; back to SDL builds it from the displayed land.
+    {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const wh::game::WorldFrame on_sdl = world.drawn_frame(state);
+        REQUIRE_FALSE(on_sdl.effects.sky.pixels.empty());
+        world.world.set_backend(DrawBackend::CPU);
+        const wh::game::WorldFrame on_cpu = world.world.frame(state, world.times);
+        CHECK(on_cpu.effects.sky.pixels.empty());
+        world.world.set_backend(DrawBackend::SDL);
+        const wh::game::WorldFrame again = world.drawn_frame(state);
+        CHECK_FALSE(again.effects.sky.pixels.empty());
+    }
+    // A CPU-created match with shadows requested gains the mask on SDL.
+    {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::CPU, true);
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        CHECK(world.world.frame(state, world.times).effects.sky.pixels.empty());
+        world.world.set_backend(DrawBackend::SDL);
+        const wh::game::WorldFrame on_sdl = world.world.frame(state, world.times);
+        CHECK_FALSE(on_sdl.effects.sky.pixels.empty());
+    }
+}
+
+TEST_CASE("a match's world exports sky terrain with lighting and particles off", "[game]") {
+    World world(WIDTH, HEIGHT, Sky::PAINTED, wh::game::MatchLook{.lighting = false, .particles = false}, false,
+                DrawBackend::SDL, true);
+    world.fade_in();
+    const wh::game::WorldFrame frame = world.drawn_frame(world.match.built->state);
+    CHECK_FALSE(frame.effects.sky.pixels.empty());
+    CHECK(frame.effects.lights.empty());
+    CHECK(frame.effects.particles.empty());
+}
+
 TEST_CASE("a match's world carries the map-anchored terrain mask the sky light reads", "[game]") {
     World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
     world.fade_in();
@@ -897,6 +934,7 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     world.world.place_camera({.target = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)},
                               .ticked = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)}});
     const wh::game::WorldFrame panned = world.drawn_frame(state);
+    const std::vector<std::uint8_t> before_edit_sky(panned.effects.sky.pixels.begin(), panned.effects.sky.pixels.end());
     CHECK(panned.effects.sky.left == start_left + 3);
     CHECK(panned.effects.sky.top > start_top);
     CHECK(panned.effects.sky.revision == start_revision);
@@ -942,7 +980,7 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     const std::vector<std::uint8_t> pending_sky(pending.effects.sky.pixels.begin(), pending.effects.sky.pixels.end());
     CHECK(pending.effects.sky.revision == start_revision);
     CHECK(world.land_shown() == whole);
-    CHECK(std::ranges::equal(pending_sky, panned.effects.sky.pixels));
+    CHECK(std::ranges::equal(pending_sky, before_edit_sky));
     const wh::game::WorldFrame edited = world.drawn_frame(state);
     CHECK(edited.effects.sky.revision > start_revision);
     CHECK(world.land_shown() < whole);

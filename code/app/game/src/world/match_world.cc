@@ -199,6 +199,7 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
     : resources_(resources)
     , settings_(settings)
     , look_(look)
+    , sky_shadows_requested_(sky_shadows)
     , sky_shadows_(sky_shadows && backend == DrawBackend::SDL)
     , world_{.width = width, .height = height}
     , hud_(world_)
@@ -570,7 +571,7 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     // follow the same fade and flash as the palette.
     renderer::gpu::EffectInputs effects;
     effects.fade = fade;
-    if (raster_.backend() == DrawBackend::SDL && (look_.lighting || look_.particles)) {
+    if (raster_.backend() == DrawBackend::SDL && (look_.lighting || look_.particles || sky_shadows_)) {
         const std::int32_t margin_x = (world_.width - view.width) / 2;
         const ScreenPlace place = screen_place(
             drained, world_.width / 2, view_top + (view.height / 2),
@@ -645,6 +646,12 @@ void MatchWorld::set_backend(DrawBackend backend) {
     }
 
     const bool on_sdl = backend == DrawBackend::SDL;
+    const bool sky_shadows = sky_shadows_requested_ && on_sdl;
+    if (sky_shadows != sky_shadows_) {
+        sky_shadows_ = sky_shadows;
+        land_.set_sky_shadows(sky_shadows);
+    }
+
     view_.set_effects(on_sdl && look_.lighting, on_sdl && look_.particles);
 }
 

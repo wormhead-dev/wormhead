@@ -189,3 +189,62 @@ TEST_CASE("a restore overflow leaves the sky terrain mask in step with refreshed
     CHECK(land.land.revision() > before);
     CHECK(at(bx, by) == 0);
 }
+
+TEST_CASE("the sky terrain mask captures restored cells before later edits in the same cell", "[game]") {
+    Land land(true);
+    const wh::renderer::ImageView art = land.land.view().art();
+    const wh::renderer::match_view::BitMask collision = land.land.view().collision();
+    std::int32_t ax = -1;
+    std::int32_t ay = -1;
+    std::int32_t bx = -1;
+    std::int32_t by = -1;
+    for (std::int32_t y = 20; y < art.height - 20 && ax < 0; y += 17) {
+        for (std::int32_t x = 20; x < art.width - 20 && ax < 0; x += 19) {
+            if (!collision.at(x, y)) {
+                continue;
+            }
+
+            const auto cell =
+                land.driver.restored_landscape_area({.left = x, .top = y, .right = x + 1, .bottom = y + 1});
+            if (!cell) {
+                continue;
+            }
+
+            for (std::int32_t cy = cell->top + 2; cy < cell->bottom - 2 && bx < 0; ++cy) {
+                for (std::int32_t cx = cell->left + 2; cx < cell->right - 2; ++cx) {
+                    if (collision.at(cx, cy) && (std::abs(cx - x) > 20 || std::abs(cy - y) > 20)) {
+                        ax = x;
+                        ay = y;
+                        bx = cx;
+                        by = cy;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    REQUIRE(ax >= 0);
+    REQUIRE(bx >= 0);
+    const auto at = [&](std::int32_t x, std::int32_t y) { return land.land.terrain().at(x, y).value_or(0); };
+    REQUIRE(at(ax, ay) != 0);
+    REQUIRE(at(bx, by) != 0);
+
+    // Frame N restores crater A in the cell.
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(ax), .y = Fixed::from_int(ay)}, .crater_radius = 1});
+    land.land.after_step(land.match.built->state);
+    land.land.show_changes();
+    // The next step makes crater B in the same cell before the frame starts.
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(bx), .y = Fixed::from_int(by)}, .crater_radius = 1});
+    land.land.after_step(land.match.built->state);
+    land.land.begin_frame();
+    CHECK(at(ax, ay) == 0);
+    CHECK(at(bx, by) != 0);
+
+    // The following frame publishes B's captured cell.
+    land.land.show_changes();
+    land.land.begin_frame();
+    CHECK(at(bx, by) == 0);
+}

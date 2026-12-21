@@ -2504,6 +2504,81 @@ TEST_CASE("a refused sky terrain texture keeps ordinary lighting and later draws
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("global illumination skips a corner pixel at the 256-pixel endpoint on both sides", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t SIDE = 24;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap right_map = rc_sky_map(SIDE, SIDE);
+    rc_map_fill(right_map, {.left = 16, .top = 8, .right = 17, .bottom = 9}, 1);
+    SkyMap left_map = rc_sky_map(SIDE, SIDE);
+    rc_map_fill(left_map, {.left = 7, .top = 8, .right = 8, .bottom = 9}, 1);
+    const auto draw_with = [&](const SkyMap& map) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, SIDE, SIDE);
+        const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+    const std::vector<std::uint8_t> right = draw_with(right_map);
+    const std::vector<std::uint8_t> left = draw_with(left_map);
+    for (std::int32_t y = 0; y < SIDE; ++y) {
+        for (std::int32_t x = 0; x < SIDE; ++x) {
+            INFO("pixel " << x << ", " << y);
+            CHECK(colour_in(right, SIDE, x, y) == colour_in(left, SIDE, (SIDE - 1) - x, y));
+        }
+    }
+    CHECK(colour_in(right, SIDE, 12, 12).at(0) == 207);
+    CHECK(colour_in(left, SIDE, 11, 12).at(0) == 207);
+}
+
+TEST_CASE("global illumination validates a cascade step cutting a picture corner", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 35;
+    constexpr std::int32_t HEIGHT = 48;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer =
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 34, .top = 47, .right = 35, .bottom = 48}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    static_cast<void>(presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        }));
+
+    // Cascade 2 has 3 by 3 probes, 128 rays each, an atlas 1024 by 2 entries.
+    // Probe (39.5, 23.5) is probe index (2, 1); its ray 36 cuts pixel (34, 47)
+    // while every sampled point of the step is outside the picture.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    REQUIRE(raw != nullptr);
+    constexpr std::int32_t ATLAS_WIDTH = 1024;
+    constexpr std::int32_t ATLAS_HEIGHT = 2;
+    const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
+    constexpr std::int32_t PROBE_INDEX = (1 * 3) + 2;
+    constexpr std::int32_t RAY = 36;
+    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
+                            static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
+                           8;
+    CHECK(entries.at(at + 6) == 0);
+    CHECK(entries.at(at + 7) == 0);
+}
+
 TEST_CASE("global illumination off ignores the sky terrain mask byte for byte", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

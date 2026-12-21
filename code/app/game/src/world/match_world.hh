@@ -262,6 +262,7 @@ private:
     MatchResources& resources_;
     const sim::SettingsBlock& settings_;
     MatchLook look_;
+    bool sky_shadows_requested_ = false;
     bool sky_shadows_ = false;
     // How many of the worms' tags Delete has left off (1 as a match starts),
     // and Shift+Delete pressed since the last slide.
