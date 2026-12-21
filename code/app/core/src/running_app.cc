@@ -1595,6 +1595,19 @@ void RunningApp::advance(std::uint64_t now_ms) {
         fallback_shown_ = true;
     }
 
+    if (global_illumination_fallback_pending_) {
+        // The queued notice belongs to the screen that failed. A screen
+        // change can reach advance before the next draw, so revalidate here
+        // too: a new screen where global illumination works, or the palette
+        // path, clears the stale notice before it can show.
+        const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
+        const auto gi_failure =
+            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
+        if (palette_fallback || !gi_failure) {
+            global_illumination_fallback_pending_ = false;
+        }
+    }
+
     if (global_illumination_fallback_pending_ && !toast_.shown()) {
         toast_.show(ui_,
                     {.heading = "Global illumination is off",

@@ -914,6 +914,41 @@ TEST_CASE("a queued global illumination notice is dropped when the next match's 
     CHECK(logged(logs, WARNING) == 1);
 }
 
+TEST_CASE("a queued global illumination notice is cleared before leaving its replay", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    Settings settings = game.settings();
+    settings.match.global_illumination = true;
+    const wh::testing::CapturedLogs logs;
+    App app = on_replays(settings);
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    AppAccess::finish_loading(app);
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    REQUIRE_FALSE(AppAccess::toast(app).shown());
+
+    // Escape leaves the replay; the main loop advances before drawing the
+    // menu, so the stale queued notice must already be cancelled.
+    press(SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    app.handle_events();
+    REQUIRE(std::holds_alternative<MenuScreen>(AppAccess::screen(app)));
+    app.advance(0);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(wh::app::Toast::SHOWN_MS);
+    app.advance(2 * wh::app::Toast::SHOWN_MS);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(logged(logs, WARNING) == 1);
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
