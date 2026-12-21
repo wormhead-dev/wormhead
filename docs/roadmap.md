@@ -52,8 +52,8 @@ every player in a match plays under it or nobody does.
   glow stays sharp.
 - **[Global lighting](roadmap/global-lighting.md).** Built. Caves, overhangs
   and pits get less of the sky's light on the land, the things in it and the
-  backdrop behind them, while open sky stays bright. A blast near brown earth
-  lights its surroundings brown.
+  backdrop behind them, while open sky stays bright. The bounced light on its
+  page remains proposed.
 - **[Light from the theme](roadmap/theme-light.md).** Planned: how the
   lighting finds its ambient light from the map's own sky, dimmer and bluer
   at night, warmer at dusk. It works on any map, custom ones too, and has no

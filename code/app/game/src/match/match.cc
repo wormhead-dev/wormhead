@@ -1251,7 +1251,8 @@ std::expected<void, std::string> Match::show(std::int32_t width, std::int32_t he
 }
 
 void Match::Playing::show_world(std::int32_t width, std::int32_t height, const MatchLook& look) {
-    world = std::make_unique<MatchWorld>(*resources, settings, engine.match(), width, height, look, backend);
+    world = std::make_unique<MatchWorld>(*resources, settings, engine.match(), width, height, look, backend,
+                                         backend == DrawBackend::SDL && look.global_illumination);
     heard.world = world.get();
     shown = Shown{.width = width, .height = height, .look = look};
     // The weapon panel measures font 15 once the round's fonts are loaded,

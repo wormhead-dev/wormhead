@@ -12,8 +12,8 @@ Two kinds of light:
 
 - **The sky's light.** Caves, overhangs and pits with a roof get less of the
   sky's light than open ground, so a worm in a tunnel sits in shade.
-- **Bounced light.** The lights' light, coloured by what it falls on,
-  spills onto what is around it. A blast near brown earth lights its
+- **Bounced light (proposed).** The lights' light, coloured by what it falls
+  on, spills onto what is around it. A blast near brown earth lights its
   surroundings a warm brown, and a fire on grass casts a little green.
 
 ## How it works
