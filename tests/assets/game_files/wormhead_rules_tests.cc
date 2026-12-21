@@ -113,7 +113,9 @@ TEST_CASE("a game's WORMHEAD rules go through their block and back", "[assets][w
 
     const auto written = assets::write_wormhead_rules(rules);
     REQUIRE(written.has_value());
-    CHECK(assets::read_wormhead_rules(*written).value() == rules);
+    const auto read = assets::read_wormhead_rules(*written);
+    REQUIRE(read.has_value());
+    CHECK(*read == rules);
 }
 
 TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
@@ -164,7 +166,9 @@ TEST_CASE("the block's bytes", "[assets][wormhead_rules]") {
     append_record(order, 2, {0});
     append_record(order, 1, {0, 0, 1, 0});
     append_record(order, 4, fog_payload(960, 8, 1));
-    CHECK(assets::read_wormhead_rules(order).value() == WormheadRules{.fog_of_war = FOG, .rising_water = WATER});
+    const auto read = assets::read_wormhead_rules(order);
+    REQUIRE(read.has_value());
+    CHECK(*read == WormheadRules{.fog_of_war = FOG, .rising_water = WATER});
 }
 
 TEST_CASE("whether a game has any WORMHEAD rule", "[assets][wormhead_rules]") {
@@ -235,7 +239,7 @@ TEST_CASE("the blocks a reader refuses", "[assets][wormhead_rules]") {
         {block_of(5, bytes_of({8, 2, -1})), RulesProblem::OUT_OF_RANGE},
     }));
 
-    CHECK(assets::read_wormhead_rules(block).error() == problem);
+    CHECK(assets::read_wormhead_rules(block) == std::unexpected(problem));
 }
 
 TEST_CASE("the writer refuses the values the reader refuses", "[assets][wormhead_rules]") {
@@ -276,5 +280,5 @@ TEST_CASE("a rule's second record refuses the block", "[assets][wormhead_rules]"
     block.insert(block.end(), record.begin(), record.end());
     REQUIRE(assets::read_wormhead_rules(block).has_value());
     block.insert(block.end(), record.begin(), record.end());
-    CHECK(assets::read_wormhead_rules(block).error() == RulesProblem::TWICE);
+    CHECK(assets::read_wormhead_rules(block) == std::unexpected(RulesProblem::TWICE));
 }
