@@ -10,13 +10,11 @@
 // textures, then its storage buffers, in (t, space2) and its uniforms in (b,
 // space3). The quad is ops.hlsl's quad_vs over the game image.
 
-struct Placed
-{
+struct Placed {
     float4 position : SV_Position;
 };
 
-cbuffer RcResolve : register(b0, space3)
-{
+cbuffer RcResolve : register(b0, space3) {
     int4 image;          // the game image's width and height, the channel cap, 0
     int4 probes;         // probe spacing, probes across, probes down, 0
     uint4 light_rig;     // the ambient red, green and blue (128..256), the background's share (0..256)
@@ -24,6 +22,8 @@ cbuffer RcResolve : register(b0, space3)
     int4 particle_count; // the particles (at most 256), their strength (0..256), the records' byte offset, 0
     uint4 fade;          // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
     int4 sky_grid;       // sky grid cells across, cells down, cell side, 0
+    int4 sky_anchor;     // map coordinate at picture (0, 0): left, top, first map cell column, row
+    int4 sky_map;        // the sky terrain map's width, height, 0, 0
 };
 
 // The game image before the lights (the palette's colours after the drop
@@ -43,25 +43,22 @@ static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
 static const uint TILE = 16u;
 static const uint LEAST_AMBIENT = 128u;
-// Enclosed terrain dims towards the ambient floor, while exposed land and
-// objects take a sun/sky gain up to full white, making sunlit and shadowed
-// areas clearly distinct.
-static const uint SUN_DIM = 128u;
-static const uint SUN_GAIN = 64u;
+// Enclosed terrain and objects dim toward the ambient floor by a modest share
+// near the original global lighting's 48/256; the background behind them
+// dims more weakly, eased in from fully open sky so isolated ridges leave no
+// outline.
+static const uint SKY_SHADE = 64u;
+static const uint BACK_SKY_SHADE = 48u;
 // The emission field is scaled down by 64 so half-precision cascades hold
 // many lights. A gain of 8 makes the cascades' light clearly visible above
 // the ambient, and the lighting rig's raised ceiling lets it stay readable.
 static const float TRANSPORT_SCALE = 8.0;
 static const float MOST_ADDED = 65535.0;
 
-bool in_world(uint layer)
-{
-    return layer <= LAYER_WATER_SHADOW;
-}
+bool in_world(uint layer) { return layer <= LAYER_WATER_SHADOW; }
 
 // Bilinear interpolation of the cascade-0 probe radiance at a pixel.
-float4 probe_radiance(int2 at, int4 probe_grid)
-{
+float4 probe_radiance(int2 at, int4 probe_grid) {
     const int spacing = max(probe_grid.x, 1);
     const int across = max(probe_grid.y, 1);
     const int down = max(probe_grid.z, 1);
@@ -79,16 +76,14 @@ float4 probe_radiance(int2 at, int4 probe_grid)
     const float4 c10 = lit_probes[uint2(cx1, cy0)];
     const float4 c01 = lit_probes[uint2(cx0, cy1)];
     const float4 c11 = lit_probes[uint2(cx1, cy1)];
-    return (c00 * ((1.0 - tx) * (1.0 - ty))) + (c10 * (tx * (1.0 - ty))) +
-           (c01 * ((1.0 - tx) * ty)) + (c11 * (tx * ty));
+    return (c00 * ((1.0 - tx) * (1.0 - ty))) + (c10 * (tx * (1.0 - ty))) + (c01 * ((1.0 - tx) * ty)) +
+           (c11 * (tx * ty));
 }
 
 // particles.hh's particle_cover(): `reach` the radius in 16ths.
-uint particle_cover(int2 centre, int reach, int2 at)
-{
+uint particle_cover(int2 centre, int reach, int2 at) {
     const int2 apart = (at * 16) + 8 - centre;
-    if (any(apart <= -reach) || any(apart >= reach))
-    {
+    if (any(apart <= -reach) || any(apart >= reach)) {
         return 0u;
     }
 
@@ -97,34 +92,29 @@ uint particle_cover(int2 centre, int reach, int2 at)
 }
 
 // A particle's colour after the palette's fade (palette.cc's fade_toward()).
-int3 faded_colour(int3 colour)
-{
+int3 faded_colour(int3 colour) {
     colour += ((int3(255, 255, 255) - colour) * int(fade.x)) >> 16;
     colour += ((int3(0, 0, 0) - colour) * int(fade.y)) >> 16;
     return colour;
 }
 
 // effects.hh's particles over `channels`, in the world, in order.
-uint3 scattered(int2 at, uint layer, uint3 channels)
-{
+uint3 scattered(int2 at, uint layer, uint3 channels) {
     const uint tiles_x = (uint(image.x) + TILE - 1u) / TILE;
     const uint tiles_y = (uint(image.y) + TILE - 1u) / TILE;
     const uint tile = ((uint(at.y) / TILE) * tiles_x) + (uint(at.x) / TILE);
     const uint4 tile_range = particle_words.Load4(16u * tile);
     const uint entries_offset_words = tiles_x * tiles_y * 4u;
-    for (uint slot = 0u; slot < tile_range.y; ++slot)
-    {
+    for (uint slot = 0u; slot < tile_range.y; ++slot) {
         const uint index = particle_words.Load((entries_offset_words + tile_range.x + slot) * 4u);
         const uint4 words = particle_words.Load4(uint(particle_count.z) + (index * 16u));
         const uint blend = (words.z >> 8) & 0xFFu;
-        if (layer == LAYER_OBJECT && blend == 0u)
-        {
+        if (layer == LAYER_OBJECT && blend == 0u) {
             continue;
         }
 
         const uint cover = particle_cover(int2(asint(words.x), asint(words.y)), int(words.z & 0xFFu) * 16, at);
-        if (cover == 0u)
-        {
+        if (cover == 0u) {
             continue;
         }
 
@@ -132,15 +122,12 @@ uint3 scattered(int2 at, uint layer, uint3 channels)
         const int3 colour =
             faded_colour(int3(int(words.w & 0xFFu), int((words.w >> 8) & 0xFFu), int((words.w >> 16) & 0xFFu)));
         const int3 under = int3(channels);
-        if (blend == 0u)
-        {
+        if (blend == 0u) {
             const int3 difference = colour - under;
             const int3 up = int3((uint3(max(difference, 0)) * uint(amount)) / 65536u);
             const int3 down = int3((uint3(max(-difference, 0)) * uint(amount)) / 65536u);
             channels = uint3(under + up - down);
-        }
-        else
-        {
+        } else {
             channels = uint3(min(under + ((colour * amount) / 65536), image.z));
         }
     }
@@ -148,75 +135,83 @@ uint3 scattered(int2 at, uint layer, uint3 channels)
     return channels;
 }
 
-int floor_div(int value, int divisor)
-{
-    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
-}
+int floor_div(int value, int divisor) { return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor); }
 
-// The bilinear share of open sky at `at`, in 0..125: the grid cells' 0..5
-// open rays interpolated between their centres, without a wide box blur.
-uint sky_open_at(int2 at, int4 grid)
-{
-    const int cell = max(grid.z, 1);
+// One sky grid cell's open share in 256ths, clamped to the map's own cells
+// and then to the grid's cells, so the map's edges repeat the edge cell.
+uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     const int columns = max(grid.x, 1);
     const int rows = max(grid.y, 1);
-    const int x_fixed = floor_div((at.x * 256) - ((cell - 1) * 128), cell);
-    const int y_fixed = floor_div((at.y * 256) - ((cell - 1) * 128), cell);
+    const int map_column = clamp(column, 0, map_cells.x);
+    const int map_row = clamp(row, 0, map_cells.y);
+    const int x = clamp(map_column - anchor.z, 0, columns - 1);
+    const int y = clamp(map_row - anchor.w, 0, rows - 1);
+    return sky[uint2(x, y)].x;
+}
+
+// The bilinear share of open sky at `at`, in 0..256: the map-anchored grid
+// cells' open shares interpolated between their centres, without a wide box
+// blur.
+uint sky_open_at(int2 at, int4 grid, int4 anchor, int4 map) {
+    const int cell = max(grid.z, 1);
+    const int2 map_cells = int2(max(map.x - 1, 0) / cell, max(map.y - 1, 0) / cell);
+    const int map_x = at.x + anchor.x;
+    const int map_y = at.y + anchor.y;
+    const int x_fixed = floor_div((map_x * 256) - ((cell - 1) * 128), cell);
+    const int y_fixed = floor_div((map_y * 256) - ((cell - 1) * 128), cell);
     const int x0 = floor_div(x_fixed, 256);
     const int y0 = floor_div(y_fixed, 256);
     const uint fx = uint(x_fixed - (x0 * 256));
     const uint fy = uint(y_fixed - (y0 * 256));
-    const int cx0 = clamp(x0, 0, columns - 1);
-    const int cx1 = clamp(x0 + 1, 0, columns - 1);
-    const int cy0 = clamp(y0, 0, rows - 1);
-    const int cy1 = clamp(y0 + 1, 0, rows - 1);
-    const uint c00 = sky[uint2(cx0, cy0)].x;
-    const uint c10 = sky[uint2(cx1, cy0)].x;
-    const uint c01 = sky[uint2(cx0, cy1)].x;
-    const uint c11 = sky[uint2(cx1, cy1)].x;
+    const uint c00 = sky_cell(x0, y0, grid, anchor, map_cells);
+    const uint c10 = sky_cell(x0 + 1, y0, grid, anchor, map_cells);
+    const uint c01 = sky_cell(x0, y0 + 1, grid, anchor, map_cells);
+    const uint c11 = sky_cell(x0 + 1, y0 + 1, grid, anchor, map_cells);
     const uint wx0 = 256u - fx;
     const uint wx1 = fx;
     const uint wy0 = 256u - fy;
     const uint wy1 = fy;
     const uint total = (wx0 * ((wy0 * c00) + (wy1 * c01))) + (wx1 * ((wy0 * c10) + (wy1 * c11)));
-    return ((total * 25u) + 32768u) / 65536u;
+    return (total + 32768u) / 65536u;
 }
 
-uint4 rc_resolve_ps(Placed placed) : SV_Target0
-{
+uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
     const int2 at = int2(int(placed.position.x), int(placed.position.y));
     const uint4 base = picture[uint2(at)];
     const uint layer = layers[uint2(at)];
     uint3 channels = min(uint3(base.x, base.y, base.z), uint3(255u, 255u, 255u));
-    if (!in_world(layer))
-    {
+    if (!in_world(layer)) {
         return uint4(channels, 255u);
     }
 
     const float4 radiance = probe_radiance(at, probes);
     const float3 added_float = max(radiance.rgb, float3(0.0, 0.0, 0.0)) * TRANSPORT_SCALE;
     uint3 added = uint3(min(added_float, float3(MOST_ADDED, MOST_ADDED, MOST_ADDED)) + float3(0.5, 0.5, 0.5));
-    if (layer == LAYER_BACK)
-    {
+    if (layer == LAYER_BACK) {
         added = (added * light_rig.w) / WHOLE;
     }
 
     uint3 ambient = light_rig.xyz;
-    if (layer == LAYER_LAND || layer == LAYER_OBJECT)
-    {
-        const uint open = sky_open_at(at, sky_grid);
-        const uint shade = 125u - open;
-        const uint3 exposed = min(ambient + uint3(SUN_GAIN, SUN_GAIN, SUN_GAIN), uint3(WHOLE, WHOLE, WHOLE));
-        const uint3 enclosed = uint3(max(int(ambient.x) - int(SUN_DIM), int(LEAST_AMBIENT)),
-                                     max(int(ambient.y) - int(SUN_DIM), int(LEAST_AMBIENT)),
-                                     max(int(ambient.z) - int(SUN_DIM), int(LEAST_AMBIENT)));
-        ambient = ((enclosed * shade) + (exposed * open) + uint3(62u, 62u, 62u)) / 125u;
+    if (layer == LAYER_LAND || layer == LAYER_OBJECT || layer == LAYER_BACK) {
+        const uint open = min(sky_open_at(at, sky_grid, sky_anchor, sky_map), 256u);
+        const uint enclosure = 256u - open;
+        uint keep = WHOLE;
+        if (layer == LAYER_BACK) {
+            // Fully open background keeps its ambient; enclosure eases the
+            // weaker dim in cubically, leaving no outline around isolated
+            // ridges while enclosed caves darken.
+            const uint eased = ((enclosure * enclosure * enclosure) + 32768u) / 65536u;
+            keep = WHOLE - ((BACK_SKY_SHADE * eased) / 256u);
+        } else {
+            keep = WHOLE - ((SKY_SHADE * enclosure) / 256u);
+        }
+
+        ambient = max((ambient * keep) / WHOLE, uint3(LEAST_AMBIENT, LEAST_AMBIENT, LEAST_AMBIENT));
     }
 
     const uint3 taken = min(ambient + added, light_limits.xxx);
     channels = min((channels * taken) / WHOLE, uint(image.z));
-    if (particle_count.x != 0)
-    {
+    if (particle_count.x != 0) {
         channels = scattered(at, layer, channels);
     }
 
