@@ -42,7 +42,8 @@ struct MatchLook {
     // The brightest parts of the world glow softly over what is around them.
     bool bloom = true;
     // The world is lit by the frame's lights as they travel through it, their
-    // shadow blocked by the land and the things that cast one, replacing the
+    // shadow blocked by the land and the things that cast one, and land and
+    // objects under caves, overhangs and pits lose some sky light. It replaces
     // lighting whenever it is on. Only the SDL renderer draws it.
     bool global_illumination = false;
 

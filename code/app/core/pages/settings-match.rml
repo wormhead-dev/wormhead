@@ -151,7 +151,7 @@ takes the focus. The page opens with the focus on the detail level's.
 </div>
 <div data-if="about == 'global-illumination'">
 <div class="about-title">Global illumination</div>
-<div class="about-text">The frame's lights travel through the world in every direction, lighting the land and the things near them and casting soft shadows where the land and the things that cast a drop shadow stand between. It replaces Lighting whenever it is on. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
+<div class="about-text">The frame's lights travel through the world in every direction, lighting the land and the things near them and casting soft shadows where the land and the things that cast a drop shadow stand between. Open ground takes the sky's light, while caves, overhangs and pits fall into shade. It replaces Lighting whenever it is on. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
 </div>
 <div data-if="about == 'particles'">
 <div class="about-title">Particles</div>
