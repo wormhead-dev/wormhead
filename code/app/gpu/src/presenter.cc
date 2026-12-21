@@ -627,22 +627,30 @@ BloomUniforms bloom_uniforms(std::int32_t width, std::int32_t height, std::int32
         .image = {width, height, 0, 0}, .grid = {columns, rows, bloom.cell, 0}, .setting = {bloom.strength, 0, 0, 0}};
 }
 
-// A radiance cascades target `width` by `height` pixels.
-std::expected<GPUTexture, std::string> make_rc_texture(SDL_GPUDevice* device, std::int32_t width, std::int32_t height) {
+// A texture `width` by `height` pixels of `format` and `usage`.
+std::expected<GPUTexture, std::string> make_texture(SDL_GPUDevice* device, decltype(&SDL_CreateGPUTexture) create,
+                                                    SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage,
+                                                    std::int32_t width, std::int32_t height) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = RC_FORMAT;
-    info.usage = RC_USAGE;
+    info.format = format;
+    info.usage = usage;
     info.width = static_cast<std::uint32_t>(width);
     info.height = static_cast<std::uint32_t>(height);
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
-    GPUTexture made(SDL_CreateGPUTexture(device, &info), {.device = device});
+    GPUTexture made(create(device, &info), {.device = device});
     if (!made) {
         return std::unexpected(last_error());
     }
 
     return made;
+}
+
+// A radiance cascades target `width` by `height` pixels.
+std::expected<GPUTexture, std::string> make_rc_texture(SDL_GPUDevice* device, decltype(&SDL_CreateGPUTexture) create,
+                                                       std::int32_t width, std::int32_t height) {
+    return make_texture(device, create, RC_FORMAT, RC_USAGE, width, height);
 }
 
 }  // namespace
@@ -798,8 +806,7 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
     return {};
 }
 
-std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height, bool bloom,
-                                                      bool global_illumination) const {
+std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::int32_t height, bool bloom) const {
     const bool fits = image_ && image_width_ == width && image_height_ == height;
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -816,7 +823,6 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
         }
 
         image_ = std::move(made);
-        lit_image_.reset();
         image_width_ = width;
         image_height_ = height;
         bloomed_.reset();
@@ -830,21 +836,12 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 
         bloomed_ = std::move(made);
     }
-
-    if (global_illumination && !lit_image_) {
-        GPUTexture made(SDL_CreateGPUTexture(device_, &info), {.device = device_});
-        if (!made) {
-            return std::unexpected(last_error());
-        }
-
-        lit_image_ = std::move(made);
-    }
     return {};
 }
 
 std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int32_t height) const {
     const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sdf_a_ && rc_sdf_b_ &&
-                      rc_probe_ && rc_raw_.at(0) && rc_merged_.at(0);
+                      rc_probe_ && rc_raw_.at(0) && rc_merged_.at(0) && lit_image_;
     if (fits) {
         return {};
     }
@@ -859,23 +856,23 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         cascades.at(static_cast<std::size_t>(index)) = *found;
     }
 
-    auto emission = make_rc_texture(device_, width, height);
+    auto emission = make_rc_texture(device_, create_texture_, width, height);
     if (!emission) {
         return std::unexpected(emission.error());
     }
 
-    auto sdf_a = make_rc_texture(device_, width, height);
+    auto sdf_a = make_rc_texture(device_, create_texture_, width, height);
     if (!sdf_a) {
         return std::unexpected(sdf_a.error());
     }
 
-    auto sdf_b = make_rc_texture(device_, width, height);
+    auto sdf_b = make_rc_texture(device_, create_texture_, width, height);
     if (!sdf_b) {
         return std::unexpected(sdf_b.error());
     }
 
     const RcCascade& first = cascades.at(0);
-    auto probe = make_rc_texture(device_, first.probes_x, first.probes_y);
+    auto probe = make_rc_texture(device_, create_texture_, first.probes_x, first.probes_y);
     if (!probe) {
         return std::unexpected(probe.error());
     }
@@ -884,14 +881,14 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     std::array<GPUTexture, RADIANCE_CASCADES> merged;
     for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
         const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
-        auto one = make_rc_texture(device_, cascade.atlas_width, cascade.atlas_height);
+        auto one = make_rc_texture(device_, create_texture_, cascade.atlas_width, cascade.atlas_height);
         if (!one) {
             return std::unexpected(one.error());
         }
 
         raw.at(static_cast<std::size_t>(index)) = std::move(*one);
         if (index + 1 < RADIANCE_CASCADES) {
-            auto other = make_rc_texture(device_, cascade.atlas_width, cascade.atlas_height);
+            auto other = make_rc_texture(device_, create_texture_, cascade.atlas_width, cascade.atlas_height);
             if (!other) {
                 return std::unexpected(other.error());
             }
@@ -900,12 +897,18 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         }
     }
 
+    auto lit = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, width, height);
+    if (!lit) {
+        return std::unexpected(lit.error());
+    }
+
     rc_emission_texture_ = std::move(*emission);
     rc_sdf_a_ = std::move(*sdf_a);
     rc_sdf_b_ = std::move(*sdf_b);
     rc_probe_ = std::move(*probe);
     rc_raw_ = std::move(raw);
     rc_merged_ = std::move(merged);
+    lit_image_ = std::move(*lit);
     rc_width_ = width;
     rc_height_ = height;
     return {};
@@ -975,6 +978,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         rc_sdf_a_.reset();
         rc_sdf_b_.reset();
         rc_probe_.reset();
+        lit_image_.reset();
         for (GPUTexture& texture : rc_raw_) {
             texture.reset();
         }
@@ -989,7 +993,6 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     const auto fallback = [&](std::string reason) {
         resolve_error_ = std::move(reason);
         image_.reset();
-        lit_image_.reset();
         resolve_.reset();
         present_image_.reset();
         bloom_source_.reset();
@@ -1050,7 +1053,7 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         resolve_has_lighting = true;
     }
 
-    if (auto fitted = fit_image(width, height, look.has_value(), rc_ready); !fitted) {
+    if (auto fitted = fit_image(width, height, look.has_value()); !fitted) {
         return fallback(std::move(fitted.error()));
     }
 
@@ -1119,13 +1122,13 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
     // A whole-target pass whose quad draws over every pixel it replaces.
     const auto draw_full = [&](SDL_GPUTexture* texture, const GPUPipeline& pipeline,
                                std::span<SDL_GPUTexture*> textures, std::int32_t target_width,
-                               std::int32_t target_height, const auto& uniforms,
-                               std::span<SDL_GPUBuffer*> buffers = {}) -> std::expected<void, std::string> {
+                               std::int32_t target_height, const auto& uniforms, std::span<SDL_GPUBuffer*> buffers = {},
+                               bool cycle = true) -> std::expected<void, std::string> {
         SDL_GPUColorTargetInfo target{};
         target.texture = texture;
         target.load_op = SDL_GPU_LOADOP_DONT_CARE;
         target.store_op = SDL_GPU_STOREOP_STORE;
-        target.cycle = true;
+        target.cycle = cycle;
         const wh::sdl::RenderPass pass(SDL_BeginGPURenderPass(commands, &target, 1, nullptr));
         if (!pass) {
             return std::unexpected(last_error());
@@ -1192,14 +1195,26 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             jump *= 2;
         }
 
+        // Each ping-pong target recycles at most once per frame; later
+        // writes into it in this frame reuse its backing.
+        bool sdf_a_written = true;
+        bool sdf_b_written = false;
         SDL_GPUTexture* sdf_from = rc_sdf_a_.get();
         SDL_GPUTexture* sdf_to = rc_sdf_b_.get();
         for (; jump >= 1; jump /= 2) {
+            const bool fresh = sdf_to == rc_sdf_b_.get() ? !sdf_b_written : !sdf_a_written;
             std::array<SDL_GPUTexture*, 1> flood_textures{sdf_from};
-            if (auto done = draw_full(sdf_to, rc_flood_, flood_textures, width, height,
-                                      RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}});
+            if (auto done =
+                    draw_full(sdf_to, rc_flood_, flood_textures, width, height,
+                              RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}}, {}, fresh);
                 !done) {
                 return done;
+            }
+
+            if (sdf_to == rc_sdf_b_.get()) {
+                sdf_b_written = true;
+            } else {
+                sdf_a_written = true;
             }
 
             std::swap(sdf_from, sdf_to);
