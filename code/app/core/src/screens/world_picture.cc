@@ -202,15 +202,7 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
                                               .inputs = effects.inputs,
                                               .global_illumination = effects.global_illumination,
                                               .global_lighting = effects.lighting.value_or(renderer::gpu::Lighting{})};
-        auto result = presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
-        if (effects.global_illumination && !warned_global_illumination_) {
-            if (const std::optional<std::string>& reason = presenter_.global_illumination_fallback_reason()) {
-                spdlog::warn("global illumination is off: {}", *reason);
-                warned_global_illumination_ = true;
-            }
-        }
-
-        return result;
+        return presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);

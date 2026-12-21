@@ -136,8 +136,6 @@ private:
     gpu::Presenter presenter_;
     // The size no picture could be made for, tried once.
     std::optional<sdl::PixelSize> refused_;
-    // Whether the log has said that global illumination fell back.
-    bool warned_global_illumination_ = false;
 };
 
 }  // namespace wh::app

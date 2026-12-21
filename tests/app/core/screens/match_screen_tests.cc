@@ -722,7 +722,8 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
         look.global_illumination = global_illumination;
         MatchScreen screen = must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, look));
         if (zoomed) {
-            zoomed_in(screen, 4);
+            // One notch keeps the blast's light in the zoomed view.
+            zoomed_in(screen, 1);
         }
 
         Devices devices;
@@ -742,7 +743,7 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     // unzoomed and zoomed picture paths.
     const auto radiant = picture(false, false, true);
     CHECK_FALSE(std::ranges::equal(plain, radiant));
-    const auto zoomed = picture(false, false);
+    const auto zoomed = picture(false, false, false, true);
     const auto zoomed_radiant = picture(false, false, true, true);
     CHECK_FALSE(std::ranges::equal(zoomed, zoomed_radiant));
 }
