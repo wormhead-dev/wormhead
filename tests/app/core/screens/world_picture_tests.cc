@@ -5,6 +5,7 @@
 // them as it shows the GPU's, with no shadow or bloom, and it refuses a frame
 // of the other backend's. Pictures of one world switch together. Without a
 // GPU the tests skip.
+#include <app_access.hh>
 #include <screens/world_picture.hh>
 
 #include <wh/game/world/draw_backend.hh>
@@ -47,6 +48,7 @@ using wh::gpu::testing::target_texture;
 using wh::renderer::ClipRect;
 using wh::renderer::IndexedSurface;
 using wh::renderer::Palette;
+using wh::renderer::RgbaImage;
 using wh::renderer::gpu::Blend;
 using wh::renderer::gpu::Bloom;
 using wh::renderer::gpu::DropShadow;
@@ -55,10 +57,14 @@ using wh::renderer::gpu::Fill;
 using wh::renderer::gpu::FrameOps;
 using wh::renderer::gpu::Layer;
 using wh::renderer::gpu::LayerMark;
+using wh::renderer::gpu::LayerPlanes;
+using wh::renderer::gpu::Light;
 using wh::renderer::gpu::Lighting;
 using wh::renderer::gpu::Particle;
 using wh::renderer::gpu::Particles;
 using wh::renderer::gpu::Pixels;
+using wh::renderer::gpu::resolved;
+using wh::renderer::gpu::Style;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
 using wh::sdl::GPUTexture;
@@ -236,6 +242,63 @@ TEST_CASE("a world's picture with global illumination on takes the default ambie
         return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
     };
     CHECK(shown_on_cpu(true) == shown_on_cpu(false));
+}
+
+TEST_CASE("a world's picture reports a global illumination fallback separately and keeps ordinary lighting", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GPU gpu = make_gpu();
+    WorldPicture picture = must(WorldPicture::create(gpu.device, FORMAT, SIZE, DrawBackend::SDL));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = WHOLE, .colour = SKY});
+    const Palette palette = make_palette();
+    const EffectInputs inputs{.lights = {Light{.x = 8, .y = 6, .radius = 6}}};
+    const Style style{.lighting = Lighting{}};
+    IndexedSurface target(SIZE.width, SIZE.height);
+    LayerPlanes planes(SIZE.width, SIZE.height);
+    for (std::int32_t y = 0; y < SIZE.height; ++y) {
+        for (std::int32_t x = 0; x < SIZE.width; ++x) {
+            target.put_pixel(x, y, SKY);
+            planes.wrote(x, y, Layer::BACK);
+        }
+    }
+
+    const RgbaImage expected = resolved(target, planes, palette, style, inputs);
+    const auto draw = [&](bool global_illumination) {
+        const GPUTexture screen = target_texture(gpu, FORMAT, SIZE.width, SIZE.height);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(picture.draw(commands,
+                          {.texture = screen.get(),
+                           .width = static_cast<std::uint32_t>(SIZE.width),
+                           .height = static_cast<std::uint32_t>(SIZE.height)},
+                          WHOLE, frame, palette,
+                          {.layers = {},
+                           .shadow = std::nullopt,
+                           .lighting = Lighting{},
+                           .particles = std::nullopt,
+                           .bloom = std::nullopt,
+                           .inputs = &inputs,
+                           .global_illumination = global_illumination}));
+        must(commands.submit());
+        return read_back(gpu, screen.get(), SIZE.width, SIZE.height, CHANNELS);
+    };
+
+    wh::app::test::AppAccess::refuse_global_illumination(picture);
+    for (int frame_number = 0; frame_number < 2; ++frame_number) {
+        INFO("frame " << frame_number);
+        if (frame_number == 1) {
+            wh::app::test::AppAccess::allow_global_illumination(picture);
+        }
+
+        CHECK(draw(true) == expected.pixels);
+        CHECK(picture.global_illumination_fallback_reason() == "radiance cascade allocation failed");
+        CHECK_FALSE(picture.fallback_reason());
+    }
+
+    CHECK(draw(false) == expected.pixels);
+    CHECK_FALSE(picture.fallback_reason());
 }
 
 TEST_CASE("a world's picture lights and draws particles only when its effects are on", "[app]") {

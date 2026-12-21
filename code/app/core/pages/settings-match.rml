@@ -28,7 +28,7 @@ takes the focus. The page opens with the focus on the detail level's.
 <div class="window-drop beside-card" data-model="settings">
 <div class="window-face">
 <div class="window-head"><div class="window-title">Match</div><div class="note">9 settings</div></div>
-<div class="well">
+<div id="match-settings" class="well settings-list">
 <div class="setting" focus-lights="">
 <div class="setting-text">Detail</div>
 <div id="detail" class="face stepper" focus-shows="settings.about=detail" action-hint="Change" data-attr-action="detail_next" data-attr-step-left="detail_less" data-attr-step-right="detail_more">

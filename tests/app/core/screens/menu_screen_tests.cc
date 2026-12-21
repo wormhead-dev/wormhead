@@ -702,6 +702,61 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }
 
+TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep the focused control in view", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr int SMALL_WIDE = 640;
+    constexpr int SMALL_TALL = 480;
+    const HiddenWindow window = hidden_window();
+    UI ui = fonted_ui(window);
+    const CapturedLogs logs;
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("section:match", ui) == ScreenRequest::NONE);
+    const auto update = [&ui] { ui.update({.width = SMALL_WIDE, .height = SMALL_TALL}); };
+    update();
+    const std::optional<wh::rmlui::PageBox> list = ui.box("menu", "match-settings");
+    REQUIRE(list.has_value());
+    const auto in_view = [&ui, &list](std::string_view id) {
+        const std::optional<wh::rmlui::PageBox> box = ui.box("menu", id);
+        return box && box->top >= list->top && box->top + box->height <= list->top + list->height;
+    };
+    // The ninth row pushes Bloom below the well's first view.
+    CHECK(MenuScreen::focused(ui) == "detail");
+    CHECK(in_view("detail"));
+    REQUIRE_FALSE(in_view("bloom"));
+
+    const std::array<const char*, 8> rows{"see-through-tags", "replay-info",         "drop-shadow", "effects",
+                                          "lighting",         "global-illumination", "particles",   "bloom"};
+    for (const char* row : rows) {
+        CAPTURE(row, "keyboard");
+        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
+        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = false}));
+        update();
+        CHECK(MenuScreen::focused(ui) == row);
+        CHECK(in_view(row));
+    }
+
+    REQUIRE(MenuScreen::focus(ui, "detail"));
+    update();
+    for (const char* row : rows) {
+        CAPTURE(row, "gamepad");
+        CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = true}));
+        CHECK(ui.apply(ActionChanged{.action = UIAction::DOWN, .down = false}));
+        update();
+        CHECK(MenuScreen::focused(ui) == row);
+        CHECK(in_view(row));
+    }
+
+    CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = true}));
+    CHECK(ui.apply(ActionChanged{.action = UIAction::UP, .down = false}));
+    update();
+    CHECK(MenuScreen::focused(ui) == "particles");
+    CHECK(in_view("particles"));
+    CHECK(logs.warnings().empty());
+}
+
 TEST_CASE("in Settings > Sound the arrows move between its controls, and never reach Quit", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
