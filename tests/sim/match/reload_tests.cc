@@ -2,9 +2,11 @@
 // The instant replay's reload on the match: the stream's state put back,
 // the rest of the match kept, the teams with a worm in play counted again
 // and the camera's level 14.
+#include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/reload.hh>
 #include <wh/sim/state/projectile.hh>
+#include <wh/sim/state/rules.hh>
 #include <wh/sim/state/state_stream.hh>
 
 #include <support/test_match.hh>
@@ -91,24 +93,34 @@ TEST_CASE("with no team in play the reload keeps the last team and player", "[re
     CHECK(counted.last_player == 4);
 }
 
-TEST_CASE("a reload keeps the WORMHEAD rules beside the stream", "[reload]") {
+TEST_CASE("a reload keeps the WORMHEAD rules, logic version and checksum beside the stream", "[reload]") {
     TestMatch match({1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
     const StateImage snapshot = write_state(match.state);
+    const std::uint32_t without_rules = match_checksum(match.state);
     const WormheadRules rules{
         .turn_mode = WormheadTurnMode::SIMULTANEOUS,
         .ghost_worms = true,
         .fog_of_war = WormheadFogOfWarRule{.radius = 100, .cell_size = 4, .line_of_sight = false},
         .rising_water = WormheadRisingWaterRule{.first_turn = 3, .interval = 2, .rise_pixels = 8}};
     match.state.wormhead_rules = rules;
+    const std::uint32_t with_rules = match_checksum(match.state);
+    REQUIRE(with_rules != without_rules);
 
     REQUIRE_FALSE(reload(match.state, snapshot).has_value());
     REQUIRE(match.state.wormhead_rules.has_value());
-    CHECK(*match.state.wormhead_rules == rules);
+    CHECK(match.state.wormhead_rules.value() == rules);
+    CHECK(match.state.settings.logic_version == WORMHEAD_LOGIC_VERSION);
+    CHECK(match.state.settings.rules().wormhead());
+    CHECK(match_checksum(match.state) == with_rules);
 
-    // A match without rules reloads without them.
+    // A match without rules reloads without them, and its checksum is the
+    // WORMHEAD state's without the rules' contribution.
     match.state.wormhead_rules.reset();
     REQUIRE_FALSE(reload(match.state, snapshot).has_value());
     CHECK_FALSE(match.state.wormhead_rules.has_value());
+    CHECK(match.state.settings.logic_version == WORMHEAD_LOGIC_VERSION);
+    CHECK(match_checksum(match.state) == without_rules);
 }
 
 TEST_CASE("a reload forgets what pointed at the old entities", "[reload]") {

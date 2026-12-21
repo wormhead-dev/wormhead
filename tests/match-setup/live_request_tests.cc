@@ -346,7 +346,9 @@ TEST_CASE("an offline match checks its WORMHEAD rules block", "[live request]") 
     CHECK_FALSE(plain->request.wormhead_rules.has_value());
 
     // The default block with no active rule is the WA path, request and all.
-    choices.wormhead_rules = *assets::write_wormhead_rules(assets::WormheadRules{});
+    const auto default_block = assets::write_wormhead_rules(assets::WormheadRules{});
+    REQUIRE(default_block.has_value());
+    choices.wormhead_rules = default_block.value();
     const auto defaulted = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE(defaulted.has_value());
     CHECK_FALSE(defaulted->request.wormhead_rules.has_value());
