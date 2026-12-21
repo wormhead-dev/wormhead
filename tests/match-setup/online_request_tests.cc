@@ -363,17 +363,21 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     // Unreadable bytes are unreadable; active or semantically unplayable
     // rules are unplayable.
     choices.wormhead_rules = {assets::WORMHEAD_RULES_VERSION, 1};
-    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
-          SetupBlocker::UNREADABLE_RULES);
+    const auto unreadable = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE_FALSE(unreadable.has_value());
+    CHECK(unreadable.error().blocker == SetupBlocker::UNREADABLE_RULES);
     choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
-    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
-          SetupBlocker::UNPLAYABLE_RULES);
+    const auto unsupported = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE_FALSE(unsupported.has_value());
+    CHECK(unsupported.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
     choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
-    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
-          SetupBlocker::UNPLAYABLE_RULES);
+    const auto unplayable = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE_FALSE(unplayable.has_value());
+    CHECK(unplayable.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
 
-    // A later round keeps the counted request's rule state; the lobby's
-    // choices here carry no active rule of their own.
+    // An inherited rule state with valid-but-unsupported rules stops the next
+    // round at this build's gate; a default state with no active rule is
+    // preserved.
     wh::sim::setup::MatchRequest counted = plain->live.request;
     counted.wormhead_rules =
         wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
@@ -382,9 +386,17 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     const auto next =
         wh::match_setup::next_online_request(next_choices, wh::assets::test::made_builtin_schemes(), counted,
                                              wh::sim::setup::PreMatch{}, wh::sim::RoundResults{});
-    REQUIRE(next.has_value());
-    CHECK(next->live.request.wormhead_rules == counted.wormhead_rules);
-    CHECK(next->live.request.logic_version == next_choices.logic_version);
+    REQUIRE_FALSE(next.has_value());
+    CHECK(next.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    CHECK(next.error().detail == "WORMHEAD rules this version doesn't play yet");
+
+    counted.wormhead_rules = wh::sim::WormheadRules{};
+    const auto default_inherited =
+        wh::match_setup::next_online_request(next_choices, wh::assets::test::made_builtin_schemes(), counted,
+                                             wh::sim::setup::PreMatch{}, wh::sim::RoundResults{});
+    REQUIRE(default_inherited.has_value());
+    CHECK(default_inherited->live.request.wormhead_rules == counted.wormhead_rules);
+    CHECK(default_inherited->live.request.logic_version == next_choices.logic_version);
 }
 
 TEST_CASE("the dataset's online matches set up again from their lobby give their recorded start", "[online request]") {

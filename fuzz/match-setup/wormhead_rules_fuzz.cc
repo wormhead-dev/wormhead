@@ -25,6 +25,55 @@ void require(bool condition) {
     }
 }
 
+bool same_region(const std::optional<wh::sim::WormheadMapRegion>& converted,
+                 const std::optional<assets::WormheadMapRegion>& read) {
+    if (converted.has_value() != read.has_value()) {
+        return false;
+    }
+
+    if (!converted.has_value()) {
+        return true;
+    }
+
+    const wh::sim::WormheadMapRegion& left = converted.value();
+    const assets::WormheadMapRegion& right = read.value();
+    return left.left == right.left && left.top == right.top && left.right == right.right && left.bottom == right.bottom;
+}
+
+// Compares the converted sim rules field by field against the decoded assets
+// rules, including optional presence and rectangle coordinates.
+void require_matches_assets(const wh::sim::WormheadRules& converted, const assets::WormheadRules& read) {
+    require(static_cast<std::uint8_t>(converted.game_mode) == static_cast<std::uint8_t>(read.game_mode));
+    require(static_cast<std::uint8_t>(converted.turn_mode) == static_cast<std::uint8_t>(read.turn_mode));
+    require(static_cast<std::uint8_t>(converted.turn_end) == static_cast<std::uint8_t>(read.turn_end));
+    require(converted.ghost_worms == read.ghost_worms);
+    require(static_cast<std::uint8_t>(converted.community.crate_before_attack) ==
+            static_cast<std::uint8_t>(read.community.crate_before_attack));
+    require(converted.community.require_attack_from_rope == read.community.require_attack_from_rope);
+    require(static_cast<std::uint8_t>(converted.community.attack_target) ==
+            static_cast<std::uint8_t>(read.community.attack_target));
+    require(same_region(converted.map.spawn_zone, read.map.spawn_zone));
+    require(same_region(converted.map.finish_zone, read.map.finish_zone));
+
+    require(converted.fog_of_war.has_value() == read.fog_of_war.has_value());
+    if (converted.fog_of_war.has_value()) {
+        const wh::sim::WormheadFogOfWarRule& fog = converted.fog_of_war.value();
+        const assets::WormheadFogOfWarRule& expected = read.fog_of_war.value();
+        require(fog.radius == expected.radius);
+        require(fog.cell_size == expected.cell_size);
+        require(fog.line_of_sight == expected.line_of_sight);
+    }
+
+    require(converted.rising_water.has_value() == read.rising_water.has_value());
+    if (converted.rising_water.has_value()) {
+        const wh::sim::WormheadRisingWaterRule& water = converted.rising_water.value();
+        const assets::WormheadRisingWaterRule& expected = read.rising_water.value();
+        require(water.first_turn == expected.first_turn);
+        require(water.interval == expected.interval);
+        require(water.rise_pixels == expected.rise_pixels);
+    }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
@@ -64,9 +113,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         return 0;
     }
 
-    const wh::sim::WormheadRules expected = wh::match_setup::wormhead_rules_of(*read);
-    require(wh::sim::any_rule(expected) == assets::any_rule(*read));
-    const auto unplayable = wh::match_setup::unplayable_wormhead_rules(expected);
+    const wh::sim::WormheadRules converted = wh::match_setup::wormhead_rules_of(*read);
+    require_matches_assets(converted, *read);
+    require(wh::sim::any_rule(converted) == assets::any_rule(*read));
+    const auto unplayable = wh::match_setup::unplayable_wormhead_rules(converted);
     if (unplayable) {
         require(!parsed.has_value());
         if (!parsed) {
@@ -76,7 +126,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 require(for_match.error() == unplayable.value());
             }
         }
-    } else if (!wh::sim::any_rule(expected)) {
+    } else if (!wh::sim::any_rule(converted)) {
         require(parsed.has_value());
         if (parsed) {
             require(!parsed.value().has_value());
@@ -85,16 +135,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (for_match) {
             require(!for_match.value().has_value());
         }
-        require(wh::match_setup::supported_wormhead_rules(expected));
+        require(wh::match_setup::supported_wormhead_rules(converted));
     } else {
         require(parsed.has_value());
         if (parsed) {
             require(parsed.value().has_value());
             if (parsed.value().has_value()) {
-                require(parsed.value().value() == expected);
+                require_matches_assets(parsed.value().value(), *read);
+                require(parsed.value().value() == converted);
             }
         }
-        require(!wh::match_setup::supported_wormhead_rules(expected));
+        require(!wh::match_setup::supported_wormhead_rules(converted));
         require(!for_match.has_value());
         if (!for_match) {
             require(for_match.error().blocker == setup::SetupBlocker::UNPLAYABLE_RULES);

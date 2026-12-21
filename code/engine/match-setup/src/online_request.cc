@@ -279,8 +279,13 @@ std::expected<OnlineRequest, setup::SetupStop> next_online_request(const OnlineC
     next.map = fresh->live.request.map;
     next.rolling_seed = fresh->live.request.rolling_seed;
     next.logic_version = choices.logic_version;
-    // next_round_request kept the counted round's WORMHEAD rules: the
-    // lobby's choices carry none this build plays yet.
+    // next_round_request kept the counted round's WORMHEAD rules; the
+    // effective round still has to pass this build's gate.
+    if (next.wormhead_rules) {
+        if (const auto stop = playable_wormhead_rules(*next.wormhead_rules)) {
+            return std::unexpected(*stop);
+        }
+    }
 
     fresh->live.request = std::move(next);
     return fresh;

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/match_setup/wormhead_rules.hh>
 
+#include <wormhead_apply.hh>
+
+#include <wh/sim/state/rules.hh>
+
 #include <utility>
 
 namespace wh::match_setup {
@@ -199,6 +203,19 @@ std::expected<std::optional<sim::WormheadRules>, setup::SetupStop> parse_wormhea
 
 bool supported_wormhead_rules(const sim::WormheadRules& rules) { return !sim::any_rule(rules); }
 
+std::optional<setup::SetupStop> playable_wormhead_rules(const sim::WormheadRules& rules) {
+    if (const auto stop = unplayable_wormhead_rules(rules)) {
+        return stop;
+    }
+
+    if (!supported_wormhead_rules(rules)) {
+        return setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
+                                .detail = "WORMHEAD rules this version doesn't play yet"};
+    }
+
+    return std::nullopt;
+}
+
 std::expected<std::optional<sim::WormheadRules>, setup::SetupStop> wormhead_rules_for_match(
     std::span<const std::uint8_t> block) {
     auto parsed = parse_wormhead_rules(block);
@@ -207,12 +224,21 @@ std::expected<std::optional<sim::WormheadRules>, setup::SetupStop> wormhead_rule
     }
 
     const sim::WormheadRules rules = parsed->value_or(sim::WormheadRules{});
-    if (!supported_wormhead_rules(rules)) {
-        return std::unexpected(setup::SetupStop{.blocker = setup::SetupBlocker::UNPLAYABLE_RULES,
-                                                .detail = "WORMHEAD rules this version doesn't play yet"});
+    if (const auto stop = playable_wormhead_rules(rules)) {
+        return std::unexpected(*stop);
     }
 
     return parsed;
+}
+
+void apply_wormhead_rules(sim::setup::BuiltMatch& built, const sim::WormheadRules& rules) {
+    if (!sim::any_rule(rules)) {
+        return;
+    }
+
+    built.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+    built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+    built.state.wormhead_rules = rules;
 }
 
 bool plays_wormhead_rules(std::span<const std::uint8_t> block) {

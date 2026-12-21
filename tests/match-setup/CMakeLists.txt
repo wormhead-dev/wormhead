@@ -23,6 +23,7 @@ add_executable(wh-match-setup-tests
     team_speech_tests.cc
     wormhead_rules_tests.cc
 )
+target_include_directories(wh-match-setup-tests PRIVATE $<TARGET_PROPERTY:wh-match-setup,SOURCE_DIR>/src)
 target_link_libraries(wh-match-setup-tests PRIVATE wh-match-setup wh-test-support)
 # The protocol's tracked replays.
 target_compile_definitions(wh-match-setup-tests PRIVATE WH_PROTOCOL_DATASET_DIR="${PROJECT_SOURCE_DIR}/tests/protocol/dataset")

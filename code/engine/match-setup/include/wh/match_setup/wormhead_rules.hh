@@ -36,6 +36,11 @@ namespace wh::match_setup {
 // supported; an active rule is refused rather than silently played as WA's.
 [[nodiscard]] bool supported_wormhead_rules(const sim::WormheadRules& rules);
 
+// Why `rules` cannot enter playable setup in this build, or none:
+// unplayable_wormhead_rules and then the build-support gate (the same
+// UNPLAYABLE_RULES stop wormhead_rules_for_match gives).
+[[nodiscard]] std::optional<sim::setup::SetupStop> playable_wormhead_rules(const sim::WormheadRules& rules);
+
 // The rules a match request starts from: parsed and playable, and one this
 // build supports. None for no active rule.
 [[nodiscard]] std::expected<std::optional<sim::WormheadRules>, sim::setup::SetupStop> wormhead_rules_for_match(

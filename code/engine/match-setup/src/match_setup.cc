@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/match_setup/match_setup.hh>
 
+#include <wormhead_apply.hh>
+
 #include <wh/assets/landgen/random_terrain.hh>
 #include <wh/match_setup/team_speech.hh>
 #include <wh/match_setup/wormhead_rules.hh>
@@ -107,10 +109,11 @@ std::expected<SetUpMatch, sim::setup::SetupStop> set_up_match(const sim::setup::
                                                               const assets::LandSource& source,
                                                               const filesystem::GameFolder& folder, GfxArchive archive,
                                                               SetupTrace* trace) {
-    // A constructed request's rule state is checked before the setup builds
-    // anything; valid rules are applied after WA's setup below.
+    // A constructed or inherited request's rule state is checked before the
+    // setup builds anything; playable rules are activated after WA's setup
+    // below.
     if (request.wormhead_rules) {
-        if (const auto stop = unplayable_wormhead_rules(*request.wormhead_rules)) {
+        if (const auto stop = playable_wormhead_rules(*request.wormhead_rules)) {
             return std::unexpected(*stop);
         }
     }
@@ -171,10 +174,8 @@ std::expected<SetUpMatch, sim::setup::SetupStop> set_up_match(const sim::setup::
     // WORMHEAD's own rules are applied after WA's setup has run at its logic
     // version: the setup itself stays WA's, then the match moves to WORMHEAD's
     // logic version and keeps its rules for the first frame and the checksum.
-    if (request.wormhead_rules && sim::any_rule(*request.wormhead_rules)) {
-        built.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
-        built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
-        built.state.wormhead_rules = *request.wormhead_rules;
+    if (request.wormhead_rules) {
+        apply_wormhead_rules(built, *request.wormhead_rules);
     }
 
     const std::uint32_t checksum = sim::match_checksum(built.state);

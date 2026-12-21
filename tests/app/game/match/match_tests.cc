@@ -45,6 +45,7 @@
 #include <wh/sim/state/manager.hh>
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/settings_block.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 #include <wh/sound/match_sound.hh>
 #include <wh/sound/sound_rate.hh>
 #include <wh/sound/volume.hh>
@@ -1897,10 +1898,38 @@ TEST_CASE("a match whose WORMHEAD rules don't read or can't be played says which
 
     LocalChoices chosen = choices(2);
     chosen.wormhead_rules = {1, 1};
-    CHECK(start(chosen).error() == "the WORMHEAD rules don't read");
+    const auto unreadable = start(chosen);
+    REQUIRE_FALSE(unreadable.has_value());
+    CHECK(unreadable.error() == "the WORMHEAD rules don't read");
 
     chosen.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
-    CHECK(start(chosen).error() == "WORMHEAD doesn't play these rules yet");
+    const auto unsupported = start(chosen);
+    REQUIRE_FALSE(unsupported.has_value());
+    CHECK(unsupported.error() == "WORMHEAD doesn't play these rules yet");
+}
+
+TEST_CASE("an offline next round inheriting unsupported WORMHEAD rules says so", "[game]") {
+    constexpr std::uint32_t RANDOM = 7;
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    const LocalChoices chosen = ending_soon();
+    auto first = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings())
+                     .value();
+    REQUIRE(play_to_end(first).has_value());
+    const auto ended = first.finish_offline(RANDOM);
+    REQUIRE(ended.has_value());
+    const auto& played = ended.value().played;
+    REQUIRE(played.has_value());
+
+    wh::game::PlayedRound inherited = played.value();
+    inherited.counted.wormhead_rules = wh::sim::WormheadRules{.ghost_worms = true};
+    const LocalChoices next = wh::game::next_round_choices(chosen, ended.value().rolling_seed);
+    const auto started =
+        Match::start_next(next, inherited, 1, game.folder().root(),
+                          wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
+    REQUIRE_FALSE(started.has_value());
+    CHECK(started.error() == "WORMHEAD doesn't play these rules yet");
 }
 
 TEST_CASE("a match this machine plays takes no step while the window is minimized, and lets go of the keys", "[game]") {

@@ -3,11 +3,14 @@
 // simulation's, the combinations that cannot make a playable game, the
 // build's gate before Phase 1 plays any rule, and the request setup applying a
 // rule state under WORMHEAD's logic version.
+#include <wormhead_apply.hh>
+
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/match_setup.hh>
 #include <wh/match_setup/wormhead_rules.hh>
 #include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/setup/next_round.hh>
 #include <wh/sim/setup/setup_stop.hh>
 #include <wh/sim/state/wormhead_rules.hh>
 
@@ -23,6 +26,7 @@
 namespace assets = wh::assets;
 namespace sim = wh::sim;
 using wh::match_setup::parse_wormhead_rules;
+using wh::match_setup::playable_wormhead_rules;
 using wh::match_setup::plays_wormhead_rules;
 using wh::match_setup::supported_wormhead_rules;
 using wh::match_setup::unplayable_wormhead_rules;
@@ -36,8 +40,8 @@ constexpr assets::WormheadMapRegion ASSETS_SPAWN{.left = 10, .top = 20, .right =
 constexpr assets::WormheadMapRegion ASSETS_FINISH{.left = 100, .top = 200, .right = 300, .bottom = 400};
 constexpr sim::WormheadMapRegion SPAWN{.left = 10, .top = 20, .right = 30, .bottom = 40};
 constexpr sim::WormheadMapRegion FINISH{.left = 100, .top = 200, .right = 300, .bottom = 400};
-constexpr assets::WormheadFogOfWarRule ASSETS_FOG{.radius = 960, .cell_size = 8, .line_of_sight = false};
-constexpr assets::WormheadRisingWaterRule ASSETS_WATER{.first_turn = 16, .interval = 2, .rise_pixels = 20};
+constexpr assets::WormheadFogOfWarRule ASSETS_FOG{.radius = 320, .cell_size = 4, .line_of_sight = false};
+constexpr assets::WormheadRisingWaterRule ASSETS_WATER{.first_turn = 8, .interval = 2, .rise_pixels = 12};
 
 std::vector<std::uint8_t> block_of(const assets::WormheadRules& rules) {
     const auto written = assets::write_wormhead_rules(rules);
@@ -68,8 +72,8 @@ TEST_CASE("a WORMHEAD rules block converts to the simulation's rules", "[wormhea
     CHECK(converted.community.attack_target == sim::WormheadAttackTargetRule::NOT_LAST);
     CHECK(converted.map.spawn_zone == SPAWN);
     CHECK(converted.map.finish_zone == FINISH);
-    CHECK(converted.fog_of_war == sim::WormheadFogOfWarRule{.radius = 960, .cell_size = 8, .line_of_sight = false});
-    CHECK(converted.rising_water == sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 2, .rise_pixels = 20});
+    CHECK(converted.fog_of_war == sim::WormheadFogOfWarRule{.radius = 320, .cell_size = 4, .line_of_sight = false});
+    CHECK(converted.rising_water == sim::WormheadRisingWaterRule{.first_turn = 8, .interval = 2, .rise_pixels = 12});
 
     // Its defaults are WA's: no zone, fog or water rule.
     const sim::WormheadRules plain = wormhead_rules_of(assets::WormheadRules{});
@@ -96,6 +100,7 @@ TEST_CASE("an empty or default WORMHEAD block is a game without WORMHEAD rules",
     }
 
     CHECK(supported_wormhead_rules(sim::WormheadRules{}));
+    CHECK_FALSE(playable_wormhead_rules(sim::WormheadRules{}).has_value());
 }
 
 TEST_CASE("unreadable WORMHEAD rules stop as unreadable and an active rule as unplayable until Phase 1 plays it",
@@ -119,6 +124,10 @@ TEST_CASE("unreadable WORMHEAD rules stop as unreadable and an active rule as un
     REQUIRE(parsed_rules.has_value());
     CHECK(parsed_rules.value() == sim::WormheadRules{.ghost_worms = true});
     CHECK_FALSE(supported_wormhead_rules(parsed_rules.value()));
+    const auto playable = playable_wormhead_rules(parsed_rules.value());
+    REQUIRE(playable.has_value());
+    CHECK(playable.value().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    CHECK(playable.value().detail == "WORMHEAD rules this version doesn't play yet");
     const auto for_match = wormhead_rules_for_match(ghost_block);
     REQUIRE_FALSE(for_match.has_value());
     CHECK(for_match.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
@@ -227,10 +236,13 @@ TEST_CASE("constructed sim rules with invalid parameters are refused", "[wormhea
         REQUIRE(stop.has_value());
         CHECK(stop.value().blocker == SetupBlocker::UNPLAYABLE_RULES);
         CHECK(stop.value().detail == item.detail);
+        const auto playable = playable_wormhead_rules(item.rules);
+        REQUIRE(playable.has_value());
+        CHECK(playable.value() == stop.value());
     }
 }
 
-TEST_CASE("a match with WORMHEAD rules starts at the WORMHEAD logic version with its rules and checksum",
+TEST_CASE("a match with WORMHEAD rules starts WA's path and the low-level apply sets active state",
           "[wormhead rules][setup]") {
     wh::match_setup::test::SyntheticGame game;
     wh::testing::install_match_files(game);
@@ -256,8 +268,7 @@ TEST_CASE("a match with WORMHEAD rules starts at the WORMHEAD logic version with
     CHECK_FALSE(default_set_up->built->state.wormhead_rules.has_value());
     CHECK(default_set_up->start_checksum == base->start_checksum);
 
-    // With rules, setup moves the match to WORMHEAD's logic version and
-    // keeps its rules beside the stream, before the first frame's checksum.
+    // Active rules from a playable request stop at the build-support gate.
     const sim::WormheadRules rules{
         .turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
         .ghost_worms = true,
@@ -268,14 +279,26 @@ TEST_CASE("a match with WORMHEAD rules starts at the WORMHEAD logic version with
     with_rules.request.wormhead_rules = rules;
     const auto set_up = wh::match_setup::set_up_match(with_rules.request, with_rules.land, game.folder(),
                                                       wh::match_setup::GfxArchive::GFX);
-    REQUIRE(set_up.has_value());
-    CHECK(set_up->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
-    CHECK(set_up->built->state.settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
-    CHECK(set_up->built->state.settings.rules().wormhead());
-    REQUIRE(set_up->built->state.wormhead_rules.has_value());
-    CHECK(set_up->built->state.wormhead_rules.value() == rules);
-    CHECK(set_up->start_checksum == sim::match_checksum(set_up->built->state));
-    CHECK(set_up->start_checksum != base->start_checksum);
+    REQUIRE_FALSE(set_up.has_value());
+    CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    CHECK(set_up.error().detail == "WORMHEAD rules this version doesn't play yet");
+
+    // The low-level activation path (synthetic tests and later phases) keeps
+    // the rule state beside the stream before the first frame's checksum.
+    const std::uint32_t wa_checksum = base->start_checksum;
+    wh::match_setup::apply_wormhead_rules(*base->built, sim::WormheadRules{});
+    CHECK(base->built->settings.logic_version == 500);
+    CHECK(base->built->state.settings.logic_version == 500);
+    CHECK_FALSE(base->built->state.wormhead_rules.has_value());
+    CHECK(sim::match_checksum(base->built->state) == wa_checksum);
+
+    wh::match_setup::apply_wormhead_rules(*base->built, rules);
+    CHECK(base->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
+    CHECK(base->built->state.settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
+    CHECK(base->built->state.settings.rules().wormhead());
+    REQUIRE(base->built->state.wormhead_rules.has_value());
+    CHECK(base->built->state.wormhead_rules.value() == rules);
+    CHECK(sim::match_checksum(base->built->state) != wa_checksum);
 }
 
 TEST_CASE("a constructed match request with invalid WORMHEAD parameters stops at setup", "[wormhead rules][setup]") {
@@ -307,6 +330,37 @@ TEST_CASE("a constructed match request with invalid WORMHEAD parameters stops at
         CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
         CHECK(set_up.error().detail == item.detail);
     }
+}
+
+TEST_CASE("a directly constructed request with valid but unsupported WORMHEAD rules stops at setup",
+          "[wormhead rules][setup]") {
+    wh::match_setup::test::SyntheticGame game;
+    for (const sim::WormheadRules& rules : {sim::WormheadRules{.ghost_worms = true},
+                                            sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS}}) {
+        wh::match_setup::LiveRequest live = wh::testing::offline_request();
+        live.request.wormhead_rules = rules;
+        const auto set_up =
+            wh::match_setup::set_up_match(live.request, live.land, game.folder(), wh::match_setup::GfxArchive::GFX);
+        REQUIRE_FALSE(set_up.has_value());
+        CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+        CHECK(set_up.error().detail == "WORMHEAD rules this version doesn't play yet");
+    }
+}
+
+TEST_CASE("an inherited request with valid but unsupported WORMHEAD rules stops at setup", "[wormhead rules][setup]") {
+    wh::match_setup::test::SyntheticGame game;
+    wh::match_setup::LiveRequest live = wh::testing::offline_request();
+    sim::setup::MatchRequest counted = live.request;
+    counted.wormhead_rules = sim::WormheadRules{.ghost_worms = true};
+    const sim::setup::MatchRequest next =
+        sim::setup::next_round_request(counted, sim::setup::PreMatch{}, sim::RoundResults{});
+    REQUIRE(next.wormhead_rules.has_value());
+    CHECK(next.wormhead_rules.value() == counted.wormhead_rules.value());
+
+    const auto set_up = wh::match_setup::set_up_match(next, live.land, game.folder(), wh::match_setup::GfxArchive::GFX);
+    REQUIRE_FALSE(set_up.has_value());
+    CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    CHECK(set_up.error().detail == "WORMHEAD rules this version doesn't play yet");
 }
 
 TEST_CASE("a match request with rules that cannot be played stops at setup", "[wormhead rules][setup]") {

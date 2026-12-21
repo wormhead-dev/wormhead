@@ -33,6 +33,7 @@ add_library(wh-match-setup STATIC
     src/scheme_rules.cc
     src/scheme_weapons.cc
     src/team_speech.cc
+    src/wormhead_apply.hh
     src/wormhead_rules.cc
 )
 target_include_directories(wh-match-setup PUBLIC include PRIVATE src)
