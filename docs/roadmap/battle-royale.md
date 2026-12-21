@@ -1,6 +1,6 @@
 # Battle royale
 
-A planned game mode from the [roadmap](../roadmap.md). It is a **WORMHEAD
+A planned rules preset from the [roadmap](../roadmap.md). It is a **WORMHEAD
 rule**: it changes how a match plays, so it runs only in WORMHEAD's own
 matches, never in a match or recording of the original game (rule 9). It
 needs the [WORMHEAD rules base](wormhead-rules.md).
@@ -29,6 +29,32 @@ other, walking, jumping or on the rope. So there is no rope pushing, and no
 worm blocks another; a racer is held back only by the land.
 
 ## How it works
+
+### The rules it composes
+
+Battle Royale is a preset composition, not a separate game mode or one
+realtime mode with fixed behaviour. It composes `STANDARD` victory conditions
+with `SIMULTANEOUS` turns and its independent rules. The rules block composes
+these independent settings:
+
+- **Game mode:** `STANDARD` (normal WA victory conditions: the last team or
+  alliance standing) or `RACE` (reach the finish zone first and show a
+  leaderboard). Battle Royale uses `STANDARD`.
+- **Turn mode:** `SEQUENTIAL` (one team after another) or `SIMULTANEOUS`
+  (every team in play plays in the same turn window). Battle Royale uses
+  `SIMULTANEOUS`.
+- **Turn end:** `IMMEDIATE` starts the next turn after the final input frame
+  while physics continues; `SETTLE` waits for physics and pending actions to
+  resolve.
+- **Ghost worms:** an independent rule making worms pass through each other
+  without knocking.
+- **Map zones:** optional spawn and finish rectangles in map pixels; a race
+  uses the finish zone, and the battle royale preset may use the spawn zone.
+- **Other rules:** community rules, fog of war and an optional rising water
+  schedule (first turn, interval and pixels per rise) can be combined on top.
+
+Match setup decides which combinations are playable, such as requiring a
+finish zone for a race and checking simultaneous turns with ghost worms.
 
 It needs no real-time netcode. Commands are already the simulation's only
 input (architecture principle 3). Each player sends one round's inputs
@@ -143,9 +169,10 @@ largest single change on the roadmap.
   so a play-out shows each player what they already saw while recording.
   A round's end also cuts a rope swing in the middle. Is a race played in
   rounds, or as one run each, shown together at the end?
-- **How the field closes in.** Many battle royales shrink the playable
-  area. The original's rising water is one way already in the game. A
-  shrinking zone could be added later, if wanted.
+- **How the field closes in.** The rules carry an optional rising water
+  schedule (first turn, interval and pixels per rise) on top of the
+  original's rising water. A shrinking zone is not part of this redesign and
+  could be added later, if wanted.
 - **How many teams.** The mode works with the original's 6 teams from the
   first step. More needs the match's team tables widened under the
   WORMHEAD logic version, which is its own large piece (see below). The
