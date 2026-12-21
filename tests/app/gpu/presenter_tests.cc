@@ -1670,3 +1670,63 @@ TEST_CASE("global illumination mirrors walls around a probe", "[gpu]") {
         }
     }
 }
+
+TEST_CASE("global illumination blocks a ray that crosses a caster between steps", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 40;
+    constexpr std::int32_t HEIGHT = 24;
+    constexpr std::int32_t AMBIENT = 127;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    std::vector<Light> lights(
+        64, Light{.x = 21, .y = 13, .radius = 1, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer =
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 20, .top = 13, .right = 21, .bottom = 14}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        });
+    CHECK(colour_in(shown, WIDTH, 0, 0).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 1, 0).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
+}
+
+TEST_CASE("global illumination does not accumulate a wall's own light before blocking it", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 16;
+    constexpr std::int32_t HEIGHT = 16;
+    constexpr std::int32_t AMBIENT = 127;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    std::vector<Light> lights(
+        64, Light{.x = 3, .y = 2, .radius = 1, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer =
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 3, .top = 0, .right = 4, .bottom = HEIGHT}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        });
+    CHECK(colour_in(shown, WIDTH, 0, 0).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 1, 0).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
+}
