@@ -116,10 +116,9 @@ private:
     [[nodiscard]] std::expected<void, std::string> ensure_rc() const;
 
     // The game image is made again when it was another size.
-    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom,
-                                                             bool global_illumination) const;
-    // The radiance cascades' floating-point targets are made again when the
-    // game image was another size.
+    [[nodiscard]] std::expected<void, std::string> fit_image(std::int32_t width, std::int32_t height, bool bloom) const;
+    // The radiance cascades' floating-point targets and their lit image are
+    // made again when the game image was another size.
     [[nodiscard]] std::expected<void, std::string> fit_rc(std::int32_t width, std::int32_t height) const;
 
     // The bloom's `columns` by `rows` grid textures.
@@ -194,6 +193,7 @@ private:
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
+    decltype(&SDL_CreateGPUTexture) create_texture_ = SDL_CreateGPUTexture;
     decltype(&SDL_CreateGPUBuffer) create_effect_buffer_ = SDL_CreateGPUBuffer;
     mutable wh::sdl::GPUBuffer light_words_;
     mutable std::uint32_t light_words_size_ = 0;

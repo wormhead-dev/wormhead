@@ -52,9 +52,33 @@ struct wh::gpu::testing::PresenterAccess {
 
     static void allow_effect_buffers(Presenter& presenter) { presenter.create_effect_buffer_ = SDL_CreateGPUBuffer; }
 
-    static void refuse_global_illumination(Presenter& presenter) {
-        presenter.rc_error_ = "unsupported radiance cascade";
+    static SDL_GPUTexture* refuse_rc_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
+            SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+            return nullptr;
+        }
+
+        return SDL_CreateGPUTexture(device, info);
     }
+
+    static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT) {
+            SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+            return nullptr;
+        }
+
+        return SDL_CreateGPUTexture(device, info);
+    }
+
+    static void refuse_global_illumination_textures(Presenter& presenter) {
+        presenter.create_texture_ = &PresenterAccess::refuse_rc_texture;
+    }
+
+    static void refuse_global_illumination_picture(Presenter& presenter) {
+        presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
+    }
+
+    static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
 };
 
 using wh::gpu::CPUPicture;
@@ -348,6 +372,41 @@ std::vector<std::uint8_t> presented(const GPU& gpu, SDL_GPUTextureFormat format,
 constexpr SDL_GPUTextureFormat RC_SCREEN_FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 constexpr ClipRect WHOLE_SCREEN{.left = 0, .top = 0, .right = SCREEN_WIDTH, .bottom = SCREEN_HEIGHT};
 
+// A fresh `width` by `height` screen of `format` holding BEFORE, and what it
+// shows once `draw` has drawn on it.
+GPUTexture make_screen_of(const GPU& gpu, SDL_GPUTextureFormat format, std::int32_t width, std::int32_t height) {
+    GPUTexture screen = target_texture(gpu, format, width, height);
+    const auto channel = [](std::uint8_t value) { return static_cast<float>(value) / UNIT; };
+    const SDL_FColor before{
+        .r = channel(BEFORE[0]), .g = channel(BEFORE[1]), .b = channel(BEFORE[2]), .a = channel(BEFORE[3])};
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(wh::sdl::begin_clear_pass(commands,
+                                   {.texture = screen.get(),
+                                    .width = static_cast<std::uint32_t>(width),
+                                    .height = static_cast<std::uint32_t>(height)},
+                                   before));
+    must(commands.submit());
+    return screen;
+}
+
+template <typename Draw>
+std::vector<std::uint8_t> presented_of(const GPU& gpu, SDL_GPUTextureFormat format, std::int32_t width,
+                                       std::int32_t height, const Draw& draw) {
+    const GPUTexture screen = make_screen_of(gpu, format, width, height);
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(draw(commands.get(), SwapchainTexture{.texture = screen.get(),
+                                               .width = static_cast<std::uint32_t>(width),
+                                               .height = static_cast<std::uint32_t>(height)}));
+    must(commands.submit());
+    return read_back(gpu, screen.get(), width, height, CHANNELS);
+}
+
+std::array<std::uint8_t, 3> colour_in(const std::vector<std::uint8_t>& shown, std::int32_t width, std::int32_t x,
+                                      std::int32_t y) {
+    const auto at = static_cast<std::size_t>((y * width) + x) * CHANNELS;
+    return {shown.at(at), shown.at(at + 1), shown.at(at + 2)};
+}
+
 Palette rc_palette() {
     Palette palette{};
     palette.at(1) = {.red = 255, .green = 255, .blue = 255};
@@ -365,6 +424,25 @@ GPURenderer rc_scene(const GPU& gpu, std::int32_t width, std::int32_t height,
     if (wall) {
         marks.push_back({.first_op = 1, .layer = Layer::LAND});
         frame.ops.emplace_back(Fill{.area = *wall, .colour = 2});
+    }
+
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(commands.get(), frame, marks));
+    must(commands.submit());
+    return renderer;
+}
+
+// A screen of white sky with each of `walls` drawn by the land layer and so
+// casting.
+GPURenderer rc_blocks_scene(const GPU& gpu, std::int32_t width, std::int32_t height,
+                            std::initializer_list<ClipRect> walls) {
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, width, height));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = {.left = 0, .top = 0, .right = width, .bottom = height}, .colour = 1});
+    std::vector<LayerMark> marks;
+    for (const ClipRect& wall : walls) {
+        marks.push_back({.first_op = frame.ops.size(), .layer = Layer::LAND});
+        frame.ops.emplace_back(Fill{.area = wall, .colour = 2});
     }
 
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
@@ -1201,15 +1279,70 @@ TEST_CASE("global illumination refused falls back to the full-colour lighting wi
     const Style style{.lighting = lighting};
     const RgbaImage expected = resolved(target, planes, palette, style, inputs);
     Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
-    wh::gpu::testing::PresenterAccess::refuse_global_illumination(presenter);
+    wh::gpu::testing::PresenterAccess::refuse_global_illumination_textures(presenter);
     const FrameEffects effects = rc_effects(inputs, lighting);
-    const std::vector<std::uint8_t> shown =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+    const auto draw = [&] {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
-    CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
-    CHECK(presenter.global_illumination_fallback_reason() == "unsupported radiance cascade");
-    CHECK_FALSE(presenter.fallback_reason());
+    };
+    for (int frame = 0; frame < 2; ++frame) {
+        INFO("frame " << frame);
+        if (frame == 1) {
+            wh::gpu::testing::PresenterAccess::allow_textures(presenter);
+        }
+
+        const std::vector<std::uint8_t> shown = draw();
+        CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
+        CHECK(presenter.global_illumination_fallback_reason() == "radiance cascade allocation failed");
+        CHECK_FALSE(presenter.fallback_reason());
+    }
+
+    // With global illumination off, the ordinary lighting still draws.
+    const std::vector<std::uint8_t> off =
+        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
+                                  {.style = style, .inputs = &inputs});
+        });
+    CHECK(first_difference(off, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
+}
+
+TEST_CASE("a failed global illumination picture allocation keeps the full-colour lighting path", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const EffectInputs inputs{.lights = {Light{.x = 3, .y = 8, .radius = 8}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_target(renderer, target, planes);
+    const Style style{.lighting = lighting};
+    const RgbaImage expected = resolved(target, planes, palette, style, inputs);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    wh::gpu::testing::PresenterAccess::refuse_global_illumination_picture(presenter);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&] {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+    for (int frame = 0; frame < 2; ++frame) {
+        INFO("frame " << frame);
+        if (frame == 1) {
+            wh::gpu::testing::PresenterAccess::allow_textures(presenter);
+        }
+
+        const std::vector<std::uint8_t> shown = draw();
+        CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
+        CHECK(presenter.global_illumination_fallback_reason() == "radiance cascade allocation failed");
+        CHECK_FALSE(presenter.fallback_reason());
+    }
 }
 
 TEST_CASE("global illumination off draws the lighting as resolved() does", "[gpu]") {
@@ -1264,4 +1397,110 @@ TEST_CASE("global illumination works with bloom and placement", "[gpu]") {
     CHECK(screen_channel(bloomed, 0, 0) == std::array<std::uint8_t, 3>{BEFORE[0], BEFORE[1], BEFORE[2]});
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination blocks a caster even when a ray runs alongside a wall", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 40;
+    constexpr std::int32_t HEIGHT = 17;
+    constexpr std::int32_t AMBIENT = 127;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 28, .y = 8, .radius = 10, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    // A wall alongside the ray, ending at a perpendicular blocker before the
+    // light, with a gap between them.
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 5, .top = 3, .right = 14, .bottom = 4},
+                                                  ClipRect{.left = 15, .top = 0, .right = 16, .bottom = HEIGHT}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        });
+    CHECK(colour_in(shown, WIDTH, 4, 4).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 10, 4).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 4, 8).at(0) == AMBIENT);
+    CHECK(colour_in(shown, WIDTH, 28, 8).at(0) > AMBIENT);
+}
+
+TEST_CASE("global illumination mirrors around a centred caster", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 32;
+    constexpr std::int32_t HEIGHT = 17;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{.lights = {Light{.x = 8, .y = 8, .radius = 8}, Light{.x = 23, .y = 8, .radius = 8}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer =
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 15, .top = 0, .right = 17, .bottom = HEIGHT}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, effects);
+        });
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH / 2; ++x) {
+            CAPTURE(x, y);
+            const auto left = colour_in(shown, WIDTH, x, y);
+            const auto right = colour_in(shown, WIDTH, (WIDTH - 1) - x, y);
+            // The trigonometric directions may round one 8-bit step apart.
+            const auto apart = [](std::uint8_t a, std::uint8_t b) {
+                return a > b ? static_cast<int>(a) - static_cast<int>(b) : static_cast<int>(b) - static_cast<int>(a);
+            };
+            CHECK(apart(left.at(0), right.at(0)) <= 1);
+            CHECK(apart(left.at(1), right.at(1)) <= 1);
+            CHECK(apart(left.at(2), right.at(2)) <= 1);
+        }
+    }
+}
+
+TEST_CASE("global illumination with many overlapping bright lights and occlusion has no overflow NaNs", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t AMBIENT = 127;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    std::vector<Light> lights(
+        128, Light{.x = 3, .y = 8, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256});
+    const EffectInputs inputs{.lights = std::move(lights)};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    constexpr ClipRect WALL{.left = 12, .top = 0, .right = 16, .bottom = SCREEN_HEIGHT};
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&](const GPURenderer& renderer) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+    const GPURenderer open = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
+    const GPURenderer walled = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT, WALL);
+    const std::vector<std::uint8_t> lit = draw(open);
+    const std::vector<std::uint8_t> blocked = draw(walled);
+    CHECK(screen_channel(lit, 3, 8).at(0) > AMBIENT);
+    const auto open_probe = screen_channel(lit, 18, 8).at(0);
+    const auto shadowed = screen_channel(blocked, 18, 8).at(0);
+    CHECK(open_probe > shadowed);
+    CHECK(shadowed >= AMBIENT);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
 }
