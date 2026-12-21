@@ -738,6 +738,78 @@ TEST_CASE("the lobby's pass runs every 10 ms, as WA.exe's timer does, however of
     REQUIRE(hosting.run(hosted, [&] { return player.client().map().file == file; }));
 }
 
+TEST_CASE("a silent WORMHEAD joiner gets WRONG_PROTOCOL at the greeting deadline", "[wormnet]") {
+    Hosting hosting;
+    HostedLobbyOptions options = hosting.local_game();
+    const std::vector<std::uint8_t> rules{1, 2, 3};
+    options.lobby.wormhead_rules = rules;
+    HostedLobby hosted(std::move(options), hosting.schemes, hosting.now);
+
+    // A peer that joins with a valid request, reads the greeting and stays
+    // silent: it never answers the greeting.
+    lobby::RandGenerator random(7);
+    const lobby::JoinBlock block = lobby::join_block(random);
+    TcpStream peer(std::string(THIS_MACHINE), hosting.game_port);
+    peer.send(wh::protocol::test::framed(lobby::join_request("Silent", wh::protocol::lan::GAME_ID, block)));
+
+    std::vector<std::uint8_t> received;
+    const auto take_peer = [&] {
+        peer.update();
+        const std::vector<std::uint8_t> more = peer.take_received();
+        received.insert(received.end(), more.begin(), more.end());
+    };
+    const auto peer_frame = [&] {
+        const std::int64_t at = hosting.now;
+        hosting.frame(hosted);
+        take_peer();
+        return at;
+    };
+
+    std::optional<std::int64_t> greeting_at;
+    REQUIRE(hosting.run(hosted, [&] {
+        take_peer();
+        const lobby::Host* const host = hosted.lobby();
+        if (!greeting_at && host != nullptr && host->step(0) == lobby::SlotStep::GREETED) {
+            greeting_at = hosting.now - FRAME;
+        }
+        return greeting_at.has_value() && !wh::protocol::test::messages_of(received).empty();
+    }));
+    REQUIRE(greeting_at.has_value());
+    REQUIRE(open_lobby(hosted).step(0) == lobby::SlotStep::GREETED);
+    {
+        const auto messages = wh::protocol::test::messages_of(received);
+        REQUIRE(messages.size() == 1);
+        CHECK(messages.front() == lobby::wormhead_greeting(rules).value());
+    }
+
+    // Until five seconds after the greeting the host keeps waiting: no
+    // refusal is sent and the connection stays open.
+    const std::int64_t deadline = greeting_at.value() + lobby::GREETING_TIMEOUT;
+    while (hosting.now < deadline) {
+        const std::int64_t at = peer_frame();
+        CHECK(at < deadline);
+        CHECK(open_lobby(hosted).step(0) == lobby::SlotStep::GREETED);
+        CHECK(peer.state() == wh::network::StreamState::OPEN);
+        CHECK(wh::protocol::test::messages_of(received).size() == 1);
+    }
+    REQUIRE(hosting.now == deadline);
+
+    // At five seconds HostedLobby::update() closes the slot with
+    // WRONG_PROTOCOL, then ends the connection.
+    const std::int64_t at_deadline = peer_frame();
+    CHECK(at_deadline == deadline);
+    {
+        const auto messages = wh::protocol::test::messages_of(received);
+        REQUIRE(messages.size() == 2);
+        CHECK(messages.back() == lobby::bare(lobby::Opcode::WRONG_PROTOCOL));
+    }
+    for (int frames = 0; frames < 10 && peer.state() == wh::network::StreamState::OPEN; ++frames) {
+        peer_frame();
+    }
+    CHECK(peer.state() == wh::network::StreamState::CLOSED);
+    CHECK(wh::protocol::test::messages_of(received).size() == 2);
+}
+
 TEST_CASE("a lobby with a password is listed as one, and every player is asked for it", "[wormnet]") {
     Hosting hosting;
     HostedLobbyOptions options = hosting.wormnet_game();

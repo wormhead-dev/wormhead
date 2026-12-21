@@ -2470,6 +2470,7 @@ TEST_CASE("a game with WORMHEAD rules greets every joining player with them", "[
     }
 
     SECTION("other lobby messages leave the greeting deadline in place") {
+        lobby.host.tick(STARTED + 4000);
         lobby.from(slot, lobby::bare(Opcode::PING));
         CHECK(lobby.host.step(slot) == SlotStep::GREETED);
         CHECK(lobby.to(slot).empty());
