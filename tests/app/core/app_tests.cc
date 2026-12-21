@@ -756,6 +756,53 @@ TEST_CASE("a palette fallback takes priority over an obsolete global illuminatio
     CHECK_FALSE(AppAccess::toast(app).shown());
 }
 
+TEST_CASE("a palette fallback while global illumination is off leaves the next match's GI warning", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.global_illumination = false;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+    app.advance(0);
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = DURATION;
+    app.advance(now);
+    REQUIRE(AppAccess::toast(app).shown());
+    now = 2 * DURATION;
+    app.advance(now);
+    REQUIRE_FALSE(AppAccess::toast(app).shown());
+
+    // A fresh match with GI on must still get its own GI fallback warning.
+    auto next = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                      wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                      wh::controls::default_bindings());
+    REQUIRE(next.has_value());
+    wh::game::MatchLook look;
+    look.global_illumination = true;
+    REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

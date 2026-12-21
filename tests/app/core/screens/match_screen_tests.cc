@@ -712,7 +712,15 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     constexpr std::uint64_t BLAST_MS = 29'500;
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    const auto picture = [&](bool lighting, bool particles, bool global_illumination = false, bool zoomed = false) {
+
+    struct Shot {
+        std::vector<std::uint8_t> frame;
+        std::optional<std::string> fallback;
+        std::optional<std::string> gi_fallback;
+    };
+
+    const auto picture = [&](bool lighting, bool particles, bool global_illumination = false,
+                             bool zoomed = false) -> Shot {
         Match match = must(Match::load(
             WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", recorded.game.folder().root(),
             wh::testing::folder_builtin_schemes(recorded.game.folder().root()), wh::controls::default_bindings()));
@@ -729,23 +737,32 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
         Devices devices;
         screen.advance(0, devices);
         played_to(screen, 0, BLAST_MS);
-        return frame_at(screen, gpu, SIZE, BLAST_MS);
+        return {.frame = frame_at(screen, gpu, SIZE, BLAST_MS),
+                .fallback = screen.fallback_reason(),
+                .gi_fallback = screen.global_illumination_fallback_reason()};
     };
 
     const auto plain = picture(false, false);
     const auto lit = picture(true, false);
     const auto dust = picture(false, true);
-    CHECK_FALSE(std::ranges::equal(plain, lit));
-    CHECK_FALSE(std::ranges::equal(plain, dust));
-    CHECK_FALSE(std::ranges::equal(lit, dust));
+    CHECK_FALSE(std::ranges::equal(plain.frame, lit.frame));
+    CHECK_FALSE(std::ranges::equal(plain.frame, dust.frame));
+    CHECK_FALSE(std::ranges::equal(lit.frame, dust.frame));
 
     // Global illumination works with the ordinary lighting off, in the
-    // unzoomed and zoomed picture paths.
+    // unzoomed and zoomed picture paths, and differs from ordinary lighting.
     const auto radiant = picture(false, false, true);
-    CHECK_FALSE(std::ranges::equal(plain, radiant));
+    CHECK_FALSE(std::ranges::equal(plain.frame, radiant.frame));
+    CHECK_FALSE(std::ranges::equal(lit.frame, radiant.frame));
+    CHECK_FALSE(radiant.fallback);
+    CHECK_FALSE(radiant.gi_fallback);
     const auto zoomed = picture(false, false, false, true);
+    const auto zoomed_lit = picture(true, false, false, true);
     const auto zoomed_radiant = picture(false, false, true, true);
-    CHECK_FALSE(std::ranges::equal(zoomed, zoomed_radiant));
+    CHECK_FALSE(std::ranges::equal(zoomed.frame, zoomed_radiant.frame));
+    CHECK_FALSE(std::ranges::equal(zoomed_lit.frame, zoomed_radiant.frame));
+    CHECK_FALSE(zoomed_radiant.fallback);
+    CHECK_FALSE(zoomed_radiant.gi_fallback);
 }
 
 TEST_CASE("a match screen follows the size of the screen it draws on", "[app]") {
