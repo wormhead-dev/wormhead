@@ -1593,6 +1593,10 @@ void RunningApp::advance(std::uint64_t now_ms) {
                           .reason = "The GPU couldn't set up full-colour rendering. You can keep playing."});
         fallback_pending_ = false;
         fallback_shown_ = true;
+        // The palette notice supersedes any global illumination fallback:
+        // the match no longer uses its ordinary lighting either.
+        global_illumination_fallback_pending_ = false;
+        global_illumination_fallback_shown_ = true;
     }
 
     if (global_illumination_fallback_pending_ && !toast_.shown()) {
@@ -1693,14 +1697,17 @@ std::expected<void, std::string> RunningApp::draw() {
         return std::unexpected(std::move(drawn.error()));
     }
 
-    if (!fallback_shown_ && !fallback_pending_) {
-        if (const auto reason = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_)) {
-            spdlog::warn("using palette rendering for the GPU picture: {}", *reason);
+    const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
+    if (palette_fallback) {
+        // The palette path needs neither the cascades nor ordinary lighting,
+        // so its notice and warning supersede any global illumination one.
+        global_illumination_fallback_pending_ = false;
+        global_illumination_fallback_shown_ = true;
+        if (!fallback_shown_ && !fallback_pending_) {
+            spdlog::warn("using palette rendering for the GPU picture: {}", *palette_fallback);
             fallback_pending_ = true;
         }
-    }
-
-    if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
+    } else if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
         if (const auto reason =
                 std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_)) {
             spdlog::warn("using ordinary lighting for global illumination: {}", *reason);

@@ -403,6 +403,13 @@ std::size_t logged(const wh::testing::CapturedLogs& logs, std::string_view start
         logs.logged(), [start](const wh::testing::Logged& entry) { return entry.text.starts_with(start); }));
 }
 
+// How many warnings of the logs mention `text`.
+std::size_t warned_with(const wh::testing::CapturedLogs& logs, std::string_view text) {
+    return static_cast<std::size_t>(std::ranges::count_if(logs.warnings(), [text](const wh::testing::Logged& entry) {
+        return entry.text.find(text) != std::string::npos;
+    }));
+}
+
 // Whether the Replays card shows the lit row's map once its read finishes,
 // as the frames go on.
 bool map_shown(App& app, const wh::testing::CapturedLogs& logs) {
@@ -656,9 +663,11 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
     app.advance(0);
+    constexpr std::string_view REASON = "radiance cascade allocation failed";
     constexpr std::string_view WARNING =
         "using ordinary lighting for global illumination: radiance cascade allocation failed";
     CHECK(logged(logs, WARNING) == 1);
+    CHECK(warned_with(logs, REASON) == 1);
     CHECK(app.settings().match.global_illumination);
     REQUIRE(AppAccess::toast(app).shown());
     CHECK(AppAccess::ui(app).shows(wh::rmlui::PageLayer::OVERLAY));
@@ -677,9 +686,74 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
     }
 
     CHECK(logged(logs, WARNING) == 1);
+    CHECK(warned_with(logs, REASON) == 1);
     CHECK_FALSE(AppAccess::toast(app).shown());
     CHECK(app.settings().match.global_illumination);
     CHECK(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+}
+
+TEST_CASE("a palette fallback takes priority over an obsolete global illumination notice", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    // The long recording's blast has particles in view, which need an effect
+    // buffer after the cascades fail; refusing that buffer sends the match
+    // all the way to the palette path.
+    constexpr std::uint64_t BLAST_MS = 29'500;
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.global_illumination = true;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    app.advance(0);
+    for (std::uint64_t now = FrameClock::FRAME_MS; now < BLAST_MS; now += FrameClock::FRAME_MS) {
+        app.advance(now);
+    }
+    app.advance(BLAST_MS);
+
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(AppAccess::refuse_effect_buffers(app));
+    REQUIRE(app.draw().has_value());
+    const auto* screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(screen != nullptr);
+    CHECK(screen->fallback_reason() == "effect buffer allocation failed");
+    CHECK(screen->global_illumination_fallback_reason() == "radiance cascade allocation failed");
+    app.advance(BLAST_MS);
+    constexpr std::string_view PALETTE = "using palette rendering for the GPU picture: ";
+    constexpr std::string_view ILLUMINATION = "using ordinary lighting for global illumination: ";
+    constexpr std::string_view CASCADE_REASON = "radiance cascade allocation failed";
+    CHECK(logged(logs, PALETTE) == 1);
+    CHECK(logged(logs, ILLUMINATION) == 0);
+    CHECK(warned_with(logs, CASCADE_REASON) == 0);
+    REQUIRE(AppAccess::toast(app).shown());
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = BLAST_MS + DURATION;
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+    now = BLAST_MS + (2 * DURATION);
+    app.advance(now);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    for (int frame = 0; frame < 3; ++frame) {
+        REQUIRE(app.draw().has_value());
+        now += FrameClock::FRAME_MS;
+        app.advance(now);
+    }
+
+    CHECK(logged(logs, PALETTE) == 1);
+    CHECK(logged(logs, ILLUMINATION) == 0);
+    CHECK(warned_with(logs, CASCADE_REASON) == 0);
+    CHECK_FALSE(AppAccess::toast(app).shown());
 }
 
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {

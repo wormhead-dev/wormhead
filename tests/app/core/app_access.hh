@@ -45,7 +45,12 @@ namespace wh::gpu::testing {
 // presenter's other resources.
 struct PresenterAccess {
     static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
-        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
+            in_radiance_cascades = true;
+            return SDL_CreateGPUTexture(device, info);
+        }
+
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT && in_radiance_cascades) {
             SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
             return nullptr;
         }
@@ -53,11 +58,23 @@ struct PresenterAccess {
         return SDL_CreateGPUTexture(device, info);
     }
 
+    static SDL_GPUBuffer* refuse_effect_buffer(SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) {
+        SDL_SetError("effect buffer allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+        return nullptr;
+    }
+
     static void refuse_global_illumination_picture(Presenter& presenter) {
+        in_radiance_cascades = false;
         presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
     }
 
+    static void refuse_effect_buffers(Presenter& presenter) {
+        presenter.create_effect_buffer_ = &PresenterAccess::refuse_effect_buffer;
+    }
+
     static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
+
+    static inline bool in_radiance_cascades = false;
 };
 
 }  // namespace wh::gpu::testing
@@ -88,6 +105,16 @@ struct wh::app::test::AppAccess {
 
     static void allow_global_illumination(WorldPicture& picture) {
         wh::gpu::testing::PresenterAccess::allow_textures(picture.presenter_);
+    }
+
+    static bool refuse_effect_buffers(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        wh::gpu::testing::PresenterAccess::refuse_effect_buffers(screen->picture_.presenter_);
+        return true;
     }
 
     static void queue_fallback_behind_notice(App& app) {
