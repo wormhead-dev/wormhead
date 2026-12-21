@@ -59,6 +59,17 @@ MatchLand::MatchLand(const renderer::MatchArt& art, const sim::MatchState& match
     , driver_(driver)
     , land_(art.land, match) {
     warn_once(driver_.build_landscape(art.land.land.art.width, art.land.land.art.height));
+    const match_view::BitMask collision = land_.collision();
+    map_width_ = collision.width;
+    map_height_ = collision.height;
+    shown_terrain_.assign(static_cast<std::size_t>(map_width_) * static_cast<std::size_t>(map_height_), 0);
+    for (std::int32_t y = 0; y < map_height_; ++y) {
+        for (std::int32_t x = 0; x < map_width_; ++x) {
+            shown_terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(map_width_)) +
+                              static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
+        }
+    }
+
     // The land view's first change is the whole land.
     restore(land_.take_changes());
     if (sky_shadows) {
@@ -130,15 +141,13 @@ void MatchLand::set_sky_shadows(bool enabled) {
     }
 
     if (enabled) {
-        // Flush queued restores first so the collision mask matches the
-        // displayed landscape, then take a whole-map snapshot of it.
-        if (!waiting_.empty()) {
-            show_changes();
-        }
-
+        // The mask starts from the land the display currently shows; queued
+        // restores still reach the display at their frame's end.
         sky_shadows_ = true;
         sky_pending_.clear();
-        rebuild_sky_terrain();
+        terrain_ = shown_terrain_;
+        displayed_width_ = map_width_;
+        displayed_height_ = map_height_;
         ++revision_;
     } else {
         sky_shadows_ = false;
@@ -149,25 +158,11 @@ void MatchLand::set_sky_shadows(bool enabled) {
     }
 }
 
-void MatchLand::rebuild_sky_terrain() {
-    const match_view::BitMask collision = land_.collision();
-    displayed_width_ = collision.width;
-    displayed_height_ = collision.height;
-    terrain_.assign(static_cast<std::size_t>(displayed_width_) * static_cast<std::size_t>(displayed_height_), 0);
-    for (std::int32_t y = 0; y < displayed_height_; ++y) {
-        for (std::int32_t x = 0; x < displayed_width_; ++x) {
-            terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
-                        static_cast<std::size_t>(x)) = collision.at(x, y) ? 1 : 0;
-        }
-    }
-}
-
 void MatchLand::restore(std::span<const match_view::LandRect> changes) {
     for (const match_view::LandRect& change : changes) {
         const renderer::ClipRect area{
             .left = change.left, .top = change.top, .right = change.right, .bottom = change.bottom};
-        const std::optional<renderer::ClipRect> restored =
-            sky_shadows_ ? driver_.restored_landscape_area(area) : std::nullopt;
+        const std::optional<renderer::ClipRect> restored = driver_.restored_landscape_area(area);
         warn_once(driver_.restore_landscape(area, land_.art()));
         if (restored) {
             capture_patch(*restored, land_.collision());
@@ -176,10 +171,10 @@ void MatchLand::restore(std::span<const match_view::LandRect> changes) {
 }
 
 void MatchLand::capture_patch(const renderer::ClipRect& area, const match_view::BitMask& collision) {
-    const std::int32_t left = std::clamp(area.left, 0, displayed_width_);
-    const std::int32_t right = std::clamp(area.right, 0, displayed_width_);
-    const std::int32_t top = std::clamp(area.top, 0, displayed_height_);
-    const std::int32_t bottom = std::clamp(area.bottom, 0, displayed_height_);
+    const std::int32_t left = std::clamp(area.left, 0, map_width_);
+    const std::int32_t right = std::clamp(area.right, 0, map_width_);
+    const std::int32_t top = std::clamp(area.top, 0, map_height_);
+    const std::int32_t bottom = std::clamp(area.bottom, 0, map_height_);
     if (right <= left || bottom <= top) {
         return;
     }
@@ -193,24 +188,29 @@ void MatchLand::capture_patch(const renderer::ClipRect& area, const match_view::
         }
     }
 
-    // A restore queue may refresh the same cell many times at once; one
-    // captured patch of it is enough.
-    const bool duplicate = std::ranges::any_of(sky_pending_, [&](const SkyPatch& pending) {
+    // The display now shows this capture; a later restore of the same cell
+    // replaces an earlier waiting snapshot and keeps its later place.
+    apply_patch_to(shown_terrain_, map_width_, patch);
+    if (!sky_shadows_) {
+        return;
+    }
+
+    std::erase_if(sky_pending_, [&](const SkyPatch& pending) {
         return pending.area.left == patch.area.left && pending.area.top == patch.area.top &&
                pending.area.right == patch.area.right && pending.area.bottom == patch.area.bottom;
     });
-    if (!duplicate) {
-        sky_pending_.push_back(std::move(patch));
-    }
+    sky_pending_.push_back(std::move(patch));
 }
 
-void MatchLand::apply_patch(const SkyPatch& patch) {
-    const std::int32_t width = patch.area.right - patch.area.left;
+void MatchLand::apply_patch(const SkyPatch& patch) { apply_patch_to(terrain_, displayed_width_, patch); }
+
+void MatchLand::apply_patch_to(std::vector<std::uint8_t>& destination, std::int32_t width, const SkyPatch& patch) {
+    const std::int32_t patch_width = patch.area.right - patch.area.left;
     for (std::int32_t y = patch.area.top; y < patch.area.bottom; ++y) {
         for (std::int32_t x = patch.area.left; x < patch.area.right; ++x) {
-            terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(displayed_width_)) +
-                        static_cast<std::size_t>(x)) =
-                patch.pixels.at((static_cast<std::size_t>(y - patch.area.top) * static_cast<std::size_t>(width)) +
+            destination.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) +
+                           static_cast<std::size_t>(x)) =
+                patch.pixels.at((static_cast<std::size_t>(y - patch.area.top) * static_cast<std::size_t>(patch_width)) +
                                 static_cast<std::size_t>(x - patch.area.left));
         }
     }

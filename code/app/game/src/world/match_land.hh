@@ -39,7 +39,8 @@ public:
     // previous frame's restores made visible.
     void begin_frame();
     // Turns the sky's terrain mask on or off as the backend changes. Turning
-    // it on takes the collision mask the displayed landscape currently has.
+    // it on takes the terrain the display currently shows, leaving queued
+    // restores for their frame.
     void set_sky_shadows(bool enabled);
 
     // The land as the match has it now.
@@ -65,7 +66,7 @@ private:
     void restore(std::span<const renderer::match_view::LandRect> changes);
     void capture_patch(const renderer::ClipRect& area, const renderer::match_view::BitMask& collision);
     void apply_patch(const SkyPatch& patch);
-    void rebuild_sky_terrain();
+    static void apply_patch_to(std::vector<std::uint8_t>& destination, std::int32_t width, const SkyPatch& patch);
     void warn_once(const std::expected<void, renderer::RasterError>& done);
 
     const renderer::MatchArt& art_;
@@ -74,6 +75,9 @@ private:
     std::vector<renderer::match_view::LandRect> waiting_;
     std::vector<SkyPatch> sky_pending_;
     std::vector<std::uint8_t> terrain_;
+    std::vector<std::uint8_t> shown_terrain_;
+    std::int32_t map_width_ = 0;
+    std::int32_t map_height_ = 0;
     std::int32_t displayed_width_ = 0;
     std::int32_t displayed_height_ = 0;
     bool sky_shadows_ = false;
