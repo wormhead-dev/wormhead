@@ -189,7 +189,6 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             break;
         }
 
-        bool guaranteed_clear = false;
         const float remaining = end - t;
         float delta = min(remaining, most_step);
         if (near)
@@ -215,10 +214,6 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             {
                 delta = min(delta, max(distance - 1.5, 0.5));
             }
-
-            // The distance field bounds the step far enough from every caster
-            // cell when the nearest is more than two pixels away.
-            guaranteed_clear = distance > 2.0;
         }
 
         delta = max(delta, LEAST_STEP);
@@ -230,7 +225,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
 
         const float2 next_at = origin + (direction * (t + delta));
         const float2 middle = origin + (direction * (t + (delta * 0.5)));
-        if (!guaranteed_clear && (inside || in_picture(next_at, image) || in_picture(middle, image)) &&
+        // The jump-flooded distance is an approximation, so every step is
+        // checked against the caster pixels it spans rather than trusting a
+        // clearance bound from it.
+        if ((inside || in_picture(next_at, image) || in_picture(middle, image)) &&
             crosses_caster(at, next_at, origin, origin_caster, dims))
         {
             transmittance = 0.0;

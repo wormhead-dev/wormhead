@@ -29,16 +29,6 @@ static const int SKY_RAYS = 16;
 static const int SKY_STEP = 4;
 static const int SKY_STEPS = 64;
 
-bool in_map(float2 at, int2 dims)
-{
-    return at.x >= -0.5 && at.y >= -0.5 && at.x < float(dims.x) - 0.5 && at.y < float(dims.y) - 0.5;
-}
-
-int2 pixel_at(float2 at, int2 dims)
-{
-    return clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
-}
-
 bool terrain_pixel(int2 pixel, int2 dims)
 {
     if (pixel.x < 0 || pixel.y < 0 || pixel.x >= dims.x || pixel.y >= dims.y)
@@ -49,23 +39,23 @@ bool terrain_pixel(int2 pixel, int2 dims)
     return terrain[uint2(pixel)] != 0u;
 }
 
-// Whether the terrain cell the ray enters from `centre` in `direction` is
-// solid. A centre on a pixel boundary enters the column and row its
-// direction heads into; deriving that from the direction's sign keeps wide
-// maps exact, where adding a tiny epsilon to `centre` rounds away.
-bool entered_terrain(float2 centre, float2 direction, int2 dims)
+// Whether `local` (measured from the integer cell `origin`) lies in the map.
+bool in_map_from(int2 origin, float2 local, int2 dims)
 {
-    if (!in_map(centre, dims))
-    {
-        return false;
-    }
+    return local.x >= -0.5 - float(origin.x) && local.y >= -0.5 - float(origin.y) &&
+           local.x < float(dims.x) - 0.5 - float(origin.x) && local.y < float(dims.y) - 0.5 - float(origin.y);
+}
 
-    const int2 chosen = pixel_at(centre, dims);
-    const float2 fraction = centre - floor(centre);
+// Whether the cell the ray centred at `center_cell + center_local` enters in
+// `direction` is terrain. A centre on a pixel boundary enters the column and
+// row its direction heads into; deriving that from the direction's sign keeps
+// wide maps exact, where adding a tiny epsilon rounds away.
+bool entered_terrain(int2 center_cell, float2 center_local, float2 direction, int2 dims)
+{
     const float EDGE = 1.0e-4;
-    const bool on_x = abs(fraction.x - 0.5) <= EDGE;
-    const bool on_y = abs(fraction.y - 0.5) <= EDGE;
-    int2 pixel = chosen;
+    const bool on_x = abs(center_local.x + 0.5) <= EDGE;
+    const bool on_y = abs(center_local.y + 0.5) <= EDGE;
+    int2 pixel = center_cell;
     if (on_x && direction.x < 0.0)
     {
         --pixel.x;
@@ -79,18 +69,19 @@ bool entered_terrain(float2 centre, float2 direction, int2 dims)
     return terrain_pixel(pixel, dims);
 }
 
-// Whether the segment from `from` with local offset `span` enters a blocking
-// terrain pixel after leaving the starting terrain. Traversal stays in
-// coordinates local to the starting cell, so corner crossings do not depend
-// on the screen position, and every pixel cell crossed is visited.
-bool segment_blocks(float2 from, float2 span, int2 dims, inout bool in_start_land)
+// Whether the segment from `local_from` (relative to `origin`) with offset
+// `span` enters a blocking terrain pixel after leaving the starting terrain.
+// Traversal stays in local coordinates relative to the ray's starting cell,
+// where every coordinate is a half pixel, so corner crossings are exact and
+// independent of the map position.
+bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inout bool in_start_land)
 {
-    const int2 start = int2(floor(from + float2(0.5, 0.5)));
-    const float2 local_from = from - float2(start);
-    const float2 local_to = local_from + span;
-    int2 cell = start;
-    const int2 last = start + int2(floor(local_to + float2(0.5, 0.5)));
-    if (cell.x == last.x && cell.y == last.y)
+    const int2 start_offset = int2(floor(local_from + float2(0.5, 0.5)));
+    const float2 rel_from = local_from - float2(start_offset);
+    const float2 rel_to = rel_from + span;
+    int2 offset = start_offset;
+    const int2 last_offset = start_offset + int2(floor(rel_to + float2(0.5, 0.5)));
+    if (offset.x == last_offset.x && offset.y == last_offset.y)
     {
         return false;
     }
@@ -98,43 +89,52 @@ bool segment_blocks(float2 from, float2 span, int2 dims, inout bool in_start_lan
     // A vertical ray on a pixel boundary touches both columns; checking one
     // would let a roof one pixel to either side light the ground differently.
     const float EDGE = 1.0e-4;
-    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(local_from.x + 0.5) <= EDGE;
+    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(rel_from.x + 0.5) <= EDGE;
 
     const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
     const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
     const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
     const float x_edge = step.x > 0 ? 0.5 : -0.5;
     const float y_edge = step.y > 0 ? 0.5 : -0.5;
-    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - local_from.x) / span.x : 1.0e30;
-    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - local_from.y) / span.y : 1.0e30;
+    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - rel_from.x) / span.x : 1.0e30;
+    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - rel_from.y) / span.y : 1.0e30;
     x_next = max(x_next, 0.0);
     y_next = max(y_next, 0.0);
     for (int guard = 0; guard < 256; ++guard)
     {
         const float next = min(x_next, y_next);
-        if (next > 1.0 + 1.0e-5)
+        const bool at_end = next >= 1.0 - 1.0e-5;
+        if (at_end)
         {
-            return false;
-        }
+            // Ownership of the segment's far end is the pixel containing it
+            // under floor(at + 0.5), the same cell `last` names, on every
+            // side of the ray.
+            if (offset.x == last_offset.x && offset.y == last_offset.y)
+            {
+                return false;
+            }
 
-        if (abs(x_next - y_next) <= 1.0e-6)
+            offset = last_offset;
+        }
+        else if (abs(x_next - y_next) <= 1.0e-6)
         {
-            cell.x += step.x;
-            cell.y += step.y;
+            offset.x += step.x;
+            offset.y += step.y;
             x_next += x_rate;
             y_next += y_rate;
         }
         else if (x_next < y_next)
         {
-            cell.x += step.x;
+            offset.x += step.x;
             x_next += x_rate;
         }
         else
         {
-            cell.y += step.y;
+            offset.y += step.y;
             y_next += y_rate;
         }
 
+        const int2 cell = origin + offset;
         if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
         {
             return false;
@@ -158,7 +158,7 @@ bool segment_blocks(float2 from, float2 span, int2 dims, inout bool in_start_lan
             return true;
         }
 
-        if (cell.x == last.x && cell.y == last.y)
+        if (at_end || (offset.x == last_offset.x && offset.y == last_offset.y))
         {
             return false;
         }
@@ -188,35 +188,38 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
         return uint4(256u, 0u, 0u, 255u);
     }
 
-    const float2 centre = float2(float(left) + ((float(right - left) - 1.0) * 0.5),
-                                 float(top) + ((float(bottom - top) - 1.0) * 0.5));
+    const int center2_x = (left * 2) + ((right - left) - 1);
+    const int center2_y = (top * 2) + ((bottom - top) - 1);
+    const int2 start_cell = int2((center2_x + 1) / 2, (center2_y + 1) / 2);
+    const float2 local_centre = float2(float(center2_x - (2 * start_cell.x)) * 0.5,
+                                       float(center2_y - (2 * start_cell.y)) * 0.5);
     uint open_rays = 0u;
     for (int ray = 0; ray < SKY_RAYS; ++ray)
     {
         const int slope = (ray < 8) ? -(16 - (2 * ray)) : (2 * (ray - 8) + 2);
         const float2 direction = float2(float(slope) * 0.0625, -1.0);
         const float2 step_span = direction * float(SKY_STEP);
-        const bool started_in_land = entered_terrain(centre, direction, dims);
+        const bool started_in_land = entered_terrain(start_cell, local_centre, direction, dims);
         bool in_start_land = started_in_land;
         bool sees_sky = true;
         bool left_map = false;
-        float2 from = centre;
+        float2 local_from = local_centre;
         for (int step = 1; step <= SKY_STEPS; ++step)
         {
-            const float2 at = from + step_span;
-            if (segment_blocks(from, step_span, dims, in_start_land))
+            const float2 local_to = local_from + step_span;
+            if (segment_blocks(start_cell, local_from, step_span, dims, in_start_land))
             {
                 sees_sky = false;
                 break;
             }
 
-            if (!in_map(at, dims))
+            if (!in_map_from(start_cell, local_to, dims))
             {
                 left_map = true;
                 break;
             }
 
-            from = at;
+            local_from = local_to;
         }
 
         if (started_in_land && in_start_land && !left_map)
