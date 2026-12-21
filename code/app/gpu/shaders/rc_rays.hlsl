@@ -41,6 +41,19 @@ bool in_picture(float2 at, int4 image)
     return at.x >= -0.5 && at.y >= -0.5 && at.x < float(image.x) - 0.5 && at.y < float(image.y) - 0.5;
 }
 
+int2 pixel_at(float2 at, int2 dims)
+{
+    return clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+}
+
+// A probe lies on the corner between four pixels. Its own caster exemption
+// covers all four equally, so a wall reflected about a probe stays mirrored.
+bool near_origin(int2 pixel, float2 origin)
+{
+    const float2 apart = abs(float2(float(pixel.x), float(pixel.y)) - origin);
+    return apart.x <= 0.5 && apart.y <= 0.5;
+}
+
 float4 rc_rays_ps(Placed placed) : SV_Target0
 {
     const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
@@ -64,8 +77,12 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const float end = float(cascade.z);
     const float most_step = max(1.0, (end - start) / float(SAMPLES));
     const int2 dims = int2(image.x, image.y);
-    const int2 origin_pixel = clamp(int2(floor(origin + float2(0.5, 0.5))), int2(0, 0), dims - 1);
-    const bool origin_caster = casts[uint2(origin_pixel)] != 0u;
+    const int2 low_pixel = pixel_at(origin - float2(0.5, 0.5), dims);
+    const int2 high_pixel = pixel_at(origin + float2(0.5, 0.5), dims);
+    const bool origin_caster = casts[uint2(low_pixel.x, low_pixel.y)] != 0u &&
+                               casts[uint2(high_pixel.x, low_pixel.y)] != 0u &&
+                               casts[uint2(low_pixel.x, high_pixel.y)] != 0u &&
+                               casts[uint2(high_pixel.x, high_pixel.y)] != 0u;
 
     float t = start;
     bool reached_end = false;
@@ -81,9 +98,9 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
 
         const float2 at = origin + (direction * t);
         const bool inside = in_picture(at, image);
-        const int2 pixel = clamp(int2(floor(at + float2(0.5, 0.5))), int2(0, 0), dims - 1);
-        const bool same = pixel.x == origin_pixel.x && pixel.y == origin_pixel.y;
-        if (inside && !same && casts[uint2(pixel)] != 0u)
+        const int2 pixel = pixel_at(at, dims);
+        const bool near = origin_caster && near_origin(pixel, origin);
+        if (inside && casts[uint2(pixel)] != 0u && !near)
         {
             transmittance = 0.0;
             break;
@@ -91,14 +108,11 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
 
         const float remaining = end - t;
         float delta = min(remaining, most_step);
-        if (same)
+        if (near)
         {
-            // A probe on a caster leaves its own pixel before any other
-            // caster can stop it.
-            if (origin_caster)
-            {
-                delta = min(delta, 1.0);
-            }
+            // A probe on a caster leaves the four pixels around it before any
+            // other caster can stop it.
+            delta = min(delta, 1.0);
         }
         else if (inside)
         {
@@ -111,16 +125,29 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         }
 
         delta = max(delta, LEAST_STEP);
-        if (delta >= remaining)
+        const bool finishing = delta >= remaining;
+        if (finishing)
         {
             delta = remaining;
+            const float2 next_at = origin + (direction * (t + delta));
+            if (in_picture(next_at, image))
+            {
+                const int2 next_pixel = pixel_at(next_at, dims);
+                const bool next_near = origin_caster && near_origin(next_pixel, origin);
+                if (casts[uint2(next_pixel)] != 0u && !next_near)
+                {
+                    transmittance = 0.0;
+                    break;
+                }
+            }
+
             reached_end = true;
         }
 
         const float2 middle = origin + (direction * (t + (delta * 0.5)));
         if (in_picture(middle, image))
         {
-            const int2 sample_at = clamp(int2(floor(middle + float2(0.5, 0.5))), int2(0, 0), dims - 1);
+            const int2 sample_at = pixel_at(middle, dims);
             radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
         }
 
