@@ -702,7 +702,7 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
     CHECK(land_pixels(gpu, cpu_target, SIZE) > pixels(SIZE) / 10);
 }
 
-TEST_CASE("a match screen shows the blast's lighting and particles independently", "[app]") {
+TEST_CASE("a match screen shows the blast's lighting, particles and global illumination independently", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -712,14 +712,19 @@ TEST_CASE("a match screen shows the blast's lighting and particles independently
     constexpr std::uint64_t BLAST_MS = 29'500;
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    const auto picture = [&](bool lighting, bool particles) {
+    const auto picture = [&](bool lighting, bool particles, bool global_illumination = false, bool zoomed = false) {
         Match match = must(Match::load(
             WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", recorded.game.folder().root(),
             wh::testing::folder_builtin_schemes(recorded.game.folder().root()), wh::controls::default_bindings()));
         MatchLook look = UNSHADED;
         look.lighting = lighting;
         look.particles = particles;
+        look.global_illumination = global_illumination;
         MatchScreen screen = must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, look));
+        if (zoomed) {
+            zoomed_in(screen, 4);
+        }
+
         Devices devices;
         screen.advance(0, devices);
         played_to(screen, 0, BLAST_MS);
@@ -732,6 +737,14 @@ TEST_CASE("a match screen shows the blast's lighting and particles independently
     CHECK_FALSE(std::ranges::equal(plain, lit));
     CHECK_FALSE(std::ranges::equal(plain, dust));
     CHECK_FALSE(std::ranges::equal(lit, dust));
+
+    // Global illumination works with the ordinary lighting off, in the
+    // unzoomed and zoomed picture paths.
+    const auto radiant = picture(false, false, true);
+    CHECK_FALSE(std::ranges::equal(plain, radiant));
+    const auto zoomed = picture(false, false);
+    const auto zoomed_radiant = picture(false, false, true, true);
+    CHECK_FALSE(std::ranges::equal(zoomed, zoomed_radiant));
 }
 
 TEST_CASE("a match screen follows the size of the screen it draws on", "[app]") {

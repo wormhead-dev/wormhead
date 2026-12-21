@@ -1595,6 +1595,16 @@ void RunningApp::advance(std::uint64_t now_ms) {
         fallback_shown_ = true;
     }
 
+    if (global_illumination_fallback_pending_ && !toast_.shown()) {
+        toast_.show(ui_,
+                    {.heading = "Global illumination is off",
+                     .name = {},
+                     .reason = "The GPU couldn't set up radiance cascades, so the match uses its ordinary lighting. "
+                               "Your setting is kept for later."});
+        global_illumination_fallback_pending_ = false;
+        global_illumination_fallback_shown_ = true;
+    }
+
     const auto* playing = std::get_if<MatchScreen>(&screen_);
     match_mark_.follow(ui_, playing != nullptr && playing->match().backend() == game::DrawBackend::SDL, game_folder_);
     if (auto* match = std::get_if<MatchScreen>(&screen_)) {
@@ -1687,6 +1697,14 @@ std::expected<void, std::string> RunningApp::draw() {
         if (const auto reason = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_)) {
             spdlog::warn("using palette rendering for the GPU picture: {}", *reason);
             fallback_pending_ = true;
+        }
+    }
+
+    if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
+        if (const auto reason =
+                std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_)) {
+            spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
+            global_illumination_fallback_pending_ = true;
         }
     }
 

@@ -129,6 +129,14 @@ public:
         return shown_ ? shown_->picture.fallback_reason() : std::nullopt;
     }
 
+    [[nodiscard]] std::optional<std::string> global_illumination_fallback_reason() const {
+        if (!set_up_) {
+            return menu_.global_illumination_fallback_reason();
+        }
+
+        return shown_ ? shown_->picture.global_illumination_fallback_reason() : std::nullopt;
+    }
+
 private:
     // The tests' way to what was drawn.
     friend struct test::AppAccess;

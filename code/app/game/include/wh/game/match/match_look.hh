@@ -6,10 +6,10 @@
 namespace wh::game {
 
 // How a match is drawn, as the player sets it: WA's display options, with WA's
-// own defaults, and the GPU effects, on at first. They change what
-// is shown and never the match. A match's keys change them as it plays, and WA
-// keeps them for the next match (saved to the registry after every match, read
-// back at the start of the next).
+// own defaults, and the GPU effects, on at first except global illumination,
+// which starts off. They change what is shown and never the match. A match's
+// keys change them as it plays, and WA keeps them for the next match (saved to
+// the registry after every match, read back at the start of the next).
 struct MatchLook {
     // The detail level Insert steps through in a match: at 0 a flat sky and
     // the water's middle front row; from 1 all the water's front rows and

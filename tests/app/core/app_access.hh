@@ -20,6 +20,7 @@
 #include <wh/game/match/game_input.hh>
 #include <wh/game/match/match_loading.hh>
 #include <wh/game/schemes/match_scheme.hh>
+#include <wh/gpu/presenter.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/files/folder_dialog.hh>
 #include <wh/sdl/gpu/frame.hh>
@@ -38,6 +39,29 @@
 #include <variant>
 #include <vector>
 
+namespace wh::gpu::testing {
+
+// The tests' way to force the radiance cascades to fail without touching the
+// presenter's other resources.
+struct PresenterAccess {
+    static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT) {
+            SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+            return nullptr;
+        }
+
+        return SDL_CreateGPUTexture(device, info);
+    }
+
+    static void refuse_global_illumination_picture(Presenter& presenter) {
+        presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
+    }
+
+    static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
+};
+
+}  // namespace wh::gpu::testing
+
 struct wh::app::test::AppAccess {
     // The size draw_world draws the world at, and the bytes of a pixel.
     static constexpr std::int32_t WORLD_WIDTH = 640;
@@ -47,6 +71,24 @@ struct wh::app::test::AppAccess {
     [[nodiscard]] static const Screen& screen(const App& app) { return app.running_->screen(); }
 
     [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
+
+    static void refuse_global_illumination(WorldPicture& picture) {
+        wh::gpu::testing::PresenterAccess::refuse_global_illumination_picture(picture.presenter_);
+    }
+
+    static bool refuse_global_illumination(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        refuse_global_illumination(screen->picture_);
+        return true;
+    }
+
+    static void allow_global_illumination(WorldPicture& picture) {
+        wh::gpu::testing::PresenterAccess::allow_textures(picture.presenter_);
+    }
 
     static void queue_fallback_behind_notice(App& app) {
         auto& running = *app.running_;

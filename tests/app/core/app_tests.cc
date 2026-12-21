@@ -634,6 +634,54 @@ TEST_CASE("the palette fallback waits for the current toast and is announced onc
     CHECK_FALSE(AppAccess::toast(app).shown());
 }
 
+TEST_CASE("a global illumination fallback keeps the saved setting and is announced once", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.global_illumination = true;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    app.advance(0);
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    CHECK(app.settings().match.global_illumination);
+    REQUIRE(AppAccess::toast(app).shown());
+    CHECK(AppAccess::ui(app).shows(wh::rmlui::PageLayer::OVERLAY));
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = DURATION;
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+    now = 2 * DURATION;
+    app.advance(now);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    for (int frame = 0; frame < 3; ++frame) {
+        REQUIRE(app.draw().has_value());
+        now += wh::game::FrameClock::FRAME_MS;
+        app.advance(now);
+    }
+
+    CHECK(logged(logs, WARNING) == 1);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(app.settings().match.global_illumination);
+    CHECK(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+}
+
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
