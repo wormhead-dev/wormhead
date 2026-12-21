@@ -1593,9 +1593,6 @@ void RunningApp::advance(std::uint64_t now_ms) {
                           .reason = "The GPU couldn't set up full-colour rendering. You can keep playing."});
         fallback_pending_ = false;
         fallback_shown_ = true;
-        // The palette notice supersedes a queued global illumination notice
-        // for this picture; a later match's own failure still gets one.
-        global_illumination_fallback_pending_ = false;
     }
 
     if (global_illumination_fallback_pending_ && !toast_.shown()) {
