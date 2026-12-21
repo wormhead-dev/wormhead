@@ -848,3 +848,39 @@ TEST_CASE("the chat band is as wide as the screen, resized too", "[game]") {
     CHECK(panel->band().width() == WIDER);
     static_cast<void>(world.skipped_frame(world.match.built->state));
 }
+
+TEST_CASE("a match's world carries the map-anchored terrain mask the sky light reads", "[game]") {
+    World world;
+    world.fade_in();
+    const wh::sim::MatchState& state = world.match.built->state;
+    const wh::game::WorldFrame first = world.world.frame(state, world.times);
+    REQUIRE(first.effects.sky.width > 0);
+    REQUIRE(first.effects.sky.height > 0);
+    CHECK(first.effects.sky.stride >= first.effects.sky.width);
+    CHECK(first.effects.sky.pixels.size() >=
+          static_cast<std::size_t>(first.effects.sky.stride) * static_cast<std::size_t>(first.effects.sky.height));
+    const std::int32_t start_left = first.effects.sky.left;
+    const std::int32_t start_top = first.effects.sky.top;
+    const std::uint64_t start_revision = first.effects.sky.revision;
+
+    // Panning the camera moves the view's map origin by the same whole
+    // pixels, while the terrain mask and its revision stay as they were.
+    const Fixed centre_x = Fixed::from_int(state.setup.map_left.whole() + (state.setup.map_width / 2));
+    const Fixed centre_y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
+    world.world.place_camera({.target = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)},
+                              .ticked = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)}});
+    const wh::game::WorldFrame panned = world.world.frame(state, world.times);
+    CHECK(panned.effects.sky.left == start_left + 3);
+    CHECK(panned.effects.sky.top > start_top);
+    CHECK(panned.effects.sky.revision == start_revision);
+
+    // A land edit changes the revision so the sky's terrain mask is sent again.
+    wh::sim::ExplosionEffects blast{};
+    blast.blast.x = centre_x;
+    blast.blast.y = centre_y;
+    blast.blast.strength = 100;
+    world.world.on_event(blast);
+    world.world.after_step(state);
+    const wh::game::WorldFrame edited = world.world.frame(state, world.times);
+    CHECK(edited.effects.sky.revision > start_revision);
+}

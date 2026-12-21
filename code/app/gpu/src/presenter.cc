@@ -32,6 +32,7 @@ using renderer::gpu::EffectInputs;
 using renderer::gpu::Light;
 using renderer::gpu::Lighting;
 using renderer::gpu::Particle;
+using renderer::gpu::SkyTerrain;
 using wh::sdl::GPUBuffer;
 using wh::sdl::GPUPipeline;
 using wh::sdl::GPUTexture;
@@ -93,8 +94,9 @@ struct RcEmissionUniforms {
 };
 
 struct RcSkyUniforms {
-    std::array<std::int32_t, 4> image{};
-    std::array<std::int32_t, 4> grid{};
+    std::array<std::int32_t, 4> grid{};    // cells across, cells down, cell side, 0
+    std::array<std::int32_t, 4> map{};     // terrain map width, height, 0, 0
+    std::array<std::int32_t, 4> anchor{};  // first map cell column, row, 0, 0
 };
 
 struct RcSeedUniforms {
@@ -132,7 +134,9 @@ struct RcResolveUniforms {
     std::array<std::uint32_t, 4> light_limits{};
     std::array<std::int32_t, 4> particle_count{};
     std::array<std::uint32_t, 4> fade{};
-    std::array<std::int32_t, 4> sky_grid{};
+    std::array<std::int32_t, 4> sky_grid{};    // cells across, cells down, cell side, 0
+    std::array<std::int32_t, 4> sky_anchor{};  // map left, top at picture 0, first map cell column, row
+    std::array<std::int32_t, 4> sky_map{};     // terrain map width, height, 0, 0
 };
 
 // The integer full-colour game image: 16 bits a channel, enough for the
@@ -447,6 +451,95 @@ LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width
     std::copy(entries.begin(), entries.end(), words.begin() + static_cast<std::ptrdiff_t>(header_words));
     std::copy(records.begin(), records.end(), words.begin() + static_cast<std::ptrdiff_t>(records_word_offset));
     return {.count = count, .records_offset = static_cast<std::uint32_t>(records_word_offset * 4)};
+}
+
+// Whether `sky` holds a usable map terrain mask.
+bool has_sky_terrain(const SkyTerrain& sky) {
+    if (sky.width <= 0 || sky.height <= 0 || sky.stride < sky.width) {
+        return false;
+    }
+
+    const auto width = static_cast<std::size_t>(sky.width);
+    const auto height = static_cast<std::size_t>(sky.height);
+    const auto stride = static_cast<std::size_t>(sky.stride);
+    if (width > std::numeric_limits<std::size_t>::max() / height ||
+        height > std::numeric_limits<std::size_t>::max() / stride) {
+        return false;
+    }
+
+    return sky.pixels.size() >= stride * height;
+}
+
+// Uploads the map terrain mask `sky` into `texture`, `width` and `height`,
+// through `transfer`, making either when the map changed shape.
+std::expected<void, std::string> upload_terrain(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands,
+                                                const SkyTerrain& sky, decltype(&SDL_CreateGPUTexture) create_texture,
+                                                GPUTexture& texture, std::int32_t& width, std::int32_t& height,
+                                                GPUTransferBuffer& transfer, std::uint32_t& transfer_size) {
+    if (texture == nullptr || width != sky.width || height != sky.height) {
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = SDL_GPU_TEXTUREFORMAT_R8_UINT;
+        info.usage = SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
+        info.width = static_cast<std::uint32_t>(sky.width);
+        info.height = static_cast<std::uint32_t>(sky.height);
+        info.layer_count_or_depth = 1;
+        info.num_levels = 1;
+        texture.reset(create_texture(device, &info));
+        width = texture ? sky.width : 0;
+        height = texture ? sky.height : 0;
+        if (!texture) {
+            return std::unexpected(last_error());
+        }
+    }
+
+    const auto bytes_size =
+        static_cast<std::uint32_t>(static_cast<std::size_t>(sky.width) * static_cast<std::size_t>(sky.height));
+    if (bytes_size > transfer_size) {
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = bytes_size;
+        transfer.reset(SDL_CreateGPUTransferBuffer(device, &info));
+        transfer_size = transfer ? bytes_size : 0;
+        if (!transfer) {
+            return std::unexpected(last_error());
+        }
+    }
+
+    void* mapped = SDL_MapGPUTransferBuffer(device, transfer.get(), true);
+    if (mapped == nullptr) {
+        return std::unexpected(last_error());
+    }
+
+    auto* staged = static_cast<std::uint8_t*>(mapped);
+    if (sky.stride == sky.width) {
+        std::memcpy(staged, sky.pixels.data(), bytes_size);
+    } else {
+        for (std::int32_t row = 0; row < sky.height; ++row) {
+            std::memcpy(staged + (static_cast<std::size_t>(row) * static_cast<std::size_t>(sky.width)),
+                        sky.pixels.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(sky.stride)),
+                        static_cast<std::size_t>(sky.width));
+        }
+    }
+
+    SDL_UnmapGPUTransferBuffer(device, transfer.get());
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(commands);
+    if (copy == nullptr) {
+        return std::unexpected(last_error());
+    }
+
+    const SDL_GPUTextureTransferInfo from{.transfer_buffer = transfer.get(),
+                                          .offset = 0,
+                                          .pixels_per_row = static_cast<std::uint32_t>(sky.width),
+                                          .rows_per_layer = static_cast<std::uint32_t>(sky.height)};
+    SDL_GPUTextureRegion to{};
+    to.texture = texture.get();
+    to.w = static_cast<std::uint32_t>(sky.width);
+    to.h = static_cast<std::uint32_t>(sky.height);
+    to.d = 1;
+    SDL_UploadToGPUTexture(copy, &from, &to, true);
+    SDL_EndGPUCopyPass(copy);
+    return {};
 }
 
 // Uploads `words` into `buffer`, growing it and `transfer` as needed.
@@ -884,8 +977,10 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         return std::unexpected(emission.error());
     }
 
-    const std::int32_t sky_columns = (width + RC_SKY_CELL - 1) / RC_SKY_CELL;
-    const std::int32_t sky_rows = (height + RC_SKY_CELL - 1) / RC_SKY_CELL;
+    // The map-anchored sky grid covers the cells sampled at the viewport's
+    // edges on both sides, so the target holds the most.
+    const std::int32_t sky_columns = ((width + RC_SKY_CELL - 1) / RC_SKY_CELL) + 2;
+    const std::int32_t sky_rows = ((height + RC_SKY_CELL - 1) / RC_SKY_CELL) + 2;
     auto sky = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, sky_columns, sky_rows);
     if (!sky) {
         return std::unexpected(sky.error());
@@ -1022,6 +1117,15 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
 
         rc_width_ = 0;
         rc_height_ = 0;
+        rc_terrain_texture_.reset();
+        rc_terrain_transfer_.reset();
+        rc_terrain_transfer_size_ = 0;
+        rc_terrain_width_ = 0;
+        rc_terrain_height_ = 0;
+        rc_terrain_stride_ = 0;
+        rc_terrain_revision_ = 0;
+        rc_terrain_source_ = nullptr;
+        rc_terrain_uploaded_ = false;
     };
     const auto fallback = [&](std::string reason) {
         resolve_error_ = std::move(reason);
@@ -1068,6 +1172,9 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         }
     }
 
+    const EffectInputs empty;
+    const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
+
     // The radiance cascades run when asked, unless they could not be prepared:
     // the full-colour path still draws the picture with the cascades' ambient
     // lighting instead.
@@ -1081,6 +1188,32 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             reset_rc();
         } else {
             rc_ready = true;
+        }
+    }
+
+    // The sky's terrain mask: the frame's map terrain when provided, else
+    // the renderer's view casts so fixtures without a map still shade.
+    const bool map_terrain = rc_ready && has_sky_terrain(inputs.sky);
+    if (map_terrain) {
+        const SkyTerrain& sky = inputs.sky;
+        const bool changed = !rc_terrain_uploaded_ || rc_terrain_texture_ == nullptr ||
+                             rc_terrain_width_ != sky.width || rc_terrain_height_ != sky.height ||
+                             rc_terrain_stride_ != sky.stride || rc_terrain_revision_ != sky.revision ||
+                             rc_terrain_source_ != sky.pixels.data();
+        if (changed) {
+            if (auto uploaded =
+                    upload_terrain(device_, commands, sky, create_texture_, rc_terrain_texture_, rc_terrain_width_,
+                                   rc_terrain_height_, rc_terrain_transfer_, rc_terrain_transfer_size_);
+                !uploaded) {
+                rc_error_ = std::move(uploaded.error());
+                reset_rc();
+                rc_ready = false;
+            } else {
+                rc_terrain_stride_ = sky.stride;
+                rc_terrain_revision_ = sky.revision;
+                rc_terrain_source_ = sky.pixels.data();
+                rc_terrain_uploaded_ = true;
+            }
         }
     }
 
@@ -1104,9 +1237,6 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         resolve_lighting = *style.lighting;
         resolve_has_lighting = true;
     }
-
-    const EffectInputs empty;
-    const EffectInputs& inputs = effects.inputs != nullptr ? *effects.inputs : empty;
 
     ResolveUniforms resolving = resolve_uniforms(width, height, palette, style.drop_shadow);
     resolving.image.at(2) = look ? 65535 : 255;
@@ -1256,12 +1386,45 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
             std::swap(sdf_from, sdf_to);
         }
 
-        const std::int32_t sky_columns = (width + RC_SKY_CELL - 1) / RC_SKY_CELL;
-        const std::int32_t sky_rows = (height + RC_SKY_CELL - 1) / RC_SKY_CELL;
-        const RcSkyUniforms sky_uniforms{.image = {width, height, 0, 0},
-                                         .grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
-        std::array<SDL_GPUTexture*, 1> sky_textures{renderer.casts()};
-        if (auto done = draw_full(rc_sky_texture_.get(), rc_sky_, sky_textures, sky_columns, sky_rows, sky_uniforms);
+        // The sky grid is aligned to map pixels; its cells cover the view's
+        // map range and one extra row/column at most, held in the target's
+        // maximum size. Moving the camera leaves the terrain's cells fixed.
+        const std::int32_t cell = RC_SKY_CELL;
+        const std::int32_t view_left = map_terrain ? inputs.sky.left : 0;
+        const std::int32_t view_top = map_terrain ? inputs.sky.top : 0;
+        const auto floor_divide = [](std::int64_t value, std::int64_t divisor) {
+            return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+        };
+        const auto as_int = [](std::int64_t value) {
+            return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
+                                                                      std::numeric_limits<std::int32_t>::max()));
+        };
+        // The interpolated cell nearest a map pixel at `map_pixel`: the same
+        // fixed-point cell coordinate the resolve shader uses.
+        const auto cell_coordinate = [&](std::int64_t map_pixel) {
+            const std::int64_t fixed =
+                floor_divide((map_pixel * 256) - (static_cast<std::int64_t>(cell - 1) * 128), cell);
+            return floor_divide(fixed, 256);
+        };
+        const std::int64_t first_column = cell_coordinate(view_left);
+        const std::int64_t last_column = cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 1;
+        const std::int64_t first_row = cell_coordinate(view_top);
+        const std::int64_t last_row = cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 1;
+        const std::int32_t sky_columns = as_int(last_column - first_column + 1);
+        const std::int32_t sky_rows = as_int(last_row - first_row + 1);
+        const std::int32_t anchor_column = as_int(first_column);
+        const std::int32_t anchor_row = as_int(first_row);
+        const std::int32_t map_width = map_terrain ? rc_terrain_width_ : width;
+        const std::int32_t map_height = map_terrain ? rc_terrain_height_ : height;
+        const RcSkyUniforms sky_uniforms{.grid = {sky_columns, sky_rows, cell, 0},
+                                         .map = {map_width, map_height, 0, 0},
+                                         .anchor = {anchor_column, anchor_row, 0, 0}};
+        SDL_GPUTexture* sky_terrain = map_terrain ? rc_terrain_texture_.get() : renderer.casts();
+        std::array<SDL_GPUTexture*, 1> sky_textures{sky_terrain};
+        const std::int32_t sky_target_columns = ((width + cell - 1) / cell) + 2;
+        const std::int32_t sky_target_rows = ((height + cell - 1) / cell) + 2;
+        if (auto done = draw_full(rc_sky_texture_.get(), rc_sky_, sky_textures, sky_target_columns, sky_target_rows,
+                                  sky_uniforms);
             !done) {
             return done;
         }
@@ -1317,7 +1480,9 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                                            .light_limits = {RC_MOST_LIGHT, 0u, 0u, 0u},
                                            .particle_count = particle_setting,
                                            .fade = resolving.fade,
-                                           .sky_grid = {sky_columns, sky_rows, RC_SKY_CELL, 0}};
+                                           .sky_grid = {sky_columns, sky_rows, cell, 0},
+                                           .sky_anchor = {view_left, view_top, anchor_column, anchor_row},
+                                           .sky_map = {map_width, map_height, 0, 0}};
         std::array<SDL_GPUTexture*, 4> resolve_textures{image_.get(), renderer.layers(), rc_probe_.get(),
                                                         rc_sky_texture_.get()};
         std::array<SDL_GPUBuffer*, 1> resolve_buffers{particle_setting.at(0) == 0 ? empty_.get()

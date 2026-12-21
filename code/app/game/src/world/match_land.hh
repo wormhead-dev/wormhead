@@ -9,6 +9,7 @@
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
 
+#include <cstdint>
 #include <expected>
 #include <span>
 #include <vector>
@@ -32,8 +33,11 @@ public:
     // After a frame is drawn: the changes waiting reach the driver's landscape.
     void show_changes();
 
-    // The land as the match has it now.
+    // The land as the match has it now, and a number that changes whenever
+    // its art does.
     [[nodiscard]] const renderer::match_view::LandView& view() const { return land_; }
+
+    [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
 private:
     void land_picture(const sim::LandImaged& landed);
@@ -44,6 +48,7 @@ private:
     renderer::DisplayDriver& driver_;
     renderer::match_view::LandView land_;
     std::vector<renderer::match_view::LandRect> waiting_;
+    std::uint64_t revision_ = 1;
     bool warned_ = false;
 };
 

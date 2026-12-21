@@ -494,6 +494,99 @@ void rc_target(const GPURenderer& renderer, IndexedSurface& target, LayerPlanes&
     }
 }
 
+// A map's terrain mask for the sky's light: one byte a map pixel, nonzero
+// where terrain casts sky shadows. `revision` changes when the terrain does.
+struct SkyMap {
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    std::vector<std::uint8_t> terrain{};
+    std::uint64_t revision = 1;
+
+    [[nodiscard]] std::uint8_t at(std::int32_t x, std::int32_t y) const {
+        if (x < 0 || y < 0 || x >= width || y >= height) {
+            return 0;
+        }
+
+        return terrain.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) +
+                          static_cast<std::size_t>(x));
+    }
+};
+
+SkyMap rc_sky_map(std::int32_t width, std::int32_t height) {
+    return {.width = width,
+            .height = height,
+            .terrain = std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0),
+            .revision = 1};
+}
+
+void rc_map_fill(SkyMap& map, const ClipRect& area, std::uint8_t value) {
+    for (std::int32_t y = std::max(area.top, 0); y < std::min(area.bottom, map.height); ++y) {
+        for (std::int32_t x = std::max(area.left, 0); x < std::min(area.right, map.width); ++x) {
+            map.terrain.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(map.width)) +
+                           static_cast<std::size_t>(x)) = value;
+        }
+    }
+
+    ++map.revision;
+}
+
+// A view of `map` from `(view_left, view_top)` on `width` by `height` pixels:
+// white background, the map's terrain drawn by the land layer, and `objects`
+// drawn by the object layer.
+GPURenderer rc_map_scene(const GPU& gpu, const SkyMap& map, std::int32_t view_left, std::int32_t view_top,
+                         std::int32_t width, std::int32_t height, std::initializer_list<ClipRect> objects = {}) {
+    GPURenderer renderer = must(GPURenderer::create(gpu.device, width, height));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = {.left = 0, .top = 0, .right = width, .bottom = height}, .colour = 1});
+    std::vector<LayerMark> marks;
+    std::vector<Pixel> land;
+    for (std::int32_t y = 0; y < height; ++y) {
+        for (std::int32_t x = 0; x < width; ++x) {
+            if (map.at(view_left + x, view_top + y) != 0) {
+                land.push_back({.x = x, .y = y, .colour = 2});
+            }
+        }
+    }
+
+    if (!land.empty()) {
+        marks.push_back({.first_op = frame.ops.size(), .layer = Layer::LAND});
+        frame.ops.emplace_back(Pixels{.pixels = std::move(land)});
+    }
+
+    for (const ClipRect& object : objects) {
+        marks.push_back({.first_op = frame.ops.size(), .layer = Layer::OBJECT});
+        frame.ops.emplace_back(Fill{.area = object, .colour = 2});
+    }
+
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(renderer.draw(commands.get(), frame, marks));
+    must(commands.submit());
+    return renderer;
+}
+
+EffectInputs rc_sky_inputs(const SkyMap& map, std::int32_t view_left, std::int32_t view_top) {
+    EffectInputs inputs;
+    inputs.sky = {.pixels = map.terrain,
+                  .width = map.width,
+                  .height = map.height,
+                  .stride = map.width,
+                  .revision = map.revision,
+                  .left = view_left,
+                  .top = view_top};
+    return inputs;
+}
+
+std::vector<std::uint8_t> rc_draw_view(const GPU& gpu, const Presenter& presenter, const GPURenderer& renderer,
+                                       const Palette& palette, const FrameEffects& effects) {
+    const std::int32_t width = renderer.width();
+    const std::int32_t height = renderer.height();
+    return presented_of(
+        gpu, RC_SCREEN_FORMAT, width, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = height}, renderer,
+                                  palette, effects);
+        });
+}
+
 wh::gpu::FrameEffects rc_effects(const EffectInputs& inputs, const Lighting& lighting,
                                  std::optional<wh::renderer::gpu::Bloom> bloom = std::nullopt) {
     return {
@@ -1771,18 +1864,18 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     const int thin_roof = land_at({floor, ClipRect{.left = 0, .top = 34, .right = WIDTH, .bottom = 35}}, 44, 40);
     const int tunnel = land_at({floor, ClipRect{.left = 0, .top = 24, .right = WIDTH, .bottom = 32}}, 44, 40);
     CAPTURE(open, cave, overhang_edge, overhang_middle, pit, thin_roof, tunnel);
-    CHECK(open == 64);
-    CHECK(cave == 32);
-    CHECK(open >= 2 * cave);
-    CHECK(open - overhang_middle >= 24);
-    CHECK(open - pit >= 16);
+    CHECK(open == 52);
+    CHECK(cave == 39);
+    CHECK(open - cave >= 10);
     CHECK(open > overhang_edge);
     CHECK(overhang_edge > overhang_middle);
-    CHECK(overhang_middle > cave);
+    CHECK(overhang_middle == cave);
     CHECK(open > pit);
     CHECK(pit > cave);
-    CHECK(thin_roof == 32);
-    CHECK(tunnel == 32);
+    // A one-pixel roof still blocks the sky to the full shade; no wide blur
+    // washes it out.
+    CHECK(thin_roof == cave);
+    CHECK(tunnel == cave);
 
     // An ambient already at the lighting's floor cannot be dimmed below it.
     const Lighting floored{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
@@ -1798,7 +1891,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     };
     const int floor_open = floored_at({floor}, 12, 40);
     const int floor_cave = floored_at({floor, ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24}}, 44, 40);
-    CHECK(floor_open == 48);
+    CHECK(floor_open == 32);
     CHECK(floor_cave == 32);
 }
 
@@ -1916,9 +2009,232 @@ TEST_CASE("global illumination keeps partial bottom sky cells open", "[gpu]") {
 
     for (const std::int32_t height : {41, 44, 45}) {
         CAPTURE(height);
-        CHECK(floor_channel(height, 12, 40) == 64);
-        CHECK(floor_channel(height, 44, 40) == 64);
+        CHECK(floor_channel(height, 12, 40) == 52);
+        CHECK(floor_channel(height, 44, 40) == 52);
     }
+}
+
+TEST_CASE("global illumination shades roofed background while open sky and water keep their light", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 80;
+    constexpr std::int32_t HEIGHT = 48;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs;
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&](const GPURenderer& renderer) {
+        return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
+                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                                return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
+                            });
+    };
+    const auto channel = [&](const std::vector<std::uint8_t>& shown, std::int32_t x, std::int32_t y) {
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+
+    // A roof across the upper half, a floor below: the backdrop between them
+    // is enclosed, while the sky above the roof is open.
+    const GPURenderer roofed = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                               {ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24},
+                                                ClipRect{.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}});
+    const std::vector<std::uint8_t> shown = draw(roofed);
+    const int open_back = channel(shown, 12, 2);
+    const int cave_back = channel(shown, 44, 30);
+    CAPTURE(open_back, cave_back);
+    CHECK(open_back == 207);
+    CHECK(cave_back == 168);
+    CHECK(open_back - cave_back >= 30);
+
+    // An isolated narrow ridge does not darken the open backdrop around it.
+    const GPURenderer ridge =
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 40, .top = 8, .right = 41, .bottom = 40}});
+    const std::vector<std::uint8_t> ridged = draw(ridge);
+    const int beside_ridge = channel(ridged, 44, 30);
+    const int open_sky = channel(ridged, 12, 2);
+    CAPTURE(beside_ridge, open_sky);
+    CHECK(open_sky == 207);
+    CHECK(std::abs(beside_ridge - open_sky) <= 4);
+
+    // Water under the same roof stays at the full ambient light.
+    GPURenderer water = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+    FrameOps frame;
+    frame.ops.emplace_back(Fill{.area = PLACE, .colour = 1});
+    std::vector<LayerMark> marks{{.first_op = 1, .layer = Layer::LAND}};
+    frame.ops.emplace_back(Fill{.area = {.left = 0, .top = 8, .right = WIDTH, .bottom = 24}, .colour = 2});
+    frame.ops.emplace_back(Fill{.area = {.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}, .colour = 2});
+    marks.push_back({.first_op = frame.ops.size(), .layer = Layer::WATER});
+    frame.ops.emplace_back(Fill{.area = {.left = 24, .top = 24, .right = 64, .bottom = 40}, .colour = 1});
+    CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+    must(water.draw(commands.get(), frame, marks));
+    must(commands.submit());
+    const std::vector<std::uint8_t> wet = draw(water);
+    CHECK(channel(wet, 44, 30) == open_back);
+    CHECK(channel(wet, 44, 30) > cave_back);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination sky shadows stay fixed to the map when the view pans a pixel at a time", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW = 48;
+    constexpr std::int32_t MAP = 96;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP, MAP);
+    rc_map_fill(map, {.left = 0, .top = 72, .right = MAP, .bottom = MAP}, 1);
+    rc_map_fill(map, {.left = 24, .top = 40, .right = 72, .bottom = 48}, 1);
+
+    const std::int32_t view_top = 32;
+    std::vector<std::vector<std::uint8_t>> frames;
+    for (std::int32_t view_left = 12; view_left <= 20; ++view_left) {
+        CAPTURE(view_left);
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, view_top, VIEW, VIEW);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, view_top);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+        const std::vector<std::uint8_t> again = rc_draw_view(gpu, presenter, renderer, palette, effects);
+        CHECK(shown == again);
+        frames.push_back(shown);
+    }
+
+    // Each map pixel has the same shade in every pan: no view-relative cells or
+    // aliasing shimmer.
+    for (std::size_t step = 1; step < frames.size(); ++step) {
+        const std::vector<std::uint8_t>& before = frames.at(step - 1);
+        const std::vector<std::uint8_t>& after = frames.at(step);
+        for (std::int32_t y = 0; y < VIEW; ++y) {
+            for (std::int32_t x = 1; x < VIEW; ++x) {
+                INFO("step " << step << ", pixel " << x << ", " << y);
+                CHECK(colour_in(after, VIEW, x - 1, y) == colour_in(before, VIEW, x, y));
+            }
+        }
+    }
+
+    // The samples cover the open top, the enclosed cave interior and its floor.
+    const std::vector<std::uint8_t>& shown = frames.front();
+    const int open_sky = colour_in(shown, VIEW, 12, 2).at(0);
+    const int cave_back = colour_in(shown, VIEW, 24, 24).at(0);
+    const int cave_floor = colour_in(shown, VIEW, 24, 44).at(0);
+    CAPTURE(open_sky, cave_back, cave_floor);
+    CHECK(open_sky == 207);
+    CHECK(cave_back < open_sky - 20);
+    CHECK(cave_floor < open_sky - 6);
+    CHECK(cave_floor < cave_back);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination traces off-screen roofs, opens with craters and ignores moving casters", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+
+    SkyMap map = rc_sky_map(MAP_WIDTH, 80);
+    const auto draw = [&](Presenter& shown_by, const SkyMap& terrain, std::initializer_list<ClipRect> objects = {}) {
+        const GPURenderer renderer = rc_map_scene(gpu, terrain, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT, objects);
+        const EffectInputs inputs = rc_sky_inputs(terrain, VIEW_LEFT, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+    const auto channel = [&](const std::vector<std::uint8_t>& shown, std::int32_t x, std::int32_t y) {
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+
+    // A roof entirely above the view still casts its shadow into it.
+    const std::vector<std::uint8_t> open = draw(presenter, map);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    const std::vector<std::uint8_t> roofed = draw(presenter, map);
+    CAPTURE(channel(open, 24, 16), channel(roofed, 24, 16));
+    CHECK(channel(open, 24, 16) == 207);
+    CHECK(channel(roofed, 24, 16) == 168);
+
+    // A crater opening the roof beside the sample lets its sky return.
+    rc_map_fill(map, {.left = 40, .top = 16, .right = 56, .bottom = 24}, 0);
+    const std::vector<std::uint8_t> opened = draw(presenter, map);
+    CAPTURE(channel(opened, 24, 16));
+    CHECK(channel(opened, 24, 16) > channel(roofed, 24, 16));
+    // Updating the cached terrain equals a fresh presenter rebuilding it.
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(opened == draw(fresh, map));
+
+    // Moving objects are not part of the terrain mask and do not shade it.
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    const std::vector<std::uint8_t> before_object = draw(presenter, map);
+    const std::vector<std::uint8_t> with_object =
+        draw(presenter, map, {ClipRect{.left = 16, .top = 4, .right = 24, .bottom = 8}});
+    CAPTURE(channel(before_object, 24, 16), channel(with_object, 24, 16));
+    CHECK(channel(with_object, 24, 16) == channel(before_object, 24, 16));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination off ignores the sky terrain mask byte for byte", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 0, .right = SCREEN_WIDTH, .bottom = 8}, 1);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = SCREEN_WIDTH, .bottom = SCREEN_HEIGHT}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    for (std::int32_t y = 0; y < SCREEN_HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < SCREEN_WIDTH; ++x) {
+            const bool land = map.at(x, y) != 0;
+            target.put_pixel(x, y, land ? 2 : 1);
+            planes.wrote(x, y, land ? Layer::LAND : Layer::BACK);
+        }
+    }
+
+    const EffectInputs with_sky = rc_sky_inputs(map, 0, 0);
+    const EffectInputs no_sky;
+    const Style style{.lighting = lighting};
+    const RgbaImage expected = resolved(target, planes, palette, style, no_sky);
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw_off = [&](const EffectInputs& inputs) {
+        const std::vector<std::uint8_t> shown =
+            presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
+                                      {.style = style, .inputs = &inputs});
+            });
+        return first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "";
+    };
+    CHECK(draw_off(with_sky));
+    CHECK(draw_off(no_sky));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
 }
 
 TEST_CASE("global illumination allocation failures during resize keep the full-colour lighting path", "[gpu]") {
