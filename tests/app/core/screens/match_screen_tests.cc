@@ -750,7 +750,8 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
         played_to(screen, 0, BLAST_MS);
         Shot shot{.frame = frame_at(screen, gpu, SIZE, BLAST_MS),
                   .fallback = screen.fallback_reason(),
-                  .gi_fallback = screen.global_illumination_fallback_reason()};
+                  .gi_fallback = screen.global_illumination_fallback_reason(),
+                  .sky = {}};
         if (global_illumination) {
             const wh::game::MatchFrame drawn = AppAccess::frame(screen);
             const auto& sky = drawn.effects.sky;
