@@ -2,9 +2,11 @@
 // The radiance cascades' resolve pass: each world pixel samples the lit
 // radiance between its four nearest cascade-0 probes, scales it into the
 // ambient/back_share rules resolve.hlsl uses, applies the palette's colour
-// and draws the particles after it as resolve.hlsl's scattered() does. Pixels
-// off the world keep the base picture as it is. The result is the integer
-// game image the bloom or present pass reads.
+// and draws the particles after it as resolve.hlsl's scattered() does.
+// Readable marks keep their colours without radiance or particles, but take
+// the same sky enclosure dim as the world around them. Pixels in front and
+// the HUD keep the base picture as it is. The result is the integer game
+// image the bloom or present pass reads.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures, then its storage buffers, in (t, space2) and its uniforms in (b,
@@ -41,6 +43,7 @@ static const uint LAYER_BACK = 0u;
 static const uint LAYER_LAND = 1u;
 static const uint LAYER_OBJECT = 2u;
 static const uint LAYER_WATER_SHADOW = 4u;
+static const uint LAYER_READABLE = 5u;
 static const uint TILE = 16u;
 static const uint LEAST_AMBIENT = 128u;
 // Enclosed terrain and objects dim most of the way to the ambient floor, so
@@ -249,6 +252,17 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
     const uint layer = layers[uint2(at)];
     uint3 channels = min(uint3(base.x, base.y, base.z), uint3(255u, 255u, 255u));
     if (!in_world(layer)) {
+        if (layer != LAYER_READABLE) {
+            return uint4(channels, 255u);
+        }
+
+        // In-world names and labels receive no light, radiance or particles
+        // so they stay readable, but the sky's enclosure dims them with the
+        // world around them.
+        const uint open = min(sky_open_at(at, sky_grid, sky_anchor, sky_map), 256u);
+        const uint enclosure = 256u - open;
+        const uint keep = WHOLE - ((SKY_SHADE * enclosure) / 256u);
+        channels = (channels * keep) / WHOLE;
         return uint4(channels, 255u);
     }
 
