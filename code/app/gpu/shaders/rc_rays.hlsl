@@ -217,9 +217,15 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const int2 dims = int2(image.x, image.y);
     const int2 base = int2(floor(origin + float2(0.5, 0.5)));
     const float2 local_origin = origin - float2(base);
-    const int2 low_pixel = pixel_at(local_origin - float2(0.5, 0.5), base, dims);
-    const int2 high_pixel = pixel_at(local_origin + float2(0.5, 0.5), base, dims);
-    const bool origin_caster = casts[uint2(low_pixel.x, low_pixel.y)] != 0u &&
+    const int2 raw_low = base + int2(floor(local_origin));
+    const int2 raw_high = base + int2(floor(local_origin + float2(1.0, 1.0)));
+    const int2 low_pixel = clamp(raw_low, int2(0, 0), dims - 1);
+    const int2 high_pixel = clamp(raw_high, int2(0, 0), dims - 1);
+    // At a picture edge a clamped corner would read an edge pixel twice and
+    // wrongly give a wall beside a probe the probe's own exemption; all four
+    // corner pixels must be in the picture to grant it.
+    const bool corners_in_bounds = raw_low.x >= 0 && raw_low.y >= 0 && raw_high.x < dims.x && raw_high.y < dims.y;
+    const bool origin_caster = corners_in_bounds && casts[uint2(low_pixel.x, low_pixel.y)] != 0u &&
                                casts[uint2(high_pixel.x, low_pixel.y)] != 0u &&
                                casts[uint2(low_pixel.x, high_pixel.y)] != 0u &&
                                casts[uint2(high_pixel.x, high_pixel.y)] != 0u;
