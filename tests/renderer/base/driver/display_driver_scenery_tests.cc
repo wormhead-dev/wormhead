@@ -247,6 +247,7 @@ TEST_CASE("a landscape restore reports the cells it refreshes", "[scenery]") {
     CHECK(target->restored_landscape_area({.left = 0, .top = 0, .right = 0, .bottom = 0}) ==
           wh::renderer::ClipRect{.left = 0, .top = 0, .right = 64, .bottom = 58});
     CHECK_FALSE(target->restored_landscape_area({.left = -100, .top = -100, .right = -65, .bottom = -65}).has_value());
+    CHECK_FALSE(target->restored_landscape_area({.left = 0, .top = -100, .right = 1, .bottom = -65}).has_value());
 }
 
 TEST_CASE("cell sides are rounded down to a multiple of 8 and kept to 1024", "[scenery]") {
