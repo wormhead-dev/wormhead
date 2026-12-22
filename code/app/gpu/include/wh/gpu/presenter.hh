@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -79,8 +80,10 @@ public:
     // keeps the drop shadow. A screen
     // without a texture (a minimised window's) or a place without pixels
     // draws nothing. A presenter with a clear index leaves the screen's alpha
-    // as it is.
-    [[nodiscard]] std::expected<void, std::string> draw(SDL_GPUCommandBuffer* commands,
+    // as it is. The presenter commits its cached sky terrain once `commands`
+    // is submitted successfully; a cancelled buffer leaves the upload to be
+    // sent again.
+    [[nodiscard]] std::expected<void, std::string> draw(const wh::sdl::CommandBuffer& commands,
                                                         const wh::sdl::SwapchainTexture& screen,
                                                         const renderer::ClipRect& place, const GPURenderer& renderer,
                                                         const renderer::Palette& palette,
@@ -88,7 +91,7 @@ public:
 
     // The same for a picture the CPU drew, as uploaded last. The CPU marks no
     // layers, so the picture has no effects.
-    [[nodiscard]] std::expected<void, std::string> draw(SDL_GPUCommandBuffer* commands,
+    [[nodiscard]] std::expected<void, std::string> draw(const wh::sdl::CommandBuffer& commands,
                                                         const wh::sdl::SwapchainTexture& screen,
                                                         const renderer::ClipRect& place, const CPUPicture& picture,
                                                         const renderer::Palette& palette) const;
@@ -117,6 +120,11 @@ private:
         const Planes& planes, const renderer::Palette& palette,
         const std::optional<renderer::gpu::DropShadow>& shadow) const;
 
+    [[nodiscard]] std::expected<void, std::string> draw_colour(
+        SDL_GPUCommandBuffer* commands, const wh::sdl::CommandBuffer& submitted,
+        const wh::sdl::SwapchainTexture& screen, const renderer::ClipRect& place, const GPURenderer& renderer,
+        const renderer::Palette& palette, const FrameEffects& effects) const;
+
     // Makes the full-colour path's pipelines the first time a GPU world
     // picture needs them, so a presenter for a CPU picture never asks the
     // GPU for the integer game image's format or pipelines.
@@ -133,13 +141,32 @@ private:
     // The bloom's `columns` by `rows` grid textures.
     [[nodiscard]] std::expected<void, std::string> fit_grid(std::int32_t columns, std::int32_t rows) const;
 
+    // The sky's map terrain mask: R8_UINT, one byte a map pixel, nonzero
+    // where terrain casts sky shadows. Shared with a submission callback, which
+    // commits the uploaded descriptor only once its buffer is submitted.
+    struct Terrain {
+        explicit Terrain(SDL_GPUDevice* device)
+            : texture(nullptr, {.device = device})
+            , transfer(nullptr, {.device = device}) {}
+
+        wh::sdl::GPUTexture texture;
+        wh::sdl::GPUTransferBuffer transfer;
+        std::uint32_t transfer_size = 0;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::int32_t stride = 0;
+        std::uint64_t revision = 0;
+        const std::uint8_t* source = nullptr;
+        bool uploaded = false;
+        std::uint64_t generation = 0;
+    };
+
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
               std::optional<std::uint8_t> clear)
         : device_(device)
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
-        , rc_terrain_texture_(nullptr, {.device = device})
-        , rc_terrain_transfer_(nullptr, {.device = device})
+        , terrain_(std::make_shared<Terrain>(device))
         , light_words_(nullptr, {.device = device})
         , light_transfer_(nullptr, {.device = device})
         , particle_words_(nullptr, {.device = device})
@@ -196,7 +223,8 @@ private:
     // cascade's own interval and `rc_merged_` the intervals merged. The last
     // cascade's merged interval is its own raw one, so `rc_merged_` is unused
     // there. The sky's terrain mask, R8_UINT, is cached here and uploaded only
-    // when its revision changes.
+    // when its descriptor changes, committing the descriptor once the command
+    // buffer that uploaded it is submitted.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
     mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
@@ -206,17 +234,8 @@ private:
     mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_merged_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
-    // The sky's map terrain mask: R8_UINT, one byte a map pixel, nonzero
-    // where terrain casts sky shadows.
-    mutable wh::sdl::GPUTexture rc_terrain_texture_;
-    mutable wh::sdl::GPUTransferBuffer rc_terrain_transfer_;
-    mutable std::uint32_t rc_terrain_transfer_size_ = 0;
-    mutable std::int32_t rc_terrain_width_ = 0;
-    mutable std::int32_t rc_terrain_height_ = 0;
-    mutable std::int32_t rc_terrain_stride_ = 0;
-    mutable std::uint64_t rc_terrain_revision_ = 0;
-    mutable const std::uint8_t* rc_terrain_source_ = nullptr;
-    mutable bool rc_terrain_uploaded_ = false;
+
+    mutable std::shared_ptr<Terrain> terrain_;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;

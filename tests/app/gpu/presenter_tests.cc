@@ -408,7 +408,7 @@ template <typename Draw>
 std::vector<std::uint8_t> presented(const GPU& gpu, SDL_GPUTextureFormat format, const Draw& draw) {
     const GPUTexture screen = make_screen(gpu, format);
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(draw(commands.get(), as_screen(screen)));
+    must(draw(commands, as_screen(screen)));
     must(commands.submit());
     return read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
 }
@@ -440,9 +440,9 @@ std::vector<std::uint8_t> presented_of(const GPU& gpu, SDL_GPUTextureFormat form
                                        std::int32_t height, const Draw& draw) {
     const GPUTexture screen = make_screen_of(gpu, format, width, height);
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(draw(commands.get(), SwapchainTexture{.texture = screen.get(),
-                                               .width = static_cast<std::uint32_t>(width),
-                                               .height = static_cast<std::uint32_t>(height)}));
+    must(draw(commands, SwapchainTexture{.texture = screen.get(),
+                                         .width = static_cast<std::uint32_t>(width),
+                                         .height = static_cast<std::uint32_t>(height)}));
     must(commands.submit());
     return read_back(gpu, screen.get(), width, height, CHANNELS);
 }
@@ -598,7 +598,7 @@ std::vector<std::uint8_t> rc_draw_view(const GPU& gpu, const Presenter& presente
     const std::int32_t width = renderer.width();
     const std::int32_t height = renderer.height();
     return presented_of(
-        gpu, RC_SCREEN_FORMAT, width, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, width, height, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = height}, renderer,
                                   palette, effects);
         });
@@ -640,7 +640,7 @@ TEST_CASE("the presenter shows the target through the palette over its place", "
             INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                            << place.right << ", " << place.bottom);
             const std::vector<std::uint8_t> shown =
-                presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                     return presenter.draw(commands, screen, place, renderer, palette);
                 });
             CHECK(first_difference(shown, expected_screen(place, palette), format) == "");
@@ -666,7 +666,7 @@ TEST_CASE("a presenter with a clear index leaves the screen as it was under that
                 INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                                << place.right << ", " << place.bottom << ", clear " << clear);
                 const std::vector<std::uint8_t> shown =
-                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, place, renderer, palette);
                     });
                 CHECK(first_difference(shown, expected_screen(place, palette, clear), format) == "");
@@ -695,7 +695,7 @@ TEST_CASE("the presenter shows a CPU picture as it shows the renderer's target",
                 INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                                << place.right << ", " << place.bottom << ", clear " << clear.value_or(-1));
                 const std::vector<std::uint8_t> shown =
-                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, place, picture, palette);
                     });
                 CHECK(first_difference(shown, expected_screen(place, palette, clear), format) == "");
@@ -720,8 +720,8 @@ TEST_CASE("a place without pixels or a screen without a texture shows nothing", 
     const Palette palette = make_palette();
 
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(presenter.draw(commands.get(), as_screen(screen), EMPTY, renderer, palette));
-    must(presenter.draw(commands.get(), {}, SOME, renderer, palette));
+    must(presenter.draw(commands, as_screen(screen), EMPTY, renderer, palette));
+    must(presenter.draw(commands, {}, SOME, renderer, palette));
     must(commands.submit());
 
     const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
@@ -774,7 +774,7 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
                 INFO("format " << static_cast<int>(format) << ", shadow " << shadow.right << ", " << shadow.down << ", "
                                << shadow.kept << ", clear " << clear.value_or(-1));
                 const std::vector<std::uint8_t> shown =
-                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, PLACE, renderer, palette,
                                               wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
                     });
@@ -799,7 +799,7 @@ TEST_CASE("without the drop shadow, the land and the things shade nothing", "[gp
     const Palette palette = make_palette();
 
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(presenter.draw(commands.get(), as_screen(screen), PLACE, renderer, palette));
+    must(presenter.draw(commands, as_screen(screen), PLACE, renderer, palette));
     must(commands.submit());
 
     const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), SCREEN_WIDTH, SCREEN_HEIGHT, CHANNELS);
@@ -821,7 +821,7 @@ TEST_CASE("a failed resolve keeps presenting through the palette with or without
     wh::gpu::testing::PresenterAccess::refuse_resolve(presenter);
 
     for (const auto& shadow : {std::optional<DropShadow>{}, std::optional(DropShadow{})}) {
-        const auto shown = presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        const auto shown = presented(gpu, FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, PLACE, renderer, palette,
                                   wh::gpu::FrameEffects{.style = Style{.drop_shadow = shadow}});
         });
@@ -844,7 +844,7 @@ TEST_CASE("a failed effect buffer allocation keeps the palette and shadow on thi
     EffectInputs inputs{.lights = {Light{.x = 2, .y = 2, .radius = 5}}};
     const Style style{.drop_shadow = DropShadow{}, .lighting = Lighting{}, .particles = Particles{}};
     const auto show = [&] {
-        return presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, PLACE, renderer, palette, {.style = style, .inputs = &inputs});
         });
     };
@@ -926,7 +926,7 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
             INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                            << place.right << ", " << place.bottom);
             const std::vector<std::uint8_t> shown =
-                presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                     return presenter.draw(commands, screen, place, renderer, palette,
                                           wh::gpu::FrameEffects{.style = Style{.drop_shadow = SHADOW}});
                 });
@@ -990,7 +990,7 @@ TEST_CASE("the presenter fits the game image and bloom grid again for a target o
                                    .blend = static_cast<Blend>(2)}}};
         const RgbaImage image = resolved(target, planes, palette, style, inputs);
         const std::vector<std::uint8_t> shown =
-            presented(gpu, FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            presented(gpu, FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, place, renderer, palette,
                                       wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
             });
@@ -1121,7 +1121,7 @@ TEST_CASE(
                 const RgbaImage image = resolved(target, planes, palette, style, inputs);
                 INFO("seed " << seed << ", format " << static_cast<int>(format) << ", style " << style_index);
                 const std::vector<std::uint8_t> shown =
-                    presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                    presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                         return presenter.draw(commands, screen, PLACE, renderer, palette,
                                               wh::gpu::FrameEffects{.style = style, .inputs = &inputs});
                     });
@@ -1176,8 +1176,8 @@ TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many ligh
     const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
     const GPUTexture screen = target_texture(gpu, FORMAT, WIDTH, HEIGHT);
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
-    must(presenter.draw(commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer,
-                        palette, effects));
+    must(presenter.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer, palette,
+                        effects));
     must(commands.submit());
     const std::vector<std::uint8_t> shown = read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS);
     CHECK(shown == image.pixels);
@@ -1188,8 +1188,8 @@ TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many ligh
     const Style ambient{.lighting = Lighting{}};
     const RgbaImage amb = resolved(target, planes, palette, ambient, no_lights);
     CommandBuffer ambient_commands = must(CommandBuffer::acquire(gpu.device));
-    must(presenter.draw(ambient_commands.get(), {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE,
-                        renderer, palette, wh::gpu::FrameEffects{.style = ambient, .inputs = &no_lights}));
+    must(presenter.draw(ambient_commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer,
+                        palette, wh::gpu::FrameEffects{.style = ambient, .inputs = &no_lights}));
     must(ambient_commands.submit());
     CHECK(read_back(gpu, screen.get(), WIDTH, HEIGHT, CHANNELS) == amb.pixels);
 }
@@ -1261,7 +1261,7 @@ TEST_CASE("the presenter's bloom takes overbright lights and particles through t
     for (const SDL_GPUTextureFormat format : FORMATS) {
         const Presenter presenter = must(Presenter::create(gpu.device, format));
         const auto draw_with = [&](const Style& style, const EffectInputs& input) {
-            return presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            return presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, PLACE, renderer, palette,
                                       wh::gpu::FrameEffects{.style = style, .inputs = &input});
             });
@@ -1293,7 +1293,7 @@ TEST_CASE("a clear presenter ignores the lighting, particles, bloom and fade inp
     for (const SDL_GPUTextureFormat format : FORMATS) {
         const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
         const std::vector<std::uint8_t> shown =
-            presented(gpu, format, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(
                     commands, screen, PLACES[0], renderer, palette,
                     wh::gpu::FrameEffects{.style = style, .inputs = &inputs, .global_illumination = true});
@@ -1321,7 +1321,7 @@ TEST_CASE("global illumination with no lights takes the ambient light as lightin
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
@@ -1350,7 +1350,7 @@ TEST_CASE("global illumination lights the world near a light, falls off and cast
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     };
@@ -1384,7 +1384,7 @@ TEST_CASE("global illumination draws the same frame twice and fits its cascades 
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer, const ClipRect& place) {
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, place, renderer, palette, effects);
         });
     };
@@ -1421,7 +1421,7 @@ TEST_CASE("global illumination refused falls back to the full-colour lighting wi
     wh::gpu::testing::PresenterAccess::refuse_global_illumination_textures(presenter);
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&] {
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     };
@@ -1439,7 +1439,7 @@ TEST_CASE("global illumination refused falls back to the full-colour lighting wi
 
     // With global illumination off, the ordinary lighting still draws.
     const std::vector<std::uint8_t> off =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
                                   {.style = style, .inputs = &inputs});
         });
@@ -1469,10 +1469,9 @@ TEST_CASE("a failed global illumination picture allocation keeps the full-colour
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         wh::gpu::testing::PresenterAccess::refuse_picture_after(presenter, allowed);
         const auto draw = [&] {
-            return presented(gpu, RC_SCREEN_FORMAT,
-                             [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-                                 return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
-                             });
+            return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+            });
         };
         for (int frame = 0; frame < 2; ++frame) {
             INFO("frame " << frame);
@@ -1507,7 +1506,7 @@ TEST_CASE("global illumination off draws the lighting as resolved() does", "[gpu
     const RgbaImage expected = resolved(target, planes, palette, style, inputs);
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const std::vector<std::uint8_t> shown =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
                                   {.style = style, .inputs = &inputs});
         });
@@ -1530,7 +1529,7 @@ TEST_CASE("global illumination works with bloom and placement", "[gpu]") {
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw = [&](std::optional<Bloom> bloom) {
         const FrameEffects effects = rc_effects(inputs, lighting, bloom);
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, PLACES[0], renderer, palette, effects);
         });
     };
@@ -1566,7 +1565,7 @@ TEST_CASE("global illumination blocks a caster even when a ray runs alongside a 
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         });
@@ -1594,7 +1593,7 @@ TEST_CASE("global illumination mirrors around a centred caster", "[gpu]") {
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         });
@@ -1632,7 +1631,7 @@ TEST_CASE("global illumination with many overlapping bright lights and occlusion
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     };
@@ -1673,7 +1672,7 @@ TEST_CASE("global illumination takes its ambient lighting from the style when it
                                .global_illumination = true,
                                .global_lighting = global_lighting};
     const std::vector<std::uint8_t> shown =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
@@ -1708,7 +1707,7 @@ TEST_CASE("global illumination allocations fail after the ordinary game image an
     const FrameEffects effects{
         .style = style, .inputs = &inputs, .global_illumination = true, .global_lighting = lighting};
     const std::vector<std::uint8_t> shown =
-        presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
@@ -1739,7 +1738,7 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& scene) {
         return presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
                                       palette, effects);
             });
@@ -1806,7 +1805,7 @@ TEST_CASE("global illumination mirrors walls around a probe", "[gpu]") {
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         });
@@ -1847,7 +1846,7 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& scene) {
         return presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
                                       palette, effects);
             });
@@ -1906,7 +1905,7 @@ TEST_CASE("global illumination does not accumulate a wall's own light before blo
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         });
@@ -1933,7 +1932,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     const auto land_at = [&](std::initializer_list<ClipRect> walls, std::int32_t x, std::int32_t y) {
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, walls);
         const std::vector<std::uint8_t> shown = presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
                                       renderer, palette, effects);
             });
@@ -1970,7 +1969,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     const auto floored_at = [&](std::initializer_list<ClipRect> walls, std::int32_t x, std::int32_t y) {
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, walls);
         const std::vector<std::uint8_t> shown = presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
                                       renderer, palette, floor_effects);
             });
@@ -2002,7 +2001,7 @@ TEST_CASE("global illumination sky shadows draw deterministically and refit for 
                                                ClipRect{.left = 8, .top = 0, .right = 40, .bottom = 8}});
     const auto draw = [&](const GPURenderer& renderer, std::int32_t width, std::int32_t height) {
         return presented_of(
-            gpu, RC_SCREEN_FORMAT, width, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, width, height, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = height},
                                       renderer, palette, effects);
             });
@@ -2050,7 +2049,7 @@ TEST_CASE("global illumination bloom glows around bright lights and existing bri
     const auto draw = [&](std::optional<Bloom> bloom) {
         const FrameEffects effects = rc_effects(inputs, lighting, bloom);
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
-                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                            [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                                 return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
                             });
     };
@@ -2087,7 +2086,7 @@ TEST_CASE("global illumination keeps partial bottom sky cells open", "[gpu]") {
         const GPURenderer renderer =
             rc_blocks_scene(gpu, WIDTH, height, {ClipRect{.left = 0, .top = 40, .right = WIDTH, .bottom = height}});
         const std::vector<std::uint8_t> shown = presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, height, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = height},
                                       renderer, palette, effects);
             });
@@ -2119,7 +2118,7 @@ TEST_CASE("global illumination shades roofed background while open sky and water
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
-                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                            [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                                 return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
                             });
     };
@@ -2354,6 +2353,65 @@ TEST_CASE("global illumination traces off-screen roofs, opens with craters and i
     CAPTURE(channel(opened, 24, 16), channel(before_object, 24, 16), channel(with_object, 24, 16));
     CHECK(channel(before_object, 24, 16) == channel(opened, 24, 16));
     CHECK(channel(with_object, 24, 16) == channel(before_object, 24, 16));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("a cancelled sky terrain upload is sent again on the next draw", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+    const EffectInputs inputs = rc_sky_inputs(map, VIEW_LEFT, VIEW_TOP);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const ClipRect whole{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+
+    // Record the first terrain upload into a command buffer that is then
+    // cancelled, leaving its texture uninitialized.
+    {
+        const GPUTexture cancelled_screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+        const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(presenter.draw(commands, {.texture = cancelled_screen.get(), .width = WIDTH, .height = HEIGHT}, whole,
+                            renderer, palette, effects));
+    }
+
+    // Retrying the same map revision submits a fresh upload, matching a
+    // presenter that never saw the cancelled one.
+    const GPUTexture shown_screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+    {
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(presenter.draw(commands, {.texture = shown_screen.get(), .width = WIDTH, .height = HEIGHT}, whole,
+                            renderer, palette, effects));
+        must(commands.submit());
+    }
+    const std::vector<std::uint8_t> shown = read_back(gpu, shown_screen.get(), WIDTH, HEIGHT, CHANNELS);
+
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const GPUTexture expected_screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+    {
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(fresh.draw(commands, {.texture = expected_screen.get(), .width = WIDTH, .height = HEIGHT}, whole, renderer,
+                        palette, effects));
+        must(commands.submit());
+    }
+    const std::vector<std::uint8_t> expected = read_back(gpu, expected_screen.get(), WIDTH, HEIGHT, CHANNELS);
+    CHECK(colour_in(expected, WIDTH, 24, 16).at(0) == 135);
+    CHECK(shown == expected);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
@@ -2709,7 +2767,7 @@ TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixel
         const GPURenderer renderer =
             rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 0, .right = 18, .bottom = HEIGHT}});
         static_cast<void>(presented_of(
-            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = HEIGHT},
                                       renderer, palette, effects);
             }));
@@ -2755,7 +2813,7 @@ TEST_CASE("global illumination bounds a partial-edge probe's first step by its v
         const GPURenderer renderer =
             rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 3, .right = 18, .bottom = 4}});
         static_cast<void>(presented_of(
-            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = HEIGHT},
                                       renderer, palette, effects);
             }));
@@ -2798,7 +2856,7 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
-        gpu, RC_SCREEN_FORMAT, SIDE, SIDE, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, SIDE, SIDE, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = SIDE, .bottom = SIDE}, renderer,
                                   palette, effects);
         }));
@@ -2853,7 +2911,7 @@ TEST_CASE("a refused sky terrain texture keeps ordinary lighting and later draws
     const FrameEffects radiant{
         .style = Style{}, .inputs = &inputs, .global_illumination = true, .global_lighting = lighting};
     const auto draw = [&](const FrameEffects& effects) {
-        return presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
         });
     };
@@ -2943,7 +3001,7 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         }));
@@ -3033,7 +3091,7 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         }));
@@ -3087,7 +3145,7 @@ TEST_CASE("global illumination off ignores the sky terrain mask byte for byte", 
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw_off = [&](const EffectInputs& inputs) {
         const std::vector<std::uint8_t> shown =
-            presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
                                       {.style = style, .inputs = &inputs});
             });
@@ -3122,7 +3180,7 @@ TEST_CASE("global illumination allocation failures during resize keep the full-c
         INFO("integer textures allowed before failure: " << allowed);
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         const std::vector<std::uint8_t> first =
-            presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, WHOLE_SCREEN, initial, palette, effects);
             });
         CHECK_FALSE(first.empty());
@@ -3131,7 +3189,7 @@ TEST_CASE("global illumination allocation failures during resize keep the full-c
 
         wh::gpu::testing::PresenterAccess::refuse_picture_after(presenter, allowed);
         const std::vector<std::uint8_t> shown =
-            presented(gpu, RC_SCREEN_FORMAT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, WHOLE_SCREEN, resized, palette, effects);
             });
         CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
@@ -3173,7 +3231,7 @@ TEST_CASE("global illumination bloom normalizes two overbright particles to a kn
                                    .global_illumination = true,
                                    .global_lighting = lighting};
         return presented_of(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SIDE, SIDE,
-                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                            [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                                 return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
                             });
     };
@@ -3207,7 +3265,7 @@ TEST_CASE("global illumination mirrors roofs on a vertical sky-cell boundary", "
         placed_roof.right = roof_x + 1;
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, height, {floor, placed_roof});
         return presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, height, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, height, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = height},
                                       renderer, palette, effects);
             });
@@ -3275,7 +3333,7 @@ TEST_CASE("global illumination fixes its light ceiling at 768 for either ordinar
     const auto draw = [&](const Lighting& lighting) {
         const FrameEffects effects = rc_effects(inputs, lighting);
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
-                            [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                            [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                                 return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
                             });
     };
@@ -3306,7 +3364,7 @@ TEST_CASE("global illumination starts each sky ray's exemption in its entered ce
     const auto shown_for = [&](ClipRect first_caster, ClipRect second_caster) {
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, {first_caster, second_caster});
         return presented_of(
-            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
                                       renderer, palette, effects);
             });
@@ -3349,7 +3407,7 @@ TEST_CASE("global illumination mirrors corner-tied sky rays far across a wide pi
                                                  {ClipRect{.left = 4, .top = 10, .right = 5, .bottom = 11},
                                                   ClipRect{.left = 2051, .top = 10, .right = 2052, .bottom = 11}});
     const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
                                   palette, effects);
         });

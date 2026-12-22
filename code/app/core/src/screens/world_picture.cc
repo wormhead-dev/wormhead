@@ -195,7 +195,7 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
                                          .particles = effects.particles,
                                          .bloom = effects.bloom};
         const gpu::FrameEffects frame_effects{.style = style, .inputs = effects.inputs};
-        return presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
+        return presenter_.draw(commands, screen, place, *renderer, palette, frame_effects);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);
@@ -208,7 +208,7 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
         return std::unexpected(std::move(copied.error()));
     }
 
-    return presenter_.draw(commands.get(), screen, place, *picture, palette);
+    return presenter_.draw(commands, screen, place, *picture, palette);
 }
 
 }  // namespace wh::app
