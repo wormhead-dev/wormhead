@@ -2337,7 +2337,13 @@ void tick_repeats(Worm& worm, MatchDelivery& delivery) {
         }
     }
 
-    fire(worm, delivery);
+    if (!fire(worm, delivery)) {
+        block.repeat_count = 0;
+        block.repeat_number = 0;
+        set_state(worm, block.active != 0 ? WormState::AIMING : WormState::IDLE, delivery);
+        return;
+    }
+
     block.repeat_number = math::wrapping_add(block.repeat_number, 1);
 }
 

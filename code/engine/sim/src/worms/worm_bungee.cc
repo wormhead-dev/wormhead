@@ -2,6 +2,7 @@
 #include <worms/worm_bungee.hh>
 
 #include <manager/turn.hh>
+#include <match/simultaneous_turns.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -88,6 +89,10 @@ void bungee_off_ledge(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     // How far the worm falls before it reaches the release speed.
     const std::optional<std::int32_t> falls = fall_to_release(match.world.water.gravity, entity.speed_y.raw());
     if (!falls) {
@@ -160,7 +165,7 @@ void bungee_off_ledge(Worm& worm, MatchDelivery& delivery) {
     // The camera looks, and the team calls out.
     queue_sound_at(delivery, worm.entity.block, team_line(worm, ids::SpeechCategory::BUNGEE), BUNGEE_LINE_PRIORITY);
     ++block.shots;
-    fire(worm, delivery);
+    static_cast<void>(fire(worm, delivery));
     weapon_put_away(worm, delivery);
 }
 

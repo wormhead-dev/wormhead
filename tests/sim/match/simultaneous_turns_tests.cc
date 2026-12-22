@@ -7,12 +7,19 @@
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
 #include <match/simultaneous_turns.hh>
+#include <objects/crate.hh>
 #include <objects/fire.hh>
 #include <objects/mine.hh>
 #include <objects/oil_drum.hh>
+#include <weapons/arrow.hh>
+#include <weapons/dragon_ball.hh>
 #include <weapons/melee.hh>
+#include <weapons/projectile.hh>
+#include <weapons/weapon_settings.hh>
 #include <world/entities.hh>
 #include <worms/worm.hh>
+#include <worms/worm_bungee.hh>
+#include <worms/worm_parachute.hh>
 #include <worms/worm_weapons.hh>
 
 #include <wh/sim/checksum/match_checksum.hh>
@@ -32,8 +39,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -3098,6 +3108,7 @@ struct BlastScene : testing::TestWorld {
         state.data.handles.free_slots[1] = 10;
         state.data.handles.free_slot_count = 2;
         state.setup.shapes[9] = testing::solid_shape(1, 1);
+        state.setup.shapes[5] = testing::solid_shape(1, 1);
         state.settings.max_fires = 4;
         state.settings.max_mines = 4;
         ShuffleBag& dud = state.data.random.bags[0];
@@ -3106,6 +3117,9 @@ struct BlastScene : testing::TestWorld {
         EventListener listener{};
         listener.keys = {.first = 0, .second = static_cast<std::uint8_t>(RegistryKind::FIRES)};
         fires = state.objects.add(root, listener);
+        EventListener launcher{};
+        launcher.keys = {.first = 0, .second = static_cast<std::uint8_t>(RegistryKind::LAUNCHER)};
+        state.objects.add(root, launcher);
         state.setup.weapons[1].ends_turn = 1;
         state.setup.weapons[1].starts_retreat = 0;
         place_worm(1, 1, 5, 5);
@@ -3115,6 +3129,20 @@ struct BlastScene : testing::TestWorld {
     void open_shot() {
         start(*this, 1);
         tell(*this, MessageId::WEAPON_USED, {1, 1, 1, 1, 1, 1, 0, 1});
+    }
+
+    ObjectId spawn_crate_at(std::int32_t x, std::int32_t y) {
+        CrateContents contents{};
+        contents.kind = CrateKind::HEALTH;
+        contents.drop_x = wh::math::Fixed::from_int(x);
+        contents.drop_y = wh::math::Fixed::from_int(y);
+        ObjectId id = NO_OBJECT;
+        call(root, [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+                id = spawn_crate(delivery, contents, CrateEntry::PARACHUTE);
+            }
+        });
+        return id;
     }
 
     void check_unstolen() {
@@ -3244,6 +3272,49 @@ TEST_CASE("failed in-flight launches after an allied ammo race keep the weapon a
     invoke(use_in_place_in_flight);
     CHECK(worm.block.shots == 0u);
     CHECK(worm.block.weapon == 1u);
+
+    // A falling worm's parachute and a repeat burst take the same guarded
+    // path instead of putting the weapon away into a retreat.
+    worm.block.active = 0;
+    reset();
+    invoke(open_parachute);
+    CHECK(worm.block.shots == 0u);
+    CHECK(worm.block.weapon == 1u);
+    CHECK(worm.entity.block.state == std::to_underlying(WormState::IDLE));
+
+    reset();
+    worm.block.repeat_count = 1;
+    worm.block.repeat_number = 0;
+    worm.block.repeat_delay_ms = 0;
+    invoke(tick_repeats);
+    CHECK(worm.block.shots == 0u);
+    CHECK(worm.block.weapon == 1u);
+    CHECK(worm.block.repeat_count == 0u);
+    CHECK(worm.block.repeat_number == 0u);
+    CHECK(worm.entity.block.state == std::to_underlying(WormState::IDLE));
+
+    // While the worm still has the turn, its failed repeat returns to aiming.
+    worm.block.active = 1;
+    reset();
+    worm.block.repeat_count = 1;
+    worm.block.repeat_number = 0;
+    worm.block.repeat_delay_ms = 0;
+    invoke(tick_repeats);
+    CHECK(worm.block.repeat_count == 0u);
+    CHECK(worm.block.repeat_number == 0u);
+    CHECK(worm.entity.block.state == std::to_underlying(WormState::AIMING));
+    worm.block.active = 0;
+
+    // A bungee off a ledge takes the same availability guard.
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::BUNGEE);
+    worm.block.has_turn = 1;
+    worm.block.turn_ending = 0;
+    reset();
+    invoke(bungee_off_ledge);
+    CHECK(worm.block.shots == 0u);
+    CHECK(worm.block.weapon == 1u);
+    CHECK(worm.entity.block.state == std::to_underlying(WormState::IDLE));
 
     CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
     CHECK(match.state.simultaneous_turns.value().teams[1].shots.empty());
@@ -3404,4 +3475,345 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
         inactive_rules.worm_id(2, 1),
         Message{.id = MessageId::PUSH, .payload = payload_of({0, 0, 0, 0, 0, 0, 1}), .size = PAYLOAD_SIZE});
     CHECK(inactive_rules.state.simultaneous_turns->source_team == source_team);
+}
+
+namespace {
+
+// A team's shot opens in the window: a turn-ending use at its limit, with no
+// retreat. Its `used` word keeps the shot limit reached, so no WormDone is
+// sent while tests choose the worm explicitly.
+void open_team_shot(TestMatch& match, std::uint32_t team, std::uint32_t worm) {
+    WeaponDef& weapon = match.state.setup.weapons[1];
+    weapon.ends_turn = 1;
+    weapon.starts_retreat = 0;
+    weapon.shot_limit = 1;
+    tell(match, MessageId::WEAPON_USED,
+         {static_cast<std::int32_t>(team), static_cast<std::int32_t>(worm), 1, 1, 1, 1, 0, 1});
+}
+
+ShotConfig plain_blast_shot(std::int32_t size) {
+    ShotConfig shot{};
+    shot.flight = Flight::BALLISTIC;
+    shot.explosion_size = size;
+    shot.explosion_size_variance = 0;
+    shot.explosion_push_percent = 100;
+    shot.explosion_drop_percent = 0;
+    shot.fuse_ms = 0;
+    shot.speed_percent = 100;
+    shot.gravity_percent = 100;
+    shot.bounce_percent = 30;
+    return shot;
+}
+
+WeaponDef weapon_with_shots(const ShotConfig& first, const ShotConfig& second = {},
+                            const std::array<std::int32_t, 7>& fragments = {}) {
+    WeaponDef weapon{};
+    weapon.aim_style = AimStyle::AIMED;
+    weapon.options = std::to_underlying(FiringMode::CHARGED);
+    weapon.parameter = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+    change_weapon_settings<LaunchSettings>(weapon, [&](LaunchSettings& launch) {
+        launch.shots.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+        launch.shots.first_shot = first;
+        launch.shots.second_shot = second;
+        launch.shots.fragments = fragments;
+    });
+    return weapon;
+}
+
+LaunchParams launch_at_shot(std::int32_t team, std::int32_t worm, std::int32_t x, std::int32_t y) {
+    LaunchParams launch{};
+    launch.team = team;
+    launch.worm = worm;
+    launch.x = wh::sim::testing::px(x);
+    launch.y = wh::sim::testing::px(y);
+    launch.target_x = wh::sim::testing::px(x);
+    launch.target_y = wh::sim::testing::px(y);
+    return launch;
+}
+
+WeaponDef dragon_ball_weapon(std::int32_t range_ms) {
+    WeaponDef weapon{};
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::DRAGON_BALL);
+    weapon.options = 7;
+    weapon.parameter = 3;
+    wh::sim::testing::put_word(weapon, 0x40, 11);
+    wh::sim::testing::put_word(weapon, 0x44, 30);
+    wh::sim::testing::put_word(weapon, 0x48, 90);
+    wh::sim::testing::put_word(weapon, 0x4C, 50);
+    wh::sim::testing::put_word(weapon, 0x50, range_ms);
+    return weapon;
+}
+
+// A match with a launcher (registry keys (0, 25)), free handles, and the
+// arrow shapes: enough for the weapons' own constructors and for real
+// projectile explosions.
+struct WeaponField : testing::TestWorld {
+    ObjectId launcher = NO_OBJECT;
+
+    WeaponField(std::initializer_list<int> per_team) : testing::TestWorld(per_team) {
+        configure_simultaneous(*this, per_team.size());
+        EventListener listener{};
+        listener.keys = {.first = 0, .second = static_cast<std::uint8_t>(RegistryKind::LAUNCHER)};
+        launcher = state.objects.add(root, listener);
+        for (std::uint32_t slot = 0; slot < 4; ++slot) {
+            state.data.handles.free_slots[slot] = 9 + slot;
+        }
+        state.data.handles.free_slot_count = 4;
+        state.settings.entity_friction = 0x10000;
+        state.setup.map_width = 1920;
+        state.setup.side_limit = 2000;
+        state.setup.map_left = wh::sim::testing::px(0);
+        state.setup.map_right = wh::sim::testing::px(64);
+        state.setup.shapes[6] = CollisionShape{.mask = testing::empty_mask(1, 1)};
+        state.setup.shapes[7] = testing::solid_shape(1, 1);
+
+        for (std::size_t sector = 0; sector < 32; ++sector) {
+            CollisionShape ahead = testing::solid_shape(1, 1);
+            ahead.hot_x = -1;
+            state.setup.shapes[10 + sector] = ahead;
+        }
+    }
+
+    ObjectId launch_projectile_for(std::uint32_t team, std::uint32_t worm, const WeaponDef& weapon,
+                                   const LaunchParams& launch) {
+        const std::size_t before = state.objects.size();
+        call(worm_id(team, worm), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                launch_projectile(delivery, weapon, launch);
+            }
+        });
+        return state.objects.size() > before ? std::prev(state.objects.end())->id : NO_OBJECT;
+    }
+
+    ObjectId shoot_arrow_for(std::uint32_t team, std::uint32_t worm, std::int32_t x, std::int32_t y, std::int32_t dx,
+                             std::int32_t dy) {
+        WeaponDef longbow{};
+        longbow.aim_style = AimStyle::AIMED;
+        longbow.options = std::to_underlying(FiringMode::FIXED_SPEED);
+        longbow.parameter = 15;
+        LaunchParams launch{};
+        launch.team = static_cast<std::int32_t>(team);
+        launch.worm = static_cast<std::int32_t>(worm);
+        launch.x = wh::sim::testing::px(x);
+        launch.y = wh::sim::testing::px(y);
+        launch.speed_x = wh::sim::testing::px(dx);
+        launch.speed_y = wh::sim::testing::px(dy);
+        const std::size_t before = state.objects.size();
+        call(worm_id(team, worm), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                shoot_arrow(delivery, longbow, launch);
+            }
+        });
+        return state.objects.size() > before ? std::prev(state.objects.end())->id : NO_OBJECT;
+    }
+
+    ObjectId throw_ball_for(std::uint32_t team, std::uint32_t worm, std::int32_t x, std::int32_t y,
+                            const WeaponDef& weapon) {
+        LaunchParams launch = launch_at_shot(static_cast<std::int32_t>(team), static_cast<std::int32_t>(worm), x, y);
+        const std::size_t before = state.objects.size();
+        call(worm_id(team, worm), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                throw_dragon_ball(delivery, weapon, launch);
+            }
+        });
+        return state.objects.size() > before ? std::prev(state.objects.end())->id : NO_OBJECT;
+    }
+
+    void explode_now(ObjectId id) {
+        set_shot_state(state.objects.get<Projectile>(id).entity.block, ProjectileState::EXPLODING);
+        deliver(id, Message{.id = MessageId::FRAME});
+    }
+};
+
+}  // namespace
+
+TEST_CASE("a real arrow push resolves its shooter's shot and not another team's", "[simultaneous turns]") {
+    WeaponField field({1, 2});
+    field.state.settings.worm_select = WormSelect::CHOSEN;
+    field.state.settings.shots_keep_turn = true;
+    field.place_worm(1, 1, 21, 20);
+    start(field, 1);
+    open_team_shot(field, 1, 1);
+    open_team_shot(field, 2, 1);
+    REQUIRE(field.state.simultaneous_turns.value().teams[0].shots.size() == 1);
+    REQUIRE(field.state.simultaneous_turns.value().teams[1].shots.size() == 1);
+
+    // The arrow starts a pixel left of the target and strikes it as it starts.
+    const ObjectId arrow = field.shoot_arrow_for(2, 1, 20, 20, 4, 0);
+    REQUIRE(arrow != NO_OBJECT);
+    CHECK(field.state.objects.at(arrow).removed);
+    CHECK(field.record(1, 1).health == 85);
+    CHECK(field.record(2, 1).damage_to_enemies == 15u);
+    CHECK(field.record(1, 1).damage_to_enemies == 0u);
+    const SimultaneousTurnState& state = field.state.simultaneous_turns.value();
+    CHECK(state.teams[1].shots[0].damage_dealt == 15u);
+    CHECK(state.teams[1].shots[0].resolved == 1);
+    CHECK(state.teams[0].shots[0].damage_dealt == 0u);
+    CHECK(state.teams[0].shots[0].resolved == 0);
+
+    // A removed shooter hears none of its call path.
+    field.state.objects.remove(field.worm_id(2, 1));
+    CHECK(field.shoot_arrow_for(2, 1, 20, 20, 4, 0) == NO_OBJECT);
+}
+
+TEST_CASE("a real Dragon Ball push resolves its shooter's shot and not another team's", "[simultaneous turns]") {
+    WeaponField field({1, 2});
+    field.state.settings.worm_select = WormSelect::CHOSEN;
+    field.state.settings.shots_keep_turn = true;
+    field.place_worm(1, 1, 20, 20);
+    start(field, 1);
+    open_team_shot(field, 1, 1);
+    open_team_shot(field, 2, 1);
+
+    const ObjectId ball = field.throw_ball_for(2, 1, 20, 20, dragon_ball_weapon(1000));
+    REQUIRE(ball != NO_OBJECT);
+    field.deliver(ball, Message{.id = MessageId::FRAME});
+    CHECK(field.state.objects.at(ball).removed);
+    CHECK(field.record(1, 1).health == 70);
+    CHECK(field.record(2, 1).damage_to_enemies == 30u);
+    CHECK(field.record(1, 1).damage_to_enemies == 0u);
+    const SimultaneousTurnState& state = field.state.simultaneous_turns.value();
+    CHECK(state.teams[1].shots[0].damage_dealt == 30u);
+    CHECK(state.teams[1].shots[0].resolved == 1);
+    CHECK(state.teams[0].shots[0].damage_dealt == 0u);
+    CHECK(state.teams[0].shots[0].resolved == 0);
+
+    field.state.objects.remove(field.worm_id(2, 1));
+    CHECK(field.throw_ball_for(2, 1, 20, 20, dragon_ball_weapon(1000)) == NO_OBJECT);
+}
+
+TEST_CASE("a crate's real blast does not steal a simultaneous shot", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.open_shot();
+    const ObjectId crate = scene.spawn_crate_at(20, 10);
+    REQUIRE(crate != NO_OBJECT);
+    scene.deliver(crate,
+                  Message{.id = MessageId::PUSH, .payload = payload_of({0, 0, 0, 0, 0, 0, 1}), .size = PAYLOAD_SIZE});
+    CHECK(scene.state.objects.get<Crate>(crate).block.blown_up_by == 1);
+    scene.deliver(crate, Message{.id = MessageId::FRAME});
+    CHECK(scene.state.objects.at(crate).removed);
+    scene.deliver(crate, Message{.id = MessageId::FRAME});
+    scene.check_unstolen();
+
+    // A removed holder hears none of its spawn call path.
+    scene.state.objects.remove(scene.root);
+    CHECK(scene.spawn_crate_at(20, 10) == NO_OBJECT);
+}
+
+TEST_CASE("real projectiles resolving out of order reach their own shooters' shots", "[simultaneous turns]") {
+    WeaponField field({1, 2});
+    field.state.settings.worm_select = WormSelect::CHOSEN;
+    field.state.settings.shots_keep_turn = true;
+    field.place_worm(1, 1, 20, 20);
+    start(field, 1);
+    const std::uint32_t first = team_data(field, 2).active_worm;
+    REQUIRE(first >= 1);
+    REQUIRE(first <= 2);
+    const std::uint32_t other = first == 1 ? 2u : 1u;
+    open_team_shot(field, 1, 1);
+    open_team_shot(field, 2, first);
+    tell(field, MessageId::NEXT_WORM, {2});
+    open_team_shot(field, 2, other);
+    SimultaneousTeamTurn& team_turn = field.state.simultaneous_turns.value().teams[1];
+    REQUIRE(team_turn.shots.size() == 2);
+    REQUIRE(team_turn.shots[0].worm == first);
+    REQUIRE(team_turn.shots[1].worm == other);
+
+    const WeaponDef weapon = weapon_with_shots(plain_blast_shot(20));
+    const ObjectId shot_first =
+        field.launch_projectile_for(2, first, weapon, launch_at_shot(2, static_cast<std::int32_t>(first), 20, 20));
+    const ObjectId shot_other =
+        field.launch_projectile_for(2, other, weapon, launch_at_shot(2, static_cast<std::int32_t>(other), 20, 20));
+    REQUIRE(shot_first != NO_OBJECT);
+    REQUIRE(shot_other != NO_OBJECT);
+
+    field.explode_now(shot_other);
+    CHECK(field.record(1, 1).health == 80);
+    CHECK(field.record(2, other).damage_to_enemies == 20u);
+    CHECK(field.record(2, first).damage_to_enemies == 0u);
+    CHECK(team_turn.shots[1].damage_dealt == 20u);
+    CHECK(team_turn.shots[1].resolved == 1);
+    CHECK(team_turn.shots[0].damage_dealt == 0u);
+    CHECK(team_turn.shots[0].resolved == 0);
+    CHECK(field.state.simultaneous_turns.value().teams[0].shots[0].damage_dealt == 0u);
+
+    field.explode_now(shot_first);
+    CHECK(field.record(1, 1).health == 60);
+    CHECK(field.record(2, first).damage_to_enemies == 20u);
+    CHECK(field.record(2, other).damage_to_enemies == 20u);
+    CHECK(field.record(1, 1).damage_received == 40u);
+    CHECK(team_turn.shots[0].damage_dealt == 20u);
+    CHECK(team_turn.shots[0].resolved == 1);
+    CHECK(team_turn.shots[1].damage_dealt == 20u);
+    CHECK(team_turn.shots[1].resolved == 1);
+    finish_simultaneous_shot_stats(field.state);
+    CHECK(field.record(2, first).shots_fired == 1u);
+    CHECK(field.record(2, first).shots_missed == 0u);
+    CHECK(field.record(2, other).shots_fired == 1u);
+    CHECK(field.record(2, other).shots_missed == 0u);
+    CHECK(field.record(2, first).most_damage_in_a_turn == 20);
+    CHECK(field.record(2, other).most_damage_in_a_turn == 20);
+
+    field.state.objects.remove(field.worm_id(2, first));
+    CHECK(field.launch_projectile_for(2, first, weapon, launch_at_shot(2, static_cast<std::int32_t>(first), 20, 20)) ==
+          NO_OBJECT);
+}
+
+TEST_CASE("real cluster fragments keep all their damage on their own shooter's shot", "[simultaneous turns]") {
+    WeaponField field({1, 2});
+    field.state.settings.worm_select = WormSelect::CHOSEN;
+    field.state.settings.shots_keep_turn = true;
+    field.place_worm(1, 1, 20, 20);
+    start(field, 1);
+    const std::uint32_t first = team_data(field, 2).active_worm;
+    REQUIRE(first >= 1);
+    REQUIRE(first <= 2);
+    const std::uint32_t other = first == 1 ? 2u : 1u;
+    open_team_shot(field, 1, 1);
+    open_team_shot(field, 2, first);
+    tell(field, MessageId::NEXT_WORM, {2});
+    open_team_shot(field, 2, other);
+    SimultaneousTeamTurn& team_turn = field.state.simultaneous_turns.value().teams[1];
+    REQUIRE(team_turn.shots.size() == 2);
+
+    ShotConfig second = plain_blast_shot(20);
+    second.cycle_length = 1;
+    const WeaponDef cluster = weapon_with_shots(plain_blast_shot(20), second, {1, 0, 2, 100, 0, 90, 0});
+    const ObjectId parent =
+        field.launch_projectile_for(2, first, cluster, launch_at_shot(2, static_cast<std::int32_t>(first), 20, 20));
+    REQUIRE(parent != NO_OBJECT);
+    const std::size_t before = field.state.objects.size();
+    field.explode_now(parent);
+    std::vector<ObjectId> fragments;
+    for (auto node = std::next(field.state.objects.begin(), static_cast<std::ptrdiff_t>(before));
+         node != field.state.objects.end(); ++node) {
+        if (std::holds_alternative<Projectile>(node->kind)) {
+            fragments.push_back(node->id);
+        }
+    }
+    REQUIRE(fragments.size() == 2);
+    for (const ObjectId fragment : fragments) {
+        Projectile& projectile = field.state.objects.get<Projectile>(fragment);
+        CHECK(projectile.block.launch.team == 2);
+        CHECK(projectile.block.launch.worm == static_cast<std::int32_t>(first));
+        CHECK(projectile.block.launch.cycle != 0);
+        projectile.entity.block.x = wh::sim::testing::px(20);
+        projectile.entity.block.y = wh::sim::testing::px(20);
+        field.explode_now(fragment);
+    }
+
+    CHECK(field.record(1, 1).health == 40);
+    CHECK(field.record(2, first).damage_to_enemies == 60u);
+    CHECK(field.record(2, other).damage_to_enemies == 0u);
+    CHECK(team_turn.shots[0].damage_dealt == 60u);
+    CHECK(team_turn.shots[0].resolved == 1);
+    CHECK(team_turn.shots[1].damage_dealt == 0u);
+    CHECK(team_turn.shots[1].resolved == 0);
+    CHECK(field.state.simultaneous_turns.value().teams[0].shots[0].damage_dealt == 0u);
+    finish_simultaneous_shot_stats(field.state);
+    CHECK(field.record(2, first).shots_fired == 1u);
+    CHECK(field.record(2, first).shots_missed == 0u);
+    CHECK(field.record(2, other).shots_fired == 1u);
+    CHECK(field.record(2, other).shots_missed == 1u);
 }
