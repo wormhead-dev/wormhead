@@ -711,6 +711,10 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     return true;
 }
 
+// Shows a worm's lost health at once and consumes its pending damage, so a
+// paused worm is not held for damage that never shows.
+void show_worm_damage(MatchDelivery& delivery, std::uint32_t team, std::uint32_t active);
+
 // Ends one team's turn of a simultaneous window: its turn's own end and
 // checks, with its retreat and turn-end marks kept beside WA's stream.
 void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
@@ -742,7 +746,14 @@ void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::
         team_turn.retreat_active = 0;
         team_turn.retreat_expired = 0;
         team_turn.retreat_time_ms = static_cast<std::uint32_t>(total <= 0 ? 1 : total);
-        send_manager(delivery, WormFree{.team = number});
+        if (worm.pending_damage != 0) {
+            show_worm_damage(delivery, team, active);
+        }
+
+        if (worm.health > 0) {
+            send_manager(delivery, WormFree{.team = number});
+        }
+
         send_registered(delivery, number, RegistryKind::TEAM, CloseWeaponChoice{});
         send_registered(delivery, number, RegistryKind::TEAM, RetreatStarts{.team = number});
         return;

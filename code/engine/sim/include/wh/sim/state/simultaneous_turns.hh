@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace wh::sim {
 
@@ -18,6 +19,18 @@ struct MatchState;
 
 // The teams WA's six team records hold.
 inline constexpr std::size_t SIMULTANEOUS_TEAM_SLOTS = 6;
+
+// One turn-ending shot in a simultaneous window: its shooter and its own
+// statistics until the attack resolves and the shot is counted.
+struct SimultaneousShot {
+    std::uint8_t worm = 0;
+    std::uint8_t resolved = 0;   // the shot's attack has resolved (or damaged)
+    std::uint8_t finalized = 0;  // its statistics have been counted
+    std::uint32_t damage_dealt = 0;
+    std::uint32_t kills = 0;
+
+    friend bool operator==(const SimultaneousShot&, const SimultaneousShot&) = default;
+};
 
 // One team's turn state in a simultaneous window: what WA's single
 // ManagerTurnBlock keeps for the one team whose turn it is, per team.
@@ -29,13 +42,14 @@ struct SimultaneousTeamTurn {
     std::uint8_t retreat_active = 0;   // the team's weapon put away starts a retreat
     std::uint8_t reserved_weapon = 0;  // the weapon whose shot took its ammo (0 for none)
     std::uint8_t worm = 0;             // the team's worm in the window (1..8)
-    std::uint8_t shooter_worm = 0;     // the worm whose shot is being resolved, kept across worm selection
+    std::uint8_t shooter_worm = 0;     // the worm whose current attack is being resolved
     std::uint32_t retreat_time_ms = 0;
     std::uint32_t retreat_time_total_ms = 0;
-    std::uint32_t damage_dealt = 0;  // this turn's damage, for the shot statistics
-    std::uint32_t kills = 0;         // this turn's kills, for the shot statistics
+    std::uint32_t damage_dealt = 0;  // the current source shot's damage, for its statistics
+    std::uint32_t kills = 0;         // the current source shot's kills, for its statistics
     std::array<std::uint32_t, 8> turn_damage_dealt{};  // per worm, its shots' damage this window
     std::array<std::uint32_t, 8> turn_kills{};         // per worm, its shots' kills this window
+    std::vector<SimultaneousShot> shots{};              // every turn-ending shot, in order
 
     friend bool operator==(const SimultaneousTeamTurn& left, const SimultaneousTeamTurn& right) {
         return left.worm_turn_ended == right.worm_turn_ended && left.shot_ended_turn == right.shot_ended_turn &&
@@ -45,7 +59,7 @@ struct SimultaneousTeamTurn {
                left.retreat_time_ms == right.retreat_time_ms &&
                left.retreat_time_total_ms == right.retreat_time_total_ms && left.damage_dealt == right.damage_dealt &&
                left.kills == right.kills && left.turn_damage_dealt == right.turn_damage_dealt &&
-               left.turn_kills == right.turn_kills;
+               left.turn_kills == right.turn_kills && left.shots == right.shots;
     }
 };
 
@@ -64,13 +78,16 @@ struct SimultaneousTurnState {
     std::uint8_t expired = 0;
     std::uint8_t source_team = 0;
     std::uint8_t source_worm = 0;
+    std::uint32_t source_shot = 0;   // 1-based index in the source team's shots, 0 for none
+    std::uint32_t source_depth = 0;  // nested attack-message deliveries holding a source
     std::uint8_t crate_shower_team = 0;  // the team whose crate shower is running (0 for the holder)
     std::array<SimultaneousTeamTurn, SIMULTANEOUS_TEAM_SLOTS> teams{};
 
     friend bool operator==(const SimultaneousTurnState& left, const SimultaneousTurnState& right) {
         return left.playing == right.playing && left.choosing_worm == right.choosing_worm &&
                left.ending == right.ending && left.expired == right.expired && left.source_team == right.source_team &&
-               left.source_worm == right.source_worm && left.crate_shower_team == right.crate_shower_team &&
+               left.source_worm == right.source_worm && left.source_shot == right.source_shot &&
+               left.source_depth == right.source_depth && left.crate_shower_team == right.crate_shower_team &&
                left.teams == right.teams;
     }
 };

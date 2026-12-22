@@ -52,18 +52,46 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 // taken at the shot, so a later deduction is skipped. True when one was held.
 [[nodiscard]] bool take_simultaneous_ammo(MatchState& match, std::uint32_t team);
 
-// Counts `team`'s pending fired shot into its shooter's statistics and clears
-// the pending shot marks. Doing nothing outside active simultaneous side state
-// or for a team past the six.
+// Adds a turn-ending shot by `team`'s `worm`: ready earlier shots are counted
+// first, the new shot stays outstanding until its attack resolves, and the
+// source becomes the oldest outstanding shot.
+void add_simultaneous_team_shot(MatchState& match, std::uint32_t team, std::uint32_t worm);
+
+// Begins resolving an attack message for `team`: selects its oldest
+// outstanding shot as the damage source and returns the shot's 1-based index
+// (0 when there is none).
+[[nodiscard]] std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team);
+
+// Adds `damage` and a kill to the selected source shot of `team`; true when
+// the damage belonged to a shot record. Outside an attack message, a direct
+// hit resolves that shot and advances to the next outstanding one.
+[[nodiscard]] bool add_simultaneous_shot_damage(MatchState& match, std::uint32_t team, std::uint32_t shooter_worm,
+                                                std::uint32_t damage, bool kill);
+
+// Finishes the attack selected by begin_simultaneous_attack: resolves its
+// shot and moves the source to a later outstanding shot when there is one.
+// True when a later shot took over; false when the caller restores its
+// previous source.
+[[nodiscard]] bool finish_simultaneous_attack(MatchState& match, std::uint32_t team, std::uint32_t shot);
+
+// Restores the window's damage source fields saved around an attack message.
+void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint8_t worm, std::uint32_t shot,
+                                 std::uint32_t depth);
+
+// Counts `team`'s resolved or damaged shots into their shooters' statistics
+// and clears the ready marks. Doing nothing outside active simultaneous side
+// state or for a team past the six.
 void finish_simultaneous_team_shot(MatchState& match, std::uint32_t team);
 
-// Counts each playing team's fired shot in the window into its worm's shot
-// statistics once the window's damage has settled, and clears the marks.
+// Counts each playing team's outstanding shots in the window into its worms'
+// shot statistics once the window's damage has settled, unresolved shots
+// being misses, and clears the marks.
 void finish_simultaneous_shot_stats(MatchState& match);
 
-// Whether a simultaneous window whose time expired refuses `team`'s action
-// `id`: only finishing a running action or moving in a legitimate retreat is
-// let through.
+// Whether `team`'s action `id` is refused in a simultaneous window: while its
+// retreat runs weapon actions are refused and movement is let through; once
+// the window's time expired, only finishing a running action or moving in a
+// legitimate retreat is let through.
 [[nodiscard]] bool simultaneous_blocks_action(MatchState& match, std::uint32_t team, MessageId id);
 
 }  // namespace wh::sim

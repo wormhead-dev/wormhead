@@ -221,11 +221,15 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
     }
 
     if (simultaneous) {
-        SimultaneousTeamTurn& team_turn =
-            match.simultaneous_turns.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
-        team_turn.damage_dealt += static_cast<std::uint32_t>(damage);
-        if (victim.health == 0) {
-            ++team_turn.kills;
+        if (!add_simultaneous_shot_damage(match, static_cast<std::uint32_t>(shooter_team),
+                                          static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
+                                          victim.health == 0)) {
+            SimultaneousTeamTurn& team_turn =
+                match.simultaneous_turns.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
+            team_turn.damage_dealt += static_cast<std::uint32_t>(damage);
+            if (victim.health == 0) {
+                ++team_turn.kills;
+            }
         }
     }
 
@@ -259,10 +263,7 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
         const WeaponDef& definition = weapon_def(match.setup, weapon);
         SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
         if (definition.ends_turn != 0) {
-            finish_simultaneous_team_shot(match, team);
-            match.simultaneous_turns.value().source_team = static_cast<std::uint8_t>(team);
-            match.simultaneous_turns.value().source_worm = static_cast<std::uint8_t>(used.worm);
-            team_turn.shooter_worm = static_cast<std::uint8_t>(used.worm);
+            add_simultaneous_team_shot(match, team, static_cast<std::uint32_t>(used.worm));
         }
         // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
         // only a shot without repeats sets the retreat time again.
@@ -488,12 +489,16 @@ public:
         SimultaneousTurnState& state = match_.simultaneous_turns.value();
         previous_team_ = state.source_team;
         previous_worm_ = state.source_worm;
+        previous_shot_ = state.source_shot;
+        previous_depth_ = state.source_depth;
         if (team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
-            state.source_team = static_cast<std::uint8_t>(team);
-            state.source_worm = state.teams[static_cast<std::size_t>(team - 1)].shooter_worm;
+            selected_team_ = static_cast<std::uint8_t>(team);
+            selected_shot_ = begin_simultaneous_attack(match_, static_cast<std::uint32_t>(team));
         } else {
             state.source_team = 0;
             state.source_worm = 0;
+            state.source_shot = 0;
+            state.source_depth = previous_depth_ + 1;
         }
     }
 
@@ -502,9 +507,11 @@ public:
             return;
         }
 
-        SimultaneousTurnState& state = match_.simultaneous_turns.value();
-        state.source_team = previous_team_;
-        state.source_worm = previous_worm_;
+        if (selected_shot_ != 0 && finish_simultaneous_attack(match_, selected_team_, selected_shot_)) {
+            return;
+        }
+
+        restore_simultaneous_source(match_, previous_team_, previous_worm_, previous_shot_, previous_depth_);
     }
 
     SimultaneousDamageSource(const SimultaneousDamageSource&) = delete;
@@ -515,6 +522,10 @@ private:
     bool active_ = false;
     std::uint8_t previous_team_ = 0;
     std::uint8_t previous_worm_ = 0;
+    std::uint32_t previous_shot_ = 0;
+    std::uint32_t previous_depth_ = 0;
+    std::uint8_t selected_team_ = 0;
+    std::uint32_t selected_shot_ = 0;
 };
 
 // The base handler.
