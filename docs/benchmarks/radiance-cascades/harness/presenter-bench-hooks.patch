@@ -1,5 +1,5 @@
 diff --git a/code/app/gpu/src/presenter.cc b/code/app/gpu/src/presenter.cc
-index 3d6bf0556..75dab0e3d 100644
+index 3fdfe3f16..5f6af97c3 100644
 --- a/code/app/gpu/src/presenter.cc
 +++ b/code/app/gpu/src/presenter.cc
 @@ -23,6 +23,13 @@
@@ -16,7 +16,7 @@ index 3d6bf0556..75dab0e3d 100644
  namespace {
  
  using renderer::gpu::Blend;
-@@ -1326,6 +1333,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1333,6 +1340,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
          return done;
      }
  
@@ -27,7 +27,7 @@ index 3d6bf0556..75dab0e3d 100644
      SDL_GPUTexture* lit_picture = image_.get();
      if (rc_ready) {
          std::array<RcCascade, RADIANCE_CASCADES> cascades{};
-@@ -1348,6 +1359,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1355,6 +1366,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              return done;
          }
  
@@ -38,7 +38,7 @@ index 3d6bf0556..75dab0e3d 100644
          std::array<SDL_GPUTexture*, 1> seed_textures{renderer.casts()};
          if (auto done = draw_full(rc_sdf_a_.get(), rc_seed_, seed_textures, width, height,
                                    RcSeedUniforms{.image = {width, height, 0, 0}});
-@@ -1355,6 +1370,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1362,6 +1377,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              return done;
          }
  
@@ -49,7 +49,7 @@ index 3d6bf0556..75dab0e3d 100644
          std::int32_t jump = 1;
          const std::int32_t limit = std::max(width, height);
          while (jump <= limit / 2) {
-@@ -1386,6 +1405,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1393,6 +1412,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              std::swap(sdf_from, sdf_to);
          }
  
@@ -58,9 +58,9 @@ index 3d6bf0556..75dab0e3d 100644
 +        }
 +
          // The sky grid is aligned to map pixels; its cells cover the view's
-         // map range and one extra row/column at most, held in the target's
-         // maximum size. Moving the camera leaves the terrain's cells fixed.
-@@ -1437,7 +1460,15 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+         // interpolated cell range from one cell before it to two after it
+         // (-1/+2), held in the target's maximum size of four extra cells
+@@ -1446,7 +1469,15 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              return done;
          }
  
@@ -76,7 +76,7 @@ index 3d6bf0556..75dab0e3d 100644
          for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
              const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
              const RcRaysUniforms rays{.image = {width, height, 0, 0},
-@@ -1450,6 +1481,18 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1459,6 +1490,18 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                  !done) {
                  return done;
              }
@@ -95,7 +95,7 @@ index 3d6bf0556..75dab0e3d 100644
          }
  
          for (std::int32_t index = RADIANCE_CASCADES - 2; index >= 0; --index) {
-@@ -1469,6 +1512,15 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1478,6 +1521,15 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                  !done) {
                  return done;
              }
@@ -111,7 +111,7 @@ index 3d6bf0556..75dab0e3d 100644
          }
  
          const RcCascade& first = cascades.at(0);
-@@ -1480,6 +1532,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1489,6 +1541,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              return done;
          }
  
@@ -122,7 +122,7 @@ index 3d6bf0556..75dab0e3d 100644
          std::array<std::uint32_t, 4> rc_rig = lighting_rig(rc_lighting);
          rc_rig.at(3) = std::max(rc_rig.at(3), RC_BACK_SHARE);
          const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
-@@ -1501,6 +1557,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1510,6 +1566,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
              return done;
          }
  
@@ -133,7 +133,7 @@ index 3d6bf0556..75dab0e3d 100644
          lit_picture = lit_image_.get();
      }
  
-@@ -1534,6 +1594,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
+@@ -1543,6 +1603,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
          }
      }
  

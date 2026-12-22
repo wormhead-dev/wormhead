@@ -78,7 +78,7 @@ constexpr std::int32_t RC_INTERVAL = 4;
 constexpr std::int32_t RC_RAYS = 8;
 constexpr std::int32_t RC_ATLAS_WIDTH = 1024;
 constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
-constexpr std::int32_t RC_SKY_CELL = 8;
+constexpr std::int32_t RC_SKY_CELL = 4;
 
 std::ofstream g_file;
 
@@ -506,8 +506,8 @@ void report_memory(std::int32_t width, std::int32_t height, std::int32_t map_wid
     const std::uint64_t lit = pixels * RGBA16;
     const std::uint64_t emission = pixels * RGBA16;
     const std::uint64_t sdf = 2 * pixels * RGBA16;
-    const std::uint64_t sky_columns = (static_cast<std::uint64_t>(width) + RC_SKY_CELL - 1) / RC_SKY_CELL + 2;
-    const std::uint64_t sky_rows = (static_cast<std::uint64_t>(height) + RC_SKY_CELL - 1) / RC_SKY_CELL + 2;
+    const std::uint64_t sky_columns = (static_cast<std::uint64_t>(width) + RC_SKY_CELL - 1) / RC_SKY_CELL + 4;
+    const std::uint64_t sky_rows = (static_cast<std::uint64_t>(height) + RC_SKY_CELL - 1) / RC_SKY_CELL + 4;
     const std::uint64_t sky = sky_columns * sky_rows * RGBA16;
     const auto first = cascade_shape(width, height, 0);
     const std::uint64_t probe = first ? static_cast<std::uint64_t>(first->probes_x) *
@@ -850,7 +850,7 @@ TEST_CASE("radiance cascades benchmark", "[.rcbench]") {
     GPU gpu = driver.empty() ? make_gpu() : make_gpu(driver);
     const std::string actual_driver = SDL_GetGPUDeviceDriver(gpu.device.get());
     Names names{.driver = actual_driver};
-    emit(std::format("# rc-perf benchmark commit=ce699e25c9d14cd50dcc2289cef896e16d5db787 requested_driver={} "
+    emit(std::format("# rc-perf benchmark commit=577bdccbf89600d352ad4beae5fccac98634624c requested_driver={} "
                      "actual_driver={}",
                      driver.empty() ? "<default>" : driver, actual_driver));
     run_matrix(gpu, names);

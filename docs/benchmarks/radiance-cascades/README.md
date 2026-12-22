@@ -1,359 +1,415 @@
-# Radiance Cascades performance
+# Radiance Cascades performance (final stack head `577bdcc`)
 
-Measurements of the GPU radiance cascades global illumination path in
-`Presenter::draw`, taken on the commit below before the RC setting was wired
-into the app's `WorldPicture::draw`.
+Refreshed measurements of the GPU radiance cascades global illumination path
+in `Presenter::draw` at the top of PR #38, including #36/#37 and the
+four-pixel Catmull-Rom sky grid, smooth sky reconstruction and
+terrain-tracking changes.
 
-- Commit benchmarked: `ce699e25c9d14cd50dcc2289cef896e16d5db787` (`feat/rc-setting` head at the time).
-- Raw evidence:
-  - [results/d3d12.txt](results/d3d12.txt) (primary D3D12 run)
-  - [results/vulkan.txt](results/vulkan.txt) (primary Vulkan run)
-  - [results/d3d12-replicate.txt](results/d3d12-replicate.txt) (second D3D12 run for run-to-run variance)
-- Harness source and patch: [harness/](harness/README.md).
+- **Commit measured:** `577bdccbf89600d352ad4beae5fccac98634624c`
+  (`app-core tests: the zoomed match screen checks the uploaded terrain mask`,
+  top of `feat/rc-setting` / PR #38).
+- **Prior benchmark archived:** [ce699e25.md](ce699e25.md) for
+  `ce699e25c9d14cd50dcc2289cef896e16d5db787`, with its raw files preserved
+  under [results/ce699e25/](results/ce699e25/) and refreshed same-session
+  rechecks added there for an apples-to-apples comparison.
+- **Current raw evidence:**
+  - [results/577bdcc/d3d12.txt](results/577bdcc/d3d12.txt) (primary D3D12 run)
+  - [results/577bdcc/d3d12-replicate.txt](results/577bdcc/d3d12-replicate.txt) (second D3D12 run)
+  - [results/577bdcc/vulkan.txt](results/577bdcc/vulkan.txt) (primary Vulkan run)
+- **Harness:** [harness/](harness/README.md). The benchmark source is updated
+  for `RC_SKY_CELL = 4` and the four-cell sky target padding; the
+  `577bdcc` hook patch and the preserved `ce699e25` hook patch are both in
+  `harness/`.
 
 ## Environment
 
 - Windows x64, MSVC 14.52.37025 (Visual Studio 18 Community), Release build,
   SDL3 3.4.18, Ninja/CMake, ccache.
-- Adapters present: NVIDIA GeForce RTX 5070 Ti (driver 32.0.16.2140) and
-  AMD Radeon iGPU. SDL's default driver on this machine is `direct3d12`;
-  `vulkan` was also measured explicitly. Sampling `nvidia-smi` during the
-  run showed the RTX 5070 Ti at 98-99% GPU utilization, about 6.7 GiB used
-  and 2910 MHz, so the discrete NVIDIA GPU was active.
-- No display output: the presenter draws into an offscreen
-  `R8G8B8A8_UNORM` target, with no swapchain and no vsync.
+- NVIDIA GeForce RTX 5070 Ti (driver 32.0.16.2140) was the active GPU;
+  `nvidia-smi` showed 96-100% GPU utilization, 2880-2917 MHz graphics clock,
+  14001 MHz memory clock and ~6.7 GiB used during the runs. The machine also
+  has an AMD Radeon iGPU. SDL's default driver was `direct3d12`; `vulkan`
+  was measured explicitly with `RC_BENCH_DRIVER=vulkan`.
+- Offscreen `R8G8B8A8_UNORM` target, no swapchain and no vsync.
 
 ## Methodology
 
-- **Timing is CPU wall clock around real GPU work**, not GPU timestamp
-  queries. SDL 3.4.18's GPU API exposes fences but no timestamp query API.
-  Each frame:
-  1. `SDL_AcquireGPUCommandBuffer`, then `Presenter::draw` (includes the
-     base resolve, RC passes, bloom and present-image pass). This is
-     `record_ms`.
-  2. `SDL_SubmitGPUCommandBufferAndAcquireFence`, then
-     `SDL_WaitForGPUFences`. The frame's reported time is the sum from
-     before acquire to after the fence, so the GPU has completed all
-     submitted work.
-- A batched throughput mode submits several frames back to back and waits
-  only on the last fence. For GPU-bound frames (GI on) it matches the
-  per-frame fence latency within about 1-3% (for example, 1080p GI on,
-  bloom off: 8.09 ms batched vs 8.44 ms fence-waited on D3D12; 5.91 ms vs
-  6.00 ms on Vulkan). For cheap frames (GI off) batched time is dominated
-  by SDL/driver command-buffer submission and queue throttling, not GPU
-  time, so the fence-waited median is reported as the primary number.
-- **Synthetic match-like 2D scene**, drawn once into a `GPURenderer` before
-  timing: full-screen background, land ground with hills, three ledges, a
-  pillar and an overhang, plus eight object blocks. The same geometry feeds
-  the terrain mask. The benchmark times the presenter and its post chain
-  only; `GPURenderer::draw` scene raster is excluded. Particles, HUD/front
-  layers and real map art are not included.
-- **Lights:** 32 warm/varied lights spread across the view by default;
-  radius scales as `height / 6` (80 px at 640x480, 120 at 1280x720, 180 at
-  1920x1080, 240 at 2560x1440, 360 at 3840x2160), colour channels varied,
-  strength 256. The light-count test at 1920x1080 uses 0, 32, 128 and 256
-  lights at radius 180.
-- **Pass breakdown** uses stop points added temporarily to
-  `Presenter::draw` (see [harness](harness/README.md)): separate runs stop
-  after each stage and medians are differenced. Large passes (rays, sky,
-  jump flood) are stable; small late passes (merge, gather, resolve,
-  present) sit within roughly +/-0.2-0.5 ms of run-to-run noise at 1080p.
-  Per-cascade ray costs use cumulative limits on the ray loop.
-- **Terrain mask upload** is measured at a fixed 1280x720 view with map
-  sizes 1920x696 (standard), 3840x1392 and 7680x2784, comparing a cached
-  revision against incrementing the revision every frame so the full mask
-  is mapped, copied and uploaded each frame.
-- **Memory numbers** are calculated from the presenter's texture sizes and
-  formats and the map size, not queried from the driver. They exclude
-  `GPURenderer` planes and the screen target (roughly 4 bytes/pixel each)
-  and driver allocation padding.
-- Run-to-run variation on D3D12 is about +/-5-8%; the replicate file shows
-  e.g. 1080p GI on at 7.839 ms vs 8.443 ms and 4K GI on at 37.330 ms vs
-  38.024 ms. Vulkan was stable to about +/-1-2%.
+The measurement approach is unchanged from the `ce699e25` benchmark so the
+numbers are comparable:
 
-## GI off/on and bloom across resolutions
+- **CPU wall clock around real GPU work.** SDL 3.4.18 exposes fences but no
+  GPU timestamp query API. Each frame acquires a command buffer, calls
+  `Presenter::draw` (`record_ms`), submits with
+  `SDL_SubmitGPUCommandBufferAndAcquireFence` and waits with
+  `SDL_WaitForGPUFences`; the reported frame time is the wall time from
+  before acquire to after the fence wait.
+- Batched throughput was also recorded (several frames queued, fence on the
+  last). On GPU-bound GI-on frames it matches fence-waited latency within
+  1-3%; on cheap GI-off frames the batched number is driver submission
+  overhead, so the fence-waited median is primary.
+- **Synthetic match-like 2D scene**, pre-drawn once into a `GPURenderer`:
+  full-screen background, land ground with hills, three ledges, a pillar and
+  an overhang, plus eight object blocks; the same geometry feeds the terrain
+  mask. `GPURenderer::draw` scene raster is excluded; the benchmark times
+  the presenter, RC/post chain and its CPU-side uploads only.
+- **32 lights by default**, radius `height / 6` (80 / 120 / 180 / 240 / 360
+  px at 640x480 / 1280x720 / 1920x1080 / 2560x1440 / 3840x2160), strength
+  256. Light-count runs use 0 / 32 / 128 / 256 lights at radius 180 on
+ 1920x1080.
+- **Pass breakdown** uses the temporary stop-stage hooks in
+  `Presenter::draw` (see [harness](harness/README.md)); separate runs stop
+  after each stage and medians are differenced. Rays/merge also use
+  cumulative cascade limits. Small late passes (gather, resolve, present)
+  carry roughly +/-0.2-0.5 ms noise; the ray and sky split is well above
+  noise.
+- **Terrain upload** is measured at a fixed 1280x720 view with map sizes
+  1920x696, 3840x1392 and 7680x2784, comparing a cached revision with
+  incrementing the revision every frame so the full mask is staged and
+  uploaded.
+- **Memory** is analytical (texture dimensions and formats from the
+  presenter and map size), not driver-reported allocation. It excludes
+  `GPURenderer` planes and the screen target (~4 bytes/pixel each) and driver
+  allocation padding.
 
-Per-frame fence-waited median / p95 in ms, FPS from median, 32 lights,
-map = view. D3D12:
+The benchmark scene itself is unchanged; the app's terrain-tracking changes
+(`MatchLand`/`MatchWorld`) are outside `Presenter` and are exercised only as
+the `SkyTerrain` revision/readback contract in the upload test.
+
+## Results at `577bdcc`
+
+### GI off/on and bloom across resolutions
+
+Fence-waited median / p95 in ms, FPS from median, 32 lights, map = view.
+D3D12 (`results/577bdcc/d3d12.txt`):
 
 | Resolution | GI | Bloom | Median ms | p95 ms | FPS |
 |---|---:|---:|---:|---:|---:|
-| 640x480 | off | off | 0.077 | 0.123 | 12,987 |
-| 640x480 | off | on | 0.123 | 0.323 | 8,117 |
-| 640x480 | on | off | 2.341 | 2.601 | 427 |
-| 640x480 | on | on | 2.394 | 2.824 | 418 |
-| 1280x720 | off | off | 0.090 | 0.112 | 11,074 |
-| 1280x720 | off | on | 0.161 | 0.385 | 6,219 |
-| 1280x720 | on | off | 4.250 | 5.061 | 235 |
-| 1280x720 | on | on | 4.311 | 4.755 | 232 |
-| 1920x1080 | off | off | 0.145 | 0.455 | 6,901 |
-| 1920x1080 | off | on | 0.209 | 0.540 | 4,794 |
-| 1920x1080 | on | off | 8.443 | 9.349 | 118 |
-| 1920x1080 | on | on | 7.939 | 9.383 | 126 |
-| 2560x1440 | off | off | 0.185 | 0.368 | 5,405 |
-| 2560x1440 | off | on | 0.307 | 0.439 | 3,252 |
-| 2560x1440 | on | off | 14.630 | 16.101 | 68 |
-| 2560x1440 | on | on | 14.579 | 16.219 | 69 |
-| 3840x2160 | off | off | 0.300 | 0.395 | 3,338 |
-| 3840x2160 | off | on | 0.591 | 0.915 | 1,692 |
-| 3840x2160 | on | off | 38.024 | 42.531 | 26 |
-| 3840x2160 | on | on | 38.908 | 40.342 | 26 |
+| 640x480 | off | off | 0.096 | 0.143 | 10,406 |
+| 640x480 | off | on | 0.106 | 0.147 | 9,416 |
+| 640x480 | on | off | 2.102 | 2.159 | 476 |
+| 640x480 | on | on | 2.140 | 2.196 | 467 |
+| 1280x720 | off | off | 0.095 | 0.121 | 10,549 |
+| 1280x720 | off | on | 0.139 | 0.174 | 7,215 |
+| 1280x720 | on | off | 4.092 | 4.143 | 244 |
+| 1280x720 | on | on | 4.119 | 4.267 | 243 |
+| 1920x1080 | off | off | 0.119 | 0.128 | 8,432 |
+| 1920x1080 | off | on | 0.199 | 0.226 | 5,033 |
+| 1920x1080 | on | off | 8.811 | 8.902 | 113.5 |
+| 1920x1080 | on | on | 8.886 | 9.024 | 112.5 |
+| 2560x1440 | off | off | 0.182 | 0.191 | 5,504 |
+| 2560x1440 | off | on | 0.320 | 0.338 | 3,125 |
+| 2560x1440 | on | off | 15.370 | 15.695 | 65.1 |
+| 2560x1440 | on | on | 15.586 | 15.731 | 64.2 |
+| 3840x2160 | off | off | 0.258 | 0.274 | 3,876 |
+| 3840x2160 | off | on | 0.549 | 0.782 | 1,821 |
+| 3840x2160 | on | off | 34.984 | 35.255 | 28.6 |
+| 3840x2160 | on | on | 35.314 | 39.668 | 28.3 |
 
-Vulkan:
+Vulkan (`results/577bdcc/vulkan.txt`):
 
 | Resolution | GI | Bloom | Median ms | p95 ms | FPS |
 |---|---:|---:|---:|---:|---:|
-| 640x480 | off | off | 0.068 | 0.095 | 14,771 |
-| 640x480 | off | on | 0.096 | 0.195 | 10,373 |
-| 640x480 | on | off | 1.656 | 2.058 | 604 |
-| 640x480 | on | on | 1.671 | 2.123 | 599 |
-| 1280x720 | off | off | 0.087 | 0.112 | 11,455 |
-| 1280x720 | off | on | 0.137 | 0.172 | 7,305 |
-| 1280x720 | on | off | 2.985 | 3.735 | 335 |
-| 1280x720 | on | on | 3.078 | 3.819 | 325 |
-| 1920x1080 | off | off | 0.104 | 0.139 | 9,597 |
-| 1920x1080 | off | on | 0.203 | 0.509 | 4,929 |
-| 1920x1080 | on | off | 6.000 | 6.646 | 167 |
-| 1920x1080 | on | on | 6.067 | 6.575 | 165 |
-| 2560x1440 | off | off | 0.145 | 0.171 | 6,887 |
-| 2560x1440 | off | on | 0.302 | 0.447 | 3,312 |
-| 2560x1440 | on | off | 11.951 | 12.996 | 84 |
-| 2560x1440 | on | on | 12.149 | 13.061 | 82 |
-| 3840x2160 | off | off | 0.246 | 0.632 | 4,070 |
-| 3840x2160 | off | on | 0.568 | 0.909 | 1,762 |
-| 3840x2160 | on | off | 28.569 | 29.247 | 35 |
-| 3840x2160 | on | on | 29.118 | 30.572 | 34 |
+| 640x480 | off | off | 0.085 | 0.098 | 11,737 |
+| 640x480 | off | on | 0.119 | 0.152 | 8,410 |
+| 640x480 | on | off | 1.685 | 1.712 | 593 |
+| 640x480 | on | on | 1.727 | 1.899 | 579 |
+| 1280x720 | off | off | 0.111 | 0.139 | 9,042 |
+| 1280x720 | off | on | 0.169 | 0.183 | 5,928 |
+| 1280x720 | on | off | 3.385 | 3.476 | 295 |
+| 1280x720 | on | on | 3.456 | 3.546 | 289 |
+| 1920x1080 | off | off | 0.123 | 0.129 | 8,150 |
+| 1920x1080 | off | on | 0.226 | 0.276 | 4,429 |
+| 1920x1080 | on | off | 7.042 | 7.128 | 142.0 |
+| 1920x1080 | on | on | 7.197 | 7.527 | 138.9 |
+| 2560x1440 | off | off | 0.155 | 0.200 | 6,464 |
+| 2560x1440 | off | on | 0.315 | 0.356 | 3,173 |
+| 2560x1440 | on | off | 12.078 | 12.385 | 82.8 |
+| 2560x1440 | on | on | 12.320 | 12.673 | 81.2 |
+| 3840x2160 | off | off | 0.284 | 0.310 | 3,521 |
+| 3840x2160 | off | on | 0.608 | 0.706 | 1,645 |
+| 3840x2160 | on | off | 27.497 | 27.692 | 36.4 |
+| 3840x2160 | on | on | 27.949 | 28.181 | 35.8 |
 
-Observations:
+Notes:
 
-- GI off is only the base resolve and present path: 0.07-0.6 ms across all
-  resolutions, effectively negligible against GI.
-- GI on is dominated by the RC chain: D3D12 about 2.34 / 4.25 / 8.4 /
-  14.6 / 38.0 ms at 640x480 / 1280x720 / 1920x1080 / 2560x1440 / 4K;
-  Vulkan about 1.66 / 2.99 / 6.0 / 12.0 / 28.6 ms. Vulkan is roughly 24-30%
-  faster than D3D12 on this workload.
-- CPU recording (`record_ms`) is tiny on GI-on frames (0.05-0.18 ms, under
-  2% of frame time); nearly all time is GPU execution and fence wait.
-- Bloom adds roughly 0.05-0.12 ms at 1080p and about 0.3 ms at 4K (clear in
-  the GI-off rows: 1080p 0.145 -> 0.209 ms D3D12, 4K 0.300 -> 0.591 ms).
-  On GI-on frames it is largely inside run-to-run noise.
-- Estimated FPS (from median, excluding scene raster, vsync and the
-  compositor): 1080p is comfortably above 60 FPS on both drivers; 1440p is
-  borderline on D3D12 (68 FPS) and comfortable on Vulkan (84 FPS); 4K is
-  below 60 FPS on both (26 D3D12, 35 Vulkan).
+- D3D12 replicate (`results/577bdcc/d3d12-replicate.txt`) matched within
+  run-to-run noise on most rows (for example 1080p GI on: 9.154 ms vs
+  8.811 ms, +3.9%; 4K GI on: 35.052 ms vs 34.984 ms, +0.2%).
+- GI off remains negligible (0.08-0.6 ms), and CPU record time on GI-on
+  frames remains 0.06-0.19 ms (under ~2%).
+- Estimated FPS excluding scene raster/vsync: 1080p is comfortably above 60
+  on both drivers (D3D12 ~113, Vulkan ~142); 1440p is comfortable on Vulkan
+  (~83) and borderline on D3D12 (~65); 4K is below 60 on both (D3D12 ~29,
+  Vulkan ~36).
+- Bloom adds ~0.02-0.10 ms at 1080p and ~0.3-0.45 ms at 4K (GI-off rows are
+  clearest); on GI-on frames it is mostly inside noise.
 
-## Light-count scaling
+### Pass breakdown
 
-1920x1080, GI on, bloom off, light radius 180. `Emission pass` is the
-difference between stopping after emission and stopping before it (shown
-only for context; the full frame is dominated by rays and sky).
+1920x1080, 32 lights, bloom off. Cumulative medians from prefix runs and
+marginal costs:
 
-| Driver | Lights | Full median ms | Full p95 ms | Emission pass ms | CPU record ms |
-|---|---:|---:|---:|---:|---:|
-| D3D12 | 0 | 8.058 | 9.358 | ~0.004 | 0.057 |
-| D3D12 | 32 | 7.977 | 9.316 | ~0.051 | 0.071 |
-| D3D12 | 128 | 8.262 | 9.127 | ~0.101 | 0.072 |
-| D3D12 | 256 | 8.112 | 9.285 | ~0.183 | 0.079 |
-| Vulkan | 0 | 6.050 | 6.497 | ~0.002 | 0.073 |
-| Vulkan | 32 | 6.058 | 6.621 | ~0.028 | 0.083 |
-| Vulkan | 128 | 6.087 | 6.819 | ~0.088 | 0.091 |
-| Vulkan | 256 | 6.193 | 7.026 | ~0.166 | 0.137 |
+D3D12, GI on (`577bdcc`):
 
-Light count and light-buffer upload are not a bottleneck: 256 overlapping
-lights add about 0.2 ms (D3D12) or 0.14 ms (Vulkan) for the emission pass,
-plus about 0.02-0.06 ms of CPU light-buffer construction. The cascade
-passes themselves do not scale with light count here.
-
-## Pass breakdown
-
-1920x1080, 32 lights, bloom off. Cumulative medians from separate stop
-runs; marginal costs are differences. Small passes after rays are within
-about +/-0.2-0.5 ms noise.
-
-D3D12 (GI on):
-
-| Stage | Cumulative median ms | Marginal cost |
+| Stage | Cumulative median ms | Marginal cost ms |
 |---|---:|---:|
-| Base resolve (`image_`) | 0.084 | 0.084 |
-| + emission | 0.136 | ~0.052 |
-| + seed | 0.142 | ~0.006 |
-| + jump flood (11 passes, 1024 to 1 px) | 0.545 | ~0.403 |
-| + sky grid | 2.006 | ~1.461 |
-| + rays (5 cascades) | 7.711 | ~5.705 |
-| + merge (4 cascades) | 7.897 | ~0.186 (noisy, ~0.2-0.4) |
-| + gather, rc_resolve, bloom, present | 8.243 full | ~0.346 combined |
+| Base resolve (`image_`) | 0.118 | 0.118 |
+| + emission | 0.152 | ~0.034 |
+| + seed | 0.171 | ~0.019 |
+| + jump flood (11 passes, 1024 to 1 px) | 0.551 | ~0.380 |
+| + sky grid (4-pixel cells) | 3.131 | ~2.580 |
+| + rays (5 cascades) | 8.457 | ~5.326 |
+| + merge (4 cascades) | 8.804 | ~0.347 |
+| + gather, rc_resolve, present | 8.837 full | ~0.033 combined |
 
-Vulkan (GI on):
+Vulkan, GI on (`577bdcc`):
 
-| Stage | Cumulative median ms | Marginal cost |
+| Stage | Cumulative median ms | Marginal cost ms |
 |---|---:|---:|
 | Base resolve | 0.087 | 0.087 |
-| + emission | 0.108 | ~0.021 |
-| + seed | 0.134 | ~0.026 |
-| + jump flood (11 passes) | 0.540 | ~0.406 |
-| + sky grid | 1.631 | ~1.091 |
-| + rays (5 cascades) | 5.559 | ~3.928 |
-| + merge (4 cascades) | 5.905 | ~0.346 |
-| + gather, rc_resolve, bloom, present | 5.894-6.00 full | within noise; roughly 0.2 or less combined |
-
-At 1080p, rays are about 68% (D3D12) or 66% (Vulkan) of the complete GI-on
-frame, sky about 18%, jump flood about 5%, merge about 2-6%, and every
-other stage including base resolve and bloom is small.
+| + emission | 0.132 | ~0.045 |
+| + seed | 0.164 | ~0.032 |
+| + jump flood (11 passes) | 0.553 | ~0.389 |
+| + sky grid (4-pixel cells) | 2.568 | ~2.015 |
+| + rays (5 cascades) | 6.700 | ~4.132 |
+| + merge (4 cascades) | 6.980 | ~0.280 |
+| + gather, rc_resolve, present | 7.134 full | ~0.154 combined |
 
 4K breakdown (10-frame medians):
 
 | Stage | D3D12 ms | Vulkan ms |
 |---|---:|---:|
-| Base resolve | 0.170 | 0.170 |
-| + emission, seed and jump flood (12 flood passes) | 1.985 (flood ~1.8) | 2.104 (flood ~1.9) |
-| + sky grid | 11.436 (sky ~9.45) | 9.041 (sky ~6.94) |
-| + rays | 36.468 (rays ~25.0) | 26.884 (rays ~17.8) |
-| + merge | 37.672 (merge ~1.2) | 27.778 (merge ~0.9) |
-| + gather, resolve and present | 37.531 full | 27.597 full |
+| Base resolve | 0.202 | 0.185 |
+| + emission, seed, jump flood (12 flood passes) | 1.986 (~1.78 rest) | 1.916 (~1.73 rest) |
+| + sky grid (4-pixel cells) | 10.152 (**sky ~8.166**) | 8.104 (**sky ~6.188**) |
+| + rays (5 cascades) | 33.416 (**rays ~23.264**) | 26.073 (**rays ~17.969**) |
+| + merge (4 cascades) | 34.664 (**merge ~1.248**) | 27.180 (**merge ~1.107**) |
+| + gather, rc_resolve, present | 35.067 full | 27.741 full |
 
-At 4K, rays are roughly 66% of frame time on D3D12 (~25 ms of ~38 ms),
-sky about 25%, jump flood about 5%, merge about 3%. Sky grows slightly
-faster than pixel count from 1080p to 4K (about 6x for 4x pixels on
-D3D12, 6.4x on Vulkan), while rays scale close to linearly.
+At 1080p the new sky grid is ~28-29% of the complete GI-on frame and rays
+~60%; at 4K rays are ~65-66%, sky ~22-23%, flood ~5%, merge ~3%. The
+Catmull-Rom 16-sample reconstruction in `rc_resolve` sits inside the
+combined `gather + rc_resolve + present` residual: ~0.03-0.15 ms at 1080p
+and ~0.40-0.56 ms at 4K (versus 0.07-0.10 ms and 0.19-0.38 ms on the fresh
+`ce699e25` recheck), so its added cost is at most a few tenths of a ms.
 
-### Per-cascade ray cost
+### Per-cascade ray cost (1080p)
 
-Cumulative time after each ray cascade is added at 1080p (32 lights, no
-bloom), starting before rays and adding cascades 0 through 4:
+Cumulative medians from cascade limits, starting before rays (the
+`rays_limit_0` row already includes sky), then adding cascades 0 through 4:
 
-| Driver | Before rays | + c0 | + c1 | + c2 | + c3 | + c4 |
+| Driver | before rays | + c0 | + c1 | + c2 | + c3 | + c4 |
 |---|---:|---:|---:|---:|---:|---:|
-| D3D12 cumulative ms | 1.951 | 2.129 | 2.308 | 2.778 | 4.136 | 7.671 |
-| D3D12 increment ms | - | ~0.18 | ~0.18 | ~0.47 | ~1.36 | ~3.54 |
-| Vulkan cumulative ms | 1.649 | 1.661 | 1.898 | 2.232 | 3.196 | 6.201 |
-| Vulkan increment ms | - | ~0.01-0.14* | ~0.24 | ~0.33 | ~0.96 | ~3.01 |
+| D3D12 cumulative ms | 3.138 | 3.231 | 3.438 | 3.873 | 5.164 | 8.420 |
+| D3D12 increment ms | - | ~0.093 | ~0.207 | ~0.435 | ~1.291 | ~3.256 |
+| Vulkan cumulative ms | 2.580 | 2.646 | 2.830 | 3.235 | 4.279 | 6.772 |
+| Vulkan increment ms | - | ~0.066 | ~0.184 | ~0.405 | ~1.044 | ~2.493 |
 
-\*The first cascade's cost is at the edge of noise; the separate stage
-run measured about 3.9 ms for all rays on Vulkan.
+Cascade 4 (interval 340-1364 px) remains the single hottest ray pass:
+~3.26 ms D3D12 / ~2.49 ms Vulkan, ~60-62% of all ray time and roughly
+37-45% of the complete GI-on frame at 1080p.
 
-**Cascade 4** (interval 340-1364 px) is the single hottest pass: its
-rough ~3.5 ms D3D12 / ~3.0 ms Vulkan is 60-65% of all ray time and
-roughly 45-48% of the complete GI-on frame at 1080p. Higher cascades do
-the same number of atlas entries but longer intervals exercise far more
-of the 12-step ray loop and DDA caster checks per entry.
+### Light-count scaling (1920x1080, GI on, bloom off)
 
-## Terrain mask upload and memory
+| Driver | Lights | Full median ms | Full p95 ms | Emission pass delta ms | CPU record ms |
+|---|---:|---:|---:|---:|---:|
+| D3D12 | 0 | 8.846 | 8.949 | ~0.030 | 0.056 |
+| D3D12 | 32 | 8.902 | 8.994 | ~0.041 | 0.093 |
+| D3D12 | 128 | 8.922 | 9.089 | ~0.099 | 0.100 |
+| D3D12 | 256 | 9.021 | 9.452 | ~0.209 | 0.125 |
+| Vulkan | 0 | 7.031 | 7.111 | ~0.036 | 0.093 |
+| Vulkan | 32 | 7.058 | 7.176 | ~0.055 | 0.109 |
+| Vulkan | 128 | 7.179 | 7.410 | ~0.092 | 0.156 |
+| Vulkan | 256 | 7.223 | 7.358 | ~0.161 | 0.177 |
 
-Fixed 1280x720 view, GI on, bloom off, 32 lights. "Cached" leaves the
-revision unchanged (no upload); "every frame" increments it so the full
-map mask is mapped, copied and uploaded every frame.
+Light count is still not a bottleneck: 256 lights add ~0.1-0.15 ms total
+over 0 lights at 1080p, mostly the emission pass and CPU buffer build.
+
+### Terrain mask upload and memory
+
+1280x720 view, GI on, bloom off, 32 lights. Cached leaves the revision
+unchanged; every-frame increments it so the full mask is staged/uploaded
+each frame.
 
 | Driver | Map | Cached median ms | Every-frame median ms | Delta median ms | CPU record delta ms | Wait delta ms |
 |---|---|---:|---:|---:|---:|---:|
-| D3D12 | 1920x696 | 4.112 | 4.153 | +0.041 | +0.040 | +0.018 |
-| D3D12 | 3840x1392 | 4.142 | 4.342 | +0.200 | +0.128 | +0.040 |
-| D3D12 | 7680x2784 | 4.126 | 5.568 | +1.442 | +0.529 | +0.869 |
-| Vulkan | 1920x696 | 3.071 | 3.309 | +0.238 | +0.039 | +0.193 |
-| Vulkan | 3840x1392 | 3.186 | 3.428 | +0.242 | +0.124 | +0.110 |
-| Vulkan | 7680x2784 | 3.164 | 4.601 | +1.437 | +0.542 | +0.908 |
+| D3D12 | 1920x696 | 4.093 | 4.180 | +0.087 | +0.042 | +0.048 |
+| D3D12 | 3840x1392 | 4.153 | 4.459 | +0.306 | +0.127 | +0.194 |
+| D3D12 | 7680x2784 | 4.152 | 5.354 | +1.202 | +0.455 | +0.754 |
+| Vulkan | 1920x696 | 3.444 | 3.537 | +0.093 | +0.028 | +0.044 |
+| Vulkan | 3840x1392 | 3.511 | 3.826 | +0.315 | +0.119 | +0.185 |
+| Vulkan | 7680x2784 | 3.526 | 4.731 | +1.205 | +0.454 | +0.748 |
 
-The small-map deltas are within about +/-0.1-0.2 ms run-to-run noise, but
-the CPU staging delta cleanly scales with size (about 0.04 ms for
-1920x696, 0.12-0.13 ms for 2x area, 0.53-0.54 ms for 4x area). When the
-revision is unchanged the upload is skipped entirely.
+The upload is skipped entirely when the revision is unchanged. The mask
+memory footprint is unchanged (R8_UINT texture plus staging transfer buffer,
+both retained at full map size):
 
-Terrain mask retained memory (R8_UINT texture plus upload transfer
-buffer, both kept at full map size):
-
-| Map | Bytes per copy (texture or transfer) | Retained texture + transfer |
+| Map | Bytes per copy | Retained texture + transfer |
 |---|---:|---:|
 | 1920x696 | 1,336,320 B (1.27 MiB) | 2.55 MiB |
 | 3840x1392 | 5,346,048 B (5.10 MiB) | 10.20 MiB |
 | 7680x2784 | 21,381,120 B (20.39 MiB) | 40.77 MiB |
 
-The standard 1920x696 mask is about 2.5 MiB retained and costs about
-0.04-0.24 ms on a changed frame; a 4x area map costs about 1.4 ms per
-changed frame and about 41 MiB retained.
+### RC and presenter memory
 
-## RC and presenter memory
-
-Calculated MiB, map = view, bloom cell 4, 32 lights, from the `MEM` lines
-in the raw logs. `Presenter total` includes the RC targets, `image_`, the
-bloomed image and bloom grids, and terrain texture plus transfer buffer.
+Analytical MiB, map = view, bloom cell 4, 32 lights, from `MEM` lines in
+`results/577bdcc/d3d12.txt`:
 
 | Resolution | RC targets | Presenter total, no bloom | Presenter total, bloom |
 |---|---:|---:|---:|
-| 640x480 | 20.77 | 23.11 | 26.04 |
-| 1280x720 | 62.47 | 69.50 | 78.29 |
-| 1920x1080 | 139.98 | 155.80 | 175.57 |
-| 2560x1440 | 248.61 | 276.74 | 311.89 |
-| 3840x2160 | 559.37 | 622.65 | 701.75 |
+| 640x480 | 20.89 | 23.23 | 26.16 |
+| 1280x720 | 62.81 | 69.84 | 78.63 |
+| 1920x1080 | 140.74 | 156.56 | 176.33 |
+| 2560x1440 | 249.95 | 278.08 | 313.23 |
+| 3840x2160 | 562.37 | 625.65 | 704.75 |
 
-RC target breakdown at 1920x1080 (MiB): emission 15.82, SDF a+b 31.64,
-sky grid 0.25, probe 0.99, raw cascade atlases 39.73, merged cascade
-atlases 31.77, lit image 15.82, terrain texture+transfer 3.96 (view-sized
-map; a standard 1920x696 map reduces the presenter total by about
-1.4 MiB, to roughly 154.4 without bloom and 174.2 with bloom).
+At 1920x1080 the RC target breakdown is emission 15.82, SDF a+b 31.64,
+sky grid 1.01 (was 0.25), probe 0.99, raw cascade atlases 39.73, merged
+cascade atlases 31.77, lit image 15.82, terrain texture+transfer 3.96
+(view-sized map; a standard 1920x696 map saves ~1.4 MiB, bringing presenter
+totals to roughly 155.1 / 174.9 MiB). The sky grid grew 4x in memory
+(0.16 / 0.45 / 1.01 / 1.79 / 4.00 MiB at 480p / 720p / 1080p / 1440p /
+4K, from 0.04 / 0.11 / 0.25 / 0.45 / 1.00 MiB before).
 
-Raw + merged cascade atlases are about 51% of RC target memory at every
-resolution. Each raw/merged atlas texture is 1024 px wide; at 4K its
-height is about 4050, so the nine cascade textures total about 285 MiB of
-the 559 MiB RC footprint. Add roughly 4 bytes/pixel for `GPURenderer`
-targets and another 4 bytes/pixel for the screen target if counting the
-whole path.
+## Before/after vs `ce699e25`
+
+### Why the preserved `ce699e25` numbers need care
+
+The original `ce699e25` run and the `577bdcc` refresh were separated by a
+session in which the same machine's effective GPU throughput drifted by
+~10-15%. A fresh recheck of the unchanged `ce699e25` binary was therefore
+run under the same conditions as `577bdcc` (files:
+[results/ce699e25/d3d12-recheck.txt](results/ce699e25/d3d12-recheck.txt)
+and [results/ce699e25/vulkan-recheck.txt](results/ce699e25/vulkan-recheck.txt)).
+Key medians (ms, GI on, bloom off, 32 lights, or GI-off where noted):
+
+| Configuration | ce699e25 preserved | ce699e25 fresh recheck | 577bdcc |
+|---|---:|---:|---:|
+| D3D12 1080p GI on | 8.443 | 7.169 | 8.811 |
+| D3D12 4K GI on | 38.024 | 33.094 | 34.984 |
+| Vulkan 1080p GI on | 6.000 | 6.038 | 7.042 |
+| Vulkan 4K GI on | 28.569 | 25.911 | 27.497 |
+| D3D12 1080p GI off | 0.145 | 0.122 | 0.119 |
+| D3D12 4K GI off | 0.300 | 0.283 | 0.258 |
+
+The stale-vs-new deltas alone would misleadingly suggest 4K got ~8% faster
+(D3D12 38.024 -> 34.984 ms) while 1080p got ~4% slower; the fresh recheck
+shows the `ce699e25` binary itself dropped from 38.024 to 33.094 ms at 4K
+(-13%) and 8.443 to 7.169 ms at 1080p (-15%). Against the same-session
+`ce699e25` recheck, `577bdcc` is **slower**:
+
+| Driver | Resolution | ce699e25 recheck | 577bdcc | Delta |
+|---|---:|---:|---:|---:|
+| D3D12 | 1920x1080 | 7.169 | 8.811 | +1.642 ms (+22.9%) |
+| D3D12 | 3840x2160 | 33.094 | 34.984 | +1.890 ms (+5.7%) |
+| Vulkan | 1920x1080 | 6.038 | 7.042 | +1.004 ms (+16.6%) |
+| Vulkan | 3840x2160 | 25.911 | 27.497 | +1.586 ms (+6.1%) |
+
+All-resolution same-session GI-on/bloom-off medians (ms):
+
+| Resolution | D3D12 ce699e25 -> 577bdcc | Vulkan ce699e25 -> 577bdcc |
+|---|---:|---:|
+| 640x480 | 2.108 -> 2.102 (-0.006) | 1.654 -> 1.685 (+0.031) |
+| 1280x720 | 3.810 -> 4.092 (+0.282) | 3.275 -> 3.385 (+0.110) |
+| 1920x1080 | 7.169 -> 8.811 (+1.642) | 6.038 -> 7.042 (+1.004) |
+| 2560x1440 | 12.358 -> 15.370 (+3.012) | 10.861 -> 12.078 (+1.217) |
+| 3840x2160 | 33.094 -> 34.984 (+1.890) | 25.911 -> 27.497 (+1.586) |
+
+### Pass-level before/after (same-session recheck vs `577bdcc`)
+
+1080p, 32 lights, bloom off, median ms (marginal costs):
+
+| Stage | D3D12 ce699e25 | D3D12 577bdcc | Vulkan ce699e25 | Vulkan 577bdcc |
+|---|---:|---:|---:|---:|
+| Base resolve | 0.093 | 0.118 | 0.082 | 0.087 |
+| Emission | 0.034 | 0.034 | 0.034 | 0.045 |
+| Seed | 0.028 | 0.019 | 0.024 | 0.032 |
+| Jump flood (11 passes) | 0.392 | 0.380 | 0.391 | 0.389 |
+| **Sky grid** | **1.321** | **2.580** | **1.109** | **2.015** |
+| **Rays (5 cascades)** | **4.852** | **5.326** | **3.954** | **4.132** |
+| Merge (4 cascades) | 0.391 | 0.347 | 0.303 | 0.280 |
+| Gather + resolve + present | 0.066 | 0.033 | 0.097 | 0.154 |
+| **Full** | **7.177** | **8.837** | **5.994** | **7.134** |
+
+4K, 32 lights, bloom off, median ms (marginal costs):
+
+| Stage | D3D12 ce699e25 | D3D12 577bdcc | Vulkan ce699e25 | Vulkan 577bdcc |
+|---|---:|---:|---:|---:|
+| Base resolve | 0.183 | 0.202 | 0.182 | 0.185 |
+| Emission + seed + flood (12 passes) | 1.821 | 1.784 | 1.753 | 1.731 |
+| **Sky grid** | **8.401** | **8.166** | **6.571** | **6.188** |
+| **Rays (5 cascades)** | **21.261** | **23.264** | **15.567** | **17.969** |
+| Merge (4 cascades) | 1.352 | 1.248 | 0.805 | 1.107 |
+| Gather + resolve + present | 0.187 | 0.403 | 0.378 | 0.561 |
+| **Full** | **33.205** | **35.067** | **25.256** | **27.741** |
+
+What changed:
+
+- **Sky grid/cell change:** at 1080p the four-pixel grid plus Catmull-Rom
+  reconstruction adds ~1.26 ms D3D12 and ~0.91 ms Vulkan (sky pass roughly
+  doubles: 1.32 -> 2.58 ms and 1.11 -> 2.02 ms) and 4x sky-grid memory.
+  At 4K the measured sky pass did **not** grow (8.40 -> 8.17 ms D3D12,
+  6.57 -> 6.19 ms Vulkan) despite 4x cells; treat that as an unexpected
+  result to confirm with GPU timestamp profiling rather than assuming a
+  4x cost. The Catmull-Rom reconstruction itself is not a large pass
+  (inside the small late residual).
+- **Ray boundary handling:** the `rc_rays` corner validity/distance change
+  adds ~0.47 ms D3D12 / ~0.18 ms Vulkan at 1080p and ~2.00 / ~2.40 ms at
+  4K in these runs; cascade 4 still dominates ray time.
+- **Terrain upload caching remains effective** and its timing is essentially
+  unchanged relative to the GI frame; standard 1920x696 upload still costs
+  ~0.09 ms (cached zero) and larger maps scale with CPU staging bytes.
+- **App wiring:** unlike `ce699e25`, the final stack *does* pass
+  `global_illumination` through `WorldPicture`/`MatchWorld` and tracks the
+  terrain mask for sky shadows; that code is outside the presenter
+  benchmark harness, which still calls `Presenter::draw` directly with
+  `global_illumination = true`.
 
 ## Recommendations and next steps
 
-1. **Attack cascade 4 rays first.** It is roughly 3.5 ms at 1080p and
-   25 ms at 4K on D3D12 (over 60% of ray time). Worth testing:
-   - drop to four cascades (cap the farthest interval) or reduce the
-     farthest cascade's interval/spacing; compare image quality against
-     the current five;
-   - reduce `ITERATIONS`/`SAMPLES` adaptively by cascade, or tighten step
-     bounds for the longest intervals;
-   - optimize `rc_rays.hlsl` hot path (`crosses_caster` DDA,
-     `segment_in_picture`, repeated `casts` fetches), or replace per-step
-     DDA with a cheaper SDF-guided traversal that still checks casters;
-   - consider whether the sky/emission field can be sampled at lower
-     resolution for the far cascades.
-2. **Reduce the sky grid pass.** It is about 1.5 ms at 1080p and about
-   9.5 ms D3D12 / 6.9 ms Vulkan at 4K. `rc_sky.hlsl` casts 16 upward rays
-   over up to 64 steps per 8-px cell. Options: reduce ray count or step
-   budget at high resolutions, coarsen cells (for example 16 px) at 4K,
-   cache sky cells across frames when the terrain revision is unchanged
-   and the view is static or cells are outside the updated region, or
-   optimize `segment_blocks`/terrain sampling.
-3. **Jump flood is cheap at 1080p (~0.4 ms) but reaches ~1.8-1.9 ms at
-   4K** because it runs 12 full-resolution RGBA16F ping-pong passes. Not
-   the first target, but a half-resolution SDF or fewer initial passes
-   would recover a few ms at 4K.
-4. **Keep terrain uploads incremental on large maps.** Standard
-   1920x696 uploads are cheap and cached correctly; 7680x2784 costs about
-   1.4 ms per changed frame plus about 41 MiB retained for texture and
-   transfer buffer. If large custom maps change often (explosions editing
-   terrain), consider tiled/partial mask uploads and/or a smaller staging
-   strategy.
-5. **Quality/resolution scaling is the practical 4K lever.** 1080p and
-   1440p are fine on this GPU (1080p ~118-167 FPS; 1440p ~68 D3D12 /
-   ~84 Vulkan), while 4K is ~26 FPS D3D12 / ~35 FPS Vulkan before scene
-   raster and vsync. If full-quality 4K GI is required, the cascade-4 and
-   sky changes above are needed; otherwise a resolution/quality cap for
-   GI is the simplest guard.
-6. **Do not optimize lights, bloom or merge first.** Lights up to 256 cost
-   only fractions of a millisecond, bloom is ~0.1-0.3 ms, and merge is
-   ~0.2-0.4 ms at 1080p. Vulkan is consistently ~25% faster than D3D12
-   here and is worth considering if the app can choose it, though the
-   default path on Windows was D3D12 during these runs.
+1. **Profile the 4-pixel sky grid with GPU timestamps before tuning it.**
+   At 1080p it is now ~29% of GI-on time (2.6 ms D3D12 / 2.0 ms Vulkan)
+   and 4x memory (1.01 MiB at 1080p, 4.0 MiB at 4K). The 4K wall-time not
+   growing as expected needs timestamp confirmation. Candidates: reduce
+   `SKY_STEPS`/raising step size, fewer than 16 rays at high resolution,
+   coarser cells only where the map is open (adaptive cell size), or cache
+   cells/reuse across static frames.
+2. **Keep cascade 4 rays as the primary optimization target.** It is
+   ~3.26 ms D3D12 / ~2.49 ms Vulkan at 1080p (~60% of ray time) and still
+   the largest single pass at 4K. Revisit cascade count/interval cap,
+   adaptive iterations/step size, and cheaper corner/boundary checks;
+   consider evaluating the new `corner_distance` path's extra rays cost
+   against a precomputed/edge-only branch.
+3. **Recover the ray boundary-handling cost if possible.** The final stack
+   added ~0.2-0.5 ms at 1080p and ~2 ms at 4K to ray time relative to the
+   fresh `ce699e25` build. The extra boundary work is correctness-driven,
+   but can likely be hoisted or limited to probes near picture edges.
+4. **Accept or tune the 1080p sky-grid cost.** The visual goal (smooth
+   Catmull-Rom sky with 4-pixel cells) costs about 0.9-1.3 ms at 1080p;
+   this is the main reason 1080p GI-on is ~17-23% slower than `ce699e25`.
+   If 1080p headroom matters, a quality tier with 8-pixel cells or a
+   lower sky-target resolution could recover most of it with less sharpness.
+5. **4K and 1440p quality scaling still needed.** On this GPU, 4K is
+   ~29 FPS D3D12 / ~36 FPS Vulkan before scene raster and vsync; 1440p is
+   ~65 FPS D3D12 / ~83 FPS Vulkan. A resolution/quality cap for GI, or
+   scaling cascade/sky work with target size, is the practical guard.
+6. **Lights, bloom, flood and memory footprint are not the first targets.**
+   Lights up to 256 add ~0.1-0.15 ms; bloom ~0.1-0.3 ms; jump flood is
+   ~0.4 ms at 1080p and ~1.7-1.8 ms at 4K; terrain uploads are cached and
+   reasonable. Presenter memory is now ~156.6 MiB (no bloom) / ~176.3 MiB
+   (bloom) at 1080p with a view-sized map, and ~626 / ~705 MiB at 4K.
 
 ## Caveats
 
-- The scene is synthetic and presenter-only: no real map art, HUD/front
-  layers, particles, `GPURenderer::draw` raster cost, swapchain, or vsync.
-  The measurements isolate the presenter/RC/post chain.
-- Timing is CPU wall clock around submission and fence wait because SDL
-  3.4.18 has no GPU timestamp queries exposed. Per-pass numbers come from
-  separate prefix runs, so small passes carry noise and are approximate.
-- The base commit `ce699e25` has `Presenter` support for global
-  illumination, but `WorldPicture::draw` constructs `FrameEffects` without
-  setting `global_illumination`; the app does not yet turn the RC path on.
-  This benchmark calls `Presenter::draw` directly with
-  `global_illumination = true` and made no production changes.
-- Memory figures are analytical from texture formats and sizes, not
-  driver-reported allocations.
-- These numbers are from one machine and one GPU (RTX 5070 Ti); other GPUs
-  and drivers will differ.
+- Synthetic scene and presenter-only timing: no real map art, HUD/front
+  layers, particles, `GPURenderer::draw` raster cost, swapchain or vsync.
+- Timing is CPU wall clock around submission and fence wait; SDL 3.4.18 has
+  no exposed GPU timestamp queries. Per-pass numbers are prefix differences
+  with small-pass noise as noted.
+- GPU session state drifted ~10-15% between the original `ce699e25` run and
+  this refresh. Compare `577bdcc` against the fresh `ce699e25` rechecks in
+  the same session; the preserved original `ce699e25` files are kept in
+  `results/ce699e25/` as the originally published baseline.
+- Memory figures are analytical, not driver-reported allocations.
+- One machine and GPU (RTX 5070 Ti), Windows x64, MSVC Release, SDL3 3.4.18.
+  Other GPUs, drivers and shader compilers will differ.
