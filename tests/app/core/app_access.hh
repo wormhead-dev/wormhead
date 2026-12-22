@@ -45,6 +45,26 @@ namespace wh::gpu::testing {
 // The tests' way to force the radiance cascades to fail without touching the
 // presenter's other resources.
 struct PresenterAccess {
+    // The map terrain mask the presenter actually uploaded for its last
+    // frame, as cached after the draw.
+    struct TerrainUpload {
+        bool uploaded = false;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::int32_t stride = 0;
+        std::uint64_t revision = 0;
+        bool has_source = false;
+    };
+
+    [[nodiscard]] static TerrainUpload terrain(const Presenter& presenter) {
+        return {.uploaded = presenter.terrain_->uploaded,
+                .width = presenter.terrain_->width,
+                .height = presenter.terrain_->height,
+                .stride = presenter.terrain_->stride,
+                .revision = presenter.terrain_->revision,
+                .has_source = presenter.terrain_->source != nullptr};
+    }
+
     static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
         if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
             in_radiance_cascades = true;
@@ -92,9 +112,11 @@ struct wh::app::test::AppAccess {
 
     [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
 
-    // The next frame's effects the match screen will draw, after its current
-    // match state: its map-anchored sky mask and the lights and particles.
-    [[nodiscard]] static game::MatchFrame frame(MatchScreen& screen) { return screen.match_.frame(); }
+    // The map terrain mask the match's presenter uploaded for its last
+    // rendered frame.
+    [[nodiscard]] static wh::gpu::testing::PresenterAccess::TerrainUpload uploaded_terrain(MatchScreen& screen) {
+        return wh::gpu::testing::PresenterAccess::terrain(screen.picture_.presenter_);
+    }
 
     static void refuse_global_illumination(WorldPicture& picture) {
         wh::gpu::testing::PresenterAccess::refuse_global_illumination_picture(picture.presenter_);
