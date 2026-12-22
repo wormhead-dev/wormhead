@@ -78,7 +78,8 @@ public:
     // `height` pixels, drawn by `backend` with the player's `look`. The
     // resources and the settings outlive it.
     MatchWorld(MatchResources& resources, const sim::SettingsBlock& settings, const sim::MatchState& match,
-               std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend);
+               std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend,
+               bool sky_shadows = false);
 
     // Its parts point at each other.
     MatchWorld(const MatchWorld&) = delete;
@@ -261,6 +262,8 @@ private:
     MatchResources& resources_;
     const sim::SettingsBlock& settings_;
     MatchLook look_;
+    bool sky_shadows_requested_ = false;
+    bool sky_shadows_ = false;
     // How many of the worms' tags Delete has left off (1 as a match starts),
     // and Shift+Delete pressed since the last slide.
     std::int32_t tags_left_off_ = 1;

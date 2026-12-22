@@ -67,6 +67,10 @@ public:
         return driver_.restore_landscape(area, landscape);
     }
 
+    [[nodiscard]] std::optional<ClipRect> restored_landscape_area(const ClipRect& area) const {
+        return driver_.restored_landscape_area(area);
+    }
+
     void device_restored() { driver_.device_restored(); }
 
     [[nodiscard]] const IndexedSurface& surface() const { return surface_; }

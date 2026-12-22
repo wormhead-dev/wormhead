@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace wh::renderer::gpu {
@@ -47,15 +48,31 @@ struct Style {
     std::optional<Bloom> bloom{};
 };
 
+// The terrain the radiance cascades' sky light reads, in map pixels (GPU
+// only): one byte per map pixel, nonzero where static terrain casts sky
+// shadows; `revision` changes when those bytes change. `left` and `top` are
+// the map coordinates of the picture's (0, 0) pixel, so the sky grid stays
+// anchored to the map as the camera moves.
+struct SkyTerrain {
+    std::span<const std::uint8_t> pixels{};
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    std::int32_t stride = 0;
+    std::uint64_t revision = 0;
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+};
+
 // What the effects read besides the pixels: the lights this frame shows
 // (the match view's, from the match's explosions and fires), in the target's
 // pixels; the particles this frame shows (the match view's), oldest first, in
-// the target's 16ths of a pixel; and the palette fade the frame applies, which
-// the particles follow as palette colours do.
+// the target's 16ths of a pixel; the palette fade the frame applies, which
+// the particles follow as palette colours do; and the sky's terrain mask.
 struct EffectInputs {
     std::vector<Light> lights{};
     std::vector<Particle> particles{};
     FadeState fade{};
+    SkyTerrain sky{};
 };
 
 // The target in the palette's colours (to_rgba's layout, alpha 255) with the

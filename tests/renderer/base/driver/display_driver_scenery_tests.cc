@@ -234,6 +234,22 @@ TEST_CASE("the landscape's cells are a 30th and a 12th of it, at least 64 by 58"
           }));
 }
 
+TEST_CASE("a landscape restore reports the cells it refreshes", "[scenery]") {
+    const IndexedImage land = make_picture(130, 70, 130, land_pixel);
+    const ImageSet images;
+    const auto target = backend(130, 70, images);
+    CHECK_FALSE(target->restored_landscape_area({.left = 0, .top = 0, .right = 1, .bottom = 1}).has_value());
+    REQUIRE(target->build_landscape(130, 70).has_value());
+    // Cells are 64 by 58: the last row of the first cell column and part of
+    // the second column's cell.
+    CHECK(target->restored_landscape_area({.left = 70, .top = 60, .right = 0, .bottom = 59}) ==
+          wh::renderer::ClipRect{.left = 0, .top = 58, .right = 128, .bottom = 70});
+    CHECK(target->restored_landscape_area({.left = 0, .top = 0, .right = 0, .bottom = 0}) ==
+          wh::renderer::ClipRect{.left = 0, .top = 0, .right = 64, .bottom = 58});
+    CHECK_FALSE(target->restored_landscape_area({.left = -100, .top = -100, .right = -65, .bottom = -65}).has_value());
+    CHECK_FALSE(target->restored_landscape_area({.left = 0, .top = -100, .right = 1, .bottom = -65}).has_value());
+}
+
 TEST_CASE("cell sides are rounded down to a multiple of 8 and kept to 1024", "[scenery]") {
     // 2250 wide: 75, rounded to 72.
     const IndexedImage land = make_picture(2250, 1, 2250, land_pixel);

@@ -18,7 +18,8 @@ std::expected<CommandBuffer, std::string> CommandBuffer::acquire(const GpuDevice
 
 CommandBuffer::CommandBuffer(CommandBuffer&& other) noexcept
     : buffer_(std::exchange(other.buffer_, nullptr))
-    , holds_swapchain_texture_(other.holds_swapchain_texture_) {}
+    , holds_swapchain_texture_(other.holds_swapchain_texture_)
+    , after_submit_(std::move(other.after_submit_)) {}
 
 CommandBuffer::~CommandBuffer() {
     if (buffer_ == nullptr) {
@@ -26,9 +27,20 @@ CommandBuffer::~CommandBuffer() {
     }
 
     if (holds_swapchain_texture_) {
-        SDL_SubmitGPUCommandBuffer(buffer_);
+        if (SDL_SubmitGPUCommandBuffer(buffer_)) {
+            notify_submitted();
+        }
     } else {
         SDL_CancelGPUCommandBuffer(buffer_);
+    }
+}
+
+void CommandBuffer::after_submit(std::function<void()> done) const { after_submit_.push_back(std::move(done)); }
+
+void CommandBuffer::notify_submitted() const {
+    const auto callbacks = std::exchange(after_submit_, {});
+    for (const auto& done : callbacks) {
+        done();
     }
 }
 
@@ -51,6 +63,7 @@ std::expected<void, std::string> CommandBuffer::submit() {
         return std::unexpected(last_error());
     }
 
+    notify_submitted();
     return {};
 }
 

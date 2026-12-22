@@ -663,6 +663,28 @@ TEST_CASE("a buffer dropped unsubmitted is cancelled or submitted", "[sdl]") {
     draw_frame(screen);
 }
 
+TEST_CASE("a buffer runs its submitted callbacks only when it is submitted", "[sdl]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Screen screen = hidden_screen();
+    int cancelled = 0;
+    {
+        const CommandBuffer buffer = must(CommandBuffer::acquire(screen.device));
+        buffer.after_submit([&cancelled] { ++cancelled; });
+    }
+    CHECK(cancelled == 0);
+
+    int submitted = 0;
+    CommandBuffer moved = must(CommandBuffer::acquire(screen.device));
+    moved.after_submit([&submitted] { ++submitted; });
+    CommandBuffer buffer(std::move(moved));
+    CHECK(submitted == 0);
+    must(buffer.submit());
+    CHECK(submitted == 1);
+}
+
 TEST_CASE("events poll in order, skipping the ones not modelled", "[sdl]") {
     const Video video;
     if (!video.held()) {
