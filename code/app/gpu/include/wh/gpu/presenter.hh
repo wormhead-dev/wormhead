@@ -47,9 +47,10 @@ struct FrameEffects {
     const renderer::gpu::EffectInputs* inputs = nullptr;
     // The radiance cascades replace the style's lighting when on. Their
     // ambient light comes from `style.lighting` when it is present and from
-    // `global_lighting` otherwise; their background share is at least
-    // 192/256 and their channel ceiling is fixed at 768, regardless of the
-    // selected lighting's `most`. Their sky light reads the map-anchored
+    // `global_lighting` otherwise; their background base share is at least
+    // 192/256, rising to 320/256 for exposed backdrop, and their channel
+    // ceiling is fixed at 768, regardless of the selected lighting's `most`.
+    // Their sky light reads the map-anchored
     // terrain mask in `inputs->sky`: terrain and objects dim toward the
     // ambient floor in enclosures while the background takes a weaker dim
     // that eases in from open sky; in-world readable marks take the same

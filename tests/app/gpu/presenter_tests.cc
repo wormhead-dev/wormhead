@@ -2059,11 +2059,11 @@ TEST_CASE("global illumination bloom glows around bright lights and existing bri
         return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
     };
     CAPTURE(channel(plain, 5, 4), channel(bloomed, 5, 4), channel(plain, 16, 12), channel(bloomed, 16, 12),
-            channel(plain, 12, 12), channel(bloomed, 12, 12));
+            channel(plain, 8, 12), channel(bloomed, 8, 12));
     // Existing bright white pixel glows onto its dimmer neighbour.
     CHECK(channel(bloomed, 5, 4) > channel(plain, 5, 4));
     // The bright light's glow reaches outside its own footprint.
-    CHECK(channel(bloomed, 12, 12) > channel(plain, 12, 12));
+    CHECK(channel(bloomed, 8, 12) > channel(plain, 8, 12));
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
@@ -2295,6 +2295,100 @@ TEST_CASE("global illumination sky shadows stay fixed to the map when the view p
     CHECK(cave_back < open_sky - 20);
     CHECK(cave_floor < open_sky - 6);
     CHECK(cave_floor < cave_back);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination lights a destroyed-land crater backdrop while far sky and caves stay controlled",
+          "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 64;
+    constexpr std::int32_t HEIGHT = 48;
+    constexpr ClipRect PLACE{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 96, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    Palette palette = rc_palette();
+    palette[1] = {.red = 64, .green = 64, .blue = 64};
+    palette[2] = {.red = 160, .green = 160, .blue = 160};
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+
+    // Destroyed land leaves a crater between a left and right wall and above a
+    // floor, exposing the backdrop through the hole. A crater explosion lights
+    // that backdrop; a roof blocks the same light from an enclosed cave.
+    const GPURenderer crater = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                               {ClipRect{.left = 0, .top = 24, .right = 24, .bottom = HEIGHT},
+                                                ClipRect{.left = 32, .top = 24, .right = WIDTH, .bottom = HEIGHT},
+                                                ClipRect{.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}});
+    const GPURenderer cave = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                             {ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24},
+                                              ClipRect{.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}});
+    const EffectInputs dark;
+    EffectInputs crater_light;
+    crater_light.lights = {Light{.x = 27, .y = 28, .radius = 12, .colour = {255, 255, 255}, .strength = 256}};
+    EffectInputs above_cave;
+    above_cave.lights = {Light{.x = 27, .y = 4, .radius = 12, .colour = {255, 255, 255}, .strength = 256}};
+    const auto draw = [&](const GPURenderer& renderer, const FrameEffects& effects) {
+        return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
+                            [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                                return presenter.draw(commands, screen, PLACE, renderer, palette, effects);
+                            });
+    };
+    const auto draw_lit = [&](const GPURenderer& renderer, const EffectInputs& inputs) {
+        return draw(renderer, rc_effects(inputs, lighting));
+    };
+    const auto px = [&](const std::vector<std::uint8_t>& shown, std::int32_t x, std::int32_t y) {
+        return static_cast<int>(colour_in(shown, WIDTH, x, y).at(0));
+    };
+
+    const std::vector<std::uint8_t> crater_lit = draw_lit(crater, crater_light);
+    const std::vector<std::uint8_t> crater_dark = draw_lit(crater, dark);
+    const std::vector<std::uint8_t> cave_lit = draw_lit(cave, above_cave);
+    const std::vector<std::uint8_t> cave_dark = draw_lit(cave, dark);
+
+    // The exposed crater backdrop near the light is clearly brighter than the
+    // unlit backdrop and than the old 192/256 background share.
+    const int crater_near = px(crater_lit, 27, 28);
+    const int crater_near_dark = px(crater_dark, 27, 28);
+    const int crater_edge = px(crater_lit, 30, 28);
+    const int crater_edge_dark = px(crater_dark, 30, 28);
+    CAPTURE(crater_near, crater_near_dark, crater_edge, crater_edge_dark);
+    CHECK(crater_near >= 85);
+    CHECK(crater_near - crater_near_dark >= 30);
+    CHECK(crater_edge >= 81);
+    CHECK(crater_edge - crater_edge_dark >= 27);
+
+    // Sky far from the light and roofed cave backdrop stay controlled: tiny
+    // spill far away, and no light leaking through the roof into the cave.
+    const int sky_far = px(crater_lit, 4, 4);
+    const int sky_far_dark = px(crater_dark, 4, 4);
+    const int cave_back = px(cave_lit, 32, 32);
+    const int cave_back_dark = px(cave_dark, 32, 32);
+    CAPTURE(sky_far, sky_far_dark, cave_back, cave_back_dark);
+    CHECK(sky_far <= sky_far_dark + 4);
+    CHECK(sky_far < 70);
+    CHECK(cave_back == cave_back_dark);
+    CHECK(cave_back < crater_near);
+
+    // Global illumination off keeps the ordinary resolved lighting byte for
+    // byte on the same crater picture.
+    IndexedSurface target(WIDTH, HEIGHT);
+    LayerPlanes planes(WIDTH, HEIGHT);
+    for (std::int32_t y = 0; y < HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < WIDTH; ++x) {
+            const bool land = (y >= 24 && (x < 24 || x >= 32)) || y >= 40;
+            target.put_pixel(x, y, land ? 2 : 1);
+            planes.wrote(x, y, land ? Layer::LAND : Layer::BACK);
+        }
+    }
+    const Style style{.lighting = lighting};
+    const RgbaImage expected = resolved(target, planes, palette, style, crater_light);
+    const std::vector<std::uint8_t> off = draw(crater, FrameEffects{.style = style, .inputs = &crater_light});
+    CHECK(off == expected.pixels);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }

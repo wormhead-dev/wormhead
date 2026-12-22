@@ -4,9 +4,11 @@
 // ambient/back_share rules resolve.hlsl uses, applies the palette's colour
 // and draws the particles after it as resolve.hlsl's scattered() does.
 // Readable marks keep their colours without radiance or particles, but take
-// the same sky enclosure dim as the world around them. Pixels in front and
-// the HUD keep the base picture as it is. The result is the integer game
-// image the bloom or present pass reads.
+// the same sky enclosure dim as the world around them. Exposed backdrop takes
+// a stronger share of local light than enclosed backdrop, while its ambient
+// keeps the weaker sky enclosure dim. Pixels in front and the HUD keep the
+// base picture as it is. The result is the integer game image the bloom or
+// present pass reads.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures, then its storage buffers, in (t, space2) and its uniforms in (b,
@@ -19,7 +21,7 @@ struct Placed {
 cbuffer RcResolve : register(b0, space3) {
     int4 image;          // the game image's width and height, the channel cap, 0
     int4 probes;         // probe spacing, probes across, probes down, 0
-    uint4 light_rig;     // the ambient red, green and blue (128..256), the background's share (0..256)
+    uint4 light_rig;     // the ambient red, green and blue (128..256), the background's base share (0..256)
     uint4 light_limits;  // the most a channel takes (256..1024), 0, 0, 0
     int4 particle_count; // the particles (at most 256), their strength (0..256), the records' byte offset, 0
     uint4 fade;          // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
@@ -52,6 +54,10 @@ static const uint LEAST_AMBIENT = 128u;
 // leave no outline.
 static const uint SKY_SHADE = 96u;
 static const uint BACK_SKY_SHADE = 88u;
+// Fully exposed backdrop takes more of the local radiance than the enclosed
+// backdrop's share: an explosion across a crater lights the background seen
+// through the destroyed land, while roofed backdrop stays controlled.
+static const uint EXPOSED_BACK_SHARE = 320u;
 // The emission field is scaled down by 64 so half-precision cascades hold
 // many lights. A gain of 8 makes the cascades' light clearly visible above
 // the ambient, and the lighting rig's raised ceiling lets it stay readable.
@@ -269,13 +275,19 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
     const float4 radiance = probe_radiance(at, probes);
     const float3 added_float = max(radiance.rgb, float3(0.0, 0.0, 0.0)) * TRANSPORT_SCALE;
     uint3 added = uint3(min(added_float, float3(MOST_ADDED, MOST_ADDED, MOST_ADDED)) + float3(0.5, 0.5, 0.5));
+    const bool sky_layer = layer == LAYER_BACK || layer == LAYER_LAND || layer == LAYER_OBJECT;
+    const uint open = sky_layer ? min(sky_open_at(at, sky_grid, sky_anchor, sky_map), 256u) : 0u;
     if (layer == LAYER_BACK) {
-        added = (added * light_rig.w) / WHOLE;
+        // An exposed backdrop takes up to 320/256 of the world's local
+        // radiance as its sky opens, while enclosed backdrop keeps the rig's
+        // weaker background share so caves stay controlled.
+        const uint base = min(light_rig.w, WHOLE);
+        const uint share = base + (((EXPOSED_BACK_SHARE - base) * open) / WHOLE);
+        added = (added * share) / WHOLE;
     }
 
     uint3 ambient = light_rig.xyz;
-    if (layer == LAYER_LAND || layer == LAYER_OBJECT || layer == LAYER_BACK) {
-        const uint open = min(sky_open_at(at, sky_grid, sky_anchor, sky_map), 256u);
+    if (sky_layer) {
         const uint enclosure = 256u - open;
         uint keep = WHOLE;
         if (layer == LAYER_BACK) {

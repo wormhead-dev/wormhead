@@ -168,8 +168,9 @@ constexpr std::int32_t RC_RAYS = 8;
 constexpr std::int32_t RC_ATLAS_WIDTH = 1024;
 constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
 // The cascades' own lighting rig: let lights rise past the ordinary rig's
-// ceiling, and let the far background take more of them, so the effect reads
-// clearly against the ambient while the open world stays under the same sky.
+// ceiling, and give the background at least this base share of them (the
+// exposed backdrop opens further in rc_resolve), so the effect reads clearly
+// against the ambient while the open world stays under the same sky.
 // RC_MOST_LIGHT is the cascades' fixed channel ceiling, independent of the
 // ordinary lighting's `most`.
 constexpr std::uint32_t RC_BACK_SHARE = 192;
