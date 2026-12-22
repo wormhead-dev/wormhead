@@ -7,6 +7,7 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/simultaneous_turns.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
 #include <teams/team_records.hh>
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <variant>
 
 namespace wh::sim {
@@ -288,6 +290,12 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
     MatchState& match = delivery.context();
     const Settings& settings = match.settings;
     const auto push = decode<Push>(message);
+    std::optional<SimultaneousAttackScope> attack;
+    if (match.simultaneous_turns.has_value() && match.simultaneous_turns.value().source_depth == 0 &&
+        simultaneous_active(match)) {
+        attack.emplace(match, push.team);
+    }
+
     if (push.team != 0) {
         const bool allied =
             alliance_of(match, static_cast<std::uint32_t>(push.team)) == alliance_of(match, worm.block.team);
@@ -414,6 +422,7 @@ void blow_up(Worm& worm, MatchDelivery& delivery) {
     const Fixed x = worm.entity.block.x;
     const Fixed y = worm.entity.block.y;
     const auto team = static_cast<std::int32_t>(worm.block.team);
+    const SimultaneousAttackBinding binding(match, 0, true);
     explode(delivery, x, y + Fixed::from_raw(0xA0000), DEATH_EXPLOSION_PUSH, DEATH_EXPLOSION_STRENGTH, 0, team);
     // Puffs of smoke along the worm's name, 24 pixels apart, 33 above it.
     const auto spread = static_cast<std::int32_t>(name_length(match, worm) / 12 + 1);

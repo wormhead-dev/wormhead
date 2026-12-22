@@ -97,6 +97,16 @@ std::uint32_t first_unresolved_shot(const SimultaneousTeamTurn& turn) {
     return 0;
 }
 
+std::uint32_t first_shot_for_worm(const SimultaneousTeamTurn& turn, std::uint32_t worm) {
+    for (std::uint32_t index = 1; index <= turn.shots.size(); ++index) {
+        if (turn.shots[index - 1].finalized == 0 && turn.shots[index - 1].worm == worm) {
+            return index;
+        }
+    }
+
+    return 0;
+}
+
 void apply_shot_statistics(MatchState& match, std::uint32_t team, SimultaneousTeamTurn& turn, std::uint32_t worm,
                            std::uint32_t damage_dealt, std::uint32_t kills) {
     if (worm < 1 || worm > 8) {
@@ -334,8 +344,16 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
     }
 
     const SimultaneousTurnState& state = match.simultaneous_turns.value();
-    std::vector<std::uint8_t> bytes{state.playing,     state.choosing_worm, state.ending,           state.expired,
-                                    state.source_team, state.source_worm,   state.crate_shower_team};
+    std::vector<std::uint8_t> bytes{state.playing,
+                                    state.choosing_worm,
+                                    state.ending,
+                                    state.expired,
+                                    state.source_team,
+                                    state.source_worm,
+                                    state.crate_shower_team,
+                                    state.attack_worm,
+                                    state.attack_environmental,
+                                    state.source_environmental};
     put_word(bytes, state.source_shot);
     put_word(bytes, state.source_depth);
 
@@ -428,7 +446,7 @@ void add_simultaneous_team_shot(MatchState& match, std::uint32_t team, std::uint
     set_source_to_shot(match, team, first_unfinalized_shot(turn));
 }
 
-std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team) {
+std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team, std::uint32_t worm) {
     if (!simultaneous_active(match) || !match.simultaneous_turns.has_value() || team < 1 ||
         team > SIMULTANEOUS_TEAM_SLOTS) {
         return 0;
@@ -436,10 +454,16 @@ std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team) {
 
     SimultaneousTurnState& state = match.simultaneous_turns.value();
     ++state.source_depth;
+    state.source_environmental = 0;
     SimultaneousTeamTurn& turn = state.teams[team - 1];
-    std::uint32_t shot = first_unresolved_shot(turn);
-    if (shot == 0) {
-        shot = first_unfinalized_shot(turn);
+    std::uint32_t shot = 0;
+    if (worm >= 1 && worm <= 8) {
+        shot = first_shot_for_worm(turn, worm);
+    } else {
+        shot = first_unresolved_shot(turn);
+        if (shot == 0) {
+            shot = first_unfinalized_shot(turn);
+        }
     }
 
     if (shot != 0) {
@@ -447,7 +471,7 @@ std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team) {
     } else {
         state.source_team = static_cast<std::uint8_t>(team);
         state.source_shot = 0;
-        state.source_worm = static_cast<std::uint8_t>(turn.shooter_worm);
+        state.source_worm = static_cast<std::uint8_t>(worm >= 1 && worm <= 8 ? worm : turn.shooter_worm);
     }
 
     return shot;
@@ -461,6 +485,10 @@ bool add_simultaneous_shot_damage(MatchState& match, std::uint32_t team, std::ui
     }
 
     SimultaneousTurnState& state = match.simultaneous_turns.value();
+    if (state.source_environmental != 0) {
+        return false;
+    }
+
     SimultaneousTeamTurn& turn = state.teams[team - 1];
     const std::uint32_t shot_index = state.source_shot;
     if (state.source_team != team || shot_index < 1 || shot_index > turn.shots.size()) {
@@ -503,6 +531,7 @@ bool finish_simultaneous_attack(MatchState& match, std::uint32_t team, std::uint
         --state.source_depth;
     }
 
+    state.source_environmental = 0;
     SimultaneousTeamTurn& turn = state.teams[team - 1];
     if (shot_index < 1 || shot_index > turn.shots.size()) {
         return false;
@@ -519,7 +548,7 @@ bool finish_simultaneous_attack(MatchState& match, std::uint32_t team, std::uint
 }
 
 void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint8_t worm, std::uint32_t shot,
-                                 std::uint32_t depth) {
+                                 std::uint32_t depth, bool environmental) {
     if (!simultaneous_active(match) || !match.simultaneous_turns.has_value()) {
         return;
     }
@@ -529,6 +558,7 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
     state.source_worm = worm;
     state.source_shot = shot;
     state.source_depth = depth;
+    state.source_environmental = environmental ? 1 : 0;
     if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS) {
         const auto team_index = static_cast<std::size_t>(team - 1);
         if (shot >= 1 && shot <= state.teams[team_index].shots.size()) {
@@ -538,6 +568,82 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
             turn.fired = first_unfinalized_shot(turn) != 0 ? 1 : 0;
         }
     }
+}
+
+SimultaneousAttackBinding::SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental)
+    : match_(match)
+    , active_(simultaneous_active(match) && match.simultaneous_turns.has_value()) {
+    if (!active_) {
+        return;
+    }
+
+    SimultaneousTurnState& state = match_.simultaneous_turns.value();
+    previous_worm_ = state.attack_worm;
+    previous_environmental_ = state.attack_environmental;
+    state.attack_worm = !environmental && worm >= 1 && worm <= 8 ? static_cast<std::uint8_t>(worm) : std::uint8_t{0};
+    state.attack_environmental = environmental ? std::uint8_t{1} : std::uint8_t{0};
+}
+
+SimultaneousAttackBinding::~SimultaneousAttackBinding() {
+    if (!active_) {
+        return;
+    }
+
+    SimultaneousTurnState& state = match_.simultaneous_turns.value();
+    state.attack_worm = previous_worm_;
+    state.attack_environmental = previous_environmental_;
+}
+
+SimultaneousAttackScope::SimultaneousAttackScope(MatchState& match, std::int32_t team)
+    : match_(match)
+    , active_(simultaneous_active(match) && match.simultaneous_turns.has_value()) {
+    if (!active_) {
+        return;
+    }
+
+    SimultaneousTurnState& state = match_.simultaneous_turns.value();
+    previous_team_ = state.source_team;
+    previous_worm_ = state.source_worm;
+    previous_shot_ = state.source_shot;
+    previous_depth_ = state.source_depth;
+    previous_environmental_ = state.source_environmental;
+
+    if (team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
+        selected_team_ = static_cast<std::uint8_t>(team);
+        if (state.attack_environmental != 0) {
+            state.source_depth = previous_depth_ + 1;
+            state.source_team = selected_team_;
+            state.source_worm = state.teams[static_cast<std::size_t>(selected_team_ - 1)].shooter_worm;
+            state.source_shot = 0;
+            state.source_environmental = 1;
+        } else {
+            selected_shot_ = begin_simultaneous_attack(match_, selected_team_, state.attack_worm);
+        }
+    } else {
+        state.source_team = 0;
+        state.source_worm = 0;
+        state.source_shot = 0;
+        state.source_depth = previous_depth_ + 1;
+        state.source_environmental = state.attack_environmental;
+    }
+}
+
+SimultaneousAttackScope::~SimultaneousAttackScope() {
+    if (!active_) {
+        return;
+    }
+
+    SimultaneousTurnState& state = match_.simultaneous_turns.value();
+    if (selected_shot_ != 0) {
+        const bool advanced = finish_simultaneous_attack(match_, selected_team_, selected_shot_);
+        if (advanced && previous_depth_ == 0 && previous_team_ == selected_team_) {
+            state.source_environmental = 0;
+            return;
+        }
+    }
+
+    restore_simultaneous_source(match_, previous_team_, previous_worm_, previous_shot_, previous_depth_,
+                                previous_environmental_ != 0);
 }
 
 void finish_simultaneous_team_shot(MatchState& match, std::uint32_t team) {

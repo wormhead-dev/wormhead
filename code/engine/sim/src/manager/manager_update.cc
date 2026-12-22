@@ -752,6 +752,9 @@ void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::
 
         if (worm.health > 0) {
             send_manager(delivery, WormFree{.team = number});
+        } else {
+            send_manager(delivery, WormDone{.team = number});
+            team_turn.worm_turn_ended = 1;
         }
 
         send_registered(delivery, number, RegistryKind::TEAM, CloseWeaponChoice{});
@@ -838,8 +841,9 @@ void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
         }
 
         // WORMHEAD logic is past timeout_ends_dead_worms_turn's cut-off.
-        const WormState worm_state = worm_record(match, team, active).control_state;
-        if (worm_state == WormState::DEAD) {
+        const WormRecord& worm = worm_record(match, team, active);
+        const WormState worm_state = worm.control_state;
+        if (worm_state == WormState::DEAD || worm.health <= 0) {
             ended[ended_count++] = team;
             continue;
         }

@@ -80,6 +80,9 @@ struct SimultaneousTurnState {
     std::uint8_t source_worm = 0;
     std::uint32_t source_shot = 0;   // 1-based index in the source team's shots, 0 for none
     std::uint32_t source_depth = 0;  // nested attack-message deliveries holding a source
+    std::uint8_t attack_worm = 0;    // the shooter the attack being sent belongs to (0 for any)
+    std::uint8_t attack_environmental = 0;  // the attack being sent is a death or object blast
+    std::uint8_t source_environmental = 0;  // the damage being resolved is not a shot's
     std::uint8_t crate_shower_team = 0;  // the team whose crate shower is running (0 for the holder)
     std::array<SimultaneousTeamTurn, SIMULTANEOUS_TEAM_SLOTS> teams{};
 
@@ -87,8 +90,10 @@ struct SimultaneousTurnState {
         return left.playing == right.playing && left.choosing_worm == right.choosing_worm &&
                left.ending == right.ending && left.expired == right.expired && left.source_team == right.source_team &&
                left.source_worm == right.source_worm && left.source_shot == right.source_shot &&
-               left.source_depth == right.source_depth && left.crate_shower_team == right.crate_shower_team &&
-               left.teams == right.teams;
+               left.source_depth == right.source_depth && left.attack_worm == right.attack_worm &&
+               left.attack_environmental == right.attack_environmental &&
+               left.source_environmental == right.source_environmental &&
+               left.crate_shower_team == right.crate_shower_team && left.teams == right.teams;
     }
 };
 

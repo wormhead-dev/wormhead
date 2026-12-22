@@ -57,10 +57,11 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 // source becomes the oldest outstanding shot.
 void add_simultaneous_team_shot(MatchState& match, std::uint32_t team, std::uint32_t worm);
 
-// Begins resolving an attack message for `team`: selects its oldest
-// outstanding shot as the damage source and returns the shot's 1-based index
-// (0 when there is none).
-[[nodiscard]] std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team);
+// Begins resolving an attack message for `team`: selects an outstanding shot
+// as the damage source and returns the shot's 1-based index (0 when there is
+// none). With `worm` the shot is the earliest outstanding one by that worm;
+// without it, the oldest outstanding shot.
+[[nodiscard]] std::uint32_t begin_simultaneous_attack(MatchState& match, std::uint32_t team, std::uint32_t worm = 0);
 
 // Adds `damage` and a kill to the selected source shot of `team`; true when
 // the damage belonged to a shot record. Outside an attack message, a direct
@@ -76,7 +77,48 @@ void add_simultaneous_team_shot(MatchState& match, std::uint32_t team, std::uint
 
 // Restores the window's damage source fields saved around an attack message.
 void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint8_t worm, std::uint32_t shot,
-                                 std::uint32_t depth);
+                                 std::uint32_t depth, bool environmental = false);
+
+// Records which shooter (or environmental blast) the attack being sent
+// belongs to, until the guard goes out of scope. Outside an active
+// simultaneous window it does nothing.
+class SimultaneousAttackBinding {
+public:
+    SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental = false);
+    ~SimultaneousAttackBinding();
+
+    SimultaneousAttackBinding(const SimultaneousAttackBinding&) = delete;
+    SimultaneousAttackBinding& operator=(const SimultaneousAttackBinding&) = delete;
+
+private:
+    MatchState& match_;
+    bool active_ = false;
+    std::uint8_t previous_worm_ = 0;
+    std::uint8_t previous_environmental_ = 0;
+};
+
+// The damage-source scope of an attack message: selects its shot (by the
+// binding's worm when there is one), and on exit advances or restores the
+// enclosing source. Outside an active simultaneous window it does nothing.
+class SimultaneousAttackScope {
+public:
+    SimultaneousAttackScope(MatchState& match, std::int32_t team);
+    ~SimultaneousAttackScope();
+
+    SimultaneousAttackScope(const SimultaneousAttackScope&) = delete;
+    SimultaneousAttackScope& operator=(const SimultaneousAttackScope&) = delete;
+
+private:
+    MatchState& match_;
+    bool active_ = false;
+    std::uint8_t previous_team_ = 0;
+    std::uint8_t previous_worm_ = 0;
+    std::uint32_t previous_shot_ = 0;
+    std::uint32_t previous_depth_ = 0;
+    std::uint8_t previous_environmental_ = 0;
+    std::uint8_t selected_team_ = 0;
+    std::uint32_t selected_shot_ = 0;
+};
 
 // Counts `team`'s resolved or damaged shots into their shooters' statistics
 // and clears the ready marks. Doing nothing outside active simultaneous side

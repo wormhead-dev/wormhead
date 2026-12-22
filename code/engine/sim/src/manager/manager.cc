@@ -124,6 +124,7 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const bool simultaneous = simultaneous_active(match) && match.simultaneous_turns.has_value();
+    const bool environmental = simultaneous && match.simultaneous_turns.value().source_environmental != 0;
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
     if (simultaneous) {
@@ -220,7 +221,7 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
-    if (simultaneous) {
+    if (simultaneous && !environmental) {
         if (!add_simultaneous_shot_damage(match, static_cast<std::uint32_t>(shooter_team),
                                           static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
                                           victim.health == 0)) {
@@ -474,60 +475,6 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
                                      .doublings = static_cast<std::int32_t>(turn.turn_time_doublings)});
 }
 
-// The actual shooter of an attack message's damage in a simultaneous window:
-// the attack's team and that team's worm, restored when the message has been
-// passed on.
-class SimultaneousDamageSource {
-public:
-    SimultaneousDamageSource(MatchState& match, std::int32_t team)
-        : match_(match)
-        , active_(simultaneous_active(match) && match.simultaneous_turns.has_value()) {
-        if (!active_) {
-            return;
-        }
-
-        SimultaneousTurnState& state = match_.simultaneous_turns.value();
-        previous_team_ = state.source_team;
-        previous_worm_ = state.source_worm;
-        previous_shot_ = state.source_shot;
-        previous_depth_ = state.source_depth;
-        if (team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
-            selected_team_ = static_cast<std::uint8_t>(team);
-            selected_shot_ = begin_simultaneous_attack(match_, static_cast<std::uint32_t>(team));
-        } else {
-            state.source_team = 0;
-            state.source_worm = 0;
-            state.source_shot = 0;
-            state.source_depth = previous_depth_ + 1;
-        }
-    }
-
-    ~SimultaneousDamageSource() {
-        if (!active_) {
-            return;
-        }
-
-        if (selected_shot_ != 0 && finish_simultaneous_attack(match_, selected_team_, selected_shot_)) {
-            return;
-        }
-
-        restore_simultaneous_source(match_, previous_team_, previous_worm_, previous_shot_, previous_depth_);
-    }
-
-    SimultaneousDamageSource(const SimultaneousDamageSource&) = delete;
-    SimultaneousDamageSource& operator=(const SimultaneousDamageSource&) = delete;
-
-private:
-    MatchState& match_;
-    bool active_ = false;
-    std::uint8_t previous_team_ = 0;
-    std::uint8_t previous_worm_ = 0;
-    std::uint32_t previous_shot_ = 0;
-    std::uint32_t previous_depth_ = 0;
-    std::uint8_t selected_team_ = 0;
-    std::uint32_t selected_shot_ = 0;
-};
-
 // The base handler.
 void receive_base(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
@@ -680,13 +627,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         const auto blast = decode<Explosion>(message);
         turn.active_worm_x = blast.x;
         turn.active_worm_y = blast.y;
-        const SimultaneousDamageSource source(match, blast.team);
+        const SimultaneousAttackScope source(match, blast.team);
         receive_base(manager, message, delivery);
         return;
     }
     case MessageId::PUSH: {
         const auto push = decode<Push>(message);
-        const SimultaneousDamageSource source(match, push.team);
+        const SimultaneousAttackScope source(match, push.team);
         receive_base(manager, message, delivery);
         return;
     }

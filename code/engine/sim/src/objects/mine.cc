@@ -10,6 +10,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -247,6 +248,7 @@ constexpr std::int32_t MINE_SOUND_PRIORITY = 5;
 // Then it explodes 16 pixels below itself and goes.
 void blow_up(Mine& mine, MatchDelivery& delivery) {
     const EntityBlock& entity = mine.entity.block;
+    const SimultaneousAttackBinding binding(delivery.context(), 0, true);
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, mine.block.strength, 0,
             mine.block.launch.team);
     destroy_mine(delivery, delivery.self());

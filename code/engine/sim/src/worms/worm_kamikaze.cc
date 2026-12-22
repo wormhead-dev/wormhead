@@ -5,6 +5,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/simultaneous_turns.hh>
 #include <objects/gas_cloud.hh>
 #include <teams/team_records.hh>
 #include <weapons/melee.hh>
@@ -203,6 +204,7 @@ KamikazeFlight tick_kamikaze(Worm& worm, MatchDelivery& delivery) {
             return KamikazeFlight::GOES_ON;
         }
 
+        const SimultaneousAttackBinding binding(delivery.context(), block.slot);
         explode(delivery, Fixed::from_raw(x), Fixed::from_raw(y), 100, kamikaze.blast_strength, 0,
                 static_cast<std::int32_t>(block.team));
 
@@ -268,6 +270,7 @@ bool tick_suicide_bomber(Worm& worm, MatchDelivery& delivery) {
     }
 
     // Its own blast, of the weapon's strength, which asks for hit reports.
+    const SimultaneousAttackBinding binding(delivery.context(), block.slot);
     explode(delivery, x, y, 100, weapon->parameter, 1, team);
     set_state(worm, WormState::DEAD, delivery);
     destroy_worm(worm, delivery);

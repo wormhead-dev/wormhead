@@ -10,6 +10,7 @@
 #include <match/draws.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/crater.hh>
@@ -325,6 +326,9 @@ bool drift(FireBlock& block, MatchState& match) {
 void burn_nearby(Fire& fire, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const ObjectId self = delivery.self();
+    // A fire's WA stream record carries its team but not the worm that lit
+    // it; the attack binds to its team's earliest outstanding shot.
+    const SimultaneousAttackBinding binding(match, 0);
 
     if (fire.block.burning == 0) {
         return;
