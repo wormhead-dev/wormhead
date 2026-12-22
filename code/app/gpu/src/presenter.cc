@@ -173,9 +173,11 @@ constexpr std::int32_t RC_MOST_TEXTURE_SIDE = 16384;
 // ordinary lighting's `most`.
 constexpr std::uint32_t RC_BACK_SHARE = 192;
 constexpr std::uint32_t RC_MOST_LIGHT = 768;
-// The sky visibility grid's cells in pixels: caves, overhangs and pits dim
-// the ambient of land and objects, never below the lighting's ambient floor.
-constexpr std::int32_t RC_SKY_CELL = 8;
+// The sky visibility grid's cells in pixels. Four-pixel cells keep diagonal
+// edges and thin roofs sharp enough that the resolve pass's smooth cubic
+// reconstruction shows no 8-pixel blocks. Caves, overhangs and pits dim the
+// ambient of land and objects, never below the lighting's ambient floor.
+constexpr std::int32_t RC_SKY_CELL = 4;
 
 constexpr std::uint32_t WHOLE_COLOUR = 256;
 constexpr std::uint32_t MOST_LIGHT = 1024;
@@ -978,9 +980,9 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     }
 
     // The map-anchored sky grid covers the cells sampled at the viewport's
-    // edges on both sides, so the target holds the most.
-    const std::int32_t sky_columns = ((width + RC_SKY_CELL - 1) / RC_SKY_CELL) + 2;
-    const std::int32_t sky_rows = ((height + RC_SKY_CELL - 1) / RC_SKY_CELL) + 2;
+    // edges and the two cubic neighbours each cubic phase needs beyond them.
+    const std::int32_t sky_columns = ((width + RC_SKY_CELL - 1) / RC_SKY_CELL) + 4;
+    const std::int32_t sky_rows = ((height + RC_SKY_CELL - 1) / RC_SKY_CELL) + 4;
     auto sky = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, sky_columns, sky_rows);
     if (!sky) {
         return std::unexpected(sky.error());
@@ -1414,11 +1416,11 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         // the grid holds only those clamped cells; a view outside the map
         // keeps sampling the map's edge cells instead of an open out-of-map
         // cell.
-        const std::int64_t first_column = std::clamp(cell_coordinate(view_left), std::int64_t{0}, last_map_column);
+        const std::int64_t first_column = std::clamp(cell_coordinate(view_left) - 1, std::int64_t{0}, last_map_column);
         const std::int64_t last_column = std::clamp(
-            cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 1, std::int64_t{0}, last_map_column);
-        const std::int64_t first_row = std::clamp(cell_coordinate(view_top), std::int64_t{0}, last_map_row);
-        const std::int64_t last_row = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 1,
+            cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 2, std::int64_t{0}, last_map_column);
+        const std::int64_t first_row = std::clamp(cell_coordinate(view_top) - 1, std::int64_t{0}, last_map_row);
+        const std::int64_t last_row = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 2,
                                                  std::int64_t{0}, last_map_row);
         const std::int32_t sky_columns = as_int(last_column - first_column + 1);
         const std::int32_t sky_rows = as_int(last_row - first_row + 1);
@@ -1429,8 +1431,8 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
                                          .anchor = {anchor_column, anchor_row, 0, 0}};
         SDL_GPUTexture* sky_terrain = map_terrain ? rc_terrain_texture_.get() : renderer.casts();
         std::array<SDL_GPUTexture*, 1> sky_textures{sky_terrain};
-        const std::int32_t sky_target_columns = ((width + cell - 1) / cell) + 2;
-        const std::int32_t sky_target_rows = ((height + cell - 1) / cell) + 2;
+        const std::int32_t sky_target_columns = ((width + cell - 1) / cell) + 4;
+        const std::int32_t sky_target_rows = ((height + cell - 1) / cell) + 4;
         if (auto done = draw_full(rc_sky_texture_.get(), rc_sky_, sky_textures, sky_target_columns, sky_target_rows,
                                   sky_uniforms);
             !done) {

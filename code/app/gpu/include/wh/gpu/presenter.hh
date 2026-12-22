@@ -189,7 +189,7 @@ private:
     mutable std::int32_t grid_height_ = 0;
     // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
     // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
-    // the integer map-anchored sky visibility grid at 8-pixel cells,
+    // the integer map-anchored sky visibility grid at 4-pixel cells,
     // `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance field (ping-ponged),
     // `rc_probe_` the gathered nearest cascade's probes, `rc_raw_` each
     // cascade's own interval and `rc_merged_` the intervals merged. The last

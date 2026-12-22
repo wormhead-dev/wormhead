@@ -16,7 +16,7 @@ Two kinds of light:
 
 ## How it works
 
-- **The sky's light.** On a grid of 8-pixel cells anchored to the map's
+- **The sky's light.** On a grid of 4-pixel cells anchored to the map's
   pixels, count the share of sixteen upward rays (slopes from -45 to 45
   degrees, mirrored exactly) that reach open sky from the cell's centre,
   clipped to the map's edge. Each ray steps 4 pixels up to 256 pixels,
@@ -25,8 +25,10 @@ Two kinds of light:
   see open sky. The terrain mask is the match's own land art, including
   terrain outside the view, so panning slides the view over fixed cells and
   off-screen roofs still cast. Moving objects and readable marks do not cast
-  sky shadows. Adjacent cells are interpolated bilinearly; there is no wide
-  box blur and no temporal smoothing.
+  sky shadows. Adjacent cells are reconstructed with a local Catmull-Rom
+  cubic over the four nearest cells each way, clamped at the edges; its
+  smooth falloff removes grid-aligned steps without a wide box blur or
+  temporal smoothing.
 - **Dimming by the sky's light.** Land and object pixels lose ambient light
   by how little sky their cell sees: up to 96/256, never below the ambient
   floor, so caves, overhangs and pits read clearly darker. Background pixels
@@ -63,7 +65,9 @@ Two kinds of light:
     pixel's shade fixed;
   - an off-screen roof, a crater opening the roof, moving objects not casting,
     and an update equal to a rebuild;
-  - mirror symmetry of roofs and corner-tied rays.
+  - mirror symmetry of roofs and corner-tied rays;
+  - smooth monotonic falloff across diagonal roof and ridge edges finer than
+    the old 8-pixel cells, with no grid-aligned plateaus.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between

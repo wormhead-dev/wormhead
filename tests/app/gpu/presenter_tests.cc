@@ -1874,7 +1874,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     const int open = land_at({floor}, 12, 40);
     const int cave = land_at({floor, ClipRect{.left = 0, .top = 8, .right = WIDTH, .bottom = 24}}, 44, 40);
     const int overhang_edge = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 72, .bottom = 24}}, 20, 40);
-    const int overhang_middle = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 72, .bottom = 24}}, 44, 40);
+    const int overhang_middle = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 72, .bottom = 24}}, 32, 40);
     const int pit = land_at({floor, ClipRect{.left = 24, .top = 8, .right = 32, .bottom = 40},
                              ClipRect{.left = 56, .top = 8, .right = 64, .bottom = 40}},
                             44, 40);
@@ -2098,6 +2098,79 @@ TEST_CASE("global illumination shades roofed background while open sky and water
     CHECK(channel(wet, 44, 30) > cave_back);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination resolves a roof edge's falloff at every pixel without cell steps", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 80;
+    constexpr std::int32_t HEIGHT = 48;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(WIDTH, HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}, 1);
+    rc_map_fill(map, {.left = 32, .top = 36, .right = WIDTH, .bottom = 38}, 1);
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
+    const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+
+    // Across the roof edge the floor's shade at row 44 falls every pixel,
+    // with no 8-pixel plateau and no jump: the finer sky grid and its cubic
+    // reconstruction show the smooth falloff the coarse cell grid hid.
+    int previous = static_cast<int>(colour_in(shown, WIDTH, 24, 44).at(0));
+    CHECK(previous > 40);
+    for (std::int32_t x = 25; x <= 39; ++x) {
+        CAPTURE(x);
+        const int current = static_cast<int>(colour_in(shown, WIDTH, x, 44).at(0));
+        CHECK(current < previous);
+        CHECK(previous - current <= 2);
+        previous = current;
+    }
+    CHECK(previous == 32);
+}
+
+TEST_CASE("global illumination shades the background in a smooth falloff toward a diagonal ridge", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 80;
+    constexpr std::int32_t HEIGHT = 48;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(WIDTH, HEIGHT);
+    for (std::int32_t x = 20; x < 60; ++x) {
+        const std::int32_t y = 8 + ((x - 20) * 3 / 4);
+        rc_map_fill(map, {.left = x, .top = y, .right = x + 1, .bottom = y + 2}, 1);
+    }
+    const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
+    const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+
+    // Left of the diagonal ridge's terrain at row 32, the background darkens
+    // smoothly all the way to the ridge instead of rebounding in coarse cells.
+    int previous = static_cast<int>(colour_in(shown, WIDTH, 28, 32).at(0));
+    CHECK(previous > 160);
+    for (std::int32_t x = 29; x <= 42; ++x) {
+        CAPTURE(x);
+        const int current = static_cast<int>(colour_in(shown, WIDTH, x, 32).at(0));
+        CHECK(current < previous);
+        CHECK(previous - current <= 8);
+        previous = current;
+    }
+    CHECK(previous < 150);
 }
 
 TEST_CASE("global illumination sky shadows stay fixed to the map when the view pans a pixel at a time", "[gpu]") {
@@ -2404,8 +2477,8 @@ TEST_CASE("global illumination mirrors sky rays at their 256-pixel endpoint", "[
     }
     CAPTURE(mismatch_x, mismatch_y, mismatch_right, mismatch_left);
     CHECK(mismatch_x < 0);
-    CHECK(colour_in(right_roof, WIDTH, 260, 259).at(0) == 207);
-    CHECK(colour_in(left_roof, WIDTH, 259, 259).at(0) == 207);
+    CHECK(static_cast<int>(colour_in(right_roof, WIDTH, 260, 259).at(0)) == 204);
+    CHECK(static_cast<int>(colour_in(left_roof, WIDTH, 259, 259).at(0)) == 204);
 }
 
 TEST_CASE("global illumination validates a cascade step that crosses a distant caster", "[gpu]") {
