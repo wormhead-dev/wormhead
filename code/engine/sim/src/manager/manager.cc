@@ -256,11 +256,14 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
             return;
         }
 
-        match.simultaneous_turns.value().source_team = static_cast<std::uint8_t>(team);
-        match.simultaneous_turns.value().source_worm = static_cast<std::uint8_t>(used.worm);
         const WeaponDef& definition = weapon_def(match.setup, weapon);
         SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-        team_turn.shooter_worm = static_cast<std::uint8_t>(used.worm);
+        if (definition.ends_turn != 0) {
+            finish_simultaneous_team_shot(match, team);
+            match.simultaneous_turns.value().source_team = static_cast<std::uint8_t>(team);
+            match.simultaneous_turns.value().source_worm = static_cast<std::uint8_t>(used.worm);
+            team_turn.shooter_worm = static_cast<std::uint8_t>(used.worm);
+        }
         // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
         // only a shot without repeats sets the retreat time again.
         if (used.repeats_pending == 0) {

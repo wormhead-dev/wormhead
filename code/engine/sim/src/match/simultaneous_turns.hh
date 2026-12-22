@@ -52,6 +52,11 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 // taken at the shot, so a later deduction is skipped. True when one was held.
 [[nodiscard]] bool take_simultaneous_ammo(MatchState& match, std::uint32_t team);
 
+// Counts `team`'s pending fired shot into its shooter's statistics and clears
+// the pending shot marks. Doing nothing outside active simultaneous side state
+// or for a team past the six.
+void finish_simultaneous_team_shot(MatchState& match, std::uint32_t team);
+
 // Counts each playing team's fired shot in the window into its worm's shot
 // statistics once the window's damage has settled, and clears the marks.
 void finish_simultaneous_shot_stats(MatchState& match);

@@ -800,9 +800,6 @@ void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
     if (!settings.retreat_on_timeout) {
         queue_team_line(delivery, nearest_other_team_or(match, turn.team, turn.active_worm_x, turn.active_worm_y),
                         ids::SpeechCategory::BORING);
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        return;
     }
 
     state.ending = 1;
@@ -813,6 +810,11 @@ void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
 
     for (std::uint32_t team = 1; team <= teams; ++team) {
         if (!simultaneous_plays(match, team)) {
+            continue;
+        }
+
+        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
+        if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
             continue;
         }
 
@@ -830,12 +832,7 @@ void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
             continue;
         }
 
-        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
-        if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
-            continue;
-        }
-
-        if (team_turn.worm_turn_ended != 0) {
+        if (!settings.retreat_on_timeout || team_turn.worm_turn_ended != 0) {
             ended[ended_count++] = team;
             continue;
         }

@@ -101,24 +101,39 @@ bool simultaneous_plays(const MatchState& match, std::uint32_t team) {
 }
 
 bool may_choose_worm(const MatchState& match, std::uint32_t team) {
-    if (!simultaneous_turn(match) || team == match.data.frame.turn_team) {
+    if (!simultaneous_turn(match)) {
         return match.data.frame.worm_select != 0;
     }
 
-    return simultaneous_plays(match, team) && (match.simultaneous_turns.value().choosing_worm & team_bit(team)) != 0;
+    if (!simultaneous_plays(match, team)) {
+        return false;
+    }
+
+    if (team == match.data.frame.turn_team) {
+        return match.data.frame.worm_select != 0;
+    }
+
+    return (match.simultaneous_turns.value().choosing_worm & team_bit(team)) != 0;
 }
 
 void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed) {
-    if (!simultaneous_turn(match) || team == match.data.frame.turn_team) {
+    if (!simultaneous_turn(match)) {
         match.data.frame.worm_select = allowed ? 1 : 0;
         return;
     }
 
-    if (simultaneous_plays(match, team)) {
-        const std::uint8_t bit = team_bit(team);
-        std::uint8_t& choosing = match.simultaneous_turns.value().choosing_worm;
-        choosing = static_cast<std::uint8_t>(allowed ? choosing | bit : choosing & static_cast<std::uint8_t>(~bit));
+    if (!simultaneous_plays(match, team)) {
+        return;
     }
+
+    if (team == match.data.frame.turn_team) {
+        match.data.frame.worm_select = allowed ? 1 : 0;
+        return;
+    }
+
+    const std::uint8_t bit = team_bit(team);
+    std::uint8_t& choosing = match.simultaneous_turns.value().choosing_worm;
+    choosing = static_cast<std::uint8_t>(allowed ? choosing | bit : choosing & static_cast<std::uint8_t>(~bit));
 }
 
 bool simultaneous_settled(const MatchState& match) {
@@ -252,8 +267,8 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
     }
 
     const SimultaneousTurnState& state = match.simultaneous_turns.value();
-    std::vector<std::uint8_t> bytes{state.playing, state.choosing_worm, state.ending,
-                                    state.expired, state.source_team,   state.source_worm};
+    std::vector<std::uint8_t> bytes{state.playing,     state.choosing_worm, state.ending,           state.expired,
+                                    state.source_team, state.source_worm,   state.crate_shower_team};
 
     for (const SimultaneousTeamTurn& team : state.teams) {
         bytes.push_back(team.worm_turn_ended);
@@ -263,7 +278,7 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
         bytes.push_back(team.retreat_active);
         bytes.push_back(team.reserved_weapon);
         bytes.push_back(team.worm);
-        bytes.push_back(0);
+        bytes.push_back(team.shooter_worm);
         put_word(bytes, team.retreat_time_ms);
         put_word(bytes, team.retreat_time_total_ms);
         put_word(bytes, team.damage_dealt);
@@ -318,19 +333,14 @@ bool take_simultaneous_ammo(MatchState& match, std::uint32_t team) {
     return true;
 }
 
-void finish_simultaneous_shot_stats(MatchState& match) {
-    if (!simultaneous_active(match) || !match.simultaneous_turns.has_value()) {
+void finish_simultaneous_team_shot(MatchState& match, std::uint32_t team) {
+    if (!simultaneous_active(match) || !match.simultaneous_turns.has_value() || team < 1 ||
+        team > SIMULTANEOUS_TEAM_SLOTS) {
         return;
     }
 
-    SimultaneousTurnState& state = match.simultaneous_turns.value();
-    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
-        if (team_turn.fired == 0) {
-            continue;
-        }
-
+    SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+    if (team_turn.fired != 0) {
         const auto worm = static_cast<std::uint32_t>(team_turn.shooter_worm);
         if (worm >= 1 && worm <= 8) {
             WormRecord& record = worm_record(match, team, worm);
@@ -347,8 +357,21 @@ void finish_simultaneous_shot_stats(MatchState& match) {
                 record.most_damage_in_a_turn = static_cast<std::int32_t>(team_turn.damage_dealt);
             }
         }
+    }
 
-        team_turn.fired = 0;
+    team_turn.fired = 0;
+    team_turn.damage_dealt = 0;
+    team_turn.kills = 0;
+}
+
+void finish_simultaneous_shot_stats(MatchState& match) {
+    if (!simultaneous_active(match) || !match.simultaneous_turns.has_value()) {
+        return;
+    }
+
+    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
+    for (std::uint32_t team = 1; team <= teams; ++team) {
+        finish_simultaneous_team_shot(match, team);
     }
 }
 
