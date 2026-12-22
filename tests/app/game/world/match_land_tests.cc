@@ -367,3 +367,43 @@ TEST_CASE("the sky terrain mask keeps the latest restore of a cell before the ne
     CHECK(at(ax, ay) == 0);
     CHECK(at(bx, by) == 0);
 }
+
+TEST_CASE("an unchanged restore of the displayed sky terrain keeps its revision", "[game]") {
+    Land land(true);
+    const wh::renderer::ImageView art = land.land.view().art();
+    const wh::renderer::match_view::BitMask collision = land.land.view().collision();
+    std::int32_t ax = -1;
+    std::int32_t ay = -1;
+    for (std::int32_t y = 20; y < art.height - 20 && ax < 0; y += 17) {
+        for (std::int32_t x = 20; x < art.width - 20; x += 19) {
+            if (collision.at(x, y)) {
+                ax = x;
+                ay = y;
+                break;
+            }
+        }
+    }
+
+    REQUIRE(ax >= 0);
+    const auto at = [&](std::int32_t x, std::int32_t y) { return land.land.terrain().at(x, y).value_or(1); };
+    REQUIRE(at(ax, ay) != 0);
+
+    // A crater empties the cell and becomes the displayed terrain.
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(ax), .y = Fixed::from_int(ay)}, .crater_radius = 1});
+    land.land.after_step(land.match.built->state);
+    land.land.show_changes();
+    land.land.begin_frame();
+    REQUIRE(at(ax, ay) == 0);
+
+    // The same crater restored over already-empty displayed terrain queues
+    // no patch and leaves the revision alone.
+    const std::uint64_t before = land.land.revision();
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(ax), .y = Fixed::from_int(ay)}, .crater_radius = 1});
+    land.land.after_step(land.match.built->state);
+    land.land.show_changes();
+    CHECK(MatchLandAccess::pending_sky_patches(land.land) == 0);
+    land.land.begin_frame();
+    CHECK(land.land.revision() == before);
+}

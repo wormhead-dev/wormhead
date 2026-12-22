@@ -203,11 +203,22 @@ void MatchLand::capture_patch(const renderer::ClipRect& area, const match_view::
 
     SkyPatch patch{.area = {.left = left, .top = top, .right = right, .bottom = bottom}};
     patch.pixels.resize(static_cast<std::size_t>(right - left) * static_cast<std::size_t>(bottom - top));
+    bool changed = false;
     for (std::int32_t y = top; y < bottom; ++y) {
         for (std::int32_t x = left; x < right; ++x) {
+            const std::uint8_t pixel = collision.at(x, y) ? 1 : 0;
             patch.pixels.at((static_cast<std::size_t>(y - top) * static_cast<std::size_t>(right - left)) +
-                            static_cast<std::size_t>(x - left)) = collision.at(x, y) ? 1 : 0;
+                            static_cast<std::size_t>(x - left)) = pixel;
+            changed =
+                changed || shown_terrain_.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(map_width_)) +
+                                             static_cast<std::size_t>(x)) != pixel;
         }
+    }
+
+    // A restore that left every displayed collision byte unchanged needs no
+    // waiting patch or terrain revision.
+    if (!changed) {
+        return;
     }
 
     // The display now shows this capture; a later restore of the same cell
