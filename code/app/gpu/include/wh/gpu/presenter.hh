@@ -51,9 +51,10 @@ struct FrameEffects {
     // selected lighting's `most`. Their sky light reads the map-anchored
     // terrain mask in `inputs->sky`: terrain and objects dim toward the
     // ambient floor in enclosures while the background takes a weaker dim
-    // that eases in from open sky; water, front layers and the HUD keep the
-    // full ambient. If their resources cannot be prepared, the full-colour
-    // path falls back to the ordinary lighting.
+    // that eases in from open sky; in-world readable marks take the same
+    // enclosure dim without lighting or particles; water, front layers and
+    // the HUD keep the full ambient. If their resources cannot be prepared,
+    // the full-colour path falls back to the ordinary lighting.
     bool global_illumination = false;
     renderer::gpu::Lighting global_lighting{};
 };

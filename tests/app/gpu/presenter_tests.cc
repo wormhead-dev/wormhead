@@ -2358,6 +2358,92 @@ TEST_CASE("global illumination traces off-screen roofs, opens with craters and i
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("global illumination shades readable marks by the sky enclosure without lighting or particles", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t ROW = 16;
+    constexpr std::int32_t READABLE_X = 24;
+    constexpr std::int32_t FRONT_X = 26;
+    constexpr std::int32_t WATER_X = 28;
+    constexpr std::int32_t WATER_SHADOW_X = 30;
+    constexpr std::int32_t HUD_X = 32;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+
+    SkyMap open_map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    SkyMap roofed_map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(roofed_map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+
+    // The same grey palette pixel on each layer, at the same fully enclosed
+    // or open-sky map cell.
+    const GPURenderer scene = [&] {
+        GPURenderer made = must(GPURenderer::create(gpu.device, WIDTH, HEIGHT));
+        FrameOps frame;
+        frame.ops.emplace_back(Fill{.area = {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, .colour = 1});
+        std::vector<LayerMark> marks;
+        const auto add = [&](Layer layer, std::int32_t x) {
+            marks.push_back({.first_op = frame.ops.size(), .layer = layer});
+            frame.ops.emplace_back(Pixels{.pixels = {{.x = x, .y = ROW, .colour = 2}}});
+        };
+        add(Layer::READABLE, READABLE_X);
+        add(Layer::FRONT, FRONT_X);
+        add(Layer::WATER, WATER_X);
+        add(Layer::WATER_SHADOW, WATER_SHADOW_X);
+        add(Layer::HUD, HUD_X);
+        CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+        must(made.draw(commands.get(), frame, marks));
+        must(commands.submit());
+        return made;
+    }();
+
+    const auto draw = [&](const SkyMap& map) {
+        EffectInputs inputs = rc_sky_inputs(map, VIEW_LEFT, VIEW_TOP);
+        // A particle on the readable pixel: neither ordinary lighting (its
+        // ambient is 208/256, so world pixels dim to 52) nor the particle
+        // may reach it; only the enclosure's sky shade can change its colour.
+        inputs.particles = {Particle{.x = (READABLE_X * 16) + 8,
+                                     .y = (ROW * 16) + 8,
+                                     .radius = 1,
+                                     .colour = {0, 255, 0},
+                                     .strength = 256,
+                                     .blend = Blend::MIX}};
+        FrameEffects effects = rc_effects(inputs, lighting);
+        effects.style.particles = Particles{};
+        return rc_draw_view(gpu, presenter, scene, palette, effects);
+    };
+    const std::vector<std::uint8_t> open = draw(open_map);
+    const std::vector<std::uint8_t> roofed = draw(roofed_map);
+
+    // Open sky leaves readable marks at their palette colour; a fully
+    // enclosed cell applies the same 96/256 sky shade as world pixels.
+    CHECK(colour_in(open, WIDTH, READABLE_X, ROW) == std::array<std::uint8_t, 3>{64, 64, 64});
+    CHECK(colour_in(roofed, WIDTH, READABLE_X, ROW) == std::array<std::uint8_t, 3>{40, 40, 40});
+    // Front and HUD pixels take neither the sky shade nor lighting, while
+    // water takes the world ambient but no sky shade, in open or enclosed sky.
+    CHECK(colour_in(roofed, WIDTH, FRONT_X, ROW) == colour_in(open, WIDTH, FRONT_X, ROW));
+    CHECK(colour_in(roofed, WIDTH, HUD_X, ROW) == colour_in(open, WIDTH, HUD_X, ROW));
+    CHECK(colour_in(roofed, WIDTH, WATER_X, ROW) == colour_in(open, WIDTH, WATER_X, ROW));
+    CHECK(colour_in(roofed, WIDTH, WATER_SHADOW_X, ROW) == colour_in(open, WIDTH, WATER_SHADOW_X, ROW));
+    CHECK(static_cast<int>(colour_in(open, WIDTH, FRONT_X, ROW).at(0)) == 64);
+    CHECK(static_cast<int>(colour_in(open, WIDTH, HUD_X, ROW).at(0)) == 64);
+    CHECK(static_cast<int>(colour_in(open, WIDTH, WATER_X, ROW).at(0)) == 52);
+    CHECK(static_cast<int>(colour_in(open, WIDTH, WATER_SHADOW_X, ROW).at(0)) == 52);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination shadows off-screen roofs from a padded-stride terrain view", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
