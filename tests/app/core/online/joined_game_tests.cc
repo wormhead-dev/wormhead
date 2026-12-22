@@ -302,8 +302,9 @@ TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player aw
 
     Joining joining;
     HostedLobbyOptions options = joining.local_game("Garden");
-    // A valid block with ghost worms on: an active rule this build can't play.
-    options.lobby.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    // A valid block with simultaneous turns and IMMEDIATE: active rules this
+    // build can't play.
+    options.lobby.wormhead_rules = {1, 1, 4, 0, 1, 0, 1};
     HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
     JoinedGame joined;
     REQUIRE_FALSE(joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));

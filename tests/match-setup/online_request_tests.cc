@@ -368,10 +368,15 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     const auto unreadable = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unreadable.has_value());
     CHECK(unreadable.error().blocker == SetupBlocker::UNREADABLE_RULES);
-    choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
+    choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+                                                           .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
+                                 .value();
     const auto unsupported = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    choices.wormhead_rules = assets::write_wormhead_rules({.fog_of_war = assets::WormheadFogOfWarRule{}}).value();
+    CHECK(wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes()).error().blocker ==
+          SetupBlocker::UNPLAYABLE_RULES);
     choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
     const auto unplayable = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unplayable.has_value());
@@ -381,8 +386,8 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     // round at this build's gate; a default state with no active rule is
     // preserved.
     wh::sim::setup::MatchRequest counted = plain->live.request;
-    counted.wormhead_rules =
-        wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
+    counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
+                                                    .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
     OnlineChoices next_choices = two_players();
     next_choices.seed = 0x5EED;
     const auto next =
