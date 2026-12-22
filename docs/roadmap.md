@@ -40,7 +40,9 @@ every player in a match plays under it or nobody does.
 - **[Lighting](roadmap/lighting.md).** Built (the fixed ambient light and the
   lights of explosions and fires). The world takes a dusky ambient light.
   Explosions flash, with a reach that grows with the blast, and fires glow
-  and flicker. The HUD, the names and the team panel are never lit.
+  and flicker. The HUD and the team panel are never lit; names and labels
+  take no ordinary lighting, though global illumination dims them with the
+  world in enclosures.
 - **[Land shading](roadmap/land-shading.md).** The land's rim is lit where it
   faces the sun, and the sky right beside the land is darker. With lighting
   on, the land casts soft shadows from each light.

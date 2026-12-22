@@ -30,8 +30,11 @@ planes:
 
 The layer marks are made right for the effects. Front waves are water for
 effects and do not take the drop shadow; the waves and band behind the land
-are water for effects and still take it; readable draws are front for effects
-and still cast it. The rope and laser sight line stay in the object layer.
+are water for effects and still take it; readable draws keep their own layer,
+still cast the shadow, skip ordinary lighting, radiance and particles, and are
+dimmed with the world by global illumination's sky enclosure. A readable draw
+in front of the water or in the HUD keeps that layer and casts nothing. The
+rope and laser sight line stay in the object layer.
 
 The presenter then shows three kinds of picture:
 
@@ -77,8 +80,12 @@ writes the integer game image in place of the ordinary lighting
    rows of waves count as water for effects and still take the drop shadow;
    the waves and band behind the land count as water and still take it;
    readable draws (the crosshair, turn arrow, crate and mine labels, damage
-   figures, the explosion's word) count as front and still cast the drop
-   shadow. The rope and laser sight's line stay in the object layer.
+   figures, the explosion's word) that would otherwise be objects become
+   READABLE: they still cast the drop shadow, skip lighting, radiance and
+   particles, and are dimmed with the world by global illumination's sky
+   enclosure. Readable draws in front of the water or in the HUD keep their
+   front or HUD layer. The rope and laser sight's line stay in the object
+   layer.
 2. **A resolve pass, for the GPU's world picture only.** Built: the index
    target becomes a full-colour game image with the drop shadow, lighting
    and particles, with bloom on the resolved image. With global illumination
@@ -88,7 +95,9 @@ writes the integer game image in place of the ordinary lighting
    and for the HUD's own picture. Built.
 4. **Each pixel's layer decides what an effect may touch.** The world (back,
    land, object, water) takes lighting and bloom; fog will do the same. The
-   front layer (names, health, labels, rain) and the HUD never do.
+   front layer (rain), the HUD and front-layer names and labels never do.
+   In-world readable marks take no lighting, radiance, particles or bloom,
+   only global illumination's sky enclosure dim.
 5. **The effects take a frame's inputs from the match view.** Built for
    lights, particles and the palette's fade: the match view's light sources
    (explosion flashes and fire glows) and render particles (embers, dust and
@@ -194,5 +203,6 @@ with no tolerance. So:
   match's size.
 - **The laser sight's line.** It is drawn in the world, so the proposal
   keeps it in the object layer: lit, tinted and fogged like the worm that
-  aims it. Marked as a readable draw instead, it would always show at full
-  strength, under the water too.
+  aims it. Marked as a readable draw instead, it would skip ordinary lighting
+  and particles and only be dimmed by the sky's enclosure, under the water
+  too.

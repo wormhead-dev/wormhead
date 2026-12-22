@@ -33,12 +33,15 @@ Two kinds of light:
   temporal smoothing.
 - **Dimming by the sky's light.** Land and object pixels lose ambient light
   by how little sky their cell sees: up to 96/256, never below the ambient
-  floor, so caves, overhangs and pits read clearly darker. Background pixels
-  under the same enclosure lose up to 88/256 with the dim eased in cubically
-  from fully open sky, so open backdrop stays at full ambient and an isolated
-  narrow ridge leaves no dark outline. Water, the layers in front of the
-  world and the HUD keep the full ambient. Cave shade multiplies only the
-  ambient light, not the light of explosions and fires.
+  floor, so caves, overhangs and pits read clearly darker. In-world readable
+  marks lose the same up-to-96/256 enclosure dim without ordinary lighting,
+  radiance or particles, so names and labels stay readable and darken with
+  the world around them. Background pixels under the same enclosure lose up
+  to 88/256 with the dim eased in cubically from fully open sky, so open
+  backdrop stays at full ambient and an isolated narrow ridge leaves no dark
+  outline. Water, the front layer and HUD keep the full ambient. Cave shade
+  multiplies only the ambient light, not the light of explosions and
+  fires.
 - **Kept up to date as the land changes.** The terrain mask is the solid
   collision land the display's landscape shows, so a crater, cut or landed
   girder reaches it one frame later together with the visible land. Its
@@ -67,6 +70,8 @@ Two kinds of light:
     pixel's shade fixed;
   - an off-screen roof, a crater opening the roof, moving objects not casting,
     and an update equal to a rebuild;
+  - readable marks dimming in enclosures without lighting or particles, with
+    front, water and HUD controls unchanged;
   - mirror symmetry of roofs and corner-tied rays;
   - smooth monotonic falloff across diagonal roof and ridge edges finer than
     the old 8-pixel cells, with no grid-aligned plateaus.

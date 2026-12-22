@@ -11,8 +11,9 @@ soft shadows still build on it and are to come.
 
 The world takes a dusky ambient light. Explosions light up what is around
 them for a moment, and burning fires glow and flicker on the land and the
-worms near them. The HUD, the worms' names and health, and the team panel are
-never lit or darkened.
+worms near them. The HUD and the team panel are never lit or darkened.
+In-world names and labels take no ordinary lighting, but global illumination
+dims them with the world around them in enclosures.
 
 ## How it works
 
