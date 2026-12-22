@@ -32,10 +32,9 @@ worm blocks another; a racer is held back only by the land.
 
 ### The rules it composes
 
-Battle Royale is a preset composition, not a separate game mode or one
-realtime mode with fixed behaviour. It composes `STANDARD` victory conditions
-with `SIMULTANEOUS` turns and its independent rules. The rules block composes
-these independent settings:
+Battle Royale is a preset composition, not a separate game mode: it composes
+`STANDARD` victory conditions with `SIMULTANEOUS` turns and its independent
+rules. The rules block composes these independent settings:
 
 - **Game mode:** `STANDARD` (normal WA victory conditions: the last team or
   alliance standing) or `RACE` (reach the finish zone first and show a
@@ -56,7 +55,7 @@ these independent settings:
 Match setup decides which combinations are playable, such as requiring a
 finish zone for a race and checking simultaneous turns with ghost worms.
 
-It needs no real-time netcode. Commands are already the simulation's only
+It needs no live network code. Commands are already the simulation's only
 input (architecture principle 3). Each player sends one round's inputs
 once, and every machine plays the same inputs from the same state, so all
 get the same result. No machine has to guess what another did.

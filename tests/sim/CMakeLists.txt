@@ -28,7 +28,7 @@ add_executable(wh-sim-tests
     match/instant_replay_tests.cc
     match/local_request_tests.cc
     match/presence_tests.cc
-    match/realtime_tests.cc
+    match/simultaneous_turns_tests.cc
     match/recorded_matches_tests.cc
     match/recording_tests.cc
     match/registry_tests.cc

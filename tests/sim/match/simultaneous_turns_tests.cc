@@ -5,7 +5,7 @@
 // and checksum apart from WORMHEAD's active rules.
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
-#include <match/realtime.hh>
+#include <match/simultaneous_turns.hh>
 #include <worms/worm.hh>
 #include <worms/worm_weapons.hh>
 
@@ -14,7 +14,7 @@
 #include <wh/sim/match.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/reload.hh>
-#include <wh/sim/state/realtime.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/state_stream.hh>
 #include <wh/sim/state/wormhead_rules.hh>
 
@@ -24,6 +24,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <type_traits>
@@ -59,18 +60,18 @@ void tell(TestMatch& match, MessageId id, std::initializer_list<std::int32_t> wo
     match.deliver(match.root, Message{.id = id, .payload = payload, .size = PAYLOAD_SIZE});
 }
 
-void start_realtime(TestMatch& match) {
+void start_window(TestMatch& match) {
     match.call(match.root, [](auto& object, MatchDelivery& delivery) {
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
-            start_realtime_turns(object, delivery);
+            start_simultaneous_turns(object, delivery);
         }
     });
 }
 
-void end_realtime(TestMatch& match) {
+void end_window(TestMatch& match) {
     match.call(match.root, [](auto& object, MatchDelivery& delivery) {
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
-            end_realtime_turns(object, delivery);
+            end_simultaneous_turns(object, delivery);
         }
     });
 }
@@ -78,7 +79,7 @@ void end_realtime(TestMatch& match) {
 void end_team(TestMatch& match, std::uint32_t team) {
     match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
-            end_realtime_team(object, delivery, team);
+            end_simultaneous_team(object, delivery, team);
         }
     });
 }
@@ -108,27 +109,48 @@ TestMatch simultaneous_match(std::initializer_list<int> worms) {
     return match;
 }
 
+// A map with a drop point for the crate shower: the landscape's ground, a
+// launcher for the crate's bag and one weapon in the shower's random bag.
+void shower_map(TestMatch& match) {
+    match.state.setup.map_width = 64;
+    match.state.setup.map_height = 64;
+    match.state.data.frame.water_level = 60;
+    CollisionMask& mask = match.state.landscape.mask;
+    mask.width = 64;
+    mask.height = 64;
+    mask.stride = 8;
+    mask.rows.assign(std::size_t{8} * 64, 0);
+    std::fill(mask.rows.begin() + std::ptrdiff_t{400}, mask.rows.end(), std::uint8_t{0xFF});
+    EventListener launcher{};
+    launcher.keys = {.first = 0, .second = static_cast<std::uint8_t>(RegistryKind::LAUNCHER)};
+    match.state.objects.add(match.root, launcher);
+    match.state.data.handles.free_slots[0] = 9;
+    match.state.data.handles.free_slot_count = 1;
+    match.state.data.random.bags[4].remaining = 1;
+    match.state.data.random.bags[4].entries[0] = 1;
+}
+
 bool active(TestMatch& match, std::uint32_t team) {
-    return realtime_plays(match.state, team) && match.team(team).block.has_turn != 0;
+    return simultaneous_plays(match.state, team) && match.team(team).block.has_turn != 0;
 }
 
 }  // namespace
 
-TEST_CASE("simultaneous turns start every team in play in one window", "[realtime]") {
+TEST_CASE("simultaneous turns start every team in play in one window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({2, 1, 1});
     match.state.data.teams.teams[2].eliminated = 1;
     start(match, 1);
 
-    CHECK(realtime_active(match.state));
-    CHECK(realtime_turn(match.state));
+    CHECK(simultaneous_active(match.state));
+    CHECK(simultaneous_turn(match.state));
     CHECK(match.manager().turn.team == 1u);
-    CHECK(match.state.realtime.has_value());
-    CHECK(match.state.realtime.value().playing == 0x03u);
-    CHECK(realtime_plays(match.state, 1));
-    CHECK(realtime_plays(match.state, 2));
-    CHECK_FALSE(realtime_plays(match.state, 3));
-    CHECK_FALSE(realtime_plays(match.state, 0));
-    CHECK_FALSE(realtime_plays(match.state, 7));
+    CHECK(match.state.simultaneous_turns.has_value());
+    CHECK(match.state.simultaneous_turns.value().playing == 0x03u);
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 3));
+    CHECK_FALSE(simultaneous_plays(match.state, 0));
+    CHECK_FALSE(simultaneous_plays(match.state, 7));
 
     // The holder gets its next worm as WA does, and its turn.
     CHECK(match.team(1).block.worm == 2);
@@ -150,13 +172,14 @@ TEST_CASE("simultaneous turns start every team in play in one window", "[realtim
     CHECK(match.events.told<TurnStarted>() == std::vector<TurnStarted>{TurnStarted{.team = 1}, TurnStarted{.team = 2}});
 }
 
-TEST_CASE("a simultaneous window starts only when its rules are active and no worms wait to be placed", "[realtime]") {
+TEST_CASE("a simultaneous window starts only when its rules are active and no worms wait to be placed",
+          "[simultaneous turns]") {
     // WA's path has no side state and starts only the holder.
     TestMatch wa({1, 1});
     wa.state.settings.fixed_wind = true;
     start(wa, 1);
-    CHECK_FALSE(realtime_active(wa.state));
-    CHECK_FALSE(wa.state.realtime.has_value());
+    CHECK_FALSE(simultaneous_active(wa.state));
+    CHECK_FALSE(wa.state.simultaneous_turns.has_value());
     CHECK(wa.team(1).block.has_turn == 1);
     CHECK(wa.team(2).block.has_turn == 0);
 
@@ -166,8 +189,8 @@ TEST_CASE("a simultaneous window starts only when its rules are active and no wo
     plain.state.settings.fixed_wind = true;
     plain.state.wormhead_rules = WormheadRules{};
     start(plain, 1);
-    CHECK_FALSE(realtime_active(plain.state));
-    CHECK_FALSE(plain.state.realtime.has_value());
+    CHECK_FALSE(simultaneous_active(plain.state));
+    CHECK_FALSE(plain.state.simultaneous_turns.has_value());
     CHECK(plain.team(2).block.has_turn == 0);
 
     // A sequential rule, or simultaneous turns that do not settle, stay on WA's path.
@@ -179,72 +202,72 @@ TEST_CASE("a simultaneous window starts only when its rules are active and no wo
         other.state.settings.fixed_wind = true;
         other.state.wormhead_rules = rules;
         start(other, 1);
-        CHECK_FALSE(realtime_active(other.state));
-        CHECK_FALSE(other.state.realtime.has_value());
+        CHECK_FALSE(simultaneous_active(other.state));
+        CHECK_FALSE(other.state.simultaneous_turns.has_value());
         CHECK(other.team(2).block.has_turn == 0);
     }
 
     // Worms waiting to be placed keep WA's one-team placement turn.
     TestMatch placing = simultaneous_match({1, 1});
-    enable_realtime(placing.state);
-    placing.state.realtime.value().playing = 0x03;
+    enable_simultaneous_turns(placing.state);
+    placing.state.simultaneous_turns.value().playing = 0x03;
     placing.manager().turn.cursors.placing_worms = 1;
     start(placing, 1);
-    CHECK_FALSE(realtime_turn(placing.state));
-    CHECK(placing.state.realtime.value().playing == 0);
+    CHECK_FALSE(simultaneous_turn(placing.state));
+    CHECK(placing.state.simultaneous_turns.value().playing == 0);
     CHECK(placing.team(2).block.has_turn == 0);
 
     // No team to start, and a game already faulted, leave no window.
     TestMatch no_team = simultaneous_match({1});
     no_team.manager().turn.team = 0;
-    start_realtime(no_team);
-    CHECK_FALSE((no_team.state.realtime.has_value() && realtime_turn(no_team.state)));
+    start_window(no_team);
+    CHECK_FALSE((no_team.state.simultaneous_turns.has_value() && simultaneous_turn(no_team.state)));
 
     TestMatch faulted = simultaneous_match({1, 1});
     faulted.state.data.random.game_state = GameState::FAULT;
-    start_realtime(faulted);
-    CHECK_FALSE(faulted.state.realtime.has_value());
+    start_window(faulted);
+    CHECK_FALSE(faulted.state.simultaneous_turns.has_value());
 
     // A fault during a start clears a kept side state's window.
-    enable_realtime(faulted.state);
-    faulted.state.realtime.value().playing = 0x03;
-    faulted.state.realtime.value().choosing_worm = 0x02;
-    faulted.state.realtime.value().ending = 1;
+    enable_simultaneous_turns(faulted.state);
+    faulted.state.simultaneous_turns.value().playing = 0x03;
+    faulted.state.simultaneous_turns.value().choosing_worm = 0x02;
+    faulted.state.simultaneous_turns.value().ending = 1;
     faulted.manager().turn.team = 1;
-    start_realtime(faulted);
-    CHECK(faulted.state.realtime.value().playing == 0);
-    CHECK(faulted.state.realtime.value().choosing_worm == 0);
-    CHECK(faulted.state.realtime.value().ending == 0);
+    start_window(faulted);
+    CHECK(faulted.state.simultaneous_turns.value().playing == 0);
+    CHECK(faulted.state.simultaneous_turns.value().choosing_worm == 0);
+    CHECK(faulted.state.simultaneous_turns.value().ending == 0);
 }
 
-TEST_CASE("another team whose worm's object is missing stops the simultaneous window at once", "[realtime]") {
+TEST_CASE("another team whose worm's object is missing stops the simultaneous window at once", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.objects.remove(match.worm_id(2, 1));
     start(match, 1);
     CHECK(match.state.data.random.game_state == GameState::FAULT);
-    CHECK_FALSE(realtime_plays(match.state, 2));
-    CHECK(match.state.realtime.value().playing == 0x01u);
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK(match.state.simultaneous_turns.value().playing == 0x01u);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
 }
 
-TEST_CASE("a team whose worms are out or passive does not start a simultaneous turn", "[realtime]") {
+TEST_CASE("a team whose worms are out or passive does not start a simultaneous turn", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     match.state.settings.roster[1].passive = 1;
     match.state.data.teams.teams[2].worm_count = 0;
     start(match, 1);
-    CHECK(match.state.realtime.value().playing == 0x01u);
+    CHECK(match.state.simultaneous_turns.value().playing == 0x01u);
     CHECK(match.team(2).block.has_turn == 0);
     CHECK(match.team(3).block.has_turn == 0);
 }
 
-TEST_CASE("a team may choose its worm in a simultaneous window", "[realtime]") {
+TEST_CASE("a team may choose its worm in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({2, 2});
     match.state.settings.worm_select = WormSelect::CHOSEN;
     start(match, 1);
     CHECK(match.state.settings.worm_select == WormSelect::CHOSEN);
     CHECK(may_choose_worm(match.state, 1));
     CHECK(may_choose_worm(match.state, 2));
-    CHECK(match.state.realtime.value().choosing_worm == 0x02u);
+    CHECK(match.state.simultaneous_turns.value().choosing_worm == 0x02u);
     CHECK(match.state.data.frame.worm_select == 1u);
 
     // The holder's choice uses WA's frame flag; another team's its own bit.
@@ -268,7 +291,7 @@ TEST_CASE("a team may choose its worm in a simultaneous window", "[realtime]") {
     CHECK(may_choose_worm(plain.state, 1));
 }
 
-TEST_CASE("a team's end turn ends only its turn in a simultaneous window", "[realtime]") {
+TEST_CASE("a team's end turn ends only its turn in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     match.events.events.clear();
@@ -280,11 +303,11 @@ TEST_CASE("a team's end turn ends only its turn in a simultaneous window", "[rea
     CHECK(match.team(1).block.has_turn == 1);
     CHECK(match.worm(1, 1).block.has_turn == 1u);
     CHECK(team_data(match, 1).active_worm == 1u);
-    CHECK(realtime_plays(match.state, 1));
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
     CHECK(match.manager().turn.team == 1u);
     CHECK(match.manager().turn.turn_end_phase == 0u);
-    CHECK(match.state.realtime.value().teams[1].shot_ended_turn == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shot_ended_turn == 0);
     CHECK(match.state.data.frame.physics_countdown == 100);
     CHECK(match.events.told<TurnEnds>() == std::vector<TurnEnds>{TurnEnds{.team = 2}});
     CHECK(match.events.told<RetreatEnds>() == std::vector<RetreatEnds>{RetreatEnds{.team = 2}});
@@ -301,37 +324,37 @@ TEST_CASE("a team's end turn ends only its turn in a simultaneous window", "[rea
     tell(match, MessageId::END_TURN, {1});
     CHECK(match.team(1).block.has_turn == 0);
     CHECK(match.worm(1, 1).block.has_turn == 0u);
-    CHECK_FALSE(realtime_turn(match.state));
-    CHECK(match.state.realtime.value().playing == 0);
+    CHECK_FALSE(simultaneous_turn(match.state));
+    CHECK(match.state.simultaneous_turns.value().playing == 0);
     CHECK(match.manager().turn.team == 0u);
     CHECK(match.manager().turn.worm == 0u);
     CHECK(match.manager().turn.turn_end_phase == 1u);
     CHECK(match.state.data.frame.turn_team == 0u);
-    CHECK_FALSE(realtime_plays(match.state, 1));
-    CHECK_FALSE(realtime_plays(match.state, 0));
-    CHECK_FALSE(realtime_plays(match.state, 7));
+    CHECK_FALSE(simultaneous_plays(match.state, 1));
+    CHECK_FALSE(simultaneous_plays(match.state, 0));
+    CHECK_FALSE(simultaneous_plays(match.state, 7));
 }
 
-TEST_CASE("the holder's end turn leaves the rest of the simultaneous window playing", "[realtime]") {
+TEST_CASE("the holder's end turn leaves the rest of the simultaneous window playing", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     start(match, 1);
     tell(match, MessageId::END_TURN, {1});
     CHECK(match.team(1).block.has_turn == 0);
-    CHECK(realtime_plays(match.state, 2));
-    CHECK(realtime_plays(match.state, 3));
+    CHECK(simultaneous_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 3));
     CHECK(match.manager().turn.team == 1u);
     CHECK(match.manager().turn.turn_end_phase == 0u);
 
     // The manager's whole-turn end closes the remaining teams and the window.
-    end_realtime(match);
-    CHECK_FALSE(realtime_turn(match.state));
+    end_window(match);
+    CHECK_FALSE(simultaneous_turn(match.state));
     CHECK(match.team(2).block.has_turn == 0);
     CHECK(match.team(3).block.has_turn == 0);
     CHECK(match.manager().turn.team == 0u);
     CHECK(match.manager().turn.turn_end_phase == 1u);
 }
 
-TEST_CASE("a simultaneous window's next turn waits for physics and pending actions to settle", "[realtime]") {
+TEST_CASE("a simultaneous window's next turn waits for physics and pending actions to settle", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     tell(match, MessageId::END_TURN, {2});
@@ -372,13 +395,13 @@ TEST_CASE("a simultaneous window's next turn waits for physics and pending actio
     // Settled, the next window starts with both teams again.
     update(match);
     CHECK(turn.team == 1u);
-    CHECK(realtime_turn(match.state));
+    CHECK(simultaneous_turn(match.state));
     CHECK(active(match, 1));
     CHECK(active(match, 2));
 }
 
 TEST_CASE("a weapon used and put away for one team leaves the holder's turn alone in a simultaneous window",
-          "[realtime]") {
+          "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.setup.weapons[1].ends_turn = 1;
     match.state.setup.weapons[1].starts_retreat = 1;
@@ -388,18 +411,18 @@ TEST_CASE("a weapon used and put away for one team leaves the holder's turn alon
     match.state.data.teams.teams[1].flags = 0xF;
 
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().teams[1].fired == 1);
-    CHECK(match.state.realtime.value().teams[1].shot_ended_turn == 1);
-    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 1);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
-    CHECK(match.state.realtime.value().teams[0].fired == 0);
-    CHECK(match.state.realtime.value().teams[0].shot_ended_turn == 0);
-    CHECK(match.state.realtime.value().teams[0].worm_turn_ended == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].fired == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shot_ended_turn == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].fired == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].shot_ended_turn == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].worm_turn_ended == 0);
     CHECK(match.state.data.teams.teams[1].flags == 0x7u);
     CHECK(match.state.data.teams.teams[0].flags == 0xFu);
     // A repeat pending keeps the retreat time it had.
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
     CHECK(match.team(2).block.worm_done == 1);
     CHECK(match.worm(2, 1).block.turn_ending == 1u);
     CHECK(match.team(2).block.ammo_owed == 1);
@@ -409,8 +432,8 @@ TEST_CASE("a weapon used and put away for one team leaves the holder's turn alon
     CHECK(match.manager().turn.fired == 0u);
 
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 1);
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 0);
     CHECK(match.manager().turn.retreat_active == 0u);
     CHECK(match.team(2).block.ammo_owed == 0);
 
@@ -419,13 +442,19 @@ TEST_CASE("a weapon used and put away for one team leaves the holder's turn alon
     match.team(2).block.weapon_choice_open = 1;
     match.record(2, 1).turn_running = 1;
     update(match);
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 1);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 0u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 0u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
+    CHECK(match.team(2).block.worm_done == 1);
+    CHECK(match.worm(2, 1).block.turn_ending == 1u);
     match.record(2, 1).turn_running = 0;
     update(match);
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 3000u);
-    CHECK(match.state.realtime.value().teams[1].retreat_expired == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
+    CHECK(match.team(2).block.worm_done == 1);
+    CHECK(match.worm(2, 1).block.turn_ending == 1u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_expired == 0);
     CHECK(match.team(2).block.weapon_choice_open == 0);
     CHECK(match.team(2).block.reselect_blocked == 1);
     CHECK(match.team(1).block.reselect_blocked == 0);
@@ -435,13 +464,13 @@ TEST_CASE("a weapon used and put away for one team leaves the holder's turn alon
     CHECK(match.team(1).block.has_turn == 1);
 
     // Its retreat counts down and its worm is done at zero.
-    match.state.realtime.value().teams[1].retreat_time_ms = 40;
+    match.state.simultaneous_turns.value().teams[1].retreat_time_ms = 40;
     update(match);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 20u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 20u);
     update(match);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 0u);
-    CHECK(match.state.realtime.value().teams[1].retreat_expired == 1);
-    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 0u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_expired == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
     CHECK(match.team(2).block.worm_done == 1);
 
     // The team's weapon still running holds the team's turn open.
@@ -449,59 +478,59 @@ TEST_CASE("a weapon used and put away for one team leaves the holder's turn alon
     match.team(2).block.busy = 1;
     update(match);
     CHECK(match.team(2).block.has_turn == 1);
-    CHECK(realtime_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 2));
     match.team(2).block.busy = 0;
     update(match);
     CHECK(match.team(2).block.has_turn == 0);
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
     CHECK(match.team(1).block.has_turn == 1);
     CHECK(match.manager().turn.team == 1u);
 }
 
-TEST_CASE("weapon messages from a team outside the simultaneous window leave it alone", "[realtime]") {
+TEST_CASE("weapon messages from a team outside the simultaneous window leave it alone", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     tell(match, MessageId::WEAPON_USED, {7, 1, 0, 1, 1, 0, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].fired == 0);
-    CHECK(match.state.realtime.value().teams[0].fired == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].fired == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].fired == 0);
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 1, -1});
     CHECK(noted(match.state, "message WEAPON_USED with a weapon past the table"));
 
     tell(match, MessageId::WEAPON_PUT_AWAY, {7, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 71});
     CHECK(noted(match.state, "message WEAPON_PUT_AWAY with a weapon past the table"));
 }
 
-TEST_CASE("a repeated placed weapon keeps its retreat in a simultaneous window", "[realtime]") {
+TEST_CASE("a repeated placed weapon keeps its retreat in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     WeaponDef& weapon = match.state.setup.weapons[1];
     weapon.starts_retreat = 1;
     weapon.aim_style = AimStyle::PLACED;
     weapon.type = std::to_underlying(PlacedType::REPEATED);
-    match.state.realtime.value().teams[1].retreat_time_total_ms = 7000;
+    match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms = 7000;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 1);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 7000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 7000u);
 
     // Shots keeping the turn, or worms being placed, leave the retreat due at once.
     match.state.settings.shots_keep_turn = true;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 0);
     match.state.settings.shots_keep_turn = false;
     match.manager().turn.cursors.placing_worms = 1;
     tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 1);
 }
 
-TEST_CASE("a selected weapon during one team's retreat is refused in a simultaneous window", "[realtime]") {
+TEST_CASE("a selected weapon during one team's retreat is refused in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     match.state.data.teams.inventories[0].counts[5] = 3;
     match.team(1).block.weapon_choice_open = 1;
     match.team(2).block.weapon_choice_open = 1;
-    match.state.realtime.value().teams[1].retreat_active = 1;
+    match.state.simultaneous_turns.value().teams[1].retreat_active = 1;
     tell(match, MessageId::SELECT_WEAPON, {2, 1, 5, 0});
     CHECK(match.team(2).block.weapon == Weapon::NONE);
     tell(match, MessageId::SELECT_WEAPON, {1, 1, 5, 0});
@@ -510,7 +539,7 @@ TEST_CASE("a selected weapon during one team's retreat is refused in a simultane
     CHECK(match.team(1).block.weapon == Weapon::SHEEP_LAUNCHER);
 }
 
-TEST_CASE("a simultaneous window's next worm choice moves only that team's worm", "[realtime]") {
+TEST_CASE("a simultaneous window's next worm choice moves only that team's worm", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({2, 2});
     match.state.settings.worm_select = WormSelect::CHOSEN;
     start(match, 1);
@@ -559,7 +588,7 @@ TEST_CASE("a simultaneous window's next worm choice moves only that team's worm"
     CHECK(over.manager().turn.worm == 9u);
 }
 
-TEST_CASE("a key on one team clears only its worm choice in a simultaneous window", "[realtime]") {
+TEST_CASE("a key on one team clears only its worm choice in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({2, 2});
     match.state.settings.worm_select = WormSelect::CHOSEN;
     start(match, 1);
@@ -572,15 +601,15 @@ TEST_CASE("a key on one team clears only its worm choice in a simultaneous windo
     CHECK_FALSE(may_choose_worm(match.state, 1));
 }
 
-TEST_CASE("a team's surrender in a simultaneous window ends only its own turn", "[realtime]") {
+TEST_CASE("a team's surrender in a simultaneous window ends only its own turn", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     tell(match, MessageId::SURRENDER, {2});
     CHECK(match.state.data.teams.teams[1].eliminated == 1u);
     CHECK(match.team(2).block.has_turn == 0);
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
     CHECK(match.team(1).block.has_turn == 1);
-    CHECK(realtime_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 1));
     CHECK(match.manager().turn.team == 1u);
     CHECK(match.state.data.frame.physics_countdown == 12);
 
@@ -590,7 +619,7 @@ TEST_CASE("a team's surrender in a simultaneous window ends only its own turn", 
     CHECK(match.team(1).block.has_turn == 1);
 }
 
-TEST_CASE("the simultaneous window's time running out ends every team's turn", "[realtime]") {
+TEST_CASE("the simultaneous window's time running out ends every team's turn", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     match.manager().turn.turn_time_left_ms = 0;
@@ -602,12 +631,12 @@ TEST_CASE("the simultaneous window's time running out ends every team's turn", "
     update(match);
     CHECK(match.team(1).block.has_turn == 0);
     CHECK(match.team(2).block.has_turn == 0);
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
     CHECK(match.manager().turn.team == 0u);
     CHECK(match.manager().turn.turn_end_phase == 1u);
 }
 
-TEST_CASE("with a retreat on timeout every team in a simultaneous window gets its timeout", "[realtime]") {
+TEST_CASE("with a retreat on timeout every team in a simultaneous window gets its timeout", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     match.state.settings.retreat_on_timeout = true;
     start(match, 1);
@@ -616,39 +645,39 @@ TEST_CASE("with a retreat on timeout every team in a simultaneous window gets it
     team_data(match, 3).active_worm = 0;
     update(match);
 
-    CHECK(match.state.realtime.value().ending == 1);
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 1);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().ending == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_total_ms == 3000u);
     CHECK(match.team(1).block.has_turn == 1);
-    CHECK_FALSE(realtime_plays(match.state, 2));
-    CHECK_FALSE(realtime_plays(match.state, 3));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 3));
     CHECK(match.team(1).block.weapon == Weapon::NONE);
     CHECK(match.manager().turn.timer_target == 0u);
 
     // The retreat runs, ends the team's turn, and closes the window.
     update(match);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_ms == 3000u);
-    match.state.realtime.value().teams[0].retreat_time_ms = 20;
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_ms == 3000u);
+    match.state.simultaneous_turns.value().teams[0].retreat_time_ms = 20;
     update(match);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_ms == 0u);
-    CHECK(match.state.realtime.value().teams[0].retreat_expired == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_ms == 0u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_expired == 1);
     update(match);
     CHECK(match.team(1).block.has_turn == 0);
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
     CHECK(match.manager().turn.team == 0u);
 }
 
-TEST_CASE("with a retreat on timeout a team keeping control gets the shorter retreat", "[realtime]") {
+TEST_CASE("with a retreat on timeout a team keeping control gets the shorter retreat", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1});
     match.state.settings.retreat_on_timeout = true;
     start(match, 1);
     match.record(1, 1).control_state = WormState::JET_PACK;
     match.manager().turn.turn_time_left_ms = 0;
     update(match);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_total_ms == 1000u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_total_ms == 1000u);
 }
 
-TEST_CASE("a simultaneous team's hurt, lost control or death ends only that team's turn", "[realtime]") {
+TEST_CASE("a simultaneous team's hurt, lost control or death ends only that team's turn", "[simultaneous turns]") {
     for (const auto& [start_state, hurts] :
          {std::pair{WormState::IDLE, true}, std::pair{WormState::FLYING, false}, std::pair{WormState::DEAD, false}}) {
         TestMatch match = simultaneous_match({1, 1});
@@ -664,9 +693,9 @@ TEST_CASE("a simultaneous team's hurt, lost control or death ends only that team
 
         update(match);
         CHECK(match.team(2).block.has_turn == 0);
-        CHECK_FALSE(realtime_plays(match.state, 2));
+        CHECK_FALSE(simultaneous_plays(match.state, 2));
         CHECK(match.team(1).block.has_turn == 1);
-        CHECK(realtime_plays(match.state, 1));
+        CHECK(simultaneous_plays(match.state, 1));
         CHECK(match.manager().turn.team == 1u);
     }
 
@@ -677,10 +706,10 @@ TEST_CASE("a simultaneous team's hurt, lost control or death ends only that team
     kept.record(2, 1).pending_damage = 5;
     update(kept);
     CHECK(kept.team(2).block.has_turn == 1);
-    CHECK(realtime_plays(kept.state, 2));
+    CHECK(simultaneous_plays(kept.state, 2));
 }
 
-TEST_CASE("a simultaneous team whose worm's record has no active worm ends its turn", "[realtime]") {
+TEST_CASE("a simultaneous team whose worm's record has no active worm ends its turn", "[simultaneous turns]") {
     for (const std::uint32_t active : {0u, 9u}) {
         TestMatch match = simultaneous_match({1, 1});
         start(match, 1);
@@ -691,7 +720,7 @@ TEST_CASE("a simultaneous team whose worm's record has no active worm ends its t
     }
 }
 
-TEST_CASE("damage to show in a simultaneous window stops one team's worm and is freed again", "[realtime]") {
+TEST_CASE("damage to show in a simultaneous window stops one team's worm and is freed again", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     match.state.data.teams.teams[2].eliminated = 1;
     match.state.settings.hurt_keeps_turn = true;
@@ -700,28 +729,28 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     match.state.data.frame.physics_countdown = 0;
     match.state.transient.sync.snapshot_taken = 1;
     update(match);
-    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
     CHECK(match.team(2).block.worm_done == 1);
     CHECK(match.worm(2, 1).block.turn_ending == 1u);
-    CHECK(match.state.realtime.value().teams[0].worm_turn_ended == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].worm_turn_ended == 0);
     CHECK(match.team(2).block.has_turn == 1);
     // Its damage showed and was consumed before it is freed.
     CHECK(match.record(2, 1).pending_damage == 0u);
 
     // The next frame frees the worm again, as WA does while its turn goes on.
     update(match);
-    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
     CHECK(match.team(2).block.worm_done == 0);
     CHECK(match.worm(2, 1).block.turn_ending == 0u);
     CHECK(match.state.transient.sync.snapshot_taken == 0u);
 
     // A further frame leaves the worm free and the damage settled.
     update(match);
-    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
     CHECK(match.team(2).block.worm_done == 0);
     CHECK(match.worm(2, 1).block.turn_ending == 0u);
     CHECK(match.record(2, 1).pending_damage == 0u);
-    CHECK(realtime_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 2));
     CHECK(match.team(2).block.has_turn == 1);
 
     // A worm left without health is paused but never freed back to control.
@@ -732,14 +761,14 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     zero.record(2, 1).pending_damage = 10;
     zero.state.data.frame.physics_countdown = 0;
     update(zero);
-    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
     CHECK(zero.record(2, 1).pending_damage == 0u);
     update(zero);
-    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
     CHECK(zero.team(2).block.worm_done == 1);
     CHECK(zero.worm(2, 1).block.turn_ending == 1u);
     update(zero);
-    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
     CHECK(zero.team(2).block.worm_done == 1);
     CHECK(zero.worm(2, 1).block.turn_ending == 1u);
 
@@ -751,11 +780,11 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     moving.state.data.frame.physics_countdown = 0;
     moving.record(2, 1).turn_running = 1;
     update(moving);
-    CHECK(moving.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(moving.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
     moving.record(2, 1).turn_running = 0;
     moving.record(2, 1).control_state = WormState::PARACHUTE;
     update(moving);
-    CHECK(moving.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(moving.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
 
     // A team whose turn-end mark or retreat is still set is left alone until it settles.
     TestMatch skipped = simultaneous_match({1, 1, 1});
@@ -765,34 +794,34 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     skipped.state.data.frame.physics_countdown = 0;
     skipped.record(2, 1).pending_damage = 10;
     skipped.record(2, 1).turn_running = 1;
-    skipped.state.realtime.value().teams[1].retreat_active = 1;
+    skipped.state.simultaneous_turns.value().teams[1].retreat_active = 1;
     update(skipped);
-    CHECK(skipped.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
     skipped.record(2, 1).turn_running = 0;
-    skipped.state.realtime.value().teams[1].retreat_active = 0;
-    skipped.state.realtime.value().teams[1].retreat_time_ms = 100;
+    skipped.state.simultaneous_turns.value().teams[1].retreat_active = 0;
+    skipped.state.simultaneous_turns.value().teams[1].retreat_time_ms = 100;
     update(skipped);
-    CHECK(skipped.state.realtime.value().teams[1].worm_turn_ended == 0);
-    skipped.state.realtime.value().teams[1].retreat_time_ms = 0;
-    skipped.state.realtime.value().teams[1].worm_turn_ended = 1;
+    CHECK(skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
+    skipped.state.simultaneous_turns.value().teams[1].retreat_time_ms = 0;
+    skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended = 1;
     update(skipped);
-    CHECK(skipped.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended == 0);
 
     // A worm's turn is not freed while its retreat is expired or still runs.
     skipped.record(2, 1).pending_damage = 0;
-    skipped.state.realtime.value().teams[1].retreat_expired = 1;
+    skipped.state.simultaneous_turns.value().teams[1].retreat_expired = 1;
     skipped.team(2).block.busy = 1;
-    skipped.state.realtime.value().teams[1].worm_turn_ended = 1;
+    skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended = 1;
     update(skipped);
-    CHECK(skipped.state.realtime.value().teams[1].worm_turn_ended == 1);
-    skipped.state.realtime.value().teams[1].retreat_expired = 0;
+    CHECK(skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
+    skipped.state.simultaneous_turns.value().teams[1].retreat_expired = 0;
     skipped.team(2).block.busy = 0;
-    skipped.state.realtime.value().teams[1].retreat_time_ms = 50;
+    skipped.state.simultaneous_turns.value().teams[1].retreat_time_ms = 50;
     update(skipped);
-    CHECK(skipped.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(skipped.state.simultaneous_turns.value().teams[1].worm_turn_ended == 1);
 }
 
-TEST_CASE("the holder's flags, sync and crate shower run beside the simultaneous teams", "[realtime]") {
+TEST_CASE("the holder's flags, sync and crate shower run beside the simultaneous teams", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     match.state.data.teams.teams[0].flags = 0x10;
@@ -813,40 +842,40 @@ TEST_CASE("the holder's flags, sync and crate shower run beside the simultaneous
     CHECK(match.state.transient.sync.ready == 1u);
 }
 
-TEST_CASE("a simultaneous window closes when the round is over", "[realtime]") {
+TEST_CASE("a simultaneous window closes when the round is over", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.data.random.game_state = GameState::PLAYING;
     start(match, 1);
     match.state.data.random.game_state = GameState::OVER;
     match.state.data.frame.physics_countdown = 0;
     update(match);
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
     CHECK(match.team(1).block.has_turn == 0);
     CHECK(match.team(2).block.has_turn == 0);
     CHECK(match.manager().turn.team == 0u);
 }
 
 TEST_CASE("a side state stays out of WA's stream and enters the checksum only under WORMHEAD active rules",
-          "[realtime]") {
+          "[simultaneous turns]") {
     TestMatch match({2, 1});
     const StateImage without = write_state(match.state);
     const std::uint32_t wa_checksum = match_checksum(match.state);
-    CHECK(realtime_checksum(match.state) == 0u);
+    CHECK(simultaneous_checksum(match.state) == 0u);
 
     // At WA's logic version the side state is not in the stream or checksum.
-    enable_realtime(match.state);
-    match.state.realtime.value().playing = 0x03;
-    match.state.realtime.value().teams[1].fired = 1;
+    enable_simultaneous_turns(match.state);
+    match.state.simultaneous_turns.value().playing = 0x03;
+    match.state.simultaneous_turns.value().teams[1].fired = 1;
     CHECK(write_state(match.state) == without);
     CHECK(match_checksum(match.state) == wa_checksum);
-    CHECK(realtime_checksum(match.state) == 0u);
+    CHECK(simultaneous_checksum(match.state) == 0u);
 
     // WORMHEAD's logic version without active rules keeps the WA checksum.
     match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
     const StateImage wormhead_stream = write_state(match.state);
     const std::uint32_t wormhead_without = match_checksum(match.state);
     CHECK(match_checksum(match.state) == wormhead_without);
-    CHECK(realtime_checksum(match.state) == 0u);
+    CHECK(simultaneous_checksum(match.state) == 0u);
 
     // Active WORMHEAD rules fold the side state in, deterministically.
     match.state.wormhead_rules =
@@ -854,51 +883,97 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     const std::uint32_t with_state = match_checksum(match.state);
     CHECK(with_state != wormhead_without);
     CHECK(match_checksum(match.state) == with_state);
-    CHECK(realtime_checksum(match.state) != 0u);
-    match.state.realtime.value().teams[1].retreat_time_ms = 20;
+    CHECK(simultaneous_checksum(match.state) != 0u);
+    match.state.simultaneous_turns.value().teams[1].retreat_time_ms = 20;
     CHECK(match_checksum(match.state) != with_state);
     CHECK(write_state(match.state) == wormhead_stream);
 
     // No side state adds nothing.
-    match.state.realtime.reset();
+    match.state.simultaneous_turns.reset();
     const std::uint32_t without_state = match_checksum(match.state);
-    CHECK(realtime_checksum(match.state) == 0u);
+    CHECK(simultaneous_checksum(match.state) == 0u);
     CHECK(without_state != with_state);
 }
 
-TEST_CASE("a reload keeps the simultaneous side state beside the stream", "[realtime]") {
-    TestMatch match({1, 1});
-    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
-    match.state.wormhead_rules =
-        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::SETTLE};
-    match.state.realtime = RealtimeState{.playing = 0x03,
-                                         .choosing_worm = 0x02,
-                                         .ending = 1,
-                                         .teams = {RealtimeTeamTurn{.worm_turn_ended = 1,
-                                                                    .shot_ended_turn = 1,
-                                                                    .fired = 1,
-                                                                    .retreat_expired = 1,
-                                                                    .retreat_active = 1,
-                                                                    .retreat_time_ms = 40,
-                                                                    .retreat_time_total_ms = 3000}}};
+TEST_CASE("a reload restores the simultaneous side state saved with the snapshot", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({2, 1});
+    start(match, 1);
+    SimultaneousTurnState& state = match.state.simultaneous_turns.value();
+    state.choosing_worm = 0x02;
+    state.ending = 1;
+    state.expired = 1;
+    state.source_team = 2;
+    state.source_worm = 1;
+    state.crate_shower_team = 2;
+    state.teams[0] = SimultaneousTeamTurn{.worm_turn_ended = 1,
+                                          .shot_ended_turn = 1,
+                                          .fired = 1,
+                                          .retreat_expired = 1,
+                                          .retreat_active = 1,
+                                          .reserved_weapon = 5,
+                                          .worm = 2,
+                                          .shooter_worm = 1,
+                                          .retreat_time_ms = 40,
+                                          .retreat_time_total_ms = 3000,
+                                          .damage_dealt = 30,
+                                          .kills = 1};
+    state.teams[1] = SimultaneousTeamTurn{.worm_turn_ended = 1,
+                                          .shot_ended_turn = 1,
+                                          .reserved_weapon = 1,
+                                          .worm = 1,
+                                          .shooter_worm = 1,
+                                          .retreat_time_ms = 60,
+                                          .retreat_time_total_ms = 2500};
+    const SimultaneousTurnState saved = state;
+    const auto team2_worm = team_data(match, 2).active_worm;
     const StateImage snapshot = write_state(match.state);
     const std::uint32_t checksum = match_checksum(match.state);
-    match.state.data.frame.frame = 99;
+    CHECK(snapshot.simultaneous_turns == saved);
+    StateImage same_stream = snapshot;
+    same_stream.simultaneous_turns.reset();
+    CHECK(same_stream == snapshot);
+    StateImage other_hashed = snapshot;
+    other_hashed.hashed.push_back(0);
+    CHECK_FALSE(other_hashed == snapshot);
+    StateImage other_unhashed = snapshot;
+    other_unhashed.unhashed.push_back(0);
+    CHECK_FALSE(other_unhashed == snapshot);
+
+    // End team 2 and change the retreats and reservations since the snapshot.
+    end_team(match, 2);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    state.teams[0] = SimultaneousTeamTurn{.worm = 1, .shooter_worm = 2};
+    state.teams[1].reserved_weapon = 0;
+    state.crate_shower_team = 0;
+    CHECK(match.state.simultaneous_turns.value() != saved);
 
     REQUIRE_FALSE(reload(match.state, snapshot).has_value());
-    CHECK(match.state.data.frame.frame == 0u);
-    CHECK(match.state.realtime.value().playing == 0x03);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_ms == 40u);
-    CHECK(match.state.realtime.value().teams[1].fired == 0);
+    CHECK(match.state.simultaneous_turns.value() == saved);
+    CHECK(match.state.simultaneous_turns.value().playing == 0x03);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_ms == 40u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].reserved_weapon == 5);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 60u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].reserved_weapon == 1);
+    CHECK(match.state.simultaneous_turns.value().crate_shower_team == 2u);
+    CHECK(match.team(2).block.has_turn == 1);
+    CHECK(team_data(match, 2).active_worm == team2_worm);
     CHECK(match_checksum(match.state) == checksum);
+    CHECK(write_state(match.state) == snapshot);
 
-    // A match with no side state reloads without it.
-    match.state.realtime.reset();
+    // The snapshot still carries its side state when the live match has none.
+    match.state.simultaneous_turns.reset();
     REQUIRE_FALSE(reload(match.state, snapshot).has_value());
-    CHECK_FALSE(match.state.realtime.has_value());
+    CHECK(match.state.simultaneous_turns.value() == saved);
+
+    // A snapshot saved without side state restores without it.
+    match.state.simultaneous_turns.reset();
+    const StateImage no_state = write_state(match.state);
+    match.state.simultaneous_turns = saved;
+    REQUIRE_FALSE(reload(match.state, no_state).has_value());
+    CHECK_FALSE(match.state.simultaneous_turns.has_value());
 }
 
-TEST_CASE("two teams' scripted commands in one step stay on their own teams", "[realtime]") {
+TEST_CASE("two teams' scripted commands in one step stay on their own teams", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     const std::vector<Command> keys{
@@ -921,16 +996,16 @@ TEST_CASE("two teams' scripted commands in one step stay on their own teams", "[
         Command{.id = MessageId::END_TURN, .payload = {2}, .size = 4},
     };
     step(match.state, turn_end, input);
-    CHECK(match.state.realtime.value().teams[1].fired == 1);
-    CHECK(match.state.realtime.value().teams[1].shot_ended_turn == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].fired == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shot_ended_turn == 1);
     CHECK(match.team(2).block.has_turn == 0);
     CHECK(match.team(1).block.has_turn == 1);
-    CHECK(realtime_plays(match.state, 1));
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
     CHECK(match.manager().turn.team == 1u);
 }
 
-TEST_CASE("simultaneous windows and checksums repeat deterministically", "[realtime]") {
+TEST_CASE("simultaneous windows and checksums repeat deterministically", "[simultaneous turns]") {
     const auto play = [] {
         TestMatch match = simultaneous_match({2, 1});
         start(match, 1);
@@ -948,7 +1023,7 @@ TEST_CASE("simultaneous windows and checksums repeat deterministically", "[realt
     CHECK(first.second == second.second);
 }
 
-TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[realtime]") {
+TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[simultaneous turns]") {
     const auto state_after = [](bool sequential_rules) {
         TestMatch match({2, 1});
         match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
@@ -960,7 +1035,7 @@ TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[realtime
         }
 
         start(match, 1);
-        CHECK_FALSE(match.state.realtime.has_value());
+        CHECK_FALSE(match.state.simultaneous_turns.has_value());
         CHECK(match.team(1).block.has_turn == 1);
         CHECK(match.team(2).block.has_turn == 0);
         tell(match, MessageId::END_TURN);
@@ -971,73 +1046,98 @@ TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[realtime
     CHECK(state_after(true) == state_after(false));
 }
 
-TEST_CASE("a side state's equality compares every field", "[realtime]") {
-    const RealtimeTeamTurn turn{};
-    CHECK(turn == RealtimeTeamTurn{});
-    RealtimeTeamTurn changed = turn;
-    changed.fired = 1;
-    CHECK_FALSE(turn == changed);
-    const RealtimeState state{};
-    CHECK(state == RealtimeState{});
-    RealtimeState other = state;
-    other.playing = 1;
-    CHECK_FALSE(state == other);
+TEST_CASE("a side state's equality compares every field", "[simultaneous turns]") {
+    const SimultaneousTeamTurn turn{};
+    CHECK(turn == SimultaneousTeamTurn{});
+    const auto team_differs = [&](auto change) {
+        SimultaneousTeamTurn changed = turn;
+        change(changed);
+        CHECK_FALSE(turn == changed);
+    };
+    team_differs([](SimultaneousTeamTurn& value) { value.worm_turn_ended = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.shot_ended_turn = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.fired = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.retreat_expired = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.retreat_active = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.reserved_weapon = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.worm = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.shooter_worm = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.retreat_time_ms = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.retreat_time_total_ms = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.damage_dealt = 1; });
+    team_differs([](SimultaneousTeamTurn& value) { value.kills = 1; });
+
+    const SimultaneousTurnState state{};
+    CHECK(state == SimultaneousTurnState{});
+    const auto state_differs = [&](auto change) {
+        SimultaneousTurnState changed = state;
+        change(changed);
+        CHECK_FALSE(state == changed);
+    };
+    state_differs([](SimultaneousTurnState& value) { value.playing = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.choosing_worm = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.ending = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.expired = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.source_team = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.source_worm = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.crate_shower_team = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.teams[0].fired = 1; });
     TestMatch match({1});
-    CHECK_FALSE(match.state.realtime.has_value());
-    enable_realtime(match.state);
-    CHECK(match.state.realtime.has_value());
-    match.state.realtime.value().playing = 1;
-    enable_realtime(match.state);
-    CHECK(match.state.realtime.value().playing == 0);
+    CHECK_FALSE(match.state.simultaneous_turns.has_value());
+    enable_simultaneous_turns(match.state);
+    CHECK(match.state.simultaneous_turns.has_value());
+    match.state.simultaneous_turns.value().playing = 1;
+    enable_simultaneous_turns(match.state);
+    CHECK(match.state.simultaneous_turns.value().playing == 0);
 }
 
-TEST_CASE("settling reads the physics, losing control and each team's pending weapon effects", "[realtime]") {
+TEST_CASE("settling reads the physics, losing control and each team's pending weapon effects", "[simultaneous turns]") {
     TestMatch plain({1});
-    CHECK(realtime_settled(plain.state));
+    CHECK(simultaneous_settled(plain.state));
 
     TestMatch match = simultaneous_match({1, 1});
-    CHECK(realtime_settled(match.state));
+    CHECK(simultaneous_settled(match.state));
     match.state.data.frame.physics_countdown = 1;
-    CHECK_FALSE(realtime_settled(match.state));
+    CHECK_FALSE(simultaneous_settled(match.state));
     match.state.data.frame.physics_countdown = 0;
     match.state.transient.lose_control_timer = 1;
-    CHECK_FALSE(realtime_settled(match.state));
+    CHECK_FALSE(simultaneous_settled(match.state));
     match.state.transient.lose_control_timer = 0;
     match.team(1).block.busy = 1;
-    CHECK_FALSE(realtime_settled(match.state));
+    CHECK_FALSE(simultaneous_settled(match.state));
     match.team(1).block.busy = 0;
     match.team(2).block.walking_shots = 1;
-    CHECK_FALSE(realtime_settled(match.state));
+    CHECK_FALSE(simultaneous_settled(match.state));
     match.team(2).block.walking_shots = 0;
     match.team(2).block.detonators_out = 1;
-    CHECK_FALSE(realtime_settled(match.state));
+    CHECK_FALSE(simultaneous_settled(match.state));
     match.state.objects.remove(match.teams[1]);
-    CHECK(realtime_settled(match.state));
+    CHECK(simultaneous_settled(match.state));
 }
 
-TEST_CASE("ending or starting with no live team is harmless", "[realtime]") {
+TEST_CASE("ending or starting with no live team is harmless", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1});
     // Between turns the manager's turn end and the simultaneous helpers do nothing.
-    end_realtime(match);
-    CHECK_FALSE(match.state.realtime.has_value());
-    start_realtime(match);
-    CHECK_FALSE((match.state.realtime.has_value() && realtime_turn(match.state)));
+    end_window(match);
+    CHECK_FALSE(match.state.simultaneous_turns.has_value());
+    start_window(match);
+    CHECK_FALSE((match.state.simultaneous_turns.has_value() && simultaneous_turn(match.state)));
 
     // A simultaneous team whose turn is already ended is not ended twice.
     start(match, 1);
-    CHECK(realtime_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 1));
     match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
-            end_realtime_team(object, delivery, 0);
-            end_realtime_team(object, delivery, 7);
-            end_realtime_team(object, delivery, 1);
-            end_realtime_team(object, delivery, 1);
+            end_simultaneous_team(object, delivery, 0);
+            end_simultaneous_team(object, delivery, 7);
+            end_simultaneous_team(object, delivery, 1);
+            end_simultaneous_team(object, delivery, 1);
         }
     });
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
 }
 
-TEST_CASE("a round ending with the turn closes a simultaneous window", "[realtime]") {
+TEST_CASE("a round ending with the turn closes a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1});
     match.state.settings.round_ends_with_turn = true;
     start(match, 1);
@@ -1045,29 +1145,29 @@ TEST_CASE("a round ending with the turn closes a simultaneous window", "[realtim
     CHECK(match.state.data.random.game_state == GameState::OVER);
 }
 
-TEST_CASE("ending a simultaneous team that is not playing does nothing", "[realtime]") {
+TEST_CASE("ending a simultaneous team that is not playing does nothing", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     tell(match, MessageId::END_TURN, {2});
     end_team(match, 2);
-    CHECK(realtime_plays(match.state, 1));
-    CHECK_FALSE(realtime_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
 
     // The holder bounds are checked even if the manager's holder is not one of the six.
     TestMatch zero = simultaneous_match({1, 1});
     start(zero, 1);
     zero.manager().turn.team = 0;
-    end_realtime(zero);
-    CHECK_FALSE(realtime_turn(zero.state));
+    end_window(zero);
+    CHECK_FALSE(simultaneous_turn(zero.state));
 
     TestMatch high = simultaneous_match({1});
     start(high, 1);
     high.manager().turn.team = 7;
-    end_realtime(high);
-    CHECK_FALSE(realtime_turn(high.state));
+    end_window(high);
+    CHECK_FALSE(simultaneous_turn(high.state));
 }
 
-TEST_CASE("weapon used branches for simultaneous teams", "[realtime]") {
+TEST_CASE("weapon used branches for simultaneous teams", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     WeaponDef& weapon = match.state.setup.weapons[1];
     weapon.ends_turn = 1;
@@ -1083,13 +1183,13 @@ TEST_CASE("weapon used branches for simultaneous teams", "[realtime]") {
     // A playing team's active worm missing from its record leaves the retreat without a worm state.
     team_data(match, 2).active_worm = 0;
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
     team_data(match, 2).active_worm = 9;
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
     team_data(match, 2).active_worm = 1;
 
     // The shot marks: already ended, retreating, shots matching the limit, shots keeping the turn.
-    RealtimeTeamTurn& team_turn = match.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[1];
     team_turn.worm_turn_ended = 0;
     team_turn.retreat_active = 1;
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
@@ -1135,10 +1235,10 @@ TEST_CASE("weapon used branches for simultaneous teams", "[realtime]") {
     // A team that is not playing is passed on without changing its state.
     tell(match, MessageId::END_TURN, {2});
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
 }
 
-TEST_CASE("a select worm weapon readying its team's choice in a simultaneous window", "[realtime]") {
+TEST_CASE("a select worm weapon readying its team's choice in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     WeaponDef& weapon = match.state.setup.weapons[1];
     weapon.aim_style = AimStyle::IN_PLACE;
@@ -1146,21 +1246,21 @@ TEST_CASE("a select worm weapon readying its team's choice in a simultaneous win
     weapon.ends_turn = 0;
     weapon.starts_retreat = 0;
     start(match, 1);
-    CHECK(match.state.realtime.value().choosing_worm == 0);
+    CHECK(match.state.simultaneous_turns.value().choosing_worm == 0);
 
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().choosing_worm == 0x02u);
+    CHECK(match.state.simultaneous_turns.value().choosing_worm == 0x02u);
     CHECK(may_choose_worm(match.state, 2));
-    match.state.realtime.value().choosing_worm = 0;
+    match.state.simultaneous_turns.value().choosing_worm = 0;
     weapon.type = std::to_underlying(InPlaceType::FIRE_PUNCH);
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().choosing_worm == 0);
+    CHECK(match.state.simultaneous_turns.value().choosing_worm == 0);
     weapon.aim_style = AimStyle::AIMED;
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().choosing_worm == 0);
+    CHECK(match.state.simultaneous_turns.value().choosing_worm == 0);
 }
 
-TEST_CASE("weapon put away branches for simultaneous teams", "[realtime]") {
+TEST_CASE("weapon put away branches for simultaneous teams", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     WeaponDef& weapon = match.state.setup.weapons[1];
     weapon.starts_retreat = 1;
@@ -1172,53 +1272,53 @@ TEST_CASE("weapon put away branches for simultaneous teams", "[realtime]") {
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 71});
     tell(match, MessageId::WEAPON_PUT_AWAY, {0, 1, 1});
     tell(match, MessageId::WEAPON_PUT_AWAY, {7, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
 
     // A non-retreating weapon starts no retreat.
     weapon.starts_retreat = 0;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
     weapon.starts_retreat = 1;
     // Shots keeping the turn leave it alone unless the worms are being placed.
     match.state.settings.shots_keep_turn = true;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
     match.manager().turn.cursors.placing_worms = 1;
     tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 1);
     CHECK(match.manager().turn.timer_target == 0u);
     match.state.settings.shots_keep_turn = false;
     match.manager().turn.cursors.placing_worms = 0;
 
     // A repeated placed weapon keeps its time; a single placed or aimed one does not.
-    match.state.realtime.value().teams[1].retreat_time_total_ms = 7000;
+    match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms = 7000;
     weapon.aim_style = AimStyle::PLACED;
     weapon.type = std::to_underlying(PlacedType::SINGLE);
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 1);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
-    match.state.realtime.value().teams[1].retreat_time_total_ms = 7000;
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
+    match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms = 7000;
     weapon.aim_style = AimStyle::AIMED;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
 
     // A team's active worm missing from its record leaves the retreat without a worm state.
-    match.state.realtime.value().teams[1].retreat_time_total_ms = 7000;
+    match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms = 7000;
     team_data(match, 2).active_worm = 0;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_total_ms == 3000u);
     team_data(match, 2).active_worm = 9;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
     team_data(match, 2).active_worm = 1;
 
     // A team not playing is passed on.
     tell(match, MessageId::END_TURN, {2});
-    match.state.realtime.value().teams[1].retreat_active = 0;
+    match.state.simultaneous_turns.value().teams[1].retreat_active = 0;
     tell(match, MessageId::WEAPON_PUT_AWAY, {2, 1, 1});
-    CHECK(match.state.realtime.value().teams[1].retreat_active == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_active == 0);
 }
 
-TEST_CASE("surrender and weapon choice bounds in a simultaneous window", "[realtime]") {
+TEST_CASE("surrender and weapon choice bounds in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.data.teams.inventories[0].counts[5] = 3;
     start(match, 1);
@@ -1233,13 +1333,13 @@ TEST_CASE("surrender and weapon choice bounds in a simultaneous window", "[realt
     tell(match, MessageId::END_TURN, {1});
 }
 
-TEST_CASE("next worm branches in a simultaneous window", "[realtime]") {
+TEST_CASE("next worm branches in a simultaneous window", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({2, 2});
     match.state.settings.worm_select = WormSelect::CHOSEN;
     start(match, 1);
     tell(match, MessageId::NEXT_WORM, {0});
     tell(match, MessageId::NEXT_WORM, {7});
-    match.state.realtime.value().choosing_worm = 0;
+    match.state.simultaneous_turns.value().choosing_worm = 0;
     tell(match, MessageId::NEXT_WORM, {2});
     CHECK(match.team(2).block.worm == 2);
 
@@ -1290,7 +1390,7 @@ TEST_CASE("next worm branches in a simultaneous window", "[realtime]") {
     CHECK(empty.manager().turn.worm == 0u);
 }
 
-TEST_CASE("simultaneous window update branches", "[realtime]") {
+TEST_CASE("simultaneous window update branches", "[simultaneous turns]") {
     // A frozen or ending timer does not run.
     TestMatch frozen = simultaneous_match({1, 1});
     start(frozen, 1);
@@ -1299,7 +1399,7 @@ TEST_CASE("simultaneous window update branches", "[realtime]") {
     update(frozen);
     CHECK(frozen.manager().turn.turn_time_left_ms == 10000);
     frozen.manager().turn.timer_frozen = 0;
-    frozen.state.realtime.value().ending = 1;
+    frozen.state.simultaneous_turns.value().ending = 1;
     update(frozen);
     CHECK(frozen.manager().turn.turn_time_left_ms == 10000);
 
@@ -1309,34 +1409,34 @@ TEST_CASE("simultaneous window update branches", "[realtime]") {
     frozen_end.manager().turn.turn_time_left_ms = 0;
     frozen_end.manager().turn.timer_frozen = 1;
     update(frozen_end);
-    CHECK(realtime_turn(frozen_end.state));
+    CHECK(simultaneous_turn(frozen_end.state));
 
     // A retreat without a length lasts a frame.
     TestMatch short_retreat = simultaneous_match({1, 1});
     start(short_retreat, 1);
     short_retreat.state.data.frame.physics_countdown = 1;
-    short_retreat.state.realtime.value().teams[1].retreat_active = 1;
-    short_retreat.state.realtime.value().teams[1].retreat_time_total_ms = 0;
+    short_retreat.state.simultaneous_turns.value().teams[1].retreat_active = 1;
+    short_retreat.state.simultaneous_turns.value().teams[1].retreat_time_total_ms = 0;
     update(short_retreat);
-    CHECK(short_retreat.state.realtime.value().teams[1].retreat_active == 0);
-    CHECK(short_retreat.state.realtime.value().teams[1].retreat_time_ms == 1u);
+    CHECK(short_retreat.state.simultaneous_turns.value().teams[1].retreat_active == 0);
+    CHECK(short_retreat.state.simultaneous_turns.value().teams[1].retreat_time_ms == 1u);
 
     // A retreat's end with the team object gone is noted and keeps the team playing.
     TestMatch gone = simultaneous_match({1, 1});
     start(gone, 1);
-    gone.state.realtime.value().teams[1].retreat_expired = 1;
+    gone.state.simultaneous_turns.value().teams[1].retreat_expired = 1;
     gone.state.objects.remove(gone.teams[1]);
     update(gone);
     CHECK(noted(gone.state, "a retreat's end without the team's object"));
-    CHECK(realtime_plays(gone.state, 2));
+    CHECK(simultaneous_plays(gone.state, 2));
 
     // With the holder's turn ended, the other team keeps playing.
     TestMatch holder_ended = simultaneous_match({1, 1});
     start(holder_ended, 1);
     tell(holder_ended, MessageId::END_TURN, {1});
     update(holder_ended);
-    CHECK_FALSE(realtime_plays(holder_ended.state, 1));
-    CHECK(realtime_plays(holder_ended.state, 2));
+    CHECK_FALSE(simultaneous_plays(holder_ended.state, 1));
+    CHECK(simultaneous_plays(holder_ended.state, 2));
 
     // Each sync guard skips the turn's snapshot readier, then the holder out of control sets it.
     TestMatch sync = simultaneous_match({1, 1});
@@ -1373,7 +1473,7 @@ TEST_CASE("simultaneous window update branches", "[realtime]") {
     shower.state.data.frame.physics_countdown = 1;
     update(shower);
     shower.manager().turn.crate_shower_left = 1;
-    shower.state.realtime.value().teams[0].worm_turn_ended = 1;
+    shower.state.simultaneous_turns.value().teams[0].worm_turn_ended = 1;
     update(shower);
     CHECK(shower.manager().turn.crate_shower_left == 1);
 
@@ -1389,7 +1489,7 @@ TEST_CASE("simultaneous window update branches", "[realtime]") {
     CHECK(drop.manager().turn.drop_falling == 0);
 }
 
-TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
+TEST_CASE("time out branches in a simultaneous window", "[simultaneous turns]") {
     // Teams not playing, with no active worm, or dead are passed over properly.
     TestMatch match = simultaneous_match({1, 1, 1, 1});
     match.state.settings.retreat_on_timeout = true;
@@ -1399,11 +1499,11 @@ TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
     match.record(2, 1).control_state = WormState::DEAD;
     team_data(match, 3).active_worm = 9;
     update(match);
-    CHECK(match.state.realtime.value().ending == 1);
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 1);
-    CHECK_FALSE(realtime_plays(match.state, 2));
-    CHECK_FALSE(realtime_plays(match.state, 3));
-    CHECK_FALSE(realtime_plays(match.state, 4));
+    CHECK(match.state.simultaneous_turns.value().ending == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 1);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 3));
+    CHECK_FALSE(simultaneous_plays(match.state, 4));
 
     // A flung worm gets the shorter retreat.
     TestMatch knocked = simultaneous_match({1});
@@ -1412,7 +1512,7 @@ TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
     knocked.record(1, 1).control_state = WormState::KNOCKED;
     knocked.manager().turn.turn_time_left_ms = 0;
     update(knocked);
-    CHECK(knocked.state.realtime.value().teams[0].retreat_time_total_ms == 1000u);
+    CHECK(knocked.state.simultaneous_turns.value().teams[0].retreat_time_total_ms == 1000u);
 
     // The time's end reads every playing team's worm while looking for one still moving.
     for (const std::uint32_t active : {0u, 9u}) {
@@ -1422,7 +1522,7 @@ TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
         team_data(waiting, 2).active_worm = active;
         waiting.manager().turn.turn_time_left_ms = 0;
         update(waiting);
-        CHECK_FALSE(realtime_turn(waiting.state));
+        CHECK_FALSE(simultaneous_turn(waiting.state));
     }
 
     // One team still moving stops the search and holds the time's end off for the others.
@@ -1431,11 +1531,11 @@ TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
     running.manager().turn.turn_time_left_ms = 0;
     running.record(1, 1).turn_running = 1;
     update(running);
-    CHECK(realtime_turn(running.state));
+    CHECK(simultaneous_turn(running.state));
     CHECK(running.team(1).block.has_turn == 1);
 }
 
-TEST_CASE("a simultaneous window's expired time refuses new actions while an action finishes", "[realtime]") {
+TEST_CASE("a simultaneous window's expired time refuses new actions while an action finishes", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.setup.weapons[1].aim_style = AimStyle::AIMED;
     match.state.setup.weapons[1].options = std::to_underlying(FiringMode::GUNFIRE);
@@ -1448,13 +1548,13 @@ TEST_CASE("a simultaneous window's expired time refuses new actions while an act
     match.record(1, 1).turn_running = 1;
     match.manager().turn.turn_time_left_ms = 0;
     update(match);
-    CHECK(match.state.realtime.value().expired == 1);
-    CHECK(match.state.realtime.value().ending == 0);
-    CHECK(realtime_plays(match.state, 1));
-    CHECK(realtime_plays(match.state, 2));
+    CHECK(match.state.simultaneous_turns.value().expired == 1);
+    CHECK(match.state.simultaneous_turns.value().ending == 0);
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
 
     // Selecting a new worm is refused too, even with its choice still open.
-    match.state.realtime.value().choosing_worm = 0x02;
+    match.state.simultaneous_turns.value().choosing_worm = 0x02;
     tell(match, MessageId::NEXT_WORM, {2});
     CHECK(match.team(2).block.worm == 1);
 
@@ -1472,23 +1572,23 @@ TEST_CASE("a simultaneous window's expired time refuses new actions while an act
     tell(match, MessageId::FIRE_RELEASED, {1});
     match.record(1, 1).turn_running = 0;
     update(match);
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
     CHECK(match.team(1).block.has_turn == 0);
     CHECK(match.team(2).block.has_turn == 0);
     CHECK(match.manager().turn.team == 0u);
 }
 
-TEST_CASE("timeout keeps a retreat that had already started", "[realtime]") {
+TEST_CASE("timeout keeps a retreat that had already started", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.settings.retreat_on_timeout = true;
     start(match, 1);
-    RealtimeTeamTurn& waiting = match.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& waiting = match.state.simultaneous_turns.value().teams[1];
     waiting.retreat_time_ms = 40;
     waiting.retreat_time_total_ms = 3000;
     match.record(1, 1).turn_running = 1;
     match.manager().turn.turn_time_left_ms = 0;
     update(match);
-    CHECK(match.state.realtime.value().expired == 1);
+    CHECK(match.state.simultaneous_turns.value().expired == 1);
     CHECK(waiting.retreat_time_ms == 20u);
     CHECK(waiting.retreat_active == 0);
     CHECK(waiting.retreat_time_total_ms == 3000u);
@@ -1497,16 +1597,16 @@ TEST_CASE("timeout keeps a retreat that had already started", "[realtime]") {
     // timeout retreat; team 2 keeps its remaining 20 ms.
     match.record(1, 1).turn_running = 0;
     update(match);
-    CHECK(match.state.realtime.value().ending == 1);
-    CHECK(match.state.realtime.value().teams[0].retreat_active == 1u);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_total_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().ending == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_active == 1u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_total_ms == 3000u);
     CHECK(waiting.retreat_active == 0);
     CHECK(waiting.retreat_time_ms == 20u);
     CHECK(waiting.retreat_time_total_ms == 3000u);
 
     // The holder's retreat starts at its full length, and team 2's runs out.
     update(match);
-    CHECK(match.state.realtime.value().teams[0].retreat_time_ms == 3000u);
+    CHECK(match.state.simultaneous_turns.value().teams[0].retreat_time_ms == 3000u);
     CHECK(waiting.retreat_time_ms == 0u);
     CHECK(waiting.retreat_expired == 1u);
     CHECK(waiting.worm_turn_ended == 1u);
@@ -1515,24 +1615,24 @@ TEST_CASE("timeout keeps a retreat that had already started", "[realtime]") {
     TestMatch active = simultaneous_match({1, 1});
     active.state.settings.retreat_on_timeout = true;
     start(active, 1);
-    RealtimeTeamTurn& active_turn = active.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& active_turn = active.state.simultaneous_turns.value().teams[1];
     active_turn.retreat_active = 1;
     active_turn.retreat_time_total_ms = 700;
     active.manager().turn.turn_time_left_ms = 0;
     update(active);
-    CHECK(active.state.realtime.value().ending == 1);
+    CHECK(active.state.simultaneous_turns.value().ending == 1);
     CHECK(active_turn.retreat_active == 1);
     CHECK(active_turn.retreat_time_total_ms == 700u);
 
     TestMatch expired = simultaneous_match({1, 1});
     expired.state.settings.retreat_on_timeout = true;
     start(expired, 1);
-    RealtimeTeamTurn& expired_turn = expired.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& expired_turn = expired.state.simultaneous_turns.value().teams[1];
     expired_turn.retreat_expired = 1;
     expired_turn.worm_turn_ended = 1;
     expired.manager().turn.turn_time_left_ms = 0;
     update(expired);
-    CHECK(expired.state.realtime.value().ending == 1);
+    CHECK(expired.state.simultaneous_turns.value().ending == 1);
     CHECK(expired_turn.retreat_expired == 1);
     CHECK(expired_turn.worm_turn_ended == 1);
 
@@ -1540,15 +1640,15 @@ TEST_CASE("timeout keeps a retreat that had already started", "[realtime]") {
     TestMatch done = simultaneous_match({1, 1});
     done.state.settings.retreat_on_timeout = true;
     start(done, 1);
-    done.state.realtime.value().teams[1].worm_turn_ended = 1;
+    done.state.simultaneous_turns.value().teams[1].worm_turn_ended = 1;
     done.manager().turn.turn_time_left_ms = 0;
     update(done);
-    CHECK(done.state.realtime.value().ending == 1);
-    CHECK_FALSE(realtime_plays(done.state, 2));
+    CHECK(done.state.simultaneous_turns.value().ending == 1);
+    CHECK_FALSE(simultaneous_plays(done.state, 2));
     CHECK(done.team(2).block.has_turn == 0);
 }
 
-TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder's utilities", "[realtime]") {
+TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder's utilities", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     match.state.setup.weapons[weapon_index(Weapon::DAMAGEX2)].parameter = 4;
     match.state.data.teams.inventories[1].counts[weapon_index(Weapon::DAMAGEX2)] = 1;
@@ -1561,7 +1661,7 @@ TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder
     CHECK(team_data(match, 1).flags == 0u);
     CHECK(team_data(match, 2).flags == 0u);
     CHECK(team_data(match, 3).flags == 0u);
-    match.state.realtime.value().teams[1].retreat_time_ms = 1000;
+    match.state.simultaneous_turns.value().teams[1].retreat_time_ms = 1000;
     update(match);
     CHECK(team_data(match, 2).flags == 0x10u);
     CHECK(team_data(match, 1).flags == 0u);
@@ -1572,19 +1672,19 @@ TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder
     CHECK(match.state.data.frame.gravity_percent == 100);
     CHECK(match.manager().turn.turn_time_doublings == 1u);
     CHECK(match.manager().turn.turn_time_left_ms == 59960);
-    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 1980u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].retreat_time_ms == 1980u);
 
     // A second window clears the flags of the teams that are still playing.
     team_data(match, 2).flags = 0x17;
     team_data(match, 3).flags = 0x17;
-    for (RealtimeTeamTurn& turn_state : match.state.realtime.value().teams) {
+    for (SimultaneousTeamTurn& turn_state : match.state.simultaneous_turns.value().teams) {
         turn_state.shot_ended_turn = 1;
     }
 
     tell(match, MessageId::END_TURN, {1});
     tell(match, MessageId::END_TURN, {2});
     tell(match, MessageId::END_TURN, {3});
-    CHECK_FALSE(realtime_turn(match.state));
+    CHECK_FALSE(simultaneous_turn(match.state));
     match.state.transient.lines.head = 0;
     match.state.transient.lines.tail = 0;
     match.state.transient.lines.state = LineState::NONE;
@@ -1592,13 +1692,13 @@ TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder
     match.state.data.frame.physics_countdown = 0;
     match.state.transient.lose_control_timer = 0;
     update(match);
-    CHECK(realtime_turn(match.state));
+    CHECK(simultaneous_turn(match.state));
     CHECK(team_data(match, 1).flags == 0u);
     CHECK(team_data(match, 2).flags == 0u);
     CHECK(team_data(match, 3).flags == 0u);
 }
 
-TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[realtime]") {
+TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1, 1});
     match.state.setup.weapons[1].ends_turn = 1;
     match.state.data.teams.inventories[1].counts[1] = 1;
@@ -1606,8 +1706,8 @@ TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[re
     match.record(3, 1).health = 80;
     match.record(3, 1).starting_health = 100;
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    CHECK(match.state.realtime.value().source_team == 2);
-    CHECK(match.state.realtime.value().source_worm == 1);
+    CHECK(match.state.simultaneous_turns.value().source_team == 2);
+    CHECK(match.state.simultaneous_turns.value().source_worm == 1);
 
     // A direct health loss is attributed to team 2's worm, not the holder's.
     tell(match, MessageId::HEALTH_LOST, {3, 1, 20, 1});
@@ -1616,8 +1716,8 @@ TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[re
     CHECK(match.record(1, 1).damage_to_enemies == 0u);
     CHECK(match.record(3, 1).killer_team == 2u);
     CHECK(match.record(3, 1).killer_slot == 1u);
-    CHECK(match.state.realtime.value().teams[1].damage_dealt == 20u);
-    CHECK(match.state.realtime.value().teams[1].kills == 0u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].damage_dealt == 20u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].kills == 0u);
 
     // A team 2 push kills team 3's worm; team 1 and team 2 ignore its strike.
     match.record(1, 1).control_state = WormState::KAMIKAZE;
@@ -1633,8 +1733,8 @@ TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[re
     CHECK(match.record(2, 1).queued_reactions == 1u);
     CHECK(match.record(1, 1).kills == 0u);
     CHECK(match.record(3, 1).killer_team == 2u);
-    CHECK(match.state.realtime.value().teams[1].damage_dealt == 100u);
-    CHECK(match.state.realtime.value().teams[1].kills == 1u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].damage_dealt == 100u);
+    CHECK(match.state.simultaneous_turns.value().teams[1].kills == 1u);
     CHECK(match.state.data.teams.turn_kills == 1u);
     CHECK(match.state.data.teams.teams[0].previous_alliance_group == 100);
 
@@ -1642,13 +1742,13 @@ TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[re
     match.record(3, 1).control_state = WormState::KAMIKAZE;
     match.worm(3, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
     tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 0, 0});
-    CHECK(match.state.realtime.value().source_team == 2);
+    CHECK(match.state.simultaneous_turns.value().source_team == 2);
     tell(match, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 2});
-    CHECK(match.state.realtime.value().source_team == 2);
+    CHECK(match.state.simultaneous_turns.value().source_team == 2);
 
     // Team 2's next shot missed: its shot statistics count it once.
-    finish_realtime_shot_stats(match.state);
-    CHECK(match.state.realtime.value().teams[1].fired == 0);
+    finish_simultaneous_shot_stats(match.state);
+    CHECK(match.state.simultaneous_turns.value().teams[1].fired == 0);
     CHECK(match.record(2, 1).shots_fired == 1u);
     CHECK(match.record(2, 1).shots_missed == 0u);
     CHECK(match.record(2, 1).most_kills_in_a_turn == 1);
@@ -1656,27 +1756,27 @@ TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[re
     CHECK(match.record(1, 1).shots_fired == 0u);
 }
 
-TEST_CASE("a simultaneous game's shot statistics count misses and keep records that stand", "[realtime]") {
+TEST_CASE("a simultaneous game's shot statistics count misses and keep records that stand", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.state.setup.weapons[1].ends_turn = 1;
     match.state.data.teams.inventories[0].counts[1] = 2;
     start(match, 1);
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
-    finish_realtime_shot_stats(match.state);
+    finish_simultaneous_shot_stats(match.state);
     CHECK(match.record(2, 1).shots_fired == 1u);
     CHECK(match.record(2, 1).shots_missed == 1u);
     CHECK(match.record(2, 1).most_kills_in_a_turn == 0);
     CHECK(match.record(2, 1).most_damage_in_a_turn == 0);
 
     // Lower than the worm's records: only the shot counts.
-    RealtimeTeamTurn& team_turn = match.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[1];
     team_turn.fired = 1;
-    team_turn.worm = 1;
+    team_turn.shooter_worm = 1;
     team_turn.damage_dealt = 10;
     team_turn.kills = 1;
     match.record(2, 1).most_kills_in_a_turn = 5;
     match.record(2, 1).most_damage_in_a_turn = 50;
-    finish_realtime_shot_stats(match.state);
+    finish_simultaneous_shot_stats(match.state);
     CHECK(match.record(2, 1).shots_fired == 2u);
     CHECK(match.record(2, 1).shots_missed == 1u);
     CHECK(match.record(2, 1).most_kills_in_a_turn == 5);
@@ -1685,20 +1785,21 @@ TEST_CASE("a simultaneous game's shot statistics count misses and keep records t
     // A fired mark without a valid worm is cleared without touching a record.
     for (const std::uint8_t invalid : {std::uint8_t{0}, std::uint8_t{9}}) {
         team_turn.fired = 1;
-        team_turn.worm = invalid;
-        finish_realtime_shot_stats(match.state);
+        team_turn.shooter_worm = invalid;
+        finish_simultaneous_shot_stats(match.state);
         CHECK(team_turn.fired == 0);
     }
     CHECK(match.record(2, 1).shots_fired == 2u);
 
     // With no active window state, the helper does nothing.
     TestMatch no_state = simultaneous_match({1});
-    finish_realtime_shot_stats(no_state.state);
-    CHECK(realtime_shot_available(no_state.state, 1, Weapon::BAZOOKA));
-    CHECK_FALSE(no_state.state.realtime.has_value());
+    finish_simultaneous_shot_stats(no_state.state);
+    CHECK(simultaneous_shot_available(no_state.state, 1, Weapon::BAZOOKA));
+    CHECK_FALSE(take_simultaneous_ammo(no_state.state, 1));
+    CHECK_FALSE(no_state.state.simultaneous_turns.has_value());
 }
 
-TEST_CASE("a simultaneous game without active side state falls back to WA's turn damage", "[realtime]") {
+TEST_CASE("a simultaneous game without active side state falls back to WA's turn damage", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     ManagerTurnBlock& turn = match.manager().turn;
     turn.last_team = 1;
@@ -1713,50 +1814,50 @@ TEST_CASE("a simultaneous game without active side state falls back to WA's turn
     match.worm(2, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
     tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 0, 0});
     tell(match, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 0});
-    finish_realtime_shot_stats(match.state);
-    CHECK_FALSE(match.state.realtime.has_value());
+    finish_simultaneous_shot_stats(match.state);
+    CHECK_FALSE(match.state.simultaneous_turns.has_value());
 
     // An attack message from a team past the six falls back to nobody.
     TestMatch empty = simultaneous_match({});
-    enable_realtime(empty.state);
+    enable_simultaneous_turns(empty.state);
     tell(empty, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 7});
-    CHECK(empty.state.realtime.has_value());
+    CHECK(empty.state.simultaneous_turns.has_value());
 }
 
-TEST_CASE("a simultaneous window's expired action gate covers its states", "[realtime]") {
+TEST_CASE("a simultaneous window's expired action gate covers its states", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
-    match.state.realtime = RealtimeState{.playing = 0x03};
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
-    match.state.realtime.value().expired = 1;
-    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
-    CHECK_FALSE(realtime_blocks_action(match.state, 0, MessageId::FIRE));
-    CHECK_FALSE(realtime_blocks_action(match.state, 7, MessageId::FIRE));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
+    match.state.simultaneous_turns = SimultaneousTurnState{.playing = 0x03};
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
+    match.state.simultaneous_turns.value().expired = 1;
+    CHECK(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 0, MessageId::FIRE));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 7, MessageId::FIRE));
     team_data(match, 2).active_worm = 1;
-    CHECK(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
-    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK(simultaneous_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
     match.record(2, 1).turn_running = 1;
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE_RELEASED));
-    CHECK(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::FIRE_RELEASED));
+    CHECK(simultaneous_blocks_action(match.state, 2, MessageId::WALK_LEFT));
     team_data(match, 2).active_worm = 9;
-    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
     team_data(match, 2).active_worm = 1;
-    RealtimeTeamTurn& team_turn = match.state.realtime.value().teams[1];
+    SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[1];
     team_turn.retreat_active = 1;
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::WALK_LEFT));
     team_turn.retreat_active = 0;
     team_turn.retreat_time_ms = 20;
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::WALK_LEFT));
     team_turn.retreat_time_ms = 0;
     team_turn.retreat_expired = 1;
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::WALK_LEFT));
     team_turn.retreat_expired = 0;
-    match.state.realtime.value().playing = 0;
-    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    match.state.simultaneous_turns.value().playing = 0;
+    CHECK_FALSE(simultaneous_blocks_action(match.state, 2, MessageId::FIRE));
 }
 
-TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count stays", "[realtime]") {
+TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count stays", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
     match.set_alliance(2, 0);
     match.state.data.teams.inventories[0].counts[1] = 1;
@@ -1766,20 +1867,20 @@ TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count
     CHECK(match.team(1).block.weapon == Weapon::BAZOOKA);
     CHECK(match.team(2).block.weapon == Weapon::BAZOOKA);
     CHECK(match.state.data.teams.inventories[0].counts[1] == 1);
-    CHECK(realtime_shot_available(match.state, 1, Weapon::BAZOOKA));
-    CHECK(realtime_shot_available(match.state, 2, Weapon::BAZOOKA));
+    CHECK(simultaneous_shot_available(match.state, 1, Weapon::BAZOOKA));
+    CHECK(simultaneous_shot_available(match.state, 2, Weapon::BAZOOKA));
 
     // The first shot reserves the last ammo; the second team's shot is refused.
     tell(match, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
     CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
     CHECK(match.team(1).block.ammo_owed == 1);
-    CHECK(match.state.realtime.value().teams[0].reserved_weapon == 1);
-    CHECK(realtime_shot_available(match.state, 1, Weapon::BAZOOKA));
-    CHECK_FALSE(realtime_shot_available(match.state, 2, Weapon::BAZOOKA));
+    CHECK(match.state.simultaneous_turns.value().teams[0].reserved_weapon == 1);
+    CHECK(simultaneous_shot_available(match.state, 1, Weapon::BAZOOKA));
+    CHECK_FALSE(simultaneous_shot_available(match.state, 2, Weapon::BAZOOKA));
     tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
     CHECK(match.team(2).block.ammo_owed == 0);
-    CHECK(match.state.realtime.value().teams[1].shot_ended_turn == 0);
-    CHECK(match.state.realtime.value().teams[1].fired == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shot_ended_turn == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[1].fired == 0);
     CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
 
     // Its FIRE key and launch are refused while the last ammo is gone.
@@ -1802,7 +1903,7 @@ TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count
     tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
     CHECK(match.team(1).block.ammo_owed == 0);
     CHECK(match.team(1).block.weapon == Weapon::NONE);
-    CHECK(match.state.realtime.value().teams[0].reserved_weapon == 0);
+    CHECK(match.state.simultaneous_turns.value().teams[0].reserved_weapon == 0);
     CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
 
     // A selection after the last ammo is gone is refused.
@@ -1821,20 +1922,119 @@ TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count
     start(unlimited, 1);
     tell(unlimited, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
     CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
-    CHECK(unlimited.state.realtime.value().teams[0].reserved_weapon == 1);
+    CHECK(unlimited.state.simultaneous_turns.value().teams[0].reserved_weapon == 1);
     tell(unlimited, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
     CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
     tell(unlimited, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
-    CHECK(unlimited.state.realtime.value().teams[0].reserved_weapon == 0);
+    CHECK(unlimited.state.simultaneous_turns.value().teams[0].reserved_weapon == 0);
     CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
 
     // The helpers themselves: same reservation, no ammo, and none held.
-    unlimited.state.realtime.value().teams[0].reserved_weapon = 1;
-    CHECK(take_realtime_ammo(unlimited.state, 1));
-    CHECK_FALSE(take_realtime_ammo(unlimited.state, 1));
+    unlimited.state.simultaneous_turns.value().teams[0].reserved_weapon = 1;
+    CHECK(take_simultaneous_ammo(unlimited.state, 1));
+    CHECK_FALSE(take_simultaneous_ammo(unlimited.state, 1));
     unlimited.state.data.teams.inventories[0].counts[1] = 1;
-    CHECK(reserve_realtime_ammo(unlimited.state, 1, Weapon::BAZOOKA));
-    CHECK(reserve_realtime_ammo(unlimited.state, 1, Weapon::BAZOOKA));
+    CHECK(reserve_simultaneous_ammo(unlimited.state, 1, Weapon::BAZOOKA));
+    CHECK(reserve_simultaneous_ammo(unlimited.state, 1, Weapon::BAZOOKA));
     unlimited.state.data.teams.inventories[0].counts[1] = 0;
-    CHECK_FALSE(reserve_realtime_ammo(unlimited.state, 1, Weapon::GRENADE));
+    CHECK_FALSE(reserve_simultaneous_ammo(unlimited.state, 1, Weapon::GRENADE));
+}
+
+TEST_CASE("a shot keeps its shooter through worm selection", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 2, 1});
+    match.state.settings.worm_select = WormSelect::CHOSEN;
+    match.state.settings.shots_keep_turn = true;
+    match.state.setup.weapons[1].ends_turn = 1;
+    start(match, 1);
+    const std::uint32_t first = team_data(match, 2).active_worm;
+    REQUIRE(first >= 1);
+    REQUIRE(first <= 2);
+    const std::uint32_t other = first == 1 ? 2u : 1u;
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm == first);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shooter_worm == first);
+
+    tell(match, MessageId::WEAPON_USED, {2, static_cast<std::int32_t>(first), 0, 1, 1, 0, 0, 1});
+    CHECK(match.state.simultaneous_turns.value().source_team == 2);
+    CHECK(match.state.simultaneous_turns.value().source_worm == first);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shooter_worm == first);
+
+    // Selecting the other worm updates only the current selection.
+    tell(match, MessageId::NEXT_WORM, {2});
+    CHECK(team_data(match, 2).active_worm == other);
+    CHECK(match.state.simultaneous_turns.value().teams[1].worm == other);
+    CHECK(match.state.simultaneous_turns.value().teams[1].shooter_worm == first);
+    CHECK(match.state.simultaneous_turns.value().source_worm == first);
+
+    // Direct and attack-message damage still credit the original shooter.
+    tell(match, MessageId::HEALTH_LOST, {3, 1, 10, 1});
+    CHECK(match.record(2, first).damage_to_enemies == 10u);
+    CHECK(match.record(2, other).damage_to_enemies == 0u);
+    CHECK(match.record(3, 1).killer_team == 2u);
+    CHECK(match.record(3, 1).killer_slot == first);
+
+    match.record(1, 1).control_state = WormState::KAMIKAZE;
+    match.record(2, 1).control_state = WormState::KAMIKAZE;
+    match.record(2, 2).control_state = WormState::KAMIKAZE;
+    match.worm(1, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    match.worm(2, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    match.worm(2, 2).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 20, 2});
+    CHECK(match.record(2, first).damage_to_enemies == 30u);
+    CHECK(match.record(2, other).damage_to_enemies == 0u);
+    CHECK(match.record(3, 1).damage_received == 30u);
+    CHECK(match.record(3, 1).killer_slot == first);
+
+    // The shot's statistics stay on the worm that fired it.
+    finish_simultaneous_shot_stats(match.state);
+    CHECK(match.record(2, first).shots_fired == 1u);
+    CHECK(match.record(2, other).shots_fired == 0u);
+    CHECK(match.record(2, first).most_damage_in_a_turn == 30);
+    CHECK(match.record(2, other).most_damage_in_a_turn == 0);
+}
+
+TEST_CASE("a non-holder team's crate shower continues after the holder ends", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    shower_map(match);
+    match.state.settings.crate_limit = 4;
+    match.state.data.teams.inventories[1].counts[weapon_index(Weapon::CRATE_SHOWER)] = 1;
+    start(match, 1);
+    match.state.simultaneous_turns.value().teams[0].shot_ended_turn = 1;
+    tell(match, MessageId::END_TURN, {1});
+    CHECK_FALSE(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
+
+    update(match);
+    CHECK(match.state.simultaneous_turns.value().crate_shower_team == 2u);
+    CHECK(match.manager().turn.crate_shower_started == 1u);
+    CHECK(match.manager().turn.crate_shower_left == 3u);
+    CHECK(match.manager().turn.crate_shower_timer_ms == 4000);
+    CHECK(match.state.transient.crate_count == 1u);
+    CHECK(match.state.data.teams.inventories[1].counts[weapon_index(Weapon::CRATE_SHOWER)] == 0);
+
+    update(match);
+    CHECK(match.manager().turn.crate_shower_timer_ms == 3980);
+
+    // A shower whose owner has no turn does not run.
+    TestMatch idle = simultaneous_match({1, 1, 1});
+    start(idle, 1);
+    idle.manager().turn.crate_shower_left = 1;
+    idle.manager().turn.crate_shower_timer_ms = 100;
+    idle.state.simultaneous_turns.value().teams[0].shot_ended_turn = 1;
+    tell(idle, MessageId::END_TURN, {1});
+    update(idle);
+    CHECK(idle.manager().turn.crate_shower_timer_ms == 100);
+}
+
+TEST_CASE("inactive simultaneous state does not suppress WA's owed ammo take", "[simultaneous turns]") {
+    TestMatch match({1});
+    match.state.simultaneous_turns = SimultaneousTurnState{};
+    match.state.simultaneous_turns.value().teams[0].reserved_weapon = 1;
+    match.team(1).block.ammo_owed = 1;
+    match.team(1).block.weapon = Weapon::BAZOOKA;
+    match.state.data.teams.inventories[0].counts[1] = 2;
+    CHECK_FALSE(take_simultaneous_ammo(match.state, 1));
+    tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
+    CHECK(match.state.data.teams.inventories[0].counts[1] == 1);
+    CHECK(match.state.simultaneous_turns.value().teams[0].reserved_weapon == 1);
+    CHECK(match.team(1).block.ammo_owed == 0);
 }

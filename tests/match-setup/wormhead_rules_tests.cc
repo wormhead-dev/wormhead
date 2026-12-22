@@ -416,7 +416,7 @@ TEST_CASE("a supported WORMHEAD match sets up at the WORMHEAD logic version", "[
     CHECK(set_up->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     REQUIRE(set_up->built->state.wormhead_rules.has_value());
     CHECK(set_up->built->state.wormhead_rules.value() == rules);
-    CHECK(set_up->built->state.realtime.has_value());
+    CHECK(set_up->built->state.simultaneous_turns.has_value());
     CHECK(set_up->start_checksum == sim::match_checksum(set_up->built->state));
 }
 

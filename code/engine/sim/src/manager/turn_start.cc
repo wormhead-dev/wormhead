@@ -4,8 +4,8 @@
 #include <manager/lines.hh>
 #include <manager/turn.hh>
 #include <match/draws.hh>
-#include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 
 #include <wh/math/wrapping.hh>
@@ -428,7 +428,7 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
 
     // Under WORMHEAD's simultaneous turn mode every other team in play starts
     // its turn in the same window.
-    start_realtime_turns(manager, delivery);
+    start_simultaneous_turns(manager, delivery);
 }
 
 }  // namespace wh::sim

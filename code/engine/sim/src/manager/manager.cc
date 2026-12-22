@@ -9,8 +9,8 @@
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
-#include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <world/physics.hh>
 
@@ -123,12 +123,12 @@ void set_weapon_retreat(Manager& manager, MatchState& match, Weapon weapon) {
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const bool realtime = realtime_active(match) && match.realtime.has_value();
+    const bool simultaneous = simultaneous_active(match) && match.simultaneous_turns.has_value();
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
-    if (realtime) {
-        shooter_team = match.realtime.value().source_team;
-        shooter_worm = match.realtime.value().source_worm;
+    if (simultaneous) {
+        shooter_team = match.simultaneous_turns.value().source_team;
+        shooter_worm = match.simultaneous_turns.value().source_worm;
     }
 
     if (shooter_team == 0 || shooter_worm == 0) {
@@ -220,8 +220,9 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
-    if (realtime) {
-        RealtimeTeamTurn& team_turn = match.realtime.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
+    if (simultaneous) {
+        SimultaneousTeamTurn& team_turn =
+            match.simultaneous_turns.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
         team_turn.damage_dealt += static_cast<std::uint32_t>(damage);
         if (victim.health == 0) {
             ++team_turn.kills;
@@ -238,7 +239,7 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
     const Settings& settings = match.settings;
 
     const auto used = decode<WeaponUsed>(message);
-    if (realtime_turn(match)) {
+    if (simultaneous_turn(match)) {
         const Weapon weapon = used.weapon;
         if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
             match.unported.note("message WEAPON_USED with a weapon past the table");
@@ -246,20 +247,20 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
         }
 
         const auto team = static_cast<std::uint32_t>(used.team);
-        if (team < 1 || team > REALTIME_TEAM_SLOTS || !realtime_plays(match, team)) {
+        if (team < 1 || team > SIMULTANEOUS_TEAM_SLOTS || !simultaneous_plays(match, team)) {
             delivery.forward(message);
             return;
         }
 
-        if (!reserve_realtime_ammo(match, team, weapon)) {
+        if (!reserve_simultaneous_ammo(match, team, weapon)) {
             return;
         }
 
-        match.realtime.value().source_team = static_cast<std::uint8_t>(team);
-        match.realtime.value().source_worm = static_cast<std::uint8_t>(used.worm);
+        match.simultaneous_turns.value().source_team = static_cast<std::uint8_t>(team);
+        match.simultaneous_turns.value().source_worm = static_cast<std::uint8_t>(used.worm);
         const WeaponDef& definition = weapon_def(match.setup, weapon);
-        RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
-        team_turn.worm = static_cast<std::uint8_t>(used.worm);
+        SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+        team_turn.shooter_worm = static_cast<std::uint8_t>(used.worm);
         // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
         // only a shot without repeats sets the retreat time again.
         if (used.repeats_pending == 0) {
@@ -364,16 +365,16 @@ void weapon_done(Manager& manager, const Message& message, MatchDelivery& delive
     const Settings& settings = match.settings;
 
     const Weapon weapon = decode<WeaponPutAway>(message).weapon;
-    if (realtime_turn(match)) {
+    if (simultaneous_turn(match)) {
         if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
             match.unported.note("message WEAPON_PUT_AWAY with a weapon past the table");
             return;
         }
 
         const auto team = static_cast<std::uint32_t>(decode<WeaponPutAway>(message).team);
-        if (team >= 1 && team <= REALTIME_TEAM_SLOTS && realtime_plays(match, team)) {
+        if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team)) {
             const WeaponDef& definition = weapon_def(match.setup, weapon);
-            RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+            SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
             if (definition.starts_retreat != 0 && (turn.cursors.placing_worms != 0 || !settings.shots_keep_turn)) {
                 team_turn.retreat_active = 1;
 
@@ -472,39 +473,39 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
 // The actual shooter of an attack message's damage in a simultaneous window:
 // the attack's team and that team's worm, restored when the message has been
 // passed on.
-class RealtimeDamageSource {
+class SimultaneousDamageSource {
 public:
-    RealtimeDamageSource(MatchState& match, std::int32_t team)
+    SimultaneousDamageSource(MatchState& match, std::int32_t team)
         : match_(match)
-        , active_(realtime_active(match) && match.realtime.has_value()) {
+        , active_(simultaneous_active(match) && match.simultaneous_turns.has_value()) {
         if (!active_) {
             return;
         }
 
-        RealtimeState& state = match_.realtime.value();
+        SimultaneousTurnState& state = match_.simultaneous_turns.value();
         previous_team_ = state.source_team;
         previous_worm_ = state.source_worm;
-        if (team >= 1 && team <= static_cast<std::int32_t>(REALTIME_TEAM_SLOTS)) {
+        if (team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
             state.source_team = static_cast<std::uint8_t>(team);
-            state.source_worm = state.teams[static_cast<std::size_t>(team - 1)].worm;
+            state.source_worm = state.teams[static_cast<std::size_t>(team - 1)].shooter_worm;
         } else {
             state.source_team = 0;
             state.source_worm = 0;
         }
     }
 
-    ~RealtimeDamageSource() {
+    ~SimultaneousDamageSource() {
         if (!active_) {
             return;
         }
 
-        RealtimeState& state = match_.realtime.value();
+        SimultaneousTurnState& state = match_.simultaneous_turns.value();
         state.source_team = previous_team_;
         state.source_worm = previous_worm_;
     }
 
-    RealtimeDamageSource(const RealtimeDamageSource&) = delete;
-    RealtimeDamageSource& operator=(const RealtimeDamageSource&) = delete;
+    SimultaneousDamageSource(const SimultaneousDamageSource&) = delete;
+    SimultaneousDamageSource& operator=(const SimultaneousDamageSource&) = delete;
 
 private:
     MatchState& match_;
@@ -665,13 +666,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         const auto blast = decode<Explosion>(message);
         turn.active_worm_x = blast.x;
         turn.active_worm_y = blast.y;
-        const RealtimeDamageSource source(match, blast.team);
+        const SimultaneousDamageSource source(match, blast.team);
         receive_base(manager, message, delivery);
         return;
     }
     case MessageId::PUSH: {
         const auto push = decode<Push>(message);
-        const RealtimeDamageSource source(match, push.team);
+        const SimultaneousDamageSource source(match, push.team);
         receive_base(manager, message, delivery);
         return;
     }
@@ -695,24 +696,24 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::END_TURN:
-        if (realtime_turn(match)) {
+        if (simultaneous_turn(match)) {
             const std::int32_t word = decode<EndTurn>(message).team;
-            if (word < 1 || word > static_cast<std::int32_t>(REALTIME_TEAM_SLOTS)) {
+            if (word < 1 || word > static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
                 return;
             }
 
             const auto team = static_cast<std::uint32_t>(word);
-            if (!realtime_plays(match, team)) {
+            if (!simultaneous_plays(match, team)) {
                 return;
             }
 
-            if (match.realtime.value().teams[team - 1].shot_ended_turn == 0) {
+            if (match.simultaneous_turns.value().teams[team - 1].shot_ended_turn == 0) {
                 queue_team_line(delivery, nearest_other_team_or(match, team, turn.active_worm_x, turn.active_worm_y),
                                 ids::SpeechCategory::COWARD);
             }
 
             hold_physics(match, 12);
-            end_realtime_team(manager, delivery, team);
+            end_simultaneous_team(manager, delivery, team);
             return;
         }
 
@@ -734,13 +735,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
     case MessageId::SURRENDER: {
         // A team surrenders; when it has the turn, the turn ends too.
         const std::int32_t team = decode<Surrender>(message).team;
-        if (realtime_turn(match)) {
-            const bool playing = team >= 1 && team <= static_cast<std::int32_t>(REALTIME_TEAM_SLOTS) &&
-                                 realtime_plays(match, static_cast<std::uint32_t>(team));
+        if (simultaneous_turn(match)) {
+            const bool playing = team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS) &&
+                                 simultaneous_plays(match, static_cast<std::uint32_t>(team));
             receive_base(manager, message, delivery);
 
             if (playing) {
-                end_realtime_team(manager, delivery, static_cast<std::uint32_t>(team));
+                end_simultaneous_team(manager, delivery, static_cast<std::uint32_t>(team));
                 hold_physics(match, 12);
             }
 
@@ -768,12 +769,12 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::SELECT_WEAPON:
-        if (realtime_turn(match)) {
+        if (simultaneous_turn(match)) {
             const auto choice = decode<SelectWeapon>(message);
             const auto team = static_cast<std::uint32_t>(choice.team);
             // WORMHEAD logic is past retreat_blocks_weapon_select's cut-off.
-            if (team >= 1 && team <= REALTIME_TEAM_SLOTS && realtime_plays(match, team) &&
-                match.realtime.value().teams[team - 1].retreat_active != 0) {
+            if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team) &&
+                match.simultaneous_turns.value().teams[team - 1].retreat_active != 0) {
                 return;
             }
 
@@ -795,10 +796,10 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn.round_time_left_ms = 0;
         return;
     case MessageId::NEXT_WORM: {
-        if (realtime_turn(match)) {
+        if (simultaneous_turn(match)) {
             const auto team = static_cast<std::uint32_t>(decode<NextWorm>(message).team);
-            if (team < 1 || team > REALTIME_TEAM_SLOTS || !realtime_plays(match, team) ||
-                !may_choose_worm(match, team) || match.realtime.value().expired != 0) {
+            if (team < 1 || team > SIMULTANEOUS_TEAM_SLOTS || !simultaneous_plays(match, team) ||
+                !may_choose_worm(match, team) || match.simultaneous_turns.value().expired != 0) {
                 return;
             }
 
@@ -816,7 +817,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
             receive_base(manager, message, delivery);
 
             if (match.data.random.game_state != GameState::FAULT) {
-                match.realtime.value().teams[team - 1].worm =
+                match.simultaneous_turns.value().teams[team - 1].worm =
                     static_cast<std::uint8_t>(team_record(match, team).active_worm);
             }
 
@@ -905,7 +906,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         }
 
         if (!settings.worm_select_after_moving) {
-            if (realtime_turn(match)) {
+            if (simultaneous_turn(match)) {
                 set_worm_choice(match, static_cast<std::uint32_t>(decode<KeyPressed>(message).team), false);
             } else {
                 match.data.frame.worm_select = 0;

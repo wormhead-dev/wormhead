@@ -8,8 +8,8 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
-#include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 
 #include <wh/sim/messages/signal.hh>
@@ -100,8 +100,8 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    if (realtime_turn(match)) {
-        end_realtime_turns(manager, delivery);
+    if (simultaneous_turn(match)) {
+        end_simultaneous_turns(manager, delivery);
         return;
     }
 
@@ -424,7 +424,7 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
 bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    finish_realtime_shot_stats(match);
+    finish_simultaneous_shot_stats(match);
     const auto done = [&] {
         turn.kills = 0;
         turn.damage_dealt = 0;

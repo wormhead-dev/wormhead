@@ -209,7 +209,9 @@ public:
             }
         }
 
-        return {to_vector(hashed_.bytes()), to_vector(unhashed_.bytes())};
+        return {.hashed = to_vector(hashed_.bytes()),
+                .unhashed = to_vector(unhashed_.bytes()),
+                .simultaneous_turns = state_.simultaneous_turns};
     }
 
 private:

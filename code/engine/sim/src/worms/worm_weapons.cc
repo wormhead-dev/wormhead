@@ -8,8 +8,8 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
-#include <match/realtime.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <weapons/launch.hh>
 #include <weapons/projectile_sound.hh>
@@ -658,7 +658,7 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
-    if (!realtime_shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 
@@ -1102,7 +1102,7 @@ void fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     WormBlock& block = worm.block;
     const WeaponDef& weapon = definition_of(match, block.weapon);
 
-    if (!realtime_shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 

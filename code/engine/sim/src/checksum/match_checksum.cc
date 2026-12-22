@@ -2,7 +2,7 @@
 #include <wh/sim/checksum/match_checksum.hh>
 
 #include <wh/sim/checksum/sync_hash.hh>
-#include <wh/sim/state/realtime.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/state_stream.hh>
 #include <wh/sim/state/wormhead_rules.hh>
 
@@ -83,7 +83,7 @@ std::uint32_t landscape_checksum(const Landscape& landscape) {
 // folded from 0, plus the landscape's part.
 std::uint32_t match_checksum(const MatchState& state) {
     return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape) +
-           wormhead_rules_checksum(state) + realtime_checksum(state);
+           wormhead_rules_checksum(state) + simultaneous_checksum(state);
 }
 
 // The game's snapshot branch sets a flag and stores the frame counter,

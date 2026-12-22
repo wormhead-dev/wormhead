@@ -1,11 +1,11 @@
-# Battle royale and realtime: implementation plan
+# Battle royale and simultaneous turns: implementation plan
 
 This plan covers implementing the [battle royale roadmap](../roadmap/battle-royale.md)
 in WORMHEAD's own codebase: hidden simultaneous turns, races with rollback, the
 rising water, and the WORMHEAD rules base they need. It is based on the working
 implementation in the parent repository (`Worms/code`, old `wh-sim` /
-`wh-engine` / `wh-setup` layout) and the old design documents
-(`Worms/docs/plans/realtime.md`, `Worms/code/docs/design/realtime.md`).
+`wh-engine` / `wh-setup` layout) and its old design documents for simultaneous
+turns and races.
 
 The parent implementation is the reference for behaviour, wire formats and
 edge cases, but the code here is organized into the new libraries
@@ -100,7 +100,7 @@ edge cases, but the code here is organized into the new libraries
 
 ## Phase 1: simulation
 
-Port the design from old `code/libs/sim/src/match/realtime.cpp` and the water
+Port the design from the old sim match's simultaneous-turn code and the water
 pieces from `zone.cpp` into `code/engine/sim`, adapted to the composed rules
 and the new state layout.
 
@@ -160,16 +160,16 @@ and the new state layout.
 
 ## Phase 2: engine and network
 
-Port old `code/libs/engine/src/realtime_frame.cpp`, `hidden_script.*`,
+Port the old engine's rollback frame code, `hidden_script.*`,
 `rejoin_point.*` into `wh-match-engine`, and the protocol pieces into
 `wh-protocol`.
 
-1. **Realtime link and race rollback.**
-   - Extend `wh/match_engine/network.hh` with `RealtimePart`, `AheadStep`,
-     `RealtimeLink`, `KeptStep`; extend `EngineOptions` with `realtime_delay`,
-     `realtime_window`, `random`, `step_final`, `after_rollback`,
+1. **Link layer and race rollback.**
+   - Extend `wh/match_engine/network.hh` with `RollbackPart`, `AheadStep`,
+     `RollbackLink`, `KeptStep`; extend `EngineOptions` with `rollback_delay`,
+     `rollback_window`, `random`, `step_final`, `after_rollback`,
      `keeps_steps`.
-   - Add `src/realtime_frame.cc`: per-machine parts merged in player order;
+   - Add `src/rollback_frame.cc`: per-machine parts merged in player order;
      lockstep when the window is 0; prediction by the peer's last held keys
      up to 8 steps; quiet re-simulation on correction; final-step callbacks;
      checks every 50 frames; time sync; gone-player handling.
@@ -225,7 +225,7 @@ Port old `code/libs/engine/src/realtime_frame.cpp`, `hidden_script.*`,
 
 - **Tuning and bots:** old `wh-bot` (`hidden_turn`, `zone_goal`, arena report)
   has no counterpart here; port separately if solo play with bots is wanted.
-- **More than 6 teams:** old code stopped at six (`REALTIME_TEAM_SLOTS = 6`);
+- **More than 6 teams:** old code stopped at six teams;
   widening team arrays, lobby, session and view is a large separate phase.
 - **Viewer data:** old director and kill feed can be added in the match view
   after the core modes play.

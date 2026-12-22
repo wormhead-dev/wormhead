@@ -3,8 +3,8 @@
 
 #include <wormhead_apply.hh>
 
-#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/rules.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <utility>
 
@@ -251,7 +251,7 @@ void apply_wormhead_rules(sim::setup::BuiltMatch& built, const sim::WormheadRule
     built.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
     built.state.wormhead_rules = rules;
     if (supported_wormhead_rules(rules)) {
-        sim::enable_realtime(built.state);
+        sim::enable_simultaneous_turns(built.state);
     }
 }
 
