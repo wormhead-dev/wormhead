@@ -464,12 +464,16 @@ bool has_sky_terrain(const SkyTerrain& sky) {
     const auto width = static_cast<std::size_t>(sky.width);
     const auto height = static_cast<std::size_t>(sky.height);
     const auto stride = static_cast<std::size_t>(sky.stride);
-    if (width > std::numeric_limits<std::size_t>::max() / height ||
-        height > std::numeric_limits<std::size_t>::max() / stride) {
+    if (height - 1 > std::numeric_limits<std::size_t>::max() / stride) {
         return false;
     }
 
-    return sky.pixels.size() >= stride * height;
+    const std::size_t last_row = (height - 1) * stride;
+    if (width > std::numeric_limits<std::size_t>::max() - last_row) {
+        return false;
+    }
+
+    return sky.pixels.size() >= last_row + width;
 }
 
 // Uploads the map terrain mask `sky` into `texture`, `width` and `height`,

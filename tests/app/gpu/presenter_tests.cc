@@ -1737,14 +1737,43 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 23, .top = 0, .right = 24, .bottom = HEIGHT}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
-    const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
-                                  palette, effects);
-        });
+    const auto draw = [&](const GPURenderer& scene) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
+                                      palette, effects);
+            });
+    };
+    const std::vector<std::uint8_t> shown = draw(renderer);
     CHECK(colour_in(shown, WIDTH, 0, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 1, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
+
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+    REQUIRE(raw != nullptr);
+    const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
+    const std::vector<std::uint8_t> blocked_entries = raw_entries();
+    // Cascade 0 entries 40, 41 and 47 are rays 0, 1 and 7 of probe (21.5,
+    // 1.5); they cross the wall column and end blocked. Without the wall the
+    // same rays reach the end of the interval with full transmittance.
+    for (const std::int32_t entry : {40, 41, 47}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+        CHECK(blocked_entries.at(at + 6) == 0);
+        CHECK(blocked_entries.at(at + 7) == 0);
+    }
+
+    const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
+    static_cast<void>(draw(unobstructed));
+    const std::vector<std::uint8_t> open_entries = raw_entries();
+    for (const std::int32_t entry : {40, 41, 47}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+        CHECK(open_entries.at(at + 6) == 0);
+        CHECK(open_entries.at(at + 7) == 0x3c);
+    }
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
 }
 
 TEST_CASE("global illumination mirrors walls around a probe", "[gpu]") {
@@ -1805,14 +1834,44 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 20, .top = 13, .right = 21, .bottom = 14}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
-    const std::vector<std::uint8_t> shown = presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
-            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
-                                  palette, effects);
-        });
+    const auto draw = [&](const GPURenderer& scene) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
+                                      palette, effects);
+            });
+    };
+    const std::vector<std::uint8_t> shown = draw(renderer);
     CHECK(colour_in(shown, WIDTH, 0, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 1, 0).at(0) == AMBIENT);
     CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
+
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+    REQUIRE(raw != nullptr);
+    const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
+    const std::vector<std::uint8_t> blocked_entries = raw_entries();
+    // Cascade 0 entries 202, 279 and 284 are rays that cross the single
+    // caster pixel between sample steps, so their transmittance stays zero;
+    // with the caster absent they reach the interval end with full
+    // transmittance.
+    for (const std::int32_t entry : {202, 279, 284}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+        CHECK(blocked_entries.at(at + 6) == 0);
+        CHECK(blocked_entries.at(at + 7) == 0);
+    }
+
+    const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
+    static_cast<void>(draw(unobstructed));
+    const std::vector<std::uint8_t> open_entries = raw_entries();
+    for (const std::int32_t entry : {202, 279, 284}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+        CHECK(open_entries.at(at + 6) == 0);
+        CHECK(open_entries.at(at + 7) == 0x3c);
+    }
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
 }
 
 TEST_CASE("global illumination does not accumulate a wall's own light before blocking it", "[gpu]") {
@@ -2288,6 +2347,56 @@ TEST_CASE("global illumination traces off-screen roofs, opens with craters and i
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("global illumination shadows off-screen roofs from a padded-stride terrain view", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t STRIDE = 112;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+
+    // A padded view needs only the last row's bytes up to its width, with no
+    // trailing padding after it.
+    std::vector<std::uint8_t> padded((static_cast<std::size_t>(MAP_HEIGHT - 1) * static_cast<std::size_t>(STRIDE)) +
+                                         static_cast<std::size_t>(MAP_WIDTH),
+                                     0);
+    for (std::int32_t y = 0; y < MAP_HEIGHT; ++y) {
+        for (std::int32_t x = 0; x < MAP_WIDTH; ++x) {
+            padded.at((static_cast<std::size_t>(y) * static_cast<std::size_t>(STRIDE)) + static_cast<std::size_t>(x)) =
+                map.at(x, y);
+        }
+    }
+
+    const GPURenderer renderer = rc_map_scene(gpu, map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+    EffectInputs inputs;
+    inputs.sky = {.pixels = padded,
+                  .width = MAP_WIDTH,
+                  .height = MAP_HEIGHT,
+                  .stride = STRIDE,
+                  .revision = 1,
+                  .left = VIEW_LEFT,
+                  .top = VIEW_TOP};
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const std::vector<std::uint8_t> shown = rc_draw_view(gpu, presenter, renderer, palette, effects);
+    CAPTURE(colour_in(shown, WIDTH, 24, 16).at(0));
+    CHECK(colour_in(shown, WIDTH, 24, 16).at(0) == 135);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination sky rays do not overshoot their segment on solid ground", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -2528,6 +2637,51 @@ TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixel
     }
 }
 
+TEST_CASE("global illumination bounds a partial-edge probe's first step by its valid corners", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t HEIGHT = 16;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 15, .y = 6, .radius = 1, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const FrameEffects effects = rc_effects(inputs, lighting);
+
+    const auto cascade_entries = [&](std::int32_t width) {
+        const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        const GPURenderer renderer =
+            rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 3, .right = 18, .bottom = 4}});
+        static_cast<void>(presented_of(
+            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            }));
+        SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+        REQUIRE(raw != nullptr);
+        return read_back(gpu, raw, 160, 1, 8);
+    };
+
+    // Probe (17.5, 5.5) is index (4, 1) of cascade 0 (five probes across,
+    // four down, eight rays). Its corner column x=18 is outside an
+    // 18-pixel picture, but the valid corner pixels still bound its first
+    // step so ray 3 matches the wider picture's entry.
+    const std::vector<std::uint8_t> clipped = cascade_entries(18);
+    const std::vector<std::uint8_t> wider = cascade_entries(20);
+    constexpr std::int32_t PROBE_INDEX = 9;
+    constexpr std::int32_t RAY = 3;
+    const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * 8) + RAY) * 8;
+    for (std::size_t byte = 0; byte < 8; ++byte) {
+        CAPTURE(byte);
+        CHECK(clipped.at(at + byte) == wider.at(at + byte));
+    }
+}
+
 TEST_CASE("global illumination validates a cascade step that crosses a distant caster", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -2659,9 +2813,10 @@ TEST_CASE("global illumination mirrors a one-pixel roof at a partial-row sky seg
         }
     }
 
-    const std::vector<std::uint8_t> open = draw_with(open_map, right_object);
-    CHECK(colour_in(right, WIDTH, 12, 11).at(0) < colour_in(open, WIDTH, 12, 11).at(0));
-    CHECK(colour_in(left, WIDTH, 19, 11).at(0) < colour_in(open, WIDTH, 19, 11).at(0));
+    const std::vector<std::uint8_t> open_right = draw_with(open_map, right_object);
+    const std::vector<std::uint8_t> open_left = draw_with(open_map, left_object);
+    CHECK(colour_in(right, WIDTH, 12, 11).at(0) < colour_in(open_right, WIDTH, 12, 11).at(0));
+    CHECK(colour_in(left, WIDTH, 19, 11).at(0) < colour_in(open_left, WIDTH, 19, 11).at(0));
 }
 
 TEST_CASE("global illumination cascade rays own wide-picture start pixels symmetrically", "[gpu]") {
