@@ -117,6 +117,35 @@ float nearest_distance(int2 pixel)
     return offset.w > 0.5 ? length(offset.xy) : 1.0e30;
 }
 
+// The nearest caster distance at a probe-adjacent corner pixel, ignoring
+// pixels outside the picture. A boundary probe still takes the step bound
+// from its valid adjacent pixels.
+float corner_distance(int2 low, int2 high, int2 dims)
+{
+    float distance = 1.0e30;
+    if (low.x >= 0 && low.y >= 0 && low.x < dims.x && low.y < dims.y)
+    {
+        distance = min(distance, nearest_distance(low));
+    }
+
+    if (high.x >= 0 && low.y >= 0 && high.x < dims.x && low.y < dims.y)
+    {
+        distance = min(distance, nearest_distance(int2(high.x, low.y)));
+    }
+
+    if (low.x >= 0 && high.y >= 0 && low.x < dims.x && high.y < dims.y)
+    {
+        distance = min(distance, nearest_distance(int2(low.x, high.y)));
+    }
+
+    if (high.x >= 0 && high.y >= 0 && high.x < dims.x && high.y < dims.y)
+    {
+        distance = min(distance, nearest_distance(high));
+    }
+
+    return distance;
+}
+
 // Whether `pixel` holds a caster the ray may not pass through. The probe's
 // own four-pixel corner keeps its exemption; pixels outside the picture hold
 // no caster.
@@ -263,17 +292,16 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
             // other caster can stop it.
             delta = min(delta, 1.0);
         }
-        else if (inside)
+        else if (inside || at_corner)
         {
             float distance = nearest_distance(pixel);
             if (at_corner)
             {
-                // All four pixels around the corner bound the first step, so
-                // neither side of a wall reflected about the probe is nearer.
-                distance = min(min(nearest_distance(int2(low_pixel.x, low_pixel.y)),
-                                   nearest_distance(int2(high_pixel.x, low_pixel.y))),
-                               min(nearest_distance(int2(low_pixel.x, high_pixel.y)),
-                                   nearest_distance(int2(high_pixel.x, high_pixel.y))));
+                // All valid pixels around the corner bound the first step,
+                // so neither side of a wall reflected about the probe is
+                // nearer; a probe on the picture boundary still gets its
+                // bound from the adjacent pixels that exist.
+                distance = corner_distance(raw_low, raw_high, dims);
             }
 
             if (distance < 1.0e29)
