@@ -8,6 +8,7 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/draws.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
@@ -99,6 +100,11 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
+    if (realtime_turn(match)) {
+        end_realtime_turns(manager, delivery);
+        return;
+    }
+
     // The game log's line is statistics.
     // WA.exe sends the three from one buffer; no handler writes into it, so
     // each is sent with its own words, the same.

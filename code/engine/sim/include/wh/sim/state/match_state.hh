@@ -24,6 +24,7 @@
 #include <wh/sim/state/mine.hh>
 #include <wh/sim/state/oil_drum.hh>
 #include <wh/sim/state/projectile.hh>
+#include <wh/sim/state/realtime.hh>
 #include <wh/sim/state/settings.hh>
 #include <wh/sim/state/spawn_keys.hh>
 #include <wh/sim/state/strike_worm.hh>
@@ -81,6 +82,10 @@ struct MatchState {
     // WORMHEAD's own rules (wormhead_rules.hh): not in the stream, kept by the
     // reload, and in the checksum from the WORMHEAD logic version on.
     std::optional<WormheadRules> wormhead_rules;
+    // WORMHEAD's simultaneous turn state (realtime.hh): outside the stream as
+    // well, kept by the reload, and in the checksum only under the WORMHEAD
+    // active-rules predicate.
+    std::optional<RealtimeState> realtime;
 };
 
 }  // namespace wh::sim
