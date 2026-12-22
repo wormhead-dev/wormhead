@@ -2365,12 +2365,13 @@ TEST_CASE("global illumination classifies the entered cell identically across a 
     const Palette palette = rc_palette();
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(MAP_WIDTH, HEIGHT);
-    // The same two-pixel roof pattern beside cells centred at x=499.5 and
-    // x=4099.5: at 4099.5 an epsilon offset rounds away in single precision.
-    rc_map_fill(map, {.left = 499, .top = 10, .right = 500, .bottom = 11}, 1);
-    rc_map_fill(map, {.left = 500, .top = 9, .right = 501, .bottom = 10}, 1);
-    rc_map_fill(map, {.left = 4099, .top = 10, .right = 4100, .bottom = 11}, 1);
-    rc_map_fill(map, {.left = 4100, .top = 9, .right = 4101, .bottom = 10}, 1);
+    // The same two-pixel roof pattern beside 4-pixel cells centred at
+    // (497.5, 9.5) and (4097.5, 9.5): at 4097.5 an epsilon offset rounds
+    // away in single precision.
+    rc_map_fill(map, {.left = 497, .top = 9, .right = 498, .bottom = 10}, 1);
+    rc_map_fill(map, {.left = 498, .top = 8, .right = 499, .bottom = 9}, 1);
+    rc_map_fill(map, {.left = 4097, .top = 9, .right = 4098, .bottom = 10}, 1);
+    rc_map_fill(map, {.left = 4098, .top = 8, .right = 4099, .bottom = 9}, 1);
 
     const auto draw_at = [&](std::int32_t view_left) {
         const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW, HEIGHT);
@@ -2378,12 +2379,12 @@ TEST_CASE("global illumination classifies the entered cell identically across a 
         const FrameEffects effects = rc_effects(inputs, lighting);
         return rc_draw_view(gpu, presenter, renderer, palette, effects);
     };
-    const std::vector<std::uint8_t> near = draw_at(492);
-    const std::vector<std::uint8_t> far = draw_at(4092);
+    const std::vector<std::uint8_t> near = draw_at(490);
+    const std::vector<std::uint8_t> far = draw_at(4090);
     CHECK(near == far);
-    const int shaded = static_cast<int>(colour_in(far, VIEW, 8, 11).at(0));
+    const int shaded = static_cast<int>(colour_in(far, VIEW, 8, 10).at(0));
     CAPTURE(shaded);
-    CHECK(shaded < 207);
+    CHECK(shaded == 201);
 }
 
 TEST_CASE("global illumination keeps an enclosed map edge steady when panning outside it", "[gpu]") {
@@ -2446,9 +2447,9 @@ TEST_CASE("global illumination mirrors sky rays at their 256-pixel endpoint", "[
     const Palette palette = rc_palette();
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap right_map = rc_sky_map(WIDTH, HEIGHT);
-    rc_map_fill(right_map, {.left = WIDTH / 2, .top = 3, .right = WIDTH, .bottom = 4}, 1);
+    rc_map_fill(right_map, {.left = WIDTH / 2, .top = 5, .right = WIDTH, .bottom = 6}, 1);
     SkyMap left_map = rc_sky_map(WIDTH, HEIGHT);
-    rc_map_fill(left_map, {.left = 0, .top = 3, .right = WIDTH / 2, .bottom = 4}, 1);
+    rc_map_fill(left_map, {.left = 0, .top = 5, .right = WIDTH / 2, .bottom = 6}, 1);
     const auto draw_with = [&](const SkyMap& map) {
         const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
         const EffectInputs inputs = rc_sky_inputs(map, 0, 0);
@@ -2477,8 +2478,54 @@ TEST_CASE("global illumination mirrors sky rays at their 256-pixel endpoint", "[
     }
     CAPTURE(mismatch_x, mismatch_y, mismatch_right, mismatch_left);
     CHECK(mismatch_x < 0);
-    CHECK(static_cast<int>(colour_in(right_roof, WIDTH, 260, 259).at(0)) == 204);
-    CHECK(static_cast<int>(colour_in(left_roof, WIDTH, 259, 259).at(0)) == 204);
+    CHECK(static_cast<int>(colour_in(right_roof, WIDTH, 260, 261).at(0)) == 207);
+    CHECK(static_cast<int>(colour_in(left_roof, WIDTH, 259, 261).at(0)) == 207);
+}
+
+TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixels", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t HEIGHT = 16;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 17, .y = 2, .radius = 1, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const FrameEffects effects = rc_effects(inputs, lighting);
+
+    const auto cascade_entries = [&](std::int32_t width) {
+        const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        const GPURenderer renderer =
+            rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 0, .right = 18, .bottom = HEIGHT}});
+        static_cast<void>(presented_of(
+            gpu, RC_SCREEN_FORMAT, width, HEIGHT, [&](SDL_GPUCommandBuffer* commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = width, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            }));
+        SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+        REQUIRE(raw != nullptr);
+        return read_back(gpu, raw, 160, 1, 8);
+    };
+
+    // Probe (17.5, 1.5) is probe index (4, 0) of cascade 0 (4-pixel cells,
+    // 8 rays). In an 18-pixel-wide picture its right corner column is out of
+    // bounds; clamping would read the wall column 17 twice and exempt it.
+    const std::vector<std::uint8_t> clipped = cascade_entries(18);
+    const std::vector<std::uint8_t> wider = cascade_entries(20);
+    constexpr std::int32_t PROBE_INDEX = 4;
+    constexpr std::int32_t RAYS = 8;
+    for (std::int32_t ray = 0; ray < RAYS; ++ray) {
+        CAPTURE(ray);
+        const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * RAYS) + ray) * 8;
+        for (std::size_t byte = 0; byte < 8; ++byte) {
+            CHECK(clipped.at(at + byte) == wider.at(at + byte));
+        }
+    }
 }
 
 TEST_CASE("global illumination validates a cascade step that crosses a distant caster", "[gpu]") {
@@ -3012,10 +3059,10 @@ TEST_CASE("global illumination starts each sky ray's exemption in its entered ce
                                       renderer, palette, effects);
             });
     };
-    const std::vector<std::uint8_t> left = shown_for(ClipRect{.left = 3, .top = 10, .right = 4, .bottom = 11},
-                                                     ClipRect{.left = 4, .top = 9, .right = 5, .bottom = 10});
-    const std::vector<std::uint8_t> right = shown_for(ClipRect{.left = 4, .top = 10, .right = 5, .bottom = 11},
-                                                      ClipRect{.left = 3, .top = 9, .right = 4, .bottom = 10});
+    const std::vector<std::uint8_t> left = shown_for(ClipRect{.left = 1, .top = 9, .right = 2, .bottom = 10},
+                                                     ClipRect{.left = 2, .top = 8, .right = 3, .bottom = 9});
+    const std::vector<std::uint8_t> right = shown_for(ClipRect{.left = 6, .top = 9, .right = 7, .bottom = 10},
+                                                      ClipRect{.left = 5, .top = 8, .right = 6, .bottom = 9});
     bool mirrored = left.size() == right.size();
     for (std::int32_t y = 0; y < HEIGHT && mirrored; ++y) {
         for (std::int32_t x = 0; x < WIDTH; ++x) {
@@ -3023,6 +3070,10 @@ TEST_CASE("global illumination starts each sky ray's exemption in its entered ce
         }
     }
     CHECK(mirrored);
+    CHECK(static_cast<int>(colour_in(left, WIDTH, 0, 9).at(0)) == 202);
+    CHECK(static_cast<int>(colour_in(right, WIDTH, 7, 9).at(0)) == 202);
+    CHECK(static_cast<int>(colour_in(left, WIDTH, 2, 8).at(0)) == 46);
+    CHECK(static_cast<int>(colour_in(right, WIDTH, 5, 8).at(0)) == 46);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }

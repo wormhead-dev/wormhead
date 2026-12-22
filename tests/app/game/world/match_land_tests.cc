@@ -35,7 +35,8 @@ constexpr std::int32_t EMPTY = 0;
 
 // The synthetic match's land on a display driver.
 struct Land {
-    explicit Land(bool sky_shadows = false) : land{resources->art(), match.built->state, driver, sky_shadows} {}
+    explicit Land(bool sky_shadows = false, bool sky_shadows_active = true)
+        : land{resources->art(), match.built->state, driver, sky_shadows, sky_shadows_active} {}
 
     wh::testing::SyntheticMatch match;
     std::unique_ptr<MatchResources> resources =
@@ -118,6 +119,9 @@ TEST_CASE("land keeps no sky terrain snapshot unless sky shadows are on", "[game
     Land plain;
     CHECK(plain.land.terrain().pixels.empty());
     CHECK(plain.land.revision() == 0);
+    CHECK(plain.land.tracked_sky_bytes() == 0);
+    CHECK(plain.land.tracked_sky_capacity() == 0);
+    CHECK(plain.land.pending_sky_patches() == 0);
     const wh::renderer::ImageView art = plain.land.view().art();
     const std::int32_t x = art.width / 2;
     const std::int32_t y = plain.run_top(true, 40) + 10;
@@ -128,10 +132,47 @@ TEST_CASE("land keeps no sky terrain snapshot unless sky shadows are on", "[game
     plain.land.begin_frame();
     CHECK(plain.land.terrain().pixels.empty());
     CHECK(plain.land.revision() == 0);
+    CHECK(plain.land.tracked_sky_bytes() == 0);
+    CHECK(plain.land.tracked_sky_capacity() == 0);
+    CHECK(plain.land.pending_sky_patches() == 0);
 
     Land guarded(true);
     CHECK_FALSE(guarded.land.terrain().pixels.empty());
     CHECK(guarded.land.revision() > 0);
+    CHECK(guarded.land.tracked_sky_bytes() ==
+          static_cast<std::size_t>(art.width) * static_cast<std::size_t>(art.height));
+    CHECK(guarded.land.tracked_sky_capacity() >= guarded.land.tracked_sky_bytes());
+    CHECK(guarded.land.pending_sky_patches() == 0);
+}
+
+TEST_CASE("land tracks displayed terrain for a requested sky mask while the backend hides it", "[game]") {
+    Land hidden(true, false);
+    const wh::renderer::ImageView art = hidden.land.view().art();
+    const std::size_t map_pixels = static_cast<std::size_t>(art.width) * static_cast<std::size_t>(art.height);
+    CHECK(hidden.land.terrain().pixels.empty());
+    CHECK(hidden.land.revision() == 0);
+    CHECK(hidden.land.tracked_sky_bytes() == map_pixels);
+    CHECK(hidden.land.tracked_sky_capacity() >= map_pixels);
+    CHECK(hidden.land.pending_sky_patches() == 0);
+
+    const std::int32_t x = art.width / 2;
+    const std::int32_t y = hidden.run_top(true, 40) + 10;
+    hidden.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(x), .y = Fixed::from_int(y)}, .crater_radius = 10});
+    hidden.land.after_step(hidden.match.built->state);
+    hidden.land.show_changes();
+    // While not shown, the displayed collision is still tracked for a later
+    // switch, but no frame patch is queued or exposed.
+    CHECK(hidden.land.pending_sky_patches() == 0);
+    CHECK(hidden.land.terrain().pixels.empty());
+    CHECK(hidden.land.tracked_sky_bytes() == map_pixels);
+    CHECK(hidden.land.pending_sky_patches() == 0);
+
+    hidden.land.set_sky_shadows(true);
+    CHECK_FALSE(hidden.land.terrain().pixels.empty());
+    CHECK(hidden.land.terrain().at(x, y).value_or(1) == 0);
+    CHECK(hidden.land.revision() > 0);
+    CHECK(hidden.land.pending_sky_patches() == 0);
 }
 
 TEST_CASE("a restore overflow leaves the sky terrain mask in step with refreshed cells", "[game]") {

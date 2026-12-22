@@ -979,8 +979,9 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         return std::unexpected(emission.error());
     }
 
-    // The map-anchored sky grid covers the cells sampled at the viewport's
-    // edges and the two cubic neighbours each cubic phase needs beyond them.
+    // The map-anchored sky grid covers cells from one before the viewport's
+    // first interpolated cell to two after its last (-1/+2), so the target
+    // holds four extra columns and rows beyond the view's cell count.
     const std::int32_t sky_columns = ((width + RC_SKY_CELL - 1) / RC_SKY_CELL) + 4;
     const std::int32_t sky_rows = ((height + RC_SKY_CELL - 1) / RC_SKY_CELL) + 4;
     auto sky = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, sky_columns, sky_rows);
@@ -1389,8 +1390,10 @@ std::expected<void, std::string> Presenter::draw(SDL_GPUCommandBuffer* commands,
         }
 
         // The sky grid is aligned to map pixels; its cells cover the view's
-        // map range and one extra row/column at most, held in the target's
-        // maximum size. Moving the camera leaves the terrain's cells fixed.
+        // interpolated cell range from one cell before it to two after it
+        // (-1/+2), held in the target's maximum size of four extra cells
+        // beyond the view's count. Moving the camera leaves the terrain's
+        // cells fixed.
         const std::int32_t cell = RC_SKY_CELL;
         const std::int32_t view_left = map_terrain ? inputs.sky.left : 0;
         const std::int32_t view_top = map_terrain ? inputs.sky.top : 0;

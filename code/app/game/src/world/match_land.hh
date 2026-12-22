@@ -10,6 +10,7 @@
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -24,10 +25,12 @@ namespace wh::game {
 class MatchLand {
 public:
     // The land of `match` as set up, all of it on `driver`'s landscape. The
-    // art and the driver outlive it. With `sky_shadows`, the terrain mask the
-    // sky's light reads is kept as the displayed land changes.
+    // art and the driver outlive it. With `sky_shadows` requested, the
+    // displayed collision is tracked as the land changes, whether or not
+    // `sky_shadows_active` exposes the mask on this backend now, so a later
+    // switch to SDL starts from the displayed terrain.
     MatchLand(const renderer::MatchArt& art, const sim::MatchState& match, renderer::DisplayDriver& driver,
-              bool sky_shadows = false);
+              bool sky_shadows = false, bool sky_shadows_active = true);
 
     // A crater, a cut, or a girder or an arrow landed.
     void on_event(const sim::MatchEvent& event);
@@ -56,6 +59,16 @@ public:
 
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
+    // Whether the displayed collision is tracked for sky shadows, its size
+    // and allocated capacity in bytes, and the restored cells waiting for
+    // the next frame boundary. Empty and zero when sky shadows were not
+    // requested.
+    [[nodiscard]] std::size_t tracked_sky_bytes() const { return shown_terrain_.size(); }
+
+    [[nodiscard]] std::size_t tracked_sky_capacity() const { return shown_terrain_.capacity(); }
+
+    [[nodiscard]] std::size_t pending_sky_patches() const { return sky_pending_.size(); }
+
 private:
     struct SkyPatch {
         renderer::match_view::LandRect area{};
@@ -63,7 +76,7 @@ private:
     };
 
     void land_picture(const sim::LandImaged& landed);
-    void restore(std::span<const renderer::match_view::LandRect> changes);
+    void restore(std::span<const renderer::match_view::LandRect> changes, bool capture_sky = true);
     void capture_patch(const renderer::ClipRect& area, const renderer::match_view::BitMask& collision);
     void apply_patch(const SkyPatch& patch);
     static void apply_patch_to(std::vector<std::uint8_t>& destination, std::int32_t width, const SkyPatch& patch);
@@ -72,6 +85,7 @@ private:
     const renderer::MatchArt& art_;
     renderer::DisplayDriver& driver_;
     renderer::match_view::LandView land_;
+    bool sky_shadows_requested_ = false;
     std::vector<renderer::match_view::LandRect> waiting_;
     std::vector<SkyPatch> sky_pending_;
     std::vector<std::uint8_t> terrain_;

@@ -207,7 +207,7 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
     , driver_(raster_, *resources.art().sprites, resources)
     , hud_raster_(backend, width, height)
     , hud_driver_(hud_raster_, *resources.art().sprites, resources)
-    , land_(resources.art(), match, driver_, sky_shadows && backend == DrawBackend::SDL)
+    , land_(resources.art(), match, driver_, sky_shadows, sky_shadows && backend == DrawBackend::SDL)
     , view_({.settings = settings,
              .panel_wanted = look.energy_bars,
              .landscape = {.detail = look.detail,
