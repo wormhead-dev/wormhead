@@ -2,10 +2,10 @@
 
 A graphics effect from the [roadmap](../roadmap.md), built on the
 [effects pipeline](effects-pipeline.md). Its fixed ambient light and its
-explosion flashes and fire glows are built. The [light from the
-theme](theme-light.md), the [global lighting](global-lighting.md) and the
-[land shading](land-shading.md)'s soft shadows still build on it and are to
-come.
+explosion flashes and fire glows are built, with [global
+lighting](global-lighting.md) built on it as an opt-in replacement. The
+[light from the theme](theme-light.md) and the [land shading](land-shading.md)'s
+soft shadows still build on it and are to come.
 
 ## What the player sees
 

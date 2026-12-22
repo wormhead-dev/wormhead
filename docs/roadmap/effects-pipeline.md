@@ -38,32 +38,38 @@ The presenter then shows three kinds of picture:
 - the GPU renderer's world picture goes through `resolve_ps`, which turns the
   index target into the integer full-colour game image `R16G16B16A16_UINT`
   through the frame's palette (fades included), applies the drop shadow, and
-  then the lighting (ambient plus the frame's explosion and fire lights) and
-  the frame's particles, in that fixed order. Bloom works on that image last,
-  before `present_image_ps` places and scales it on the screen or zoom canvas,
-  nearest;
+  with global illumination off the lighting (ambient plus the frame's
+  explosion and fire lights) and the frame's particles, in that fixed order.
+  With global illumination on, `resolve_ps` keeps the palette's colours after
+  the drop shadow and the radiance cascades' separate `rc_resolve_ps` pass
+  applies the sky's shade, the cascade light and the particles into a second
+  `R16G16B16A16_UINT` image before bloom. Bloom works on the resulting image
+  last, before `present_image_ps` places and scales it on the screen or zoom
+  canvas, nearest;
 - the CPU renderer's picture keeps the palette presenter, as it is WA.exe's
   picture pixel for pixel (rule 8);
 - the HUD's own clear picture, shown over the world while zoomed, keeps the
   palette presenter too. At 1x the HUD is part of the one picture, and the
   world's layers mark what is in it.
 
-Lighting and particles work inside the resolve pass, pixel by pixel: lighting
-multiplies each world pixel's channels by the ambient light and the lights
-near it, and particles draw soft discs over the world or add their light to
-it, in order. The match view supplies the frame's lights and particles in one
-plain struct (`EffectInputs`) with no SDL in it. Later effects that need the
-frame's camera, shakes, water level, sky colour or sight will take their
-inputs the same way.
+Lighting and particles work inside the resolve passes, pixel by pixel:
+lighting multiplies each world pixel's channels by the ambient light and the
+lights near it, and particles draw soft discs over the world or add their
+light to it, in order. The match view supplies the frame's lights and
+particles in one plain struct (`EffectInputs`) with no SDL in it. Later
+effects that need the frame's camera, shakes, water level, sky colour or sight
+will take their inputs the same way.
 
 Bloom works on a coarse grid of 32-bit channels (`R32G32B32A32_UINT`):
 the bright source is summed into cells, blurred along the rows and columns
 through two small textures, then added back to the game image.
 
-Global illumination is a GPU-only pass before the resolve: its radiance
-cascades trace the lights and the sky's visibility into half-precision
-floating-point targets (`R16G16B16A16_FLOAT`), then resolve into the same
-integer game image ([global lighting](global-lighting.md)).
+Global illumination works on the GPU after the base resolve and before
+bloom: its map-anchored sky grid is an `R16G16B16A16_UINT` texture of
+4-pixel cells, its radiance cascades trace the lights into half-precision
+floating-point targets (`R16G16B16A16_FLOAT`), and a separate resolve pass
+writes the integer game image in place of the ordinary lighting
+([global lighting](global-lighting.md)).
 
 ## The plan
 
@@ -75,8 +81,9 @@ integer game image ([global lighting](global-lighting.md)).
    shadow. The rope and laser sight's line stay in the object layer.
 2. **A resolve pass, for the GPU's world picture only.** Built: the index
    target becomes a full-colour game image with the drop shadow, lighting
-   and particles, with bloom on the resolved image. Water, land shading and
-   fog of war join it later.
+   and particles, with bloom on the resolved image. With global illumination
+   on, a separate resolve writes the lit game image after the base resolve.
+   Water, land shading and fog of war join it later.
 3. **The palette presenter stays** for the CPU renderer's picture (rule 8)
    and for the HUD's own picture. Built.
 4. **Each pixel's layer decides what an effect may touch.** The world (back,
@@ -125,8 +132,9 @@ with no tolerance. So:
   Integer targets can't use the GPU's own blending or filtering, so effects do
   not draw as additive quads. Global illumination is the exception: its
   radiance cascades trace and store light in half-precision floating-point
-  targets (`R16G16B16A16_FLOAT`) with float shader math, then resolve into the
-  same integer game picture ([global lighting](global-lighting.md));
+  targets (`R16G16B16A16_FLOAT`) with float shader math, while its sky grid
+  is `R16G16B16A16_UINT`, and a separate resolve writes the integer game
+  picture ([global lighting](global-lighting.md));
 - **the game picture's format** is `RGBA16_UINT` (`R16G16B16A16_UINT`), enough
   for overbright lighting and particles to reach the bloom. With bloom off,
   lighting and particles keep their 8-bit caps. Bloom's grid is `RGBA32_UINT`;

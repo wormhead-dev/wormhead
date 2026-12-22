@@ -713,10 +713,21 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     const Recorded recorded;
     const GPU gpu = make_gpu();
 
+    struct Sky {
+        std::vector<std::uint8_t> pixels;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::int32_t stride = 0;
+        std::int32_t left = 0;
+        std::int32_t top = 0;
+        std::uint64_t revision = 0;
+    };
+
     struct Shot {
         std::vector<std::uint8_t> frame;
         std::optional<std::string> fallback;
         std::optional<std::string> gi_fallback;
+        Sky sky;
     };
 
     const auto picture = [&](bool lighting, bool particles, bool global_illumination = false,
@@ -737,9 +748,22 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
         Devices devices;
         screen.advance(0, devices);
         played_to(screen, 0, BLAST_MS);
-        return {.frame = frame_at(screen, gpu, SIZE, BLAST_MS),
-                .fallback = screen.fallback_reason(),
-                .gi_fallback = screen.global_illumination_fallback_reason()};
+        Shot shot{.frame = frame_at(screen, gpu, SIZE, BLAST_MS),
+                  .fallback = screen.fallback_reason(),
+                  .gi_fallback = screen.global_illumination_fallback_reason()};
+        if (global_illumination) {
+            const wh::game::MatchFrame drawn = AppAccess::frame(screen);
+            const auto& sky = drawn.effects.sky;
+            shot.sky = {.pixels = {sky.pixels.begin(), sky.pixels.end()},
+                        .width = sky.width,
+                        .height = sky.height,
+                        .stride = sky.stride,
+                        .left = sky.left,
+                        .top = sky.top,
+                        .revision = sky.revision};
+        }
+
+        return shot;
     };
 
     const auto plain = picture(false, false);
@@ -769,6 +793,17 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     CHECK_FALSE(std::ranges::equal(zoomed_lit.frame, zoomed_radiant.frame));
     CHECK_FALSE(zoomed_radiant.fallback);
     CHECK_FALSE(zoomed_radiant.gi_fallback);
+    // The zoomed world draws with the same map-anchored terrain mask in its
+    // effect inputs, with the anchor shifted for its smaller picture.
+    CHECK_FALSE(radiant.sky.pixels.empty());
+    CHECK_FALSE(zoomed_radiant.sky.pixels.empty());
+    CHECK(zoomed_radiant.sky.width == radiant.sky.width);
+    CHECK(zoomed_radiant.sky.height == radiant.sky.height);
+    CHECK(zoomed_radiant.sky.stride == radiant.sky.stride);
+    CHECK(zoomed_radiant.sky.revision == radiant.sky.revision);
+    CHECK(std::ranges::equal(zoomed_radiant.sky.pixels, radiant.sky.pixels));
+    CHECK(zoomed_radiant.sky.left > radiant.sky.left);
+    CHECK(zoomed_radiant.sky.top > radiant.sky.top);
     const auto zoomed_both = picture(true, false, true, true);
     CHECK(std::ranges::equal(zoomed_both.frame, zoomed_radiant.frame));
     CHECK_FALSE(zoomed_both.fallback);

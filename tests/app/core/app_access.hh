@@ -92,6 +92,10 @@ struct wh::app::test::AppAccess {
 
     [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
 
+    // The next frame's effects the match screen will draw, after its current
+    // match state: its map-anchored sky mask and the lights and particles.
+    [[nodiscard]] static game::MatchFrame frame(MatchScreen& screen) { return screen.match_.frame(); }
+
     static void refuse_global_illumination(WorldPicture& picture) {
         wh::gpu::testing::PresenterAccess::refuse_global_illumination_picture(picture.presenter_);
     }
