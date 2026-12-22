@@ -5,6 +5,8 @@
 
 #include <match/handlers.hh>
 
+#include <wh/ids/weapon.hh>
+#include <wh/sim/messages/message.hh>
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/realtime.hh>
 
@@ -35,5 +37,28 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 // still running (TeamBlock::busy, walking shots or detonators). True outside
 // simultaneous play.
 [[nodiscard]] bool realtime_settled(const MatchState& match);
+
+// Reserves the ammo of `team`'s shot with `weapon` in a simultaneous window:
+// true when the team already holds that shot's reservation, else when its
+// alliance has ammo, takes one and records it; false when none is left.
+[[nodiscard]] bool reserve_realtime_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon);
+
+// Whether `team`'s shot with `weapon` may still start in a simultaneous
+// window: the team already reserved it, or its alliance has ammo left. True
+// outside simultaneous play.
+[[nodiscard]] bool realtime_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon);
+
+// Takes `team`'s recorded ammo reservation, if any: the ammo was already
+// taken at the shot, so a later deduction is skipped. True when one was held.
+[[nodiscard]] bool take_realtime_ammo(MatchState& match, std::uint32_t team);
+
+// Counts each playing team's fired shot in the window into its worm's shot
+// statistics once the window's damage has settled, and clears the marks.
+void finish_realtime_shot_stats(MatchState& match);
+
+// Whether a simultaneous window whose time expired refuses `team`'s action
+// `id`: only finishing a running action or moving in a legitimate retreat is
+// let through.
+[[nodiscard]] bool realtime_blocks_action(MatchState& match, std::uint32_t team, MessageId id);
 
 }  // namespace wh::sim

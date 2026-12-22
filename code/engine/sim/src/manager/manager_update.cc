@@ -274,11 +274,10 @@ void time_up(Manager& manager, MatchDelivery& delivery) {
 // holds take effect: Damage x2 and the Crate Spy set a bit in the team's
 // flags, Double Time gives more turn time, and the Crate Shower. Stacking
 // utilities count down instead of being used up.
-void use_utilities(Manager& manager, MatchDelivery& delivery) {
+void use_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
-    const std::uint32_t team = turn.team;
     if (turn.cursors.placing_worms != 0 && settings.rules().placing_holds_utilities()) {
         return;
     }
@@ -338,9 +337,11 @@ void use_utilities(Manager& manager, MatchDelivery& delivery) {
             ++turn.turn_time_doublings;
             const std::uint32_t count = turn.turn_time_doublings;
 
+            std::uint32_t& retreat_time_ms =
+                realtime_turn(match) ? match.realtime.value().teams[team - 1].retreat_time_ms : turn.retreat_time_ms;
             if (adjusted >= 0) {
                 if (settings.rules().double_time_lengthens_retreat()) {
-                    turn.retreat_time_ms += static_cast<std::uint32_t>(adjusted) * turn.retreat_time_ms / count;
+                    retreat_time_ms += static_cast<std::uint32_t>(adjusted) * retreat_time_ms / count;
                 }
 
                 if (!settings.rules().double_time_spares_long_turns() ||
@@ -350,8 +351,8 @@ void use_utilities(Manager& manager, MatchDelivery& delivery) {
                                                                  static_cast<std::int32_t>(count));
                 }
             } else {
-                if (static_cast<std::int32_t>(turn.retreat_time_ms) > 0) {
-                    turn.retreat_time_ms = 0x7FFFFFFF;
+                if (static_cast<std::int32_t>(retreat_time_ms) > 0) {
+                    retreat_time_ms = 0x7FFFFFFF;
                 }
 
                 turn.turn_time_left_ms = 0x7FFFFFFF;
@@ -433,7 +434,7 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
     FrameBlock& frame = match.data.frame;
 
     if (turn.team != 0) {
-        use_utilities(manager, delivery);
+        use_utilities(manager, delivery, turn.team);
         const std::uint32_t flags = team_record(match, turn.team).flags;
         if ((flags & 0x10) != 0) {
             frame.movement_speed = 2;
@@ -776,6 +777,16 @@ void run_realtime_team_turn(Manager& manager, MatchDelivery& delivery, std::uint
     }
 }
 
+// Shows a worm's lost health at once and consumes its pending damage, so a
+// paused worm is not held for damage that never shows.
+void show_worm_damage(MatchDelivery& delivery, std::uint32_t team, std::uint32_t active) {
+    MatchState& match = delivery.context();
+    const ObjectId worm =
+        find_worm(delivery.objects(), static_cast<std::int32_t>(team), static_cast<std::int32_t>(active));
+    delivery.send(worm, Message{.id = MessageId::SHOW_DAMAGE, .sender = delivery.self()});
+    worm_record(match, team, active).pending_damage = 0;
+}
+
 // The turn's time has run out for every team in the window.
 void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
@@ -816,6 +827,15 @@ void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
         }
 
         RealtimeTeamTurn& team_turn = state.teams[team - 1];
+        if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
+            continue;
+        }
+
+        if (team_turn.worm_turn_ended != 0) {
+            ended[ended_count++] = team;
+            continue;
+        }
+
         team_turn.retreat_active = 1;
         const bool keeps_control = keeps_weapon_control(worm_state);
         const std::uint8_t seconds =
@@ -844,7 +864,11 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
     RealtimeState& state = match.realtime.value();
     const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, REALTIME_TEAM_SLOTS);
 
-    if (state.ending == 0 && turn.turn_time_left_ms == 0 && turn.timer_frozen == 0) {
+    if (state.ending == 0 && state.expired == 0 && turn.turn_time_left_ms == 0 && turn.timer_frozen == 0) {
+        state.expired = 1;
+    }
+
+    if (state.ending == 0 && state.expired != 0) {
         bool running = false;
         for (std::uint32_t team = 1; team <= teams && !running; ++team) {
             if (!realtime_plays(match, team)) {
@@ -878,22 +902,28 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     FrameBlock& frame = match.data.frame;
-    if (holder_playing()) {
-        use_utilities(manager, delivery);
-        const std::uint32_t flags = team_record(match, turn.team).flags;
-        if ((flags & 0x10) != 0) {
-            frame.movement_speed = 2;
+    std::uint32_t flags = 0;
+    for (std::uint32_t team = 1; team <= teams; ++team) {
+        if (!realtime_plays(match, team)) {
+            continue;
         }
 
-        if ((flags & 1) != 0) {
-            frame.gravity_percent = 50;
-        } else {
-            frame.gravity_percent = 100;
-        }
+        use_utilities(manager, delivery, team);
+        flags |= team_record(match, team).flags;
+    }
 
-        if (turn.crate_shower_left != 0 && state.teams[turn.team - 1].worm_turn_ended == 0) {
-            shower_crate(manager, delivery);
-        }
+    if ((flags & 0x10) != 0) {
+        frame.movement_speed = 2;
+    }
+
+    if ((flags & 1) != 0) {
+        frame.gravity_percent = 50;
+    } else {
+        frame.gravity_percent = 100;
+    }
+
+    if (holder_playing() && turn.crate_shower_left != 0 && state.teams[turn.team - 1].worm_turn_ended == 0) {
+        shower_crate(manager, delivery);
     }
 
     match.world.water.gravity = math::wrapping_mul(frame.gravity_percent, settings.gravity) / 100;
@@ -949,6 +979,7 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(team)});
         team_turn.worm_turn_ended = 1;
         told = true;
+        show_worm_damage(delivery, team, active);
     }
 
     if (told) {
@@ -962,11 +993,23 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         }
 
         RealtimeTeamTurn& team_turn = state.teams[team - 1];
-        if (team_turn.worm_turn_ended != 0 && team_turn.retreat_expired == 0 && team_turn.retreat_time_ms == 0) {
-            send_manager(delivery, WormFree{.team = static_cast<std::int32_t>(team)});
-            team_turn.worm_turn_ended = 0;
-            freed = true;
+        if (team_turn.worm_turn_ended == 0 || team_turn.retreat_expired != 0 || team_turn.retreat_time_ms != 0) {
+            continue;
         }
+
+        const std::uint32_t active = team_record(match, team).active_worm;
+        WormRecord& worm = worm_record(match, team, active);
+        if (worm.pending_damage != 0) {
+            show_worm_damage(delivery, team, active);
+        }
+
+        if (worm.health <= 0) {
+            continue;
+        }
+
+        send_manager(delivery, WormFree{.team = static_cast<std::int32_t>(team)});
+        team_turn.worm_turn_ended = 0;
+        freed = true;
     }
 
     if (freed && match.transient.sync.snapshot_taken != 0) {

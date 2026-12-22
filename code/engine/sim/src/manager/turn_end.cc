@@ -424,6 +424,7 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
 bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
+    finish_realtime_shot_stats(match);
     const auto done = [&] {
         turn.kills = 0;
         turn.damage_dealt = 0;

@@ -7,6 +7,7 @@
 #include <manager/turn.hh>
 #include <match/realtime.hh>
 #include <worms/worm.hh>
+#include <worms/worm_weapons.hh>
 
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/match_event.hh>
@@ -97,6 +98,11 @@ TestMatch simultaneous_match(std::initializer_list<int> worms) {
     turn.scheduler_team_count = static_cast<std::uint32_t>(worms.size());
     for (std::uint32_t team = 1; team <= worms.size(); ++team) {
         turn.cursors.teams[team - 1] = team;
+    }
+
+    // A plain test weapon's ammo: tests that need another count change it.
+    for (AllianceInventory& inventory : match.state.data.teams.inventories) {
+        inventory.counts[weapon_index(Weapon::BAZOOKA)] = 10;
     }
 
     return match;
@@ -699,6 +705,8 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     CHECK(match.worm(2, 1).block.turn_ending == 1u);
     CHECK(match.state.realtime.value().teams[0].worm_turn_ended == 0);
     CHECK(match.team(2).block.has_turn == 1);
+    // Its damage showed and was consumed before it is freed.
+    CHECK(match.record(2, 1).pending_damage == 0u);
 
     // The next frame frees the worm again, as WA does while its turn goes on.
     update(match);
@@ -706,6 +714,34 @@ TEST_CASE("damage to show in a simultaneous window stops one team's worm and is 
     CHECK(match.team(2).block.worm_done == 0);
     CHECK(match.worm(2, 1).block.turn_ending == 0u);
     CHECK(match.state.transient.sync.snapshot_taken == 0u);
+
+    // A further frame leaves the worm free and the damage settled.
+    update(match);
+    CHECK(match.state.realtime.value().teams[1].worm_turn_ended == 0);
+    CHECK(match.team(2).block.worm_done == 0);
+    CHECK(match.worm(2, 1).block.turn_ending == 0u);
+    CHECK(match.record(2, 1).pending_damage == 0u);
+    CHECK(realtime_plays(match.state, 2));
+    CHECK(match.team(2).block.has_turn == 1);
+
+    // A worm left without health is paused but never freed back to control.
+    TestMatch zero = simultaneous_match({1, 1, 1});
+    zero.state.settings.hurt_keeps_turn = true;
+    start(zero, 1);
+    zero.record(2, 1).health = 0;
+    zero.record(2, 1).pending_damage = 10;
+    zero.state.data.frame.physics_countdown = 0;
+    update(zero);
+    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.record(2, 1).pending_damage == 0u);
+    update(zero);
+    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.team(2).block.worm_done == 1);
+    CHECK(zero.worm(2, 1).block.turn_ending == 1u);
+    update(zero);
+    CHECK(zero.state.realtime.value().teams[1].worm_turn_ended == 1);
+    CHECK(zero.team(2).block.worm_done == 1);
+    CHECK(zero.worm(2, 1).block.turn_ending == 1u);
 
     // A worm that still moves, or keeps control of its weapon, waits.
     TestMatch moving = simultaneous_match({1, 1});
@@ -1397,4 +1433,408 @@ TEST_CASE("time out branches in a simultaneous window", "[realtime]") {
     update(running);
     CHECK(realtime_turn(running.state));
     CHECK(running.team(1).block.has_turn == 1);
+}
+
+TEST_CASE("a simultaneous window's expired time refuses new actions while an action finishes", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.setup.weapons[1].aim_style = AimStyle::AIMED;
+    match.state.setup.weapons[1].options = std::to_underlying(FiringMode::GUNFIRE);
+    match.state.setup.weapons[1].parameter = 1;
+    match.state.setup.weapons[1].shot_limit = 1;
+    match.state.data.teams.inventories[1].counts[weapon_index(Weapon::SHEEP_LAUNCHER)] = 1;
+    start(match, 1);
+    match.team(2).block.weapon = Weapon::BAZOOKA;
+    match.worm(2, 1).block.weapon = 1;
+    match.record(1, 1).turn_running = 1;
+    match.manager().turn.turn_time_left_ms = 0;
+    update(match);
+    CHECK(match.state.realtime.value().expired == 1);
+    CHECK(match.state.realtime.value().ending == 0);
+    CHECK(realtime_plays(match.state, 1));
+    CHECK(realtime_plays(match.state, 2));
+
+    // Selecting a new worm is refused too, even with its choice still open.
+    match.state.realtime.value().choosing_worm = 0x02;
+    tell(match, MessageId::NEXT_WORM, {2});
+    CHECK(match.team(2).block.worm == 1);
+
+    // The second team's new shot, movement and settings are refused.
+    tell(match, MessageId::FIRE, {2});
+    CHECK(match.worm(2, 1).block.shots == 0u);
+    tell(match, MessageId::WALK_LEFT, {2});
+    CHECK(match.worm(2, 1).block.left_held == 0u);
+    tell(match, MessageId::SET_FUSE, {2, 1, 3});
+    tell(match, MessageId::SET_TARGET, {2, 1, 0, 0, 0});
+    tell(match, MessageId::SELECT_WEAPON, {2, 1, 5, 0});
+    CHECK(match.team(2).block.weapon == Weapon::BAZOOKA);
+
+    // The running action's completion key is let through.
+    tell(match, MessageId::FIRE_RELEASED, {1});
+    match.record(1, 1).turn_running = 0;
+    update(match);
+    CHECK_FALSE(realtime_turn(match.state));
+    CHECK(match.team(1).block.has_turn == 0);
+    CHECK(match.team(2).block.has_turn == 0);
+    CHECK(match.manager().turn.team == 0u);
+}
+
+TEST_CASE("timeout keeps a retreat that had already started", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.settings.retreat_on_timeout = true;
+    start(match, 1);
+    RealtimeTeamTurn& waiting = match.state.realtime.value().teams[1];
+    waiting.retreat_time_ms = 40;
+    waiting.retreat_time_total_ms = 3000;
+    match.record(1, 1).turn_running = 1;
+    match.manager().turn.turn_time_left_ms = 0;
+    update(match);
+    CHECK(match.state.realtime.value().expired == 1);
+    CHECK(waiting.retreat_time_ms == 20u);
+    CHECK(waiting.retreat_active == 0);
+    CHECK(waiting.retreat_time_total_ms == 3000u);
+
+    // Once the holder's action finishes, only the holder is granted the
+    // timeout retreat; team 2 keeps its remaining 20 ms.
+    match.record(1, 1).turn_running = 0;
+    update(match);
+    CHECK(match.state.realtime.value().ending == 1);
+    CHECK(match.state.realtime.value().teams[0].retreat_active == 1u);
+    CHECK(match.state.realtime.value().teams[0].retreat_time_total_ms == 3000u);
+    CHECK(waiting.retreat_active == 0);
+    CHECK(waiting.retreat_time_ms == 20u);
+    CHECK(waiting.retreat_time_total_ms == 3000u);
+
+    // The holder's retreat starts at its full length, and team 2's runs out.
+    update(match);
+    CHECK(match.state.realtime.value().teams[0].retreat_time_ms == 3000u);
+    CHECK(waiting.retreat_time_ms == 0u);
+    CHECK(waiting.retreat_expired == 1u);
+    CHECK(waiting.worm_turn_ended == 1u);
+
+    // A pending retreat action or an expired retreat is preserved too.
+    TestMatch active = simultaneous_match({1, 1});
+    active.state.settings.retreat_on_timeout = true;
+    start(active, 1);
+    RealtimeTeamTurn& active_turn = active.state.realtime.value().teams[1];
+    active_turn.retreat_active = 1;
+    active_turn.retreat_time_total_ms = 700;
+    active.manager().turn.turn_time_left_ms = 0;
+    update(active);
+    CHECK(active.state.realtime.value().ending == 1);
+    CHECK(active_turn.retreat_active == 1);
+    CHECK(active_turn.retreat_time_total_ms == 700u);
+
+    TestMatch expired = simultaneous_match({1, 1});
+    expired.state.settings.retreat_on_timeout = true;
+    start(expired, 1);
+    RealtimeTeamTurn& expired_turn = expired.state.realtime.value().teams[1];
+    expired_turn.retreat_expired = 1;
+    expired_turn.worm_turn_ended = 1;
+    expired.manager().turn.turn_time_left_ms = 0;
+    update(expired);
+    CHECK(expired.state.realtime.value().ending == 1);
+    CHECK(expired_turn.retreat_expired == 1);
+    CHECK(expired_turn.worm_turn_ended == 1);
+
+    // A team whose worm is already done is ended rather than given a retreat.
+    TestMatch done = simultaneous_match({1, 1});
+    done.state.settings.retreat_on_timeout = true;
+    start(done, 1);
+    done.state.realtime.value().teams[1].worm_turn_ended = 1;
+    done.manager().turn.turn_time_left_ms = 0;
+    update(done);
+    CHECK(done.state.realtime.value().ending == 1);
+    CHECK_FALSE(realtime_plays(done.state, 2));
+    CHECK(done.team(2).block.has_turn == 0);
+}
+
+TEST_CASE("a simultaneous window resets every team's flags and uses a non-holder's utilities", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1, 1});
+    match.state.setup.weapons[weapon_index(Weapon::DAMAGEX2)].parameter = 4;
+    match.state.data.teams.inventories[1].counts[weapon_index(Weapon::DAMAGEX2)] = 1;
+    match.state.data.teams.inventories[1].counts[weapon_index(Weapon::DOUBLE_TIME)] = 1;
+    for (std::uint32_t team = 1; team <= 3; ++team) {
+        team_data(match, team).flags = 0x17;
+    }
+
+    start(match, 1);
+    CHECK(team_data(match, 1).flags == 0u);
+    CHECK(team_data(match, 2).flags == 0u);
+    CHECK(team_data(match, 3).flags == 0u);
+    match.state.realtime.value().teams[1].retreat_time_ms = 1000;
+    update(match);
+    CHECK(team_data(match, 2).flags == 0x10u);
+    CHECK(team_data(match, 1).flags == 0u);
+    CHECK(team_data(match, 3).flags == 0u);
+    CHECK(match.state.data.teams.inventories[1].counts[weapon_index(Weapon::DAMAGEX2)] == 0);
+    CHECK(match.state.data.teams.inventories[1].counts[weapon_index(Weapon::DOUBLE_TIME)] == 0);
+    CHECK(match.state.data.frame.movement_speed == 2u);
+    CHECK(match.state.data.frame.gravity_percent == 100);
+    CHECK(match.manager().turn.turn_time_doublings == 1u);
+    CHECK(match.manager().turn.turn_time_left_ms == 59960);
+    CHECK(match.state.realtime.value().teams[1].retreat_time_ms == 1980u);
+
+    // A second window clears the flags of the teams that are still playing.
+    team_data(match, 2).flags = 0x17;
+    team_data(match, 3).flags = 0x17;
+    for (RealtimeTeamTurn& turn_state : match.state.realtime.value().teams) {
+        turn_state.shot_ended_turn = 1;
+    }
+
+    tell(match, MessageId::END_TURN, {1});
+    tell(match, MessageId::END_TURN, {2});
+    tell(match, MessageId::END_TURN, {3});
+    CHECK_FALSE(realtime_turn(match.state));
+    match.state.transient.lines.head = 0;
+    match.state.transient.lines.tail = 0;
+    match.state.transient.lines.state = LineState::NONE;
+    match.state.transient.lines.hold_ms = 0;
+    match.state.data.frame.physics_countdown = 0;
+    match.state.transient.lose_control_timer = 0;
+    update(match);
+    CHECK(realtime_turn(match.state));
+    CHECK(team_data(match, 1).flags == 0u);
+    CHECK(team_data(match, 2).flags == 0u);
+    CHECK(team_data(match, 3).flags == 0u);
+}
+
+TEST_CASE("a non-holder team's shot damages and kills another team's worm", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.data.teams.inventories[1].counts[1] = 1;
+    start(match, 1);
+    match.record(3, 1).health = 80;
+    match.record(3, 1).starting_health = 100;
+    tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(match.state.realtime.value().source_team == 2);
+    CHECK(match.state.realtime.value().source_worm == 1);
+
+    // A direct health loss is attributed to team 2's worm, not the holder's.
+    tell(match, MessageId::HEALTH_LOST, {3, 1, 20, 1});
+    CHECK(match.record(3, 1).damage_received == 20u);
+    CHECK(match.record(2, 1).damage_to_enemies == 20u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.record(3, 1).killer_team == 2u);
+    CHECK(match.record(3, 1).killer_slot == 1u);
+    CHECK(match.state.realtime.value().teams[1].damage_dealt == 20u);
+    CHECK(match.state.realtime.value().teams[1].kills == 0u);
+
+    // A team 2 push kills team 3's worm; team 1 and team 2 ignore its strike.
+    match.record(1, 1).control_state = WormState::KAMIKAZE;
+    match.record(2, 1).control_state = WormState::KAMIKAZE;
+    match.worm(1, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    match.worm(2, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 100, 2});
+    CHECK(match.record(3, 1).health == 0);
+    CHECK(match.record(3, 1).damage_received == 100u);
+    CHECK(match.record(2, 1).damage_to_enemies == 100u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.record(2, 1).kills == 1u);
+    CHECK(match.record(2, 1).queued_reactions == 1u);
+    CHECK(match.record(1, 1).kills == 0u);
+    CHECK(match.record(3, 1).killer_team == 2u);
+    CHECK(match.state.realtime.value().teams[1].damage_dealt == 100u);
+    CHECK(match.state.realtime.value().teams[1].kills == 1u);
+    CHECK(match.state.data.teams.turn_kills == 1u);
+    CHECK(match.state.data.teams.teams[0].previous_alliance_group == 100);
+
+    // A push or explosion from nobody leaves the previous shot's source after it.
+    match.record(3, 1).control_state = WormState::KAMIKAZE;
+    match.worm(3, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 0, 0});
+    CHECK(match.state.realtime.value().source_team == 2);
+    tell(match, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 2});
+    CHECK(match.state.realtime.value().source_team == 2);
+
+    // Team 2's next shot missed: its shot statistics count it once.
+    finish_realtime_shot_stats(match.state);
+    CHECK(match.state.realtime.value().teams[1].fired == 0);
+    CHECK(match.record(2, 1).shots_fired == 1u);
+    CHECK(match.record(2, 1).shots_missed == 0u);
+    CHECK(match.record(2, 1).most_kills_in_a_turn == 1);
+    CHECK(match.record(2, 1).most_damage_in_a_turn == 100);
+    CHECK(match.record(1, 1).shots_fired == 0u);
+}
+
+TEST_CASE("a simultaneous game's shot statistics count misses and keep records that stand", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.data.teams.inventories[0].counts[1] = 2;
+    start(match, 1);
+    tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
+    finish_realtime_shot_stats(match.state);
+    CHECK(match.record(2, 1).shots_fired == 1u);
+    CHECK(match.record(2, 1).shots_missed == 1u);
+    CHECK(match.record(2, 1).most_kills_in_a_turn == 0);
+    CHECK(match.record(2, 1).most_damage_in_a_turn == 0);
+
+    // Lower than the worm's records: only the shot counts.
+    RealtimeTeamTurn& team_turn = match.state.realtime.value().teams[1];
+    team_turn.fired = 1;
+    team_turn.worm = 1;
+    team_turn.damage_dealt = 10;
+    team_turn.kills = 1;
+    match.record(2, 1).most_kills_in_a_turn = 5;
+    match.record(2, 1).most_damage_in_a_turn = 50;
+    finish_realtime_shot_stats(match.state);
+    CHECK(match.record(2, 1).shots_fired == 2u);
+    CHECK(match.record(2, 1).shots_missed == 1u);
+    CHECK(match.record(2, 1).most_kills_in_a_turn == 5);
+    CHECK(match.record(2, 1).most_damage_in_a_turn == 50);
+
+    // A fired mark without a valid worm is cleared without touching a record.
+    for (const std::uint8_t invalid : {std::uint8_t{0}, std::uint8_t{9}}) {
+        team_turn.fired = 1;
+        team_turn.worm = invalid;
+        finish_realtime_shot_stats(match.state);
+        CHECK(team_turn.fired == 0);
+    }
+    CHECK(match.record(2, 1).shots_fired == 2u);
+
+    // With no active window state, the helper does nothing.
+    TestMatch no_state = simultaneous_match({1});
+    finish_realtime_shot_stats(no_state.state);
+    CHECK(realtime_shot_available(no_state.state, 1, Weapon::BAZOOKA));
+    CHECK_FALSE(no_state.state.realtime.has_value());
+}
+
+TEST_CASE("a simultaneous game without active side state falls back to WA's turn damage", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.last_team = 1;
+    turn.last_worm = 1;
+    match.record(2, 1).health = 80;
+    tell(match, MessageId::HEALTH_LOST, {2, 1, 20, 1});
+    CHECK(match.record(1, 1).damage_to_enemies == 20u);
+    CHECK(match.record(2, 1).damage_received == 20u);
+    match.record(1, 1).control_state = WormState::KAMIKAZE;
+    match.record(2, 1).control_state = WormState::KAMIKAZE;
+    match.worm(1, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    match.worm(2, 1).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
+    tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 0, 0});
+    tell(match, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 0});
+    finish_realtime_shot_stats(match.state);
+    CHECK_FALSE(match.state.realtime.has_value());
+
+    // An attack message from a team past the six falls back to nobody.
+    TestMatch empty = simultaneous_match({});
+    enable_realtime(empty.state);
+    tell(empty, MessageId::EXPLOSION, {0, 0, 0, 0, 0, 0, 7});
+    CHECK(empty.state.realtime.has_value());
+}
+
+TEST_CASE("a simultaneous window's expired action gate covers its states", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    match.state.realtime = RealtimeState{.playing = 0x03};
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    match.state.realtime.value().expired = 1;
+    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK_FALSE(realtime_blocks_action(match.state, 0, MessageId::FIRE));
+    CHECK_FALSE(realtime_blocks_action(match.state, 7, MessageId::FIRE));
+    team_data(match, 2).active_worm = 1;
+    CHECK(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    match.record(2, 1).turn_running = 1;
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE_RELEASED));
+    CHECK(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    team_data(match, 2).active_worm = 9;
+    CHECK(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+    team_data(match, 2).active_worm = 1;
+    RealtimeTeamTurn& team_turn = match.state.realtime.value().teams[1];
+    team_turn.retreat_active = 1;
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    team_turn.retreat_active = 0;
+    team_turn.retreat_time_ms = 20;
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    team_turn.retreat_time_ms = 0;
+    team_turn.retreat_expired = 1;
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::WALK_LEFT));
+    team_turn.retreat_expired = 0;
+    match.state.realtime.value().playing = 0;
+    CHECK_FALSE(realtime_blocks_action(match.state, 2, MessageId::FIRE));
+}
+
+TEST_CASE("a shared alliance's last shot is reserved once and an unlimited count stays", "[realtime]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.set_alliance(2, 0);
+    match.state.data.teams.inventories[0].counts[1] = 1;
+    start(match, 1);
+    tell(match, MessageId::SELECT_WEAPON, {1, 1, 1, 0});
+    tell(match, MessageId::SELECT_WEAPON, {2, 1, 1, 0});
+    CHECK(match.team(1).block.weapon == Weapon::BAZOOKA);
+    CHECK(match.team(2).block.weapon == Weapon::BAZOOKA);
+    CHECK(match.state.data.teams.inventories[0].counts[1] == 1);
+    CHECK(realtime_shot_available(match.state, 1, Weapon::BAZOOKA));
+    CHECK(realtime_shot_available(match.state, 2, Weapon::BAZOOKA));
+
+    // The first shot reserves the last ammo; the second team's shot is refused.
+    tell(match, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
+    CHECK(match.team(1).block.ammo_owed == 1);
+    CHECK(match.state.realtime.value().teams[0].reserved_weapon == 1);
+    CHECK(realtime_shot_available(match.state, 1, Weapon::BAZOOKA));
+    CHECK_FALSE(realtime_shot_available(match.state, 2, Weapon::BAZOOKA));
+    tell(match, MessageId::WEAPON_USED, {2, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(match.team(2).block.ammo_owed == 0);
+    CHECK(match.state.realtime.value().teams[1].shot_ended_turn == 0);
+    CHECK(match.state.realtime.value().teams[1].fired == 0);
+    CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
+
+    // Its FIRE key and launch are refused while the last ammo is gone.
+    match.state.setup.weapons[1].aim_style = AimStyle::AIMED;
+    match.state.setup.weapons[1].options = std::to_underlying(FiringMode::GUNFIRE);
+    match.state.setup.weapons[1].parameter = 1;
+    match.state.setup.weapons[1].shot_limit = 1;
+    match.worm(2, 1).block.weapon = 1;
+    tell(match, MessageId::FIRE, {2});
+    CHECK(match.worm(2, 1).block.shots == 0u);
+    CHECK(match.worm(2, 1).entity.block.state == std::to_underlying(WormState::IDLE));
+    match.call(match.worm_id(2, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            fire_from(object, LaunchAim{}, delivery);
+        }
+    });
+    CHECK(match.worm(2, 1).entity.block.state == std::to_underlying(WormState::IDLE));
+
+    // Putting the weapon away consumes the reservation without a second take.
+    tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
+    CHECK(match.team(1).block.ammo_owed == 0);
+    CHECK(match.team(1).block.weapon == Weapon::NONE);
+    CHECK(match.state.realtime.value().teams[0].reserved_weapon == 0);
+    CHECK(match.state.data.teams.inventories[0].counts[1] == 0);
+
+    // A selection after the last ammo is gone is refused.
+    TestMatch selected = simultaneous_match({1, 1});
+    selected.set_alliance(2, 0);
+    selected.state.data.teams.inventories[0].counts[1] = 1;
+    start(selected, 1);
+    tell(selected, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(selected.state.data.teams.inventories[0].counts[1] == 0);
+    tell(selected, MessageId::SELECT_WEAPON, {2, 1, 1, 0});
+    CHECK(selected.team(2).block.weapon == Weapon::NONE);
+
+    // Unlimited ammo is not decremented and the reservation is cleared.
+    TestMatch unlimited = simultaneous_match({1, 1});
+    unlimited.state.data.teams.inventories[0].counts[1] = -1;
+    start(unlimited, 1);
+    tell(unlimited, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
+    CHECK(unlimited.state.realtime.value().teams[0].reserved_weapon == 1);
+    tell(unlimited, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 0, 0, 1});
+    CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
+    tell(unlimited, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
+    CHECK(unlimited.state.realtime.value().teams[0].reserved_weapon == 0);
+    CHECK(unlimited.state.data.teams.inventories[0].counts[1] == -1);
+
+    // The helpers themselves: same reservation, no ammo, and none held.
+    unlimited.state.realtime.value().teams[0].reserved_weapon = 1;
+    CHECK(take_realtime_ammo(unlimited.state, 1));
+    CHECK_FALSE(take_realtime_ammo(unlimited.state, 1));
+    unlimited.state.data.teams.inventories[0].counts[1] = 1;
+    CHECK(reserve_realtime_ammo(unlimited.state, 1, Weapon::BAZOOKA));
+    CHECK(reserve_realtime_ammo(unlimited.state, 1, Weapon::BAZOOKA));
+    unlimited.state.data.teams.inventories[0].counts[1] = 0;
+    CHECK_FALSE(reserve_realtime_ammo(unlimited.state, 1, Weapon::GRENADE));
 }

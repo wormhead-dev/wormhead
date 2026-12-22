@@ -25,6 +25,7 @@
 #include <wh/sim/messages/health_lost.hh>
 #include <wh/sim/messages/hold_camera.hh>
 #include <wh/sim/messages/old_rule_on.hh>
+#include <wh/sim/messages/push.hh>
 #include <wh/sim/messages/rain.hh>
 #include <wh/sim/messages/set_wind_target.hh>
 #include <wh/sim/messages/status_line.hh>
@@ -122,8 +123,14 @@ void set_weapon_retreat(Manager& manager, MatchState& match, Weapon weapon) {
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const auto shooter_team = static_cast<std::int32_t>(turn.last_team);
-    const auto shooter_worm = static_cast<std::int32_t>(turn.last_worm);
+    const bool realtime = realtime_active(match) && match.realtime.has_value();
+    std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
+    std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
+    if (realtime) {
+        shooter_team = match.realtime.value().source_team;
+        shooter_worm = match.realtime.value().source_worm;
+    }
+
     if (shooter_team == 0 || shooter_worm == 0) {
         return;
     }
@@ -213,6 +220,14 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
+    if (realtime) {
+        RealtimeTeamTurn& team_turn = match.realtime.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
+        team_turn.damage_dealt += static_cast<std::uint32_t>(damage);
+        if (victim.health == 0) {
+            ++team_turn.kills;
+        }
+    }
+
     delivery.forward(message);
 }
 
@@ -236,8 +251,15 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
             return;
         }
 
+        if (!reserve_realtime_ammo(match, team, weapon)) {
+            return;
+        }
+
+        match.realtime.value().source_team = static_cast<std::uint8_t>(team);
+        match.realtime.value().source_worm = static_cast<std::uint8_t>(used.worm);
         const WeaponDef& definition = weapon_def(match.setup, weapon);
         RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+        team_turn.worm = static_cast<std::uint8_t>(used.worm);
         // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
         // only a shot without repeats sets the retreat time again.
         if (used.repeats_pending == 0) {
@@ -447,6 +469,50 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
                                      .doublings = static_cast<std::int32_t>(turn.turn_time_doublings)});
 }
 
+// The actual shooter of an attack message's damage in a simultaneous window:
+// the attack's team and that team's worm, restored when the message has been
+// passed on.
+class RealtimeDamageSource {
+public:
+    RealtimeDamageSource(MatchState& match, std::int32_t team)
+        : match_(match)
+        , active_(realtime_active(match) && match.realtime.has_value()) {
+        if (!active_) {
+            return;
+        }
+
+        RealtimeState& state = match_.realtime.value();
+        previous_team_ = state.source_team;
+        previous_worm_ = state.source_worm;
+        if (team >= 1 && team <= static_cast<std::int32_t>(REALTIME_TEAM_SLOTS)) {
+            state.source_team = static_cast<std::uint8_t>(team);
+            state.source_worm = state.teams[static_cast<std::size_t>(team - 1)].worm;
+        } else {
+            state.source_team = 0;
+            state.source_worm = 0;
+        }
+    }
+
+    ~RealtimeDamageSource() {
+        if (!active_) {
+            return;
+        }
+
+        RealtimeState& state = match_.realtime.value();
+        state.source_team = previous_team_;
+        state.source_worm = previous_worm_;
+    }
+
+    RealtimeDamageSource(const RealtimeDamageSource&) = delete;
+    RealtimeDamageSource& operator=(const RealtimeDamageSource&) = delete;
+
+private:
+    MatchState& match_;
+    bool active_ = false;
+    std::uint8_t previous_team_ = 0;
+    std::uint8_t previous_worm_ = 0;
+};
+
 // The base handler.
 void receive_base(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
@@ -599,6 +665,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         const auto blast = decode<Explosion>(message);
         turn.active_worm_x = blast.x;
         turn.active_worm_y = blast.y;
+        const RealtimeDamageSource source(match, blast.team);
+        receive_base(manager, message, delivery);
+        return;
+    }
+    case MessageId::PUSH: {
+        const auto push = decode<Push>(message);
+        const RealtimeDamageSource source(match, push.team);
         receive_base(manager, message, delivery);
         return;
     }
@@ -725,7 +798,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         if (realtime_turn(match)) {
             const auto team = static_cast<std::uint32_t>(decode<NextWorm>(message).team);
             if (team < 1 || team > REALTIME_TEAM_SLOTS || !realtime_plays(match, team) ||
-                !may_choose_worm(match, team)) {
+                !may_choose_worm(match, team) || match.realtime.value().expired != 0) {
                 return;
             }
 
@@ -741,6 +814,11 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
             }
 
             receive_base(manager, message, delivery);
+
+            if (match.data.random.game_state != GameState::FAULT) {
+                match.realtime.value().teams[team - 1].worm =
+                    static_cast<std::uint8_t>(team_record(match, team).active_worm);
+            }
 
             if (!holder || match.data.random.game_state == GameState::FAULT) {
                 return;

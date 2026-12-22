@@ -27,8 +27,12 @@ struct RealtimeTeamTurn {
     std::uint8_t fired = 0;            // the team's worm fired
     std::uint8_t retreat_expired = 0;  // the team's retreat has run out
     std::uint8_t retreat_active = 0;   // the team's weapon put away starts a retreat
+    std::uint8_t reserved_weapon = 0;  // the weapon whose shot took its ammo (0 for none)
+    std::uint8_t worm = 0;             // the team's worm in the window (1..8)
     std::uint32_t retreat_time_ms = 0;
     std::uint32_t retreat_time_total_ms = 0;
+    std::uint32_t damage_dealt = 0;  // this turn's damage, for the shot statistics
+    std::uint32_t kills = 0;         // this turn's kills, for the shot statistics
 
     friend bool operator==(const RealtimeTeamTurn&, const RealtimeTeamTurn&) = default;
 };
@@ -37,11 +41,17 @@ struct RealtimeTeamTurn {
 // bit (team k as bit k - 1) for every team whose turn the window started and
 // has not ended; `choosing_worm` has the same bits for teams that may still
 // choose which of their worms takes the turn. `ending` is set once the
-// window's time has run out and its retreats are playing out.
+// window's time has run out and its retreats are playing out; `expired` is
+// latched as soon as the time is up, while an action still finishes.
+// `source_team` and `source_worm` are the damage resolution's shooter: the
+// last valid shot's, or the attack message being delivered.
 struct RealtimeState {
     std::uint8_t playing = 0;
     std::uint8_t choosing_worm = 0;
     std::uint8_t ending = 0;
+    std::uint8_t expired = 0;
+    std::uint8_t source_team = 0;
+    std::uint8_t source_worm = 0;
     std::array<RealtimeTeamTurn, REALTIME_TEAM_SLOTS> teams{};
 
     friend bool operator==(const RealtimeState&, const RealtimeState&) = default;

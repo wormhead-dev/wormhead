@@ -118,12 +118,14 @@ void end_wait(Team& team, MatchDelivery& delivery) {
 // The used weapon's ammo is taken.
 void take_owed_ammo(Team& team, MatchState& match) {
     team.block.ammo_owed = 0;
-    AllianceInventory& inventory =
-        match.data.teams
-            .inventories[static_cast<std::size_t>(alliance_of(match, static_cast<std::uint32_t>(team.block.team)))];
-    std::int32_t& count = inventory.counts[weapon_index(team.block.weapon)];
-    if (count > 0) {
-        --count;
+    if (!take_realtime_ammo(match, static_cast<std::uint32_t>(team.block.team))) {
+        AllianceInventory& inventory =
+            match.data.teams
+                .inventories[static_cast<std::size_t>(alliance_of(match, static_cast<std::uint32_t>(team.block.team)))];
+        std::int32_t& count = inventory.counts[weapon_index(team.block.weapon)];
+        if (count > 0) {
+            --count;
+        }
     }
 
     team.block.weapon = Weapon::NONE;
@@ -1036,6 +1038,10 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
     case MessageId::FIRE:
     case MessageId::FIRE_RELEASED:
         if (for_this_team(team, message) && block.worm_done == 0 && block.has_turn != 0) {
+            if (realtime_blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+                return;
+            }
+
             if (message.id == MessageId::FIRE) {
                 const bool pending = team.unhashed.marked != 0;
                 block.computer_turn = 0;
@@ -1072,13 +1078,19 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
         if (for_this_team(team, message) && block.worm_done == 0 && block.has_turn != 0 &&
             worm_record(match, static_cast<std::uint32_t>(block.team), static_cast<std::uint32_t>(block.worm))
                     .turn_running == 0) {
-            delivery.forward(message);
+            if (!realtime_blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+                delivery.forward(message);
+            }
         }
 
         return;
     case MessageId::SET_TARGET:
         if (for_this_team(team, message) && decode<SetTarget>(message).worm == block.worm && block.worm_done == 0 &&
             block.has_turn != 0) {
+            if (realtime_blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+                return;
+            }
+
             target_chosen(team, message, delivery);
         }
 
@@ -1086,6 +1098,10 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
     case MessageId::SELECT_WEAPON:
     case MessageId::WEAPON_SCAN:
         if (for_this_team(team, message)) {
+            if (realtime_blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+                return;
+            }
+
             weapon_chosen(team, message, delivery);
         }
 

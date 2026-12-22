@@ -73,6 +73,7 @@ void close_window(Manager& manager, MatchDelivery& delivery) {
 
     match.data.frame.turn_team = 0;
     turn.turn_end_phase = 1;
+    match.realtime.value().expired = 0;
 }
 
 }  // namespace
@@ -161,6 +162,10 @@ void start_realtime_turns(Manager& manager, MatchDelivery& delivery) {
     RealtimeState& state = match.realtime.has_value() ? match.realtime.value() : match.realtime.emplace();
     state = RealtimeState{};
     state.playing = team_bit(turn.team);
+    state.teams[turn.team - 1].worm = static_cast<std::uint8_t>(turn.worm);
+    state.source_team = static_cast<std::uint8_t>(turn.team);
+    state.source_worm = static_cast<std::uint8_t>(turn.worm);
+    team_record(match, turn.team).flags &= ~0x17u;
     const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, REALTIME_TEAM_SLOTS);
 
     for (std::uint32_t team = 1; team <= teams; ++team) {
@@ -169,6 +174,7 @@ void start_realtime_turns(Manager& manager, MatchDelivery& delivery) {
         }
 
         const auto number = static_cast<std::int32_t>(team);
+        team_record(match, team).flags &= ~0x17u;
         state.playing = static_cast<std::uint8_t>(state.playing | team_bit(team));
         if (starts_with_worm_choice(match, team)) {
             state.choosing_worm = static_cast<std::uint8_t>(state.choosing_worm | team_bit(team));
@@ -184,6 +190,7 @@ void start_realtime_turns(Manager& manager, MatchDelivery& delivery) {
         }
 
         send_manager(delivery, TurnStarted{.team = number});
+        state.teams[team - 1].worm = static_cast<std::uint8_t>(team_record(match, team).active_worm);
     }
 }
 
@@ -239,7 +246,8 @@ std::uint32_t realtime_checksum(const MatchState& match) {
     }
 
     const RealtimeState& state = match.realtime.value();
-    std::vector<std::uint8_t> bytes{state.playing, state.choosing_worm, state.ending, 0};
+    std::vector<std::uint8_t> bytes{state.playing, state.choosing_worm, state.ending,
+                                    state.expired, state.source_team,   state.source_worm};
 
     for (const RealtimeTeamTurn& team : state.teams) {
         bytes.push_back(team.worm_turn_ended);
@@ -247,11 +255,117 @@ std::uint32_t realtime_checksum(const MatchState& match) {
         bytes.push_back(team.fired);
         bytes.push_back(team.retreat_expired);
         bytes.push_back(team.retreat_active);
+        bytes.push_back(team.reserved_weapon);
+        bytes.push_back(team.worm);
+        bytes.push_back(0);
         put_word(bytes, team.retreat_time_ms);
         put_word(bytes, team.retreat_time_total_ms);
+        put_word(bytes, team.damage_dealt);
+        put_word(bytes, team.kills);
     }
 
     return hash_bytes(bytes);
+}
+
+bool reserve_realtime_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon) {
+    RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+    const auto kind = static_cast<std::uint8_t>(std::to_underlying(weapon));
+    if (team_turn.reserved_weapon == kind) {
+        return true;
+    }
+
+    if (available_ammo(match, team, weapon) == 0) {
+        return false;
+    }
+
+    AllianceInventory& inventory = inventory_of(match, team);
+    std::int32_t& count = inventory.counts[weapon_index(weapon)];
+    if (count > 0) {
+        --count;
+    }
+
+    team_turn.reserved_weapon = kind;
+    return true;
+}
+
+bool realtime_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon) {
+    if (!realtime_active(match) || !match.realtime.has_value()) {
+        return true;
+    }
+
+    const RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+    return team_turn.reserved_weapon == static_cast<std::uint8_t>(std::to_underlying(weapon)) ||
+           available_ammo(match, team, weapon) != 0;
+}
+
+bool take_realtime_ammo(MatchState& match, std::uint32_t team) {
+    if (!match.realtime.has_value()) {
+        return false;
+    }
+
+    RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+    if (team_turn.reserved_weapon == 0) {
+        return false;
+    }
+
+    team_turn.reserved_weapon = 0;
+    return true;
+}
+
+void finish_realtime_shot_stats(MatchState& match) {
+    if (!realtime_active(match) || !match.realtime.has_value()) {
+        return;
+    }
+
+    RealtimeState& state = match.realtime.value();
+    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, REALTIME_TEAM_SLOTS);
+    for (std::uint32_t team = 1; team <= teams; ++team) {
+        RealtimeTeamTurn& team_turn = state.teams[team - 1];
+        if (team_turn.fired == 0) {
+            continue;
+        }
+
+        const auto worm = static_cast<std::uint32_t>(team_turn.worm);
+        if (worm >= 1 && worm <= 8) {
+            WormRecord& record = worm_record(match, team, worm);
+            ++record.shots_fired;
+            if (team_turn.damage_dealt == 0) {
+                ++record.shots_missed;
+            }
+
+            if (team_turn.kills > static_cast<std::uint32_t>(record.most_kills_in_a_turn)) {
+                record.most_kills_in_a_turn = static_cast<std::int32_t>(team_turn.kills);
+            }
+
+            if (team_turn.damage_dealt > static_cast<std::uint32_t>(record.most_damage_in_a_turn)) {
+                record.most_damage_in_a_turn = static_cast<std::int32_t>(team_turn.damage_dealt);
+            }
+        }
+
+        team_turn.fired = 0;
+    }
+}
+
+bool realtime_blocks_action(MatchState& match, std::uint32_t team, MessageId id) {
+    if (!realtime_turn(match) || match.realtime.value().expired == 0) {
+        return false;
+    }
+
+    if (!realtime_plays(match, team)) {
+        return false;
+    }
+
+    const RealtimeTeamTurn& team_turn = match.realtime.value().teams[team - 1];
+    if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
+        return false;
+    }
+
+    if (id != MessageId::FIRE && id != MessageId::FIRE_RELEASED) {
+        return true;
+    }
+
+    const std::uint32_t active = team_record(match, team).active_worm;
+    return active < 1 || active > 8 || worm_record(match, team, active).turn_running == 0;
 }
 
 }  // namespace wh::sim

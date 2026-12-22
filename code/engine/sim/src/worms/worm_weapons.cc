@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/realtime.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <weapons/launch.hh>
@@ -657,6 +658,10 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
+    if (!realtime_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     enum class Next {
         FIRE,
         NEEDS_TARGET,
@@ -1096,6 +1101,10 @@ void fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
     const WeaponDef& weapon = definition_of(match, block.weapon);
+
+    if (!realtime_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
 
     // The camera's boxes are cleared when the burst's shots so far reach its
     // length.
