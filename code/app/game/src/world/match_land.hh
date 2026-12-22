@@ -18,6 +18,10 @@
 
 namespace wh::game {
 
+namespace test {
+struct MatchLandAccess;
+}  // namespace test
+
 // A match's land as the display shows it. The match's craters, cuts and
 // landed girders change the land's art here; the display driver draws the
 // land from cells of its own, which take each change after the frame it
@@ -59,17 +63,9 @@ public:
 
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
-    // Whether the displayed collision is tracked for sky shadows, its size
-    // and allocated capacity in bytes, and the restored cells waiting for
-    // the next frame boundary. Empty and zero when sky shadows were not
-    // requested.
-    [[nodiscard]] std::size_t tracked_sky_bytes() const { return shown_terrain_.size(); }
-
-    [[nodiscard]] std::size_t tracked_sky_capacity() const { return shown_terrain_.capacity(); }
-
-    [[nodiscard]] std::size_t pending_sky_patches() const { return sky_pending_.size(); }
-
 private:
+    friend struct test::MatchLandAccess;
+
     struct SkyPatch {
         renderer::match_view::LandRect area{};
         std::vector<std::uint8_t> pixels{};

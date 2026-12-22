@@ -1750,9 +1750,13 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     CHECK(colour_in(shown, WIDTH, 2, 0).at(0) == AMBIENT);
 
     SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+    SDL_GPUTexture* final_raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
+    REQUIRE(final_raw != nullptr);
     const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
+    const auto final_entries = [&] { return read_back(gpu, final_raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
+    const std::vector<std::uint8_t> blocked_final = final_entries();
     // Cascade 0 entries 40, 41 and 47 are rays 0, 1 and 7 of probe (21.5,
     // 1.5); they cross the wall column and end blocked. Without the wall the
     // same rays reach the end of the interval with full transmittance.
@@ -1762,16 +1766,23 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
         CHECK(blocked_entries.at(at + 6) == 0);
         CHECK(blocked_entries.at(at + 7) == 0);
     }
+    // Cascade 1 entry 1 is probe (3.5, 3.5)'s ray 1 over [4, 20); it first
+    // reaches the wall during its final step, guarding the final-step check.
+    CHECK(blocked_final.at(8 + 6) == 0);
+    CHECK(blocked_final.at(8 + 7) == 0);
 
     const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
     static_cast<void>(draw(unobstructed));
     const std::vector<std::uint8_t> open_entries = raw_entries();
+    const std::vector<std::uint8_t> open_final = final_entries();
     for (const std::int32_t entry : {40, 41, 47}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(open_entries.at(at + 6) == 0);
         CHECK(open_entries.at(at + 7) == 0x3c);
     }
+    CHECK(open_final.at(8 + 6) == 0);
+    CHECK(open_final.at(8 + 7) == 0x3c);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
