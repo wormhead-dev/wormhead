@@ -283,6 +283,12 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
         put_word(bytes, team.retreat_time_total_ms);
         put_word(bytes, team.damage_dealt);
         put_word(bytes, team.kills);
+        for (const std::uint32_t damage : team.turn_damage_dealt) {
+            put_word(bytes, damage);
+        }
+        for (const std::uint32_t kills : team.turn_kills) {
+            put_word(bytes, kills);
+        }
     }
 
     return hash_bytes(bytes);
@@ -349,12 +355,15 @@ void finish_simultaneous_team_shot(MatchState& match, std::uint32_t team) {
                 ++record.shots_missed;
             }
 
-            if (team_turn.kills > static_cast<std::uint32_t>(record.most_kills_in_a_turn)) {
-                record.most_kills_in_a_turn = static_cast<std::int32_t>(team_turn.kills);
+            const auto index = static_cast<std::size_t>(worm - 1);
+            team_turn.turn_damage_dealt[index] += team_turn.damage_dealt;
+            team_turn.turn_kills[index] += team_turn.kills;
+            if (team_turn.turn_kills[index] > static_cast<std::uint32_t>(record.most_kills_in_a_turn)) {
+                record.most_kills_in_a_turn = static_cast<std::int32_t>(team_turn.turn_kills[index]);
             }
 
-            if (team_turn.damage_dealt > static_cast<std::uint32_t>(record.most_damage_in_a_turn)) {
-                record.most_damage_in_a_turn = static_cast<std::int32_t>(team_turn.damage_dealt);
+            if (team_turn.turn_damage_dealt[index] > static_cast<std::uint32_t>(record.most_damage_in_a_turn)) {
+                record.most_damage_in_a_turn = static_cast<std::int32_t>(team_turn.turn_damage_dealt[index]);
             }
         }
     }

@@ -776,9 +776,11 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
             const auto choice = decode<SelectWeapon>(message);
             const auto team = static_cast<std::uint32_t>(choice.team);
             // WORMHEAD logic is past retreat_blocks_weapon_select's cut-off.
-            if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team) &&
-                match.simultaneous_turns.value().teams[team - 1].retreat_active != 0) {
-                return;
+            if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team)) {
+                const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+                if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
+                    return;
+                }
             }
 
             receive_base(manager, message, delivery);

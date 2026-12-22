@@ -34,6 +34,8 @@ struct SimultaneousTeamTurn {
     std::uint32_t retreat_time_total_ms = 0;
     std::uint32_t damage_dealt = 0;  // this turn's damage, for the shot statistics
     std::uint32_t kills = 0;         // this turn's kills, for the shot statistics
+    std::array<std::uint32_t, 8> turn_damage_dealt{};  // per worm, its shots' damage this window
+    std::array<std::uint32_t, 8> turn_kills{};         // per worm, its shots' kills this window
 
     friend bool operator==(const SimultaneousTeamTurn& left, const SimultaneousTeamTurn& right) {
         return left.worm_turn_ended == right.worm_turn_ended && left.shot_ended_turn == right.shot_ended_turn &&
@@ -42,7 +44,8 @@ struct SimultaneousTeamTurn {
                left.worm == right.worm && left.shooter_worm == right.shooter_worm &&
                left.retreat_time_ms == right.retreat_time_ms &&
                left.retreat_time_total_ms == right.retreat_time_total_ms && left.damage_dealt == right.damage_dealt &&
-               left.kills == right.kills;
+               left.kills == right.kills && left.turn_damage_dealt == right.turn_damage_dealt &&
+               left.turn_kills == right.turn_kills;
     }
 };
 

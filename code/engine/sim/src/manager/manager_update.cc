@@ -742,6 +742,7 @@ void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::
         team_turn.retreat_active = 0;
         team_turn.retreat_expired = 0;
         team_turn.retreat_time_ms = static_cast<std::uint32_t>(total <= 0 ? 1 : total);
+        send_manager(delivery, WormFree{.team = number});
         send_registered(delivery, number, RegistryKind::TEAM, CloseWeaponChoice{});
         send_registered(delivery, number, RegistryKind::TEAM, RetreatStarts{.team = number});
         return;
