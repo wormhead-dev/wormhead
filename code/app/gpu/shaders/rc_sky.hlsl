@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The radiance cascades' sky visibility grid: 8-pixel cells aligned to the
-// map's pixels, each cell's centre (clipped to the map's edge) casting
-// sixteen upward rays (slopes -16..16 across per 16 up, mirrored in exact
-// pairs) that step 4 pixels up to 256 while checking every pixel cell the
-// steps cross. A ray that leaves the terrain it started in and meets terrain
-// again sees no sky; leaving the map above its top sees open sky. The cell
-// writes the share of its rays that reach open sky, in 256ths.
+// The radiance cascades' sky visibility grid: map-aligned cells of `grid.z`
+// pixels, each cell's centre (clipped to the map's edge) casting sixteen
+// upward rays (slopes -16..16 across per 16 up, mirrored in exact pairs) that
+// step 4 pixels up to 256 while checking every pixel cell the steps cross. A
+// ray that leaves the terrain it started in and meets terrain again sees no
+// sky; leaving the map above its top sees open sky. The cell writes the share
+// of its rays that reach open sky, in 256ths.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is

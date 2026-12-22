@@ -192,9 +192,29 @@ uint axis_weight(int map_pixel, int map_cell, int map_size, int cell) {
     return uint((((p2 - low) * 256) + ((high - low) / 2)) / (high - low));
 }
 
-// The bilinear share of open sky at `at`, in 0..256: the map-anchored grid
-// cells' open shares interpolated between their clipped centres, without a
-// wide box blur.
+int round_divide(int numerator, int denominator) {
+    return numerator >= 0 ? ((numerator + (denominator / 2)) / denominator)
+                          : -(((-numerator) + (denominator / 2)) / denominator);
+}
+
+// Catmull-Rom weights, in 256ths, for samples at -1, 0, 1 and 2 around `t`
+// (0..256 between the middle two). The four weights sum to 256 exactly.
+int4 sky_weights(uint t) {
+    const int u = int(t);
+    const int u2 = u * u;
+    const int u3 = u2 * u;
+    int4 weights;
+    weights.x = round_divide((-u3 + (512 * u2) - (65536 * u)), 131072);
+    weights.y = round_divide(((3 * u3) - (1280 * u2) + 33554432), 131072);
+    weights.z = round_divide(((-3 * u3) + (1024 * u2) + (65536 * u)), 131072);
+    weights.w = 256 - weights.x - weights.y - weights.z;
+    return weights;
+}
+
+// The smooth open-sky share at `at`, in 0..256: the map-anchored grid cells'
+// open shares reconstructed with a local Catmull-Rom cubic over the four
+// nearest cells on each side, clamped at the map and grid edges. The cubic
+// keeps the falloff smooth across cell boundaries without a wide box blur.
 uint sky_open_at(int2 at, int4 grid, int4 anchor, int4 map) {
     const int cell = max(grid.z, 1);
     const int map_width = max(map.x, 1);
@@ -204,18 +224,23 @@ uint sky_open_at(int2 at, int4 grid, int4 anchor, int4 map) {
     const int map_y = at.y + anchor.y;
     const int x0 = axis_cell(map_x, map_width, cell);
     const int y0 = axis_cell(map_y, map_height, cell);
-    const uint fx = axis_weight(map_x, x0, map_width, cell);
-    const uint fy = axis_weight(map_y, y0, map_height, cell);
-    const uint c00 = sky_cell(x0, y0, grid, anchor, map_cells);
-    const uint c10 = sky_cell(x0 + 1, y0, grid, anchor, map_cells);
-    const uint c01 = sky_cell(x0, y0 + 1, grid, anchor, map_cells);
-    const uint c11 = sky_cell(x0 + 1, y0 + 1, grid, anchor, map_cells);
-    const uint wx0 = 256u - fx;
-    const uint wx1 = fx;
-    const uint wy0 = 256u - fy;
-    const uint wy1 = fy;
-    const uint total = (wx0 * ((wy0 * c00) + (wy1 * c01))) + (wx1 * ((wy0 * c10) + (wy1 * c11)));
-    return (total + 32768u) / 65536u;
+    const int4 wx = sky_weights(axis_weight(map_x, x0, map_width, cell));
+    const int4 wy = sky_weights(axis_weight(map_y, y0, map_height, cell));
+    int total = 0;
+    for (int j = 0; j < 4; ++j) {
+        const int column = x0 - 1;
+        const int row = y0 + j - 1;
+        const int wyj = j == 0 ? wy.x : (j == 1 ? wy.y : (j == 2 ? wy.z : wy.w));
+        int across = 0;
+        for (int i = 0; i < 4; ++i) {
+            const int wxi = i == 0 ? wx.x : (i == 1 ? wx.y : (i == 2 ? wx.z : wx.w));
+            across += wxi * int(sky_cell(column + i, row, grid, anchor, map_cells));
+        }
+
+        total += wyj * across;
+    }
+
+    return uint(clamp(round_divide(total, 65536), 0, 256));
 }
 
 uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
