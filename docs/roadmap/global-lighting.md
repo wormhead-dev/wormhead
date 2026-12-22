@@ -42,6 +42,13 @@ Two kinds of light:
   outline. Water, the front layer and HUD keep the full ambient. Cave shade
   multiplies only the ambient light, not the light of explosions and
   fires.
+- **Local light on the backdrop.** The backdrop, the sky and the background
+  seen through destroyed land, takes a share of the frame's local light that
+  opens with its sky exposure: from the lighting rig's background base share
+  (at least 192/256) where enclosed to 320/256 where fully exposed. A crater
+  explosion therefore lights the backdrop visible through the broken land,
+  while enclosed cave backdrop keeps the base share and far sky takes only a
+  faint spill from distant lights.
 - **Kept up to date as the land changes.** The terrain mask is the solid
   collision land the display's landscape shows, so a crater, cut or landed
   girder reaches it one frame later together with the visible land. Its
@@ -75,6 +82,10 @@ Two kinds of light:
   - mirror symmetry of roofs and corner-tied rays;
   - smooth monotonic falloff across diagonal roof and ridge edges finer than
     the old 8-pixel cells, with no grid-aligned plateaus.
+- The backdrop's local light: a destroyed-land crater backdrop near an
+  explosion light is clearly brighter than unlit, far sky and roofed cave
+  backdrop stay controlled, and global illumination off still matches the
+  ordinary resolved picture byte for byte.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between
