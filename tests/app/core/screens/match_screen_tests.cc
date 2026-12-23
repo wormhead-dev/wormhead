@@ -96,6 +96,7 @@ using wh::controls::GamepadAxisEvent;
 using wh::controls::PointerMotion;
 using wh::game::DrawBackend;
 using wh::game::FrameClock;
+using wh::game::LightingLevel;
 using wh::game::LocalChoices;
 using wh::game::Match;
 using wh::game::MatchFrame;
@@ -148,7 +149,7 @@ constexpr std::uint64_t FADED_IN_MS = 1000;
 constexpr std::uint64_t EASED_MS = 25 * FrameClock::FRAME_MS;
 // The pictures drawn on the CPU have no drop shadow, so the screens shown
 // beside them have none either.
-constexpr MatchLook UNSHADED{.drop_shadow = false, .lighting = false, .particles = false, .bloom = false};
+constexpr MatchLook UNSHADED{.drop_shadow = false, .lighting = LightingLevel::OFF, .particles = false, .bloom = false};
 // The detail level whose sky is the gradient's colours in bands.
 constexpr std::int32_t BANDED_SKY = 2;
 
@@ -342,7 +343,7 @@ Shaded play_shaded(const GPU& gpu, const Load& load, MatchLook look = {}) {
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::size_t COLOURS = 3;
     look.drop_shadow = false;
-    look.lighting = false;
+    look.lighting = LightingLevel::OFF;
     look.particles = false;
     look.bloom = false;
     MatchScreen plain = must(MatchScreen::create(load(), gpu.device, FORMAT, SIZE, look));
@@ -652,12 +653,18 @@ TEST_CASE("a match screen drawn by the CPU shows it as the GPU does without the 
     // The sky in bands, which the drop shadow darkens behind the land.
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(MatchScreen::create(
-        recorded.load(), gpu.device, FORMAT, SIZE,
-        {.detail = BANDED_SKY, .drop_shadow = false, .lighting = false, .particles = false, .bloom = false}));
-    MatchScreen on_cpu = must(MatchScreen::create(
-        recorded.load(), gpu.device, FORMAT, SIZE,
-        {.detail = BANDED_SKY, .drop_shadow = true, .lighting = false, .particles = false, .bloom = false}));
+    MatchScreen plain = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                 {.detail = BANDED_SKY,
+                                                  .drop_shadow = false,
+                                                  .lighting = LightingLevel::OFF,
+                                                  .particles = false,
+                                                  .bloom = false}));
+    MatchScreen on_cpu = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                  {.detail = BANDED_SKY,
+                                                   .drop_shadow = true,
+                                                   .lighting = LightingLevel::OFF,
+                                                   .particles = false,
+                                                   .bloom = false}));
     REQUIRE(on_cpu.set_backend(gpu.device, DrawBackend::CPU));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
@@ -685,14 +692,17 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
 
     const Recorded recorded;
     const GPU gpu = make_gpu();
-    MatchScreen plain = must(MatchScreen::create(
-        recorded.load(), gpu.device, FORMAT, SIZE,
-        {.detail = BANDED_SKY, .drop_shadow = false, .lighting = false, .particles = false, .bloom = false}));
+    MatchScreen plain = must(MatchScreen::create(recorded.load(), gpu.device, FORMAT, SIZE,
+                                                 {.detail = BANDED_SKY,
+                                                  .drop_shadow = false,
+                                                  .lighting = LightingLevel::OFF,
+                                                  .particles = false,
+                                                  .bloom = false}));
     Match match = recorded.load();
     match.set_backend(DrawBackend::CPU);
-    MatchScreen on_cpu =
-        must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE,
-                                 {.detail = BANDED_SKY, .drop_shadow = true, .lighting = true, .particles = true}));
+    MatchScreen on_cpu = must(MatchScreen::create(
+        std::move(match), gpu.device, FORMAT, SIZE,
+        {.detail = BANDED_SKY, .drop_shadow = true, .lighting = LightingLevel::LOW, .particles = true}));
     const GPUTexture plain_target = make_target(gpu, SIZE);
     const GPUTexture cpu_target = make_target(gpu, SIZE);
     play(plain, gpu, plain_target, SIZE, 0, FADED_IN_MS);
@@ -702,7 +712,7 @@ TEST_CASE("a match set to the CPU before its screen is made is drawn by the CPU 
     CHECK(land_pixels(gpu, cpu_target, SIZE) > pixels(SIZE) / 10);
 }
 
-TEST_CASE("a match screen shows the blast's lighting, particles and global illumination independently", "[app]") {
+TEST_CASE("a match screen shows the blast's Off, Low and High lighting and particles", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -720,15 +730,13 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
         wh::gpu::testing::PresenterAccess::TerrainUpload terrain{};
     };
 
-    const auto picture = [&](bool lighting, bool particles, bool global_illumination = false,
-                             bool zoomed = false) -> Shot {
+    const auto picture = [&](LightingLevel lighting, bool particles, bool zoomed = false) -> Shot {
         Match match = must(Match::load(
             WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", recorded.game.folder().root(),
             wh::testing::folder_builtin_schemes(recorded.game.folder().root()), wh::controls::default_bindings()));
         MatchLook look = UNSHADED;
         look.lighting = lighting;
         look.particles = particles;
-        look.global_illumination = global_illumination;
         MatchScreen screen = must(MatchScreen::create(std::move(match), gpu.device, FORMAT, SIZE, look));
         if (zoomed) {
             // One notch keeps the blast's light in the zoomed view.
@@ -742,36 +750,30 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
                   .fallback = screen.fallback_reason(),
                   .gi_fallback = screen.global_illumination_fallback_reason(),
                   .terrain = {}};
-        if (global_illumination) {
+        if (lighting == LightingLevel::HIGH) {
             shot.terrain = AppAccess::uploaded_terrain(screen);
         }
 
         return shot;
     };
 
-    const auto plain = picture(false, false);
-    const auto lit = picture(true, false);
-    const auto dust = picture(false, true);
+    const auto plain = picture(LightingLevel::OFF, false);
+    const auto lit = picture(LightingLevel::LOW, false);
+    const auto dust = picture(LightingLevel::OFF, true);
     CHECK_FALSE(std::ranges::equal(plain.frame, lit.frame));
     CHECK_FALSE(std::ranges::equal(plain.frame, dust.frame));
     CHECK_FALSE(std::ranges::equal(lit.frame, dust.frame));
 
-    // Global illumination works with the ordinary lighting off, in the
-    // unzoomed and zoomed picture paths, and differs from ordinary lighting.
-    const auto radiant = picture(false, false, true);
+    // High replaces Low with the radiance cascades, in the unzoomed and
+    // zoomed picture paths, and differs from both other lighting levels.
+    const auto radiant = picture(LightingLevel::HIGH, false);
     CHECK_FALSE(std::ranges::equal(plain.frame, radiant.frame));
     CHECK_FALSE(std::ranges::equal(lit.frame, radiant.frame));
     CHECK_FALSE(radiant.fallback);
     CHECK_FALSE(radiant.gi_fallback);
-    // With both switches on, global illumination replaces ordinary lighting
-    // and draws the same picture as global illumination alone.
-    const auto both = picture(true, false, true);
-    CHECK(std::ranges::equal(both.frame, radiant.frame));
-    CHECK_FALSE(both.fallback);
-    CHECK_FALSE(both.gi_fallback);
-    const auto zoomed = picture(false, false, false, true);
-    const auto zoomed_lit = picture(true, false, false, true);
-    const auto zoomed_radiant = picture(false, false, true, true);
+    const auto zoomed = picture(LightingLevel::OFF, false, true);
+    const auto zoomed_lit = picture(LightingLevel::LOW, false, true);
+    const auto zoomed_radiant = picture(LightingLevel::HIGH, false, true);
     CHECK_FALSE(std::ranges::equal(zoomed.frame, zoomed_radiant.frame));
     CHECK_FALSE(std::ranges::equal(zoomed_lit.frame, zoomed_radiant.frame));
     CHECK_FALSE(zoomed_radiant.fallback);
@@ -791,10 +793,6 @@ TEST_CASE("a match screen shows the blast's lighting, particles and global illum
     CHECK(zoomed_radiant.terrain.height == radiant.terrain.height);
     CHECK(zoomed_radiant.terrain.stride == radiant.terrain.stride);
     CHECK(zoomed_radiant.terrain.revision == radiant.terrain.revision);
-    const auto zoomed_both = picture(true, false, true, true);
-    CHECK(std::ranges::equal(zoomed_both.frame, zoomed_radiant.frame));
-    CHECK_FALSE(zoomed_both.fallback);
-    CHECK_FALSE(zoomed_both.gi_fallback);
 }
 
 TEST_CASE("a match screen follows the size of the screen it draws on", "[app]") {
@@ -1586,7 +1584,7 @@ void check_app_shadow(bool on) {
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
     const std::string said = on ? "match: drop shadow on" : "match: drop shadow off";
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
-    CHECK(std::ranges::count(logs.logged(), "match: lighting on", &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: lighting low", &wh::testing::Logged::text) == 1);
     CHECK(std::ranges::count(logs.logged(), "match: particles on", &wh::testing::Logged::text) == 1);
 }
 
@@ -1595,7 +1593,7 @@ void check_app_shadow(bool on) {
 void check_app_effects(bool on) {
     const Recorded recorded;
     Settings settings;
-    settings.match.lighting = on;
+    settings.match.lighting = on ? LightingLevel::LOW : LightingLevel::OFF;
     settings.match.particles = on;
     const wh::testing::CapturedLogs logs;
     const App app = App::create({.settings = settings,
@@ -1605,7 +1603,8 @@ void check_app_effects(bool on) {
                         .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
     const std::string said = on ? " on" : " off";
-    CHECK(std::ranges::count(logs.logged(), "match: lighting" + said, &wh::testing::Logged::text) == 1);
+    CHECK(std::ranges::count(logs.logged(), "match: lighting" + std::string(on ? " low" : " off"),
+                             &wh::testing::Logged::text) == 1);
     CHECK(std::ranges::count(logs.logged(), "match: particles" + said, &wh::testing::Logged::text) == 1);
 }
 
@@ -1625,12 +1624,12 @@ void check_app_bloom(bool on) {
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
 }
 
-// Whether the app uses the persisted global illumination switch when it
-// opens a match, and says so.
-void check_app_global_illumination(bool on) {
+// Whether the app uses the persisted lighting level when it opens a match,
+// and says so.
+void check_app_lighting(LightingLevel level) {
     const Recorded recorded;
     Settings settings;
-    settings.match.global_illumination = on;
+    settings.match.lighting = level;
     const wh::testing::CapturedLogs logs;
     const App app = App::create({.settings = settings,
                                  .game_folder = recorded.game.folder().root(),
@@ -1638,7 +1637,7 @@ void check_app_global_illumination(bool on) {
                                  .match = recorded.load()})
                         .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
-    const std::string said = on ? "match: global illumination on" : "match: global illumination off";
+    const std::string said = std::format("match: lighting {}", wh::game::lighting_name(level));
     CHECK(std::ranges::count(logs.logged(), said, &wh::testing::Logged::text) == 1);
 }
 
@@ -1693,20 +1692,20 @@ TEST_CASE("an app shows its match without the bloom its settings keep off", "[ap
     check_app_bloom(false);
 }
 
-TEST_CASE("an app shows its match with the global illumination its settings keep on", "[app]") {
+TEST_CASE("an app shows its match with the High lighting its settings keep", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
-    check_app_global_illumination(true);
+    check_app_lighting(LightingLevel::HIGH);
 }
 
-TEST_CASE("an app shows its match without the global illumination its settings keep off", "[app]") {
+TEST_CASE("an app shows its match with the Low lighting its settings keep", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
-    check_app_global_illumination(false);
+    check_app_lighting(LightingLevel::LOW);
 }
 
 TEST_CASE("an app given a match it can't show warns and starts on the menu", "[app]") {

@@ -154,6 +154,7 @@ using wh::controls::Key;
 using wh::controls::MouseButton;
 using wh::game::DrawBackend;
 using wh::game::FrameClock;
+using wh::game::LightingLevel;
 using wh::match_setup::QuickOption;
 using wh::match_setup::SchemeRule;
 using wh::match_setup::StepEnds;
@@ -652,7 +653,7 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
                                        wh::controls::default_bindings());
     REQUIRE(match.has_value());
     Settings settings = game.settings();
-    settings.match.global_illumination = true;
+    settings.match.lighting = LightingLevel::HIGH;
     const wh::testing::CapturedLogs logs;
     App app = App::create({.settings = settings,
                            .game_folder = game.game.folder().root(),
@@ -668,7 +669,7 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
         "using ordinary lighting for global illumination: radiance cascade allocation failed";
     CHECK(logged(logs, WARNING) == 1);
     CHECK(warned_with(logs, REASON) == 1);
-    CHECK(app.settings().match.global_illumination);
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
     REQUIRE(AppAccess::toast(app).shown());
     CHECK(AppAccess::ui(app).shows(wh::rmlui::PageLayer::OVERLAY));
 
@@ -688,7 +689,7 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
     CHECK(logged(logs, WARNING) == 1);
     CHECK(warned_with(logs, REASON) == 1);
     CHECK_FALSE(AppAccess::toast(app).shown());
-    CHECK(app.settings().match.global_illumination);
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
     CHECK(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
 }
 
@@ -707,7 +708,7 @@ TEST_CASE("a palette fallback takes priority over an obsolete global illuminatio
                                        wh::controls::default_bindings());
     REQUIRE(match.has_value());
     Settings settings = game.settings();
-    settings.match.global_illumination = true;
+    settings.match.lighting = LightingLevel::HIGH;
     const wh::testing::CapturedLogs logs;
     App app = App::create({.settings = settings,
                            .game_folder = game.game.folder().root(),
@@ -767,7 +768,7 @@ TEST_CASE("a palette fallback while global illumination is off leaves the next m
                                        wh::controls::default_bindings());
     REQUIRE(match.has_value());
     Settings settings = game.settings();
-    settings.match.global_illumination = false;
+    settings.match.lighting = LightingLevel::LOW;
     const wh::testing::CapturedLogs logs;
     App app = App::create({.settings = settings,
                            .game_folder = game.game.folder().root(),
@@ -792,7 +793,7 @@ TEST_CASE("a palette fallback while global illumination is off leaves the next m
                                       wh::controls::default_bindings());
     REQUIRE(next.has_value());
     wh::game::MatchLook look;
-    look.global_illumination = true;
+    look.lighting = LightingLevel::HIGH;
     REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
@@ -815,7 +816,7 @@ TEST_CASE("a global illumination failure before a palette toast appears still wa
                                        wh::controls::default_bindings());
     REQUIRE(first.has_value());
     Settings settings = game.settings();
-    settings.match.global_illumination = false;
+    settings.match.lighting = LightingLevel::LOW;
     const wh::testing::CapturedLogs logs;
     App app = App::create({.settings = settings,
                            .game_folder = game.game.folder().root(),
@@ -832,7 +833,7 @@ TEST_CASE("a global illumination failure before a palette toast appears still wa
                                       wh::controls::default_bindings());
     REQUIRE(next.has_value());
     wh::game::MatchLook look;
-    look.global_illumination = true;
+    look.lighting = LightingLevel::HIGH;
     REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
@@ -864,7 +865,7 @@ TEST_CASE("a queued global illumination notice is dropped when the next match's 
                                        wh::controls::default_bindings());
     REQUIRE(first.has_value());
     Settings settings = game.settings();
-    settings.match.global_illumination = false;
+    settings.match.lighting = LightingLevel::LOW;
     const wh::testing::CapturedLogs logs;
     App app = App::create({.settings = settings,
                            .game_folder = game.game.folder().root(),
@@ -881,7 +882,7 @@ TEST_CASE("a queued global illumination notice is dropped when the next match's 
                                          wh::controls::default_bindings());
     REQUIRE(failing.has_value());
     wh::game::MatchLook look;
-    look.global_illumination = true;
+    look.lighting = LightingLevel::HIGH;
     REQUIRE(AppAccess::replace_match(app, std::move(*failing), look));
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
@@ -937,7 +938,7 @@ TEST_CASE("a queued global illumination notice is cleared before leaving its rep
 
     const GameWithRecordings game;
     Settings settings = game.settings();
-    settings.match.global_illumination = true;
+    settings.match.lighting = LightingLevel::HIGH;
     const wh::testing::CapturedLogs logs;
     App app = on_replays(settings);
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
@@ -5397,10 +5398,10 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     CHECK(app.take_settings_changed());
 
     // Under it the drop shadow's, on out of the box, which a press turns
-    // off, then the effects' row, some on (global illumination off), which a
-    // press turns all on and the next all off, and the lighting, global
-    // illumination, particles and bloom switches, now off, which each press
-    // turns on again.
+    // off, then the effects' row, all on out of the box, which a press turns
+    // all off and the next all on at High lighting. Under it the Lighting
+    // row cycles from High to Off and then Low, and the particles and bloom
+    // switches, now on, turn off with a press.
     press(SDL_SCANCODE_DOWN, SDLK_DOWN);
     app.handle_events();
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
@@ -5411,26 +5412,32 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     app.handle_events();
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
     app.handle_events();
-    CHECK(app.settings().match.lighting);
-    CHECK(app.settings().match.global_illumination);
-    CHECK(app.settings().match.particles);
-    CHECK(app.settings().match.bloom);
-    CHECK(app.take_settings_changed());
-    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
-    app.handle_events();
-    CHECK_FALSE(app.settings().match.lighting);
-    CHECK_FALSE(app.settings().match.global_illumination);
+    CHECK(app.settings().match.lighting == LightingLevel::OFF);
     CHECK_FALSE(app.settings().match.particles);
     CHECK_FALSE(app.settings().match.bloom);
     CHECK(app.take_settings_changed());
-    for (const auto& [member, next] :
-         {std::pair{&wh::game::MatchLook::lighting, true}, std::pair{&wh::game::MatchLook::global_illumination, true},
-          std::pair{&wh::game::MatchLook::particles, true}, std::pair{&wh::game::MatchLook::bloom, true}}) {
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
+    CHECK(app.settings().match.particles);
+    CHECK(app.settings().match.bloom);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_DOWN, SDLK_DOWN);
+    app.handle_events();
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::OFF);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::LOW);
+    CHECK(app.take_settings_changed());
+    for (const auto member : {&wh::game::MatchLook::particles, &wh::game::MatchLook::bloom}) {
         press(SDL_SCANCODE_DOWN, SDLK_DOWN);
         app.handle_events();
         press(SDL_SCANCODE_RETURN, SDLK_RETURN);
         app.handle_events();
-        CHECK(app.settings().match.*member == next);
+        CHECK_FALSE(app.settings().match.*member);
         CHECK(app.take_settings_changed());
     }
 }
@@ -5572,10 +5579,9 @@ TEST_CASE("Reset all settings asks to be pressed again, and puts back all but th
     settings.match = {.detail = 2,
                       .see_through_tags = true,
                       .replay_info = false,
-                      .lighting = false,
+                      .lighting = LightingLevel::HIGH,
                       .particles = false,
-                      .bloom = false,
-                      .global_illumination = true};
+                      .bloom = false};
     settings.controls.bindings.bind(wh::controls::Action::FIRE, {{.control = Key::A}});
     settings.window.backend = DrawBackend::CPU;
     App app = hidden_app(settings);
@@ -7346,7 +7352,7 @@ constexpr float SECOND_PLAYER_ROW_Y = 223.0F;
 constexpr float REMOVE_PLAYER_X = 770.0F;
 constexpr float REMOVE_PLAYER_Y = 382.0F;
 
-} // namespace
+}  // namespace
 
 TEST_CASE("a click on another player's row in the host's lobby and REMOVE send the player away", "[app]") {
     if (!gpu_available()) {

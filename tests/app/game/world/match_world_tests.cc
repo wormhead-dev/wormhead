@@ -51,6 +51,7 @@ using wh::assets::Rgb;
 using wh::controls::ScreenMode;
 using wh::game::DrawBackend;
 using wh::game::FrameTimes;
+using wh::game::LightingLevel;
 using wh::game::MatchResources;
 using wh::game::MatchWorld;
 using wh::game::testing::ops_of;
@@ -296,17 +297,16 @@ TEST_CASE("a match's world builds no effects when they are off or the CPU draws 
         world.world.after_step(state);
         return world.world.frame(state, world.times).effects;
     };
-    const auto off = effects(DrawBackend::SDL, {.lighting = false, .particles = false});
+    const auto off = effects(DrawBackend::SDL, {.lighting = LightingLevel::OFF, .particles = false});
     CHECK(off.lights.empty());
     CHECK(off.particles.empty());
-    const auto radiant =
-        effects(DrawBackend::SDL, {.lighting = false, .particles = false, .global_illumination = true});
+    const auto radiant = effects(DrawBackend::SDL, {.lighting = LightingLevel::HIGH, .particles = false});
     CHECK_FALSE(radiant.lights.empty());
     CHECK(radiant.particles.empty());
     const auto cpu = effects(DrawBackend::CPU, {});
     CHECK(cpu.lights.empty());
     CHECK(cpu.particles.empty());
-    const auto cpu_radiant = effects(DrawBackend::CPU, {.global_illumination = true});
+    const auto cpu_radiant = effects(DrawBackend::CPU, {.lighting = LightingLevel::HIGH});
     CHECK(cpu_radiant.lights.empty());
     CHECK(cpu_radiant.particles.empty());
 }
@@ -971,8 +971,8 @@ TEST_CASE("a match's world owns its sky terrain mask across backend switches", "
 }
 
 TEST_CASE("a match's world exports sky terrain with lighting and particles off", "[game]") {
-    World world(WIDTH, HEIGHT, Sky::PAINTED, wh::game::MatchLook{.lighting = false, .particles = false}, false,
-                DrawBackend::SDL, true);
+    World world(WIDTH, HEIGHT, Sky::PAINTED, wh::game::MatchLook{.lighting = LightingLevel::OFF, .particles = false},
+                false, DrawBackend::SDL, true);
     world.fade_in();
     const wh::game::WorldFrame frame = world.drawn_frame(world.match.built->state);
     CHECK_FALSE(frame.effects.sky.pixels.empty());

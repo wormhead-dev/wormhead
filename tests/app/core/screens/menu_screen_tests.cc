@@ -661,8 +661,7 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
     // The detail level, at the most, steps down only, as Enter goes round to
     // none; the tags, off, to on only; the replay info, the drop shadow, the
     // lighting, the particles and the bloom, on, to off only; the effects,
-    // SOME by default, at either end of its cycle; and the global
-    // illumination, off, to on only.
+    // ALL by default, at either end of its cycle.
     SettingsArrows::check(
         "section:match",
         {{{}, {"settings:match:detail:0"}},
@@ -677,27 +676,21 @@ TEST_CASE("in Settings > Match the arrows move between its controls, and never r
          {{Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:drop-shadow:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:drop-shadow:off", "settings:match:drop-shadow:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:all"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:effects:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:effects:off", "settings:match:effects:all"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:lighting:off"}},
+          {"settings:match:effects:off", "settings:match:effects:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:lighting:high"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:lighting:off", "settings:match:lighting:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
-          {"settings:match:global-illumination:on"}},
+          {"settings:match:lighting:off", "settings:match:lighting:high"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::RIGHT},
+          {"settings:match:lighting:high", "settings:match:lighting:high"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:particles:off"}},
          {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
-          {"settings:match:global-illumination:on"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::RIGHT},
-          {"settings:match:global-illumination:on", "settings:match:global-illumination:on"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
-          {"settings:match:particles:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:particles:off", "settings:match:particles:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
-          {"settings:match:bloom:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN}, {"settings:match:bloom:off"}},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::LEFT},
           {"settings:match:bloom:off", "settings:match:bloom:off"}},
-         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
+         {{Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN, Key::DOWN},
           {"settings:match:bloom:off"}},
          {{Key::DOWN, Key::DOWN, Key::UP}, {"settings:match:see-through-tags:on"}}});
 }
@@ -720,10 +713,6 @@ TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep t
 
         if (row == "lighting") {
             return "lighting-cpu";
-        }
-
-        if (row == "global-illumination") {
-            return "global-illumination-cpu";
         }
 
         if (row == "particles") {
@@ -777,13 +766,13 @@ TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep t
             }
         };
 
-        // The ninth row pushes Bloom below the well's first view.
+        // The last row, Bloom, starts below the well's first view.
         CHECK(MenuScreen::focused(ui) == "detail");
         CHECK(in_view("detail"));
         CHECK_FALSE(in_view("bloom"));
 
-        const std::array<const char*, 8> rows{"see-through-tags", "replay-info",         "drop-shadow", "effects",
-                                              "lighting",         "global-illumination", "particles",   "bloom"};
+        const std::array<const char*, 7> rows{"see-through-tags", "replay-info", "drop-shadow", "effects",
+                                              "lighting",         "particles",   "bloom"};
         for (const char* row : rows) {
             CAPTURE(row, "keyboard");
             CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
@@ -812,12 +801,12 @@ TEST_CASE("in Settings > Match on a 640 by 480 window the list scrolls to keep t
         CHECK(MenuScreen::focused(ui) == "particles");
         CHECK(in_view("particles"));
 
-        // The longer global illumination explanation fits inside the fixed-height
-        // about card without scrolling.
-        REQUIRE(MenuScreen::focus(ui, "global-illumination"));
+        // The Lighting explanation fits inside the fixed-height about card
+        // without scrolling.
+        REQUIRE(MenuScreen::focus(ui, "lighting"));
         update();
         const std::optional<wh::rmlui::PageBox> card = ui.box("menu", "match-about");
-        const std::optional<wh::rmlui::PageBox> text = ui.box("menu", "global-illumination-about");
+        const std::optional<wh::rmlui::PageBox> text = ui.box("menu", "lighting-about");
         REQUIRE(card.has_value());
         REQUIRE(text.has_value());
         const wh::rmlui::PageBox& card_box = card.value();

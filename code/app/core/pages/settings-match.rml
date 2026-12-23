@@ -5,19 +5,19 @@
 </head>
 <!--
 How a match is drawn, from the data model "settings" (made by the app,
-pages/settings_page.cc), on nine steppers. The detail level's: Left and
-Right step to the level under and over it, but at either end, and a press
-to the next one, from the most round to none. The name tags', the replay
-info's, the drop shadow's, the lighting's, the global illumination's, the
-particles' and the bloom's: Left asks for off and Right for on, each but at
-its own end, and a press for the other. The effects' row sits above the
-lighting, global illumination, particles and bloom switches: it shows OFF
-when every effect is off, ALL when every effect is on and SOME when only
-some are, with Left turning them all off, Right turning them all on, and a
-press the other; a note by the effects and drop shadow rows and each
-individual effect says when the CPU draws the worlds, which then have none.
-The card on the right tells about the lit stepper, which sets `about` as it
-takes the focus. The page opens with the focus on the detail level's.
+pages/settings_page.cc), on eight steppers. The detail level's and the
+lighting's: Left and Right step to the level under and over it, but at either
+end, and a press to the next one, from the most round to none (for lighting,
+Off to Low to High to Off). The name tags', the replay info's, the drop
+shadow's, the particles' and the bloom's: Left asks for off and Right for on,
+each but at its own end, and a press for the other. The effects' row sits
+above the lighting, particles and bloom switches: it shows OFF when every
+effect is off, ALL when every effect is on and SOME when only some are, with
+Left turning them all off, Right turning them all on, and a press the other;
+a note by the effects and drop shadow rows and each individual effect says
+when the CPU draws the worlds, which then have none. The card on the right
+tells about the lit stepper, which sets `about` as it takes the focus. The
+page opens with the focus on the detail level's.
 -->
 <body template="menu" class="on-settings section-match" open-focus="detail">
 <div class="page-head">
@@ -27,7 +27,7 @@ takes the focus. The page opens with the focus on the detail level's.
 </div>
 <div class="window-drop beside-card" data-model="settings">
 <div class="window-face">
-<div class="window-head"><div class="window-title">Match</div><div class="note">9 settings</div></div>
+<div class="window-head"><div class="window-title">Match</div><div class="note">8 settings</div></div>
 <div id="match-settings" class="well settings-list">
 <div class="setting" focus-lights="">
 <div class="setting-text">Detail</div>
@@ -80,21 +80,10 @@ takes the focus. The page opens with the focus on the detail level's.
 <div>Lighting</div>
 <div id="lighting-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
 </div>
-<div id="lighting" class="face stepper" focus-shows="settings.about=lighting" action-hint="Change" data-attr-action="lighting ? 'settings:match:lighting:off' : 'settings:match:lighting:on'" data-attr-step-left="lighting ? 'settings:match:lighting:off' : ''" data-attr-step-right="lighting ? '' : 'settings:match:lighting:on'">
-<div class="step-arrow" data-class-end="!lighting" data-attr-action="lighting ? 'settings:match:lighting:off' : ''" data-attr-sound="lighting ? 'click' : 'refused'">‹</div>
-<div class="step-value">{{ lighting ? 'ON' : 'OFF' }}</div>
-<div class="step-arrow" data-class-end="lighting" data-attr-action="lighting ? '' : 'settings:match:lighting:on'" data-attr-sound="lighting ? 'refused' : 'click'">›</div>
-</div>
-</div>
-<div class="setting" focus-lights="">
-<div class="setting-text">
-<div>Global illumination</div>
-<div id="global-illumination-cpu" class="note" data-if="cpu_draws">Needs an SDL renderer</div>
-</div>
-<div id="global-illumination" class="face stepper" focus-shows="settings.about=global-illumination" action-hint="Change" data-attr-action="global_illumination ? 'settings:match:global-illumination:off' : 'settings:match:global-illumination:on'" data-attr-step-left="global_illumination ? 'settings:match:global-illumination:off' : ''" data-attr-step-right="global_illumination ? '' : 'settings:match:global-illumination:on'">
-<div class="step-arrow" data-class-end="!global_illumination" data-attr-action="global_illumination ? 'settings:match:global-illumination:off' : ''" data-attr-sound="global_illumination ? 'click' : 'refused'">‹</div>
-<div class="step-value">{{ global_illumination ? 'ON' : 'OFF' }}</div>
-<div class="step-arrow" data-class-end="global_illumination" data-attr-action="global_illumination ? '' : 'settings:match:global-illumination:on'" data-attr-sound="global_illumination ? 'refused' : 'click'">›</div>
+<div id="lighting" class="face stepper" focus-shows="settings.about=lighting" action-hint="Change" data-attr-action="lighting_next" data-attr-step-left="lighting_less" data-attr-step-right="lighting_more">
+<div class="step-arrow" data-class-end="lighting_less == ''" data-attr-action="lighting_less" data-attr-sound="lighting_less == '' ? 'refused' : 'click'">‹</div>
+<div class="step-value">{{ lighting }}</div>
+<div class="step-arrow" data-class-end="lighting_more == ''" data-attr-action="lighting_more" data-attr-sound="lighting_more == '' ? 'refused' : 'click'">›</div>
 </div>
 </div>
 <div class="setting" focus-lights="">
@@ -147,11 +136,7 @@ takes the focus. The page opens with the focus on the detail level's.
 </div>
 <div data-if="about == 'lighting'">
 <div class="about-title">Lighting</div>
-<div class="about-text">The world takes a dusky ambient light, and explosions flash and fires glow on the land and the things near them. Names, the team panel and the HUD are never lit. Only an SDL renderer draws it, chosen in Display; the CPU draws a match the way Worms Armageddon does.</div>
-</div>
-<div data-if="about == 'global-illumination'">
-<div class="about-title">Global illumination</div>
-<div id="global-illumination-about" class="about-text">Lights travel through the world and softly shadow what land and casters block; caves, overhangs and pits fall into shade while open ground keeps the sky's light. It replaces Lighting. Needs an SDL renderer; the CPU draws as Worms Armageddon does.</div>
+<div id="lighting-about" class="about-text">Off leaves it unlit. Low gives a dusky ambient light, flashes and fires. High traces lights through the world with cast shadows and cave shade. Names and the HUD are never lit. Only an SDL renderer draws it; the CPU draws as Worms Armageddon does.</div>
 </div>
 <div data-if="about == 'particles'">
 <div class="about-title">Particles</div>

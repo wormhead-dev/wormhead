@@ -502,7 +502,7 @@ TEST_CASE("a match started on the CPU and switched to SDL gains its sky terrain 
             .value();
     match.set_backend(wh::game::DrawBackend::CPU);
     wh::game::MatchLook look;
-    look.global_illumination = true;
+    look.lighting = wh::game::LightingLevel::HIGH;
     REQUIRE(match.show(VIEW_WIDTH, VIEW_HEIGHT, look));
     const wh::game::MatchFrame on_cpu = match.frame();
     CHECK(on_cpu.effects.sky.pixels.empty());

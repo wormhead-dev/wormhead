@@ -101,16 +101,15 @@ std::expected<MatchScreen, std::string> MatchScreen::create(game::Match&& match,
     }
 
     spdlog::info("match: drop shadow {}", look.drop_shadow ? "on" : "off");
-    spdlog::info("match: lighting {}", look.lighting ? "on" : "off");
-    spdlog::info("match: global illumination {}", look.global_illumination ? "on" : "off");
+    spdlog::info("match: lighting {}", game::lighting_name(look.lighting));
     spdlog::info("match: particles {}", look.particles ? "on" : "off");
     spdlog::info("match: bloom {}", look.bloom ? "on" : "off");
     const auto shadow = look.drop_shadow ? std::optional(renderer::gpu::DropShadow{}) : std::nullopt;
-    const auto lighting = look.lighting ? std::optional(renderer::gpu::Lighting{}) : std::nullopt;
+    const auto lighting = look.lighting_on() ? std::optional(renderer::gpu::Lighting{}) : std::nullopt;
     const auto particles = look.particles ? std::optional(renderer::gpu::Particles{}) : std::nullopt;
     const auto bloom = look.bloom ? std::optional(renderer::gpu::Bloom{}) : std::nullopt;
     return MatchScreen(std::move(match), std::move(*picture), std::move(*hud), std::move(*canvas), shadow, lighting,
-                       particles, bloom, look.global_illumination, size);
+                       particles, bloom, look.global_illumination_on(), size);
 }
 
 void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {

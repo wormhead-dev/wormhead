@@ -30,6 +30,7 @@ using wh::controls::Action;
 using wh::controls::GamepadButton;
 using wh::controls::Key;
 using wh::game::DrawBackend;
+using wh::game::LightingLevel;
 using Volume = Settings::Sound::Volume;
 using Scale = Settings::UI::Scale;
 using wh::testing::CapturedLogs;
@@ -74,17 +75,16 @@ TEST_CASE(
                       .replay_info = true,
                       .energy_bars = false,
                       .drop_shadow = false,
-                      .lighting = false,
+                      .lighting = LightingLevel::HIGH,
                       .particles = false,
-                      .bloom = false,
-                      .global_illumination = true};
+                      .bloom = false};
 
     REQUIRE(settings.save(file).has_value());
     CHECK(contents(file) ==
           "[game]\nfolder = \"\"\n\n"
           "[hosting]\nwormnat2 = false\n\n"
           "[match]\nbloom = false\ndetail = 3\ndrop_shadow = false\nenergy_bars = false\nglobal_illumination = "
-          "true\nlighting = false\nparticles = "
+          "true\nlighting = true\nparticles = "
           "false\n"
           "replay_info = true\nsee_through_tags = false\n\n"
           "[player]\nname = \"Skipper\"\n\n"
@@ -367,10 +367,9 @@ TEST_CASE("a match's look is WA's defaults with the drop shadow and effects on, 
     const std::filesystem::path file = temp.root() / FILE_NAME;
     const wh::game::MatchLook defaults;
     CHECK(defaults.drop_shadow);
-    CHECK(defaults.lighting);
+    CHECK(defaults.lighting == LightingLevel::LOW);
     CHECK(defaults.particles);
     CHECK(defaults.bloom);
-    CHECK_FALSE(defaults.global_illumination);
     const CapturedLogs logs;
     const auto [text, warnings] =
         GENERATE(std::pair("", 0U), std::pair("[match]\n", 0U),
@@ -383,20 +382,41 @@ TEST_CASE("a match's look is WA's defaults with the drop shadow and effects on, 
     CHECK(logs.warnings().size() == warnings);
 }
 
-TEST_CASE("global illumination is off by default, loads back on, and missing or of the wrong type is off", "[app]") {
+TEST_CASE("lighting is Low by default, old lighting switches load its level, and a bad value warns", "[app]") {
     const TempFolder temp("wh-app-core-tests");
     const std::filesystem::path file = temp.root() / FILE_NAME;
     const CapturedLogs logs;
-    CHECK_FALSE(Settings{}.match.global_illumination);
-    write(file, "[match]\nglobal_illumination = true\n");
-    CHECK(Settings::load(file).match.global_illumination);
-    CHECK(logs.warnings().empty());
-    write(file, "[match]\n");
-    CHECK_FALSE(Settings::load(file).match.global_illumination);
-    CHECK(logs.warnings().empty());
-    write(file, "[match]\nglobal_illumination = 1\n");
-    CHECK_FALSE(Settings::load(file).match.global_illumination);
-    CHECK(logs.warnings().size() == 1);
+    CHECK(Settings{}.match.lighting == LightingLevel::LOW);
+
+    const auto [text, wanted, warnings] =
+        GENERATE(std::tuple("", LightingLevel::LOW, 0U), std::tuple("[match]\n", LightingLevel::LOW, 0U),
+                 std::tuple("[match]\nlighting = true\nglobal_illumination = false\n", LightingLevel::LOW, 0U),
+                 std::tuple("[match]\nlighting = false\nglobal_illumination = false\n", LightingLevel::OFF, 0U),
+                 std::tuple("[match]\nlighting = true\nglobal_illumination = true\n", LightingLevel::HIGH, 0U),
+                 std::tuple("[match]\nlighting = false\nglobal_illumination = true\n", LightingLevel::HIGH, 0U),
+                 std::tuple("[match]\nglobal_illumination = true\n", LightingLevel::HIGH, 0U),
+                 std::tuple("[match]\nlighting = 1\n", LightingLevel::LOW, 1U),
+                 std::tuple("[match]\nglobal_illumination = 1\n", LightingLevel::LOW, 1U));
+    CAPTURE(text);
+    write(file, text);
+    CHECK(Settings::load(file).match.lighting == wanted);
+    CHECK(logs.warnings().size() == warnings);
+}
+
+TEST_CASE("each lighting level saves and loads back, normalized to the old switch keys", "[app]") {
+    const TempFolder temp("wh-app-core-tests");
+    const std::filesystem::path file = temp.root() / FILE_NAME;
+    const auto [level, lighting, global_illumination] =
+        GENERATE(std::tuple(LightingLevel::OFF, false, false), std::tuple(LightingLevel::LOW, true, false),
+                 std::tuple(LightingLevel::HIGH, true, true));
+    CAPTURE(lighting, global_illumination);
+    Settings settings;
+    settings.match.lighting = level;
+    REQUIRE(settings.save(file).has_value());
+    const std::string saved = contents(file);
+    CHECK(saved.contains(std::format("global_illumination = {}\n", global_illumination ? "true" : "false")));
+    CHECK(saved.contains(std::format("lighting = {}\n", lighting ? "true" : "false")));
+    CHECK(Settings::load(file).match.lighting == level);
 }
 
 TEST_CASE("the detail level loads from 0 to the most, and out of range takes the most", "[app]") {
@@ -452,10 +472,9 @@ TEST_CASE(
     settings.match = {.detail = 2,
                       .see_through_tags = true,
                       .replay_info = false,
-                      .lighting = false,
+                      .lighting = LightingLevel::HIGH,
                       .particles = false,
-                      .bloom = false,
-                      .global_illumination = true};
+                      .bloom = false};
 
     Settings wanted;
     wanted.game = settings.game;
