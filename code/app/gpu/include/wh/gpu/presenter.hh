@@ -180,6 +180,10 @@ private:
         std::uint64_t uploads = 0;
         std::uint64_t uploaded_bytes = 0;
         std::uint64_t hierarchy_bytes = 0;
+        std::uint64_t copy_passes = 0;
+        std::uint64_t upload_regions = 0;
+        std::uint32_t last_row_pitch = 0;
+        std::uint64_t scan_bytes = 0;
     };
 
     // The radiance cascades' sky result: the map's cells' open-ray counts in
@@ -239,7 +243,6 @@ private:
     mutable wh::sdl::GPUPipeline bloom_;
     mutable wh::sdl::GPUPipeline rc_emission_;
     mutable wh::sdl::GPUPipeline rc_sky_;
-    mutable wh::sdl::GPUPipeline rc_seed_;
     mutable wh::sdl::GPUPipeline rc_flood_;
     mutable wh::sdl::GPUPipeline rc_occupancy_;
     mutable wh::sdl::GPUPipeline rc_rays_;
@@ -282,6 +285,8 @@ private:
     mutable std::array<wh::sdl::GPUTexture, 3> rc_mask_;
     mutable SDL_GPUTextureFormat mask_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::optional<SDL_GPUTextureFormat> mask_format_override_;
+    mutable SDL_GPUTextureFormat sdf_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::optional<SDL_GPUTextureFormat> sdf_format_override_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
 

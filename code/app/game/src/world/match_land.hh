@@ -6,6 +6,7 @@
 #include <wh/renderer/match_view/world/land_art.hh>
 #include <wh/renderer/match_view/world/land_view.hh>
 #include <wh/renderer/raster/image_view.hh>
+#include <wh/renderer/raster/indexed_surface.hh>
 #include <wh/sim/events/land_edit.hh>
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/match_state.hh>
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -63,6 +65,9 @@ public:
 
     [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
+    // The map rectangle changed between the previous revision and this one.
+    [[nodiscard]] const std::optional<renderer::ClipRect>& terrain_dirty() const { return terrain_dirty_; }
+
 private:
     friend struct test::MatchLandAccess;
 
@@ -92,6 +97,7 @@ private:
     std::int32_t displayed_height_ = 0;
     bool sky_shadows_ = false;
     std::uint64_t revision_ = 0;
+    std::optional<renderer::ClipRect> terrain_dirty_;
     bool warned_ = false;
 };
 

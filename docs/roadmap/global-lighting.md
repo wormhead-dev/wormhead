@@ -90,6 +90,22 @@ work:
   device cannot render R16. A ray segment whose pixel-cell bounding box lies
   wholly in empty 64x64/16x16/4x4 tiles is skipped without walking its cells;
   other segments bit-test the 4x4 leaf mask per cell, preserving exact rays.
+- The occlusion distance field stores only the fp16 offset pair in
+  R16G16_FLOAT (falling back to the RGBA format when unsupported), using
+  `65504` as its invalid sentinel, seeds from the caster mask in the first
+  flood pass and leaves caster pixels after their own seed.
+- Visible sky cells are updated by jumping directly to the exit of a
+  homogeneous 4x4/16x16 tile (matching the per-cell DDA crossing order) and
+  drawing only the dirty cell rectangle rather than the full grid; terrain
+  edits may carry a producer dirty-rect hint and fall back to scanning when
+  the revision does not follow by one.
+- Terrain and both hierarchy uploads are packed into one 512-byte-aligned
+  transfer buffer with 256-byte row pitches and one map/copy pass, avoiding
+  D3D12 temporary upload resources.
+- Rays reuse the 4x4 leaf mask across cells, fetch the four probe corners
+  through one spacing-four mask test, skip emission reads outside the active
+  light bounds for every cascade, and the merge addresses its 1024-wide
+  atlases and power-of-two ray counts with shifts and corner stepping.
 - Hierarchical exact hit and emission integration (Phase B) is deliberately
   not enabled: the emission field is a non-uniform light field that occupancy
   tiles cannot bound, and replacing the distance-field stepper's fixed
@@ -127,10 +143,12 @@ work:
   backdrop stay controlled, and Low lighting still matches the ordinary
   resolved picture byte for byte.
 - The occupancy pyramid's exact 4x4/16x16/64x64 masks and bit-exact output
-  with R16, R32 and RGBA fallback formats; no-light skipping; deterministic
-  bit-for-bit cascade atlases for one, four and thirty-two lights; and sky
-  cache reuse across one-pixel pans, crater edits, cancelled submissions and
-  huge-map viewport fallback.
+  with R16, R32 and RGBA fallback formats; distance-field R16G16 and RGBA
+  fallback parity; no-light skipping; deterministic bit-for-bit cascade
+  atlases for one, four and thirty-two lights; sky cache reuse across
+  one-pixel pans, crater edits, cancelled submissions and huge-map viewport
+  fallback; packed upload pitch/copy-pass counters; and producer dirty-hint
+  use with fallback scanning.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between

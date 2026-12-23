@@ -150,6 +150,24 @@ struct wh::gpu::testing::PresenterAccess {
         return presenter.terrain_->hierarchy_bytes;
     }
 
+    static std::uint64_t terrain_copy_passes(const Presenter& presenter) { return presenter.terrain_->copy_passes; }
+
+    static std::uint64_t terrain_upload_regions(const Presenter& presenter) {
+        return presenter.terrain_->upload_regions;
+    }
+
+    static std::uint32_t terrain_last_row_pitch(const Presenter& presenter) {
+        return presenter.terrain_->last_row_pitch;
+    }
+
+    static std::uint64_t terrain_scan_bytes(const Presenter& presenter) { return presenter.terrain_->scan_bytes; }
+
+    static SDL_GPUTextureFormat sdf_format(const Presenter& presenter) { return presenter.sdf_format_; }
+
+    static void force_sdf_format(Presenter& presenter, SDL_GPUTextureFormat format) {
+        presenter.sdf_format_override_ = format;
+    }
+
     static SDL_GPUTexture* sky_texture(const Presenter& presenter) { return presenter.sky_cache_->texture.get(); }
 
     static SDL_GPUTexture* mask_texture(const Presenter& presenter, std::size_t level) {
@@ -201,6 +219,7 @@ using wh::renderer::gpu::Pixel;
 using wh::renderer::gpu::Pixels;
 using wh::renderer::gpu::resolved;
 using wh::renderer::gpu::shadow_falls_on;
+using wh::renderer::gpu::SkyDirtyRect;
 using wh::renderer::gpu::Style;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
@@ -2723,6 +2742,9 @@ TEST_CASE("global illumination incremental terrain edits update only affected te
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
           static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_upload_regions(presenter) == 3);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_last_row_pitch(presenter) % 256u == 0u);
     const std::uint64_t initial_hierarchy = wh::gpu::testing::PresenterAccess::terrain_hierarchy_bytes(presenter);
     CHECK(initial_hierarchy > 0);
 
@@ -2748,6 +2770,9 @@ TEST_CASE("global illumination incremental terrain edits update only affected te
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
           (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
               (std::uint64_t{8} * std::uint64_t{32}));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == 2);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_upload_regions(presenter) == 6);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_last_row_pitch(presenter) == 256u);
     const std::uint64_t edited_hierarchy = wh::gpu::testing::PresenterAccess::terrain_hierarchy_bytes(presenter);
     CAPTURE(initial_hierarchy, edited_hierarchy);
     CHECK(edited_hierarchy > initial_hierarchy);
@@ -3462,6 +3487,110 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
         const std::size_t at = entry_at(ray);
         CHECK(clear.at(at + 7) != 0);
     }
+}
+
+TEST_CASE("global illumination distance-field formats are bit-exact and fall back cleanly", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 24;
+    constexpr std::int32_t HEIGHT = 17;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 5, .y = 8, .radius = 16, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 10, .top = 0, .right = 11, .bottom = HEIGHT},
+                                                  ClipRect{.left = 3, .top = 12, .right = 9, .bottom = 13}});
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&](Presenter& presenter) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            });
+    };
+    Presenter baseline = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const std::vector<std::uint8_t> expected = draw(baseline);
+    const SDL_GPUTextureFormat default_format = wh::gpu::testing::PresenterAccess::sdf_format(baseline);
+    CAPTURE(static_cast<int>(default_format));
+    CHECK(default_format != SDL_GPU_TEXTUREFORMAT_INVALID);
+    for (const SDL_GPUTextureFormat format :
+         {SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}) {
+        CAPTURE(static_cast<int>(format));
+        if (!SDL_GPUTextureSupportsFormat(
+                gpu.device.get(), format, SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ)) {
+            continue;
+        }
+        Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        wh::gpu::testing::PresenterAccess::force_sdf_format(presenter, format);
+        CHECK(draw(presenter) == expected);
+        CHECK(wh::gpu::testing::PresenterAccess::sdf_format(presenter) == format);
+        CHECK_FALSE(presenter.global_illumination_fallback_reason());
+        CHECK_FALSE(presenter.fallback_reason());
+    }
+}
+
+TEST_CASE("global illumination uses producer dirty hints and falls back to scanning", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 64;
+    constexpr std::int32_t VIEW_HEIGHT = 48;
+    constexpr std::int32_t MAP_WIDTH = 512;
+    constexpr std::int32_t MAP_HEIGHT = 384;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 120, .right = MAP_WIDTH, .bottom = 152}, 1);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](std::optional<SkyDirtyRect> dirty) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, 128, 96, VIEW_WIDTH, VIEW_HEIGHT);
+        EffectInputs inputs = rc_sky_inputs(map, 128, 96);
+        inputs.sky.dirty = dirty;
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(std::nullopt);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) == 0);
+    const std::uint64_t initial_passes = wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter);
+
+    // One-step revision with a valid producer rectangle skips the full scan.
+    rc_map_fill(map, {.left = 160, .top = 124, .right = 176, .bottom = 140}, 0);
+    const std::vector<std::uint8_t> hinted = draw(SkyDirtyRect{.left = 160, .top = 124, .right = 176, .bottom = 140});
+    CHECK(hinted != initial);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) == 0);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == initial_passes + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{16} * std::uint64_t{16}));
+
+    // A skipped/distant producer revision falls back to scanning and ignores
+    // the stale hint.
+    rc_map_fill(map, {.left = 180, .top = 124, .right = 192, .bottom = 140}, 0);
+    ++map.revision;
+    const std::vector<std::uint8_t> scanned = draw(SkyDirtyRect{.left = 0, .top = 0, .right = 1, .bottom = 1});
+    CHECK(scanned != hinted);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) ==
+          static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{16} * std::uint64_t{16}) + (std::uint64_t{12} * std::uint64_t{16}));
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const GPURenderer check_renderer = rc_map_scene(gpu, map, 128, 96, VIEW_WIDTH, VIEW_HEIGHT);
+    const EffectInputs check_inputs = rc_sky_inputs(map, 128, 96);
+    CHECK(scanned == rc_draw_view(gpu, fresh, check_renderer, palette, rc_effects(check_inputs, lighting)));
 }
 
 TEST_CASE("global illumination occupancy pyramid masks match the casters exactly", "[gpu]") {

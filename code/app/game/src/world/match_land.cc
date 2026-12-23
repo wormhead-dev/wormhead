@@ -131,11 +131,23 @@ void MatchLand::begin_frame() {
         return;
     }
 
+    std::optional<renderer::ClipRect> dirty;
     for (const SkyPatch& patch : sky_pending_) {
         apply_patch(patch);
+        const renderer::ClipRect area{
+            .left = patch.area.left, .top = patch.area.top, .right = patch.area.right, .bottom = patch.area.bottom};
+        if (!dirty) {
+            dirty = area;
+        } else {
+            dirty->left = std::min(dirty->left, area.left);
+            dirty->top = std::min(dirty->top, area.top);
+            dirty->right = std::max(dirty->right, area.right);
+            dirty->bottom = std::max(dirty->bottom, area.bottom);
+        }
     }
 
     sky_pending_.clear();
+    terrain_dirty_ = dirty;
     ++revision_;
 }
 
@@ -152,6 +164,7 @@ void MatchLand::set_sky_shadows(bool enabled) {
         terrain_ = shown_terrain_;
         displayed_width_ = map_width_;
         displayed_height_ = map_height_;
+        terrain_dirty_ = renderer::ClipRect{.left = 0, .top = 0, .right = map_width_, .bottom = map_height_};
         ++revision_;
     } else {
         sky_shadows_ = false;
@@ -159,6 +172,7 @@ void MatchLand::set_sky_shadows(bool enabled) {
         terrain_ = {};
         displayed_width_ = 0;
         displayed_height_ = 0;
+        terrain_dirty_.reset();
     }
 }
 

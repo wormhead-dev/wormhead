@@ -58,7 +58,6 @@ extern const ShaderCode LENS_PS;
 // rc_resolve.hlsl: the world lit by the cascades and its particles.
 extern const ShaderCode RC_EMISSION_PS;
 extern const ShaderCode RC_SKY_PS;
-extern const ShaderCode RC_SEED_PS;
 extern const ShaderCode RC_FLOOD_PS;
 extern const ShaderCode RC_OCCUPANCY_PS;
 extern const ShaderCode RC_RAYS_PS;

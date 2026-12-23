@@ -229,6 +229,26 @@ bool box_empty(int2 low, int2 high, int2 dims)
         return true;
     }
 
+    // Short segments probe the 4x4 leaves directly instead of paying for the
+    // coarse levels.
+    if (high.x - low.x < 4 && high.y - low.y < 4)
+    {
+        const int2 leaf_low = low >> 2;
+        const int2 leaf_high = high >> 2;
+        for (int y = leaf_low.y; y <= leaf_high.y; ++y)
+        {
+            for (int x = leaf_low.x; x <= leaf_high.x; ++x)
+            {
+                if (mask4[uint2(x, y)] != 0u)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     const int2 c0 = low / 64;
     const int2 c1 = high / 64;
     int count = (c1.x - c0.x + 1) * (c1.y - c0.y + 1);
@@ -356,6 +376,8 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
     x_next = max(x_next, 0.0);
     y_next = max(y_next, 0.0);
     int entered = 0;
+    int2 cached_tile = int2(-1, -1);
+    uint cached_leaf = 0u;
     while (entered < 1024)
     {
         advance_cross(cell, x_next, y_next, step, x_rate, y_rate);
@@ -363,9 +385,15 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
         const int2 absolute = base + cell;
         if (absolute.x >= 0 && absolute.y >= 0 && absolute.x < dims.x && absolute.y < dims.y)
         {
-            const uint leaf = mask4[uint2(absolute.x / 4, absolute.y / 4)];
+            const int2 tile = absolute >> 2;
+            if (tile.x != cached_tile.x || tile.y != cached_tile.y)
+            {
+                cached_tile = tile;
+                cached_leaf = mask4[uint2(tile)];
+            }
+
             const uint bit = uint(((absolute.y & 3) * 4) + (absolute.x & 3));
-            if (((leaf >> bit) & 1u) != 0u && !(origin_caster && near_origin(cell, local_origin)))
+            if (((cached_leaf >> bit) & 1u) != 0u && !(origin_caster && near_origin(cell, local_origin)))
             {
                 return true;
             }
@@ -413,26 +441,42 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     // wrongly give a wall beside a probe the probe's own exemption; all four
     // corner pixels must be in the picture to grant it.
     const bool corners_in_bounds = raw_low.x >= 0 && raw_low.y >= 0 && raw_high.x < dims.x && raw_high.y < dims.y;
-    const bool origin_caster = corners_in_bounds && cast_at(int2(low_pixel.x, low_pixel.y), dims) &&
-                               cast_at(int2(high_pixel.x, low_pixel.y), dims) &&
-                               cast_at(int2(low_pixel.x, high_pixel.y), dims) &&
-                               cast_at(int2(high_pixel.x, high_pixel.y), dims);
 
     // A ray whose whole interval misses the picture cannot gather emission or
     // meet a caster there. The outermost cascade has nothing merged behind it,
-    // so it may also skip intervals missing every active light's AABB.
+    // so it may also skip intervals missing every active light's AABB; lower
+    // cascades still walk them to keep transmittance exact.
     const float2 start_at = local_origin + (direction * start);
     const float2 end_at = local_origin + (direction * end);
     const bool misses_picture =
         !segment_hits_box(start_at, end_at, float2(-0.5 - float(base.x), -0.5 - float(base.y)),
                           float2(float(dims.x) - 0.5 - float(base.x), float(dims.y) - 0.5 - float(base.y)));
+    const bool has_clip = clip.z > clip.x && clip.w > clip.y;
     const bool outside_lights =
-        clip.z > clip.x && clip.w > clip.y &&
-        !segment_hits_box(start_at, end_at, float2(float(clip.x) - float(base.x), float(clip.y) - float(base.y)),
-                          float2(float(clip.z) - float(base.x), float(clip.w) - float(base.y)));
+        has_clip && !segment_hits_box(start_at, end_at,
+                                      float2(float(clip.x) - float(base.x), float(clip.y) - float(base.y)),
+                                      float2(float(clip.z) - float(base.x), float(clip.w) - float(base.y)));
+
+    bool origin_caster = false;
+    if (cascade.y == 0 && !misses_picture && !(outside_lights && layout.y != 0) && corners_in_bounds)
+    {
+        if (cascade.x == 4)
+        {
+            // Spacing four places the four corner pixels in one 4x4 leaf at
+            // bits 5, 6, 9 and 10 (mask 0x0660).
+            origin_caster = (mask4[uint2(low_pixel.x >> 2, low_pixel.y >> 2)] & 0x0660u) == 0x0660u;
+        }
+        else
+        {
+            origin_caster = cast_at(int2(low_pixel.x, low_pixel.y), dims) &&
+                            cast_at(int2(high_pixel.x, low_pixel.y), dims) &&
+                            cast_at(int2(low_pixel.x, high_pixel.y), dims) &&
+                            cast_at(int2(high_pixel.x, high_pixel.y), dims);
+        }
+    }
 
     float t = start;
-    bool reached_end = misses_picture || outside_lights;
+    bool reached_end = misses_picture || (outside_lights && layout.y != 0);
     float3 radiance = float3(0.0, 0.0, 0.0);
     float transmittance = 1.0;
     for (int step = 0; step < ITERATIONS && !reached_end; ++step)
@@ -509,7 +553,17 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         if (in_picture(middle, base, image))
         {
             const int2 sample_at = pixel_at(middle, base, dims);
-            radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
+            bool emits = true;
+            if (has_clip)
+            {
+                emits = !outside_lights && sample_at.x >= clip.x && sample_at.x <= clip.z &&
+                        sample_at.y >= clip.y && sample_at.y <= clip.w;
+            }
+
+            if (emits)
+            {
+                radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
+            }
         }
 
         t += delta;

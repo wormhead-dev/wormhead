@@ -28,29 +28,27 @@ cbuffer RcMerge : register(b0, space3)
 
 // Bounds the half-precision targets; two cascades' merge stays inside it.
 static const float MAX_RADIANCE = 16384.0;
-
-float4 upper_at(int2 probe, int ray)
-{
-    const int entry_index = ((probe.y * upper.x) + probe.x) * upper.z + ray;
-    return upper_merged[uint2(entry_index % upper.w, entry_index / upper.w)];
-}
+// Every cascade atlas is RC_ATLAS_WIDTH (1024) entries wide.
+static const int ATLAS_SHIFT = 10;
+static const int ATLAS_MASK = (1 << ATLAS_SHIFT) - 1;
 
 float4 rc_merge_ps(Placed placed) : SV_Target0
 {
-    const int entry_index = (int(placed.position.y) * lower.w) + int(placed.position.x);
+    const int entry_index = (int(placed.position.y) << ATLAS_SHIFT) + int(placed.position.x);
     if (entry_index >= spacing.z)
     {
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
-    const float4 own = raw[uint2(entry_index % lower.w, entry_index / lower.w)];
+    const float4 own = raw[uint2(entry_index & ATLAS_MASK, entry_index >> ATLAS_SHIFT)];
     if (own.a == 0.0)
     {
         return float4(min(max(own.rgb, float3(0.0, 0.0, 0.0)), float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE)), 0.0);
     }
 
-    const int ray_index = entry_index % lower.z;
-    const int probe_index = entry_index / lower.z;
+    const int ray_shift = firstbitlow(uint(lower.z));
+    const int ray_index = entry_index & (lower.z - 1);
+    const int probe_index = entry_index >> ray_shift;
     const int px = probe_index % lower.x;
     const int py = probe_index / lower.x;
     const float low_space = float(spacing.x);
@@ -66,6 +64,10 @@ float4 rc_merge_ps(Placed placed) : SV_Target0
     const int cy0 = clamp(y0, 0, upper.y - 1);
     const int cy1 = clamp(y0 + 1, 0, upper.y - 1);
     const int base_ray = ray_index * 4;
+    int at00 = (((cy0 * upper.x) + cx0) * upper.z) + base_ray;
+    int at10 = (((cy0 * upper.x) + cx1) * upper.z) + base_ray;
+    int at01 = (((cy1 * upper.x) + cx0) * upper.z) + base_ray;
+    int at11 = (((cy1 * upper.x) + cx1) * upper.z) + base_ray;
 
     float4 c00 = float4(0.0, 0.0, 0.0, 0.0);
     float4 c10 = float4(0.0, 0.0, 0.0, 0.0);
@@ -73,11 +75,14 @@ float4 rc_merge_ps(Placed placed) : SV_Target0
     float4 c11 = float4(0.0, 0.0, 0.0, 0.0);
     for (int sample = 0; sample < 4; ++sample)
     {
-        const int upper_ray = min(base_ray + sample, upper.z - 1);
-        c00 += upper_at(int2(cx0, cy0), upper_ray);
-        c10 += upper_at(int2(cx1, cy0), upper_ray);
-        c01 += upper_at(int2(cx0, cy1), upper_ray);
-        c11 += upper_at(int2(cx1, cy1), upper_ray);
+        c00 += upper_merged[uint2(at00 & ATLAS_MASK, at00 >> ATLAS_SHIFT)];
+        c10 += upper_merged[uint2(at10 & ATLAS_MASK, at10 >> ATLAS_SHIFT)];
+        c01 += upper_merged[uint2(at01 & ATLAS_MASK, at01 >> ATLAS_SHIFT)];
+        c11 += upper_merged[uint2(at11 & ATLAS_MASK, at11 >> ATLAS_SHIFT)];
+        ++at00;
+        ++at10;
+        ++at01;
+        ++at11;
     }
 
     c00 *= 0.25;

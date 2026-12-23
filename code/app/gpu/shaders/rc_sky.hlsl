@@ -116,7 +116,7 @@ uint tile_state(int2 cell, out int2 key, out int side)
         return MIXED_TILE;
     }
 
-    const int2 coarse_key = int2(floor_div(cell.x, 16), floor_div(cell.y, 16));
+    const int2 coarse_key = int2(cell.x >> 4, cell.y >> 4);
     if (coarse_key.x >= 0 && coarse_key.y >= 0 && coarse_key.x < tiles.z && coarse_key.y < tiles.w)
     {
         const uint state = coarse_tiles[uint2(coarse_key)];
@@ -128,7 +128,7 @@ uint tile_state(int2 cell, out int2 key, out int side)
         }
     }
 
-    const int2 fine_key = int2(floor_div(cell.x, 4), floor_div(cell.y, 4));
+    const int2 fine_key = int2(cell.x >> 2, cell.y >> 2);
     if (fine_key.x >= 0 && fine_key.y >= 0 && fine_key.x < tiles.x && fine_key.y < tiles.y)
     {
         const uint state = fine_tiles[uint2(fine_key)];
@@ -269,23 +269,38 @@ uint rc_sky_ps(Placed placed) : SV_Target0
                     break;
                 }
 
-                bool reached_end = false;
-                while (true)
+                // Jump directly to the first cell outside the homogeneous
+                // tile, advancing exactly the same x/y crossing events as
+                // repeated advance_dda calls (including simultaneous ties).
+                const int shift = tile_side == 16 ? 4 : 2;
+                const int tile_min_x = tile_key.x << shift;
+                const int tile_min_y = tile_key.y << shift;
+                const int steps_x = dirx > 0 ? ((tile_key.x + 1) * tile_side) - cell.x : cell.x - tile_min_x + 1;
+                const int steps_y = cell.y - tile_min_y + 1;
+                const int exit_x = 16 * (delta_x + ((steps_x - 1) * SCALE));
+                const int exit_y = slope_abs * (delta_y + ((steps_y - 1) * SCALE));
+                const int end_time = slope_abs * RAY_SCALED;
+                const int exit_time = min(exit_x, exit_y);
+                const bool reached_end = end_time <= exit_time;
+                const int limit = reached_end ? end_time - 1 : exit_time;
+                const int base_x = 16 * delta_x;
+                const int base_y = slope_abs * delta_y;
+                int x_count = 0;
+                if (base_x <= limit)
                 {
-                    if (!advance_dda(offset, delta_x, delta_y, dirx, slope_abs))
-                    {
-                        reached_end = true;
-                        break;
-                    }
-
-                    const int2 next_cell = start_cell + offset;
-                    const int2 next_key = int2(floor_div(next_cell.x, tile_side), floor_div(next_cell.y, tile_side));
-                    if (next_key.x != tile_key.x || next_key.y != tile_key.y)
-                    {
-                        break;
-                    }
+                    x_count = min(steps_x, ((limit - base_x) / (16 * SCALE)) + 1);
                 }
 
+                int y_count = 0;
+                if (base_y <= limit)
+                {
+                    y_count = min(steps_y, ((limit - base_y) / (slope_abs * SCALE)) + 1);
+                }
+
+                offset.x += dirx * x_count;
+                offset.y -= y_count;
+                delta_x += x_count * SCALE;
+                delta_y += y_count * SCALE;
                 if (reached_end)
                 {
                     break;
