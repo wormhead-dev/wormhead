@@ -171,6 +171,15 @@ private:
         // The committed map bytes, row by row without padding, for finding the
         // changed rectangle of the next revision.
         std::vector<std::uint8_t> pixels;
+        std::int32_t pixels_width = 0;
+        std::int32_t pixels_height = 0;
+        // Advances only when the map bytes actually change, so descriptor-only
+        // revisions do not invalidate the sky cache.
+        std::uint64_t content_revision = 0;
+        // Test-visible accounting of the upload work actually sent.
+        std::uint64_t uploads = 0;
+        std::uint64_t uploaded_bytes = 0;
+        std::uint64_t hierarchy_bytes = 0;
     };
 
     // The radiance cascades' sky result: the map's cells' open-ray counts in
@@ -186,8 +195,7 @@ private:
         bool valid = false;
         std::int32_t map_width = 0;
         std::int32_t map_height = 0;
-        std::uint64_t revision = 0;
-        const std::uint8_t* source = nullptr;
+        std::uint64_t content_revision = 0;
         std::int32_t anchor_column = 0;
         std::int32_t anchor_row = 0;
         std::int32_t grid_columns = 0;
@@ -195,6 +203,7 @@ private:
         std::int32_t cell = 0;
         std::uint64_t generation = 0;
         std::uint64_t builds = 0;
+        std::uint64_t cells_updated = 0;
     };
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
