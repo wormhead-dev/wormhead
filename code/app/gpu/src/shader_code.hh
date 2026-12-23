@@ -49,4 +49,20 @@ extern const ShaderCode BLOOM_PS;
 // lens.hlsl: a pixel of a colour picture shown through a lens.
 extern const ShaderCode LENS_PS;
 
+// rc_emission.hlsl: the frame's lights as the radiance cascades' emission
+// field; rc_sky.hlsl: how much sky each cell sees; rc_flood.hlsl: the
+// occluders' distance field; rc_occupancy.hlsl: the exact occupancy pyramid's
+// masks;
+// rc_rays.hlsl: a cascade's interval's radiance; rc_merge.hlsl: the cascades'
+// intervals merged; rc_gather.hlsl: the nearest cascade's probes gathered;
+// rc_resolve.hlsl: the world lit by the cascades and its particles.
+extern const ShaderCode RC_EMISSION_PS;
+extern const ShaderCode RC_SKY_PS;
+extern const ShaderCode RC_FLOOD_PS;
+extern const ShaderCode RC_OCCUPANCY_PS;
+extern const ShaderCode RC_RAYS_PS;
+extern const ShaderCode RC_MERGE_PS;
+extern const ShaderCode RC_GATHER_PS;
+extern const ShaderCode RC_RESOLVE_PS;
+
 }  // namespace wh::gpu::shaders

@@ -394,7 +394,11 @@ Settings Settings::load(const std::filesystem::path& file) {
     settings.match.see_through_tags = flag(table, "match.see_through_tags", look.see_through_tags);
     settings.match.replay_info = flag(table, "match.replay_info", look.replay_info);
     settings.match.drop_shadow = flag(table, "match.drop_shadow", look.drop_shadow);
-    settings.match.lighting = flag(table, "match.lighting", look.lighting);
+    const bool lighting = flag(table, "match.lighting", look.lighting_on());
+    const bool global_illumination = flag(table, "match.global_illumination", look.global_illumination_on());
+    settings.match.lighting = global_illumination ? game::LightingLevel::HIGH
+                              : lighting          ? game::LightingLevel::LOW
+                                                  : game::LightingLevel::OFF;
     settings.match.particles = flag(table, "match.particles", look.particles);
     settings.match.bloom = flag(table, "match.bloom", look.bloom);
     settings.match.energy_bars = flag(table, "match.energy_bars", look.energy_bars);
@@ -459,9 +463,10 @@ std::expected<void, std::string> Settings::save(const std::filesystem::path& fil
                 {"see_through_tags", match.see_through_tags},
                 {"replay_info", match.replay_info},
                 {"drop_shadow", match.drop_shadow},
-                {"lighting", match.lighting},
+                {"lighting", match.lighting_on()},
                 {"particles", match.particles},
                 {"bloom", match.bloom},
+                {"global_illumination", match.global_illumination_on()},
                 {"energy_bars", match.energy_bars},
             },
         },

@@ -153,6 +153,8 @@ TEST_CASE("a backend builds, restores and draws the landscape's cells through it
     const wh::renderer::ImageView view{.width = 4, .height = 4, .stride = 4, .pixels = land};
     CHECK(backend.restore_landscape({.left = 0, .top = 0, .right = 3, .bottom = 3}, view).has_value());
     REQUIRE(backend.build_landscape(4, 4).has_value());
+    CHECK(backend.restored_landscape_area({.left = 0, .top = 0, .right = 3, .bottom = 3}) ==
+          wh::renderer::ClipRect{.left = 0, .top = 0, .right = 4, .bottom = 4});
     REQUIRE(backend.restore_landscape({.left = 0, .top = 0, .right = 3, .bottom = 3}, view).has_value());
     // Copied (bit 20), down to the landscape's height.
     draw(backend, driver::BlitLandscape{.x = pixels(0), .y = pixels(0), .max_height = 100, .mode = 0x100001U});

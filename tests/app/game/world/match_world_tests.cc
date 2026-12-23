@@ -51,6 +51,7 @@ using wh::assets::Rgb;
 using wh::controls::ScreenMode;
 using wh::game::DrawBackend;
 using wh::game::FrameTimes;
+using wh::game::LightingLevel;
 using wh::game::MatchResources;
 using wh::game::MatchWorld;
 using wh::game::testing::ops_of;
@@ -82,12 +83,13 @@ const wh::sim::SettingsBlock& settings_of(SyntheticMatch& match, bool recording)
 // The synthetic match's world, with its frames drawn on a surface.
 struct World {
     explicit World(std::int32_t width = WIDTH, std::int32_t height = HEIGHT, Sky sky = Sky::PAINTED,
-                   const wh::game::MatchLook& look = {}, bool recording = false)
+                   const wh::game::MatchLook& look = {}, bool recording = false, DrawBackend backend = DrawBackend::SDL,
+                   bool sky_shadows = false)
         : match({.sky = sky})
         , resources(MatchResources::load(match.folder(), BASE_LANGUAGE, std::vector(match.land_dat),
                                          settings_of(match, recording), width)
                         .value())
-        , world(*resources, match.built->settings, match.built->state, width, height, look, DrawBackend::SDL)
+        , world(*resources, match.built->settings, match.built->state, width, height, look, backend, sky_shadows)
         , surface(width, height) {}
 
     void tick(const wh::sim::MatchState& state) {
@@ -109,6 +111,13 @@ struct World {
     }
 
     FrameOps frame() { return frame(match.built->state); }
+
+    wh::game::WorldFrame drawn_frame(const wh::sim::MatchState& state) {
+        wh::game::WorldFrame drawn = world.frame(state, times);
+        FrameOps ops = ops_of(drawn.world);
+        raster.run(ops, surface);
+        return drawn;
+    }
 
     // A frame no test looks at: its ops made, and none of them run.
     FrameOps skipped_frame(const wh::sim::MatchState& state) {
@@ -288,12 +297,18 @@ TEST_CASE("a match's world builds no effects when they are off or the CPU draws 
         world.world.after_step(state);
         return world.world.frame(state, world.times).effects;
     };
-    const auto off = effects(DrawBackend::SDL, {.lighting = false, .particles = false});
+    const auto off = effects(DrawBackend::SDL, {.lighting = LightingLevel::OFF, .particles = false});
     CHECK(off.lights.empty());
     CHECK(off.particles.empty());
+    const auto radiant = effects(DrawBackend::SDL, {.lighting = LightingLevel::HIGH, .particles = false});
+    CHECK_FALSE(radiant.lights.empty());
+    CHECK(radiant.particles.empty());
     const auto cpu = effects(DrawBackend::CPU, {});
     CHECK(cpu.lights.empty());
     CHECK(cpu.particles.empty());
+    const auto cpu_radiant = effects(DrawBackend::CPU, {.lighting = LightingLevel::HIGH});
+    CHECK(cpu_radiant.lights.empty());
+    CHECK(cpu_radiant.particles.empty());
 }
 
 TEST_CASE("a reload clears the world's lights and particles", "[game]") {
@@ -847,4 +862,214 @@ TEST_CASE("the chat band is as wide as the screen, resized too", "[game]") {
     world.world.resize({.world = {.width = WIDER, .height = HEIGHT}, .hud = std::nullopt});
     CHECK(panel->band().width() == WIDER);
     static_cast<void>(world.skipped_frame(world.match.built->state));
+}
+
+TEST_CASE("a match's world keeps no sky terrain mask when sky shadows are off or the CPU draws", "[game]") {
+    {
+        World world;
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const wh::game::WorldFrame frame = world.drawn_frame(state);
+        CHECK(frame.effects.sky.pixels.empty());
+        CHECK(frame.effects.sky.width == 0);
+        CHECK(frame.effects.sky.revision == 0);
+    }
+    {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::CPU, true);
+        world.fade_in();
+        const wh::game::WorldFrame frame = world.world.frame(world.match.built->state, world.times);
+        CHECK(frame.effects.sky.pixels.empty());
+        CHECK(frame.effects.sky.revision == 0);
+    }
+}
+
+TEST_CASE("a match's world owns its sky terrain mask across backend switches", "[game]") {
+    // SDL to CPU drops the mask; back to SDL builds it from the displayed land.
+    {
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        const wh::game::WorldFrame on_sdl = world.drawn_frame(state);
+        REQUIRE_FALSE(on_sdl.effects.sky.pixels.empty());
+        world.world.set_backend(DrawBackend::CPU);
+        const wh::game::WorldFrame on_cpu = world.world.frame(state, world.times);
+        CHECK(on_cpu.effects.sky.pixels.empty());
+        world.world.set_backend(DrawBackend::SDL);
+        const wh::game::WorldFrame again = world.drawn_frame(state);
+        CHECK_FALSE(again.effects.sky.pixels.empty());
+    }
+    // A CPU-created match with shadows requested gains the mask on SDL, from
+    // the displayed land, while a pending crater waits its frame.
+    {
+        World reference(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
+        reference.fade_in();
+        const wh::sim::MatchState& reference_state = reference.match.built->state;
+        const wh::game::WorldFrame reference_frame = reference.drawn_frame(reference_state);
+        REQUIRE_FALSE(reference_frame.effects.sky.pixels.empty());
+        const std::size_t before = reference.land_shown();
+        REQUIRE(before > 0);
+        const wh::renderer::ImageView reference_terrain{.width = reference_frame.effects.sky.width,
+                                                        .height = reference_frame.effects.sky.height,
+                                                        .stride = reference_frame.effects.sky.width,
+                                                        .pixels = reference_frame.effects.sky.pixels};
+        std::int32_t land_x = -1;
+        std::int32_t land_y = -1;
+        for (std::int32_t y = std::max(reference_frame.effects.sky.top + 120, 5);
+             y < std::min(reference_frame.effects.sky.top + HEIGHT - 120, reference_terrain.height - 5) && land_x < 0;
+             ++y) {
+            for (std::int32_t x = std::max(reference_frame.effects.sky.left + 120, 5);
+                 x < std::min(reference_frame.effects.sky.left + WIDTH - 120, reference_terrain.width - 5); ++x) {
+                bool solid = true;
+                for (std::int32_t dy = -4; dy <= 4 && solid; ++dy) {
+                    for (std::int32_t dx = -4; dx <= 4 && solid; ++dx) {
+                        solid = reference_terrain.at(x + dx, y + dy).value_or(0) != 0;
+                    }
+                }
+
+                if (solid) {
+                    land_x = x;
+                    land_y = y;
+                    break;
+                }
+            }
+        }
+
+        REQUIRE(land_x >= 0);
+        World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::CPU, true);
+        world.fade_in();
+        const wh::sim::MatchState& state = world.match.built->state;
+        CHECK(world.world.frame(state, world.times).effects.sky.pixels.empty());
+
+        wh::sim::ExplosionEffects blast{};
+        blast.blast.x = Fixed::from_int(land_x);
+        blast.blast.y = Fixed::from_int(land_y);
+        blast.blast.strength = 100;
+        blast.crater_radius = 100;
+        world.world.on_event(blast);
+        world.world.after_step(state);
+
+        // Switching to SDL with the crater pending keeps the normal one-frame
+        // delay: the first frame shows and masks the old displayed land.
+        world.world.set_backend(DrawBackend::SDL);
+        const wh::game::WorldFrame first = world.drawn_frame(state);
+        REQUIRE_FALSE(first.effects.sky.pixels.empty());
+        CHECK(world.land_shown() == before);
+        CHECK(first.effects.sky.width == reference_frame.effects.sky.width);
+        CHECK(first.effects.sky.height == reference_frame.effects.sky.height);
+        CHECK(first.effects.sky.left == reference_frame.effects.sky.left);
+        CHECK(first.effects.sky.top == reference_frame.effects.sky.top);
+        CHECK(std::ranges::equal(first.effects.sky.pixels, reference_frame.effects.sky.pixels));
+        const std::uint64_t first_revision = first.effects.sky.revision;
+        const std::vector<std::uint8_t> first_mask(first.effects.sky.pixels.begin(), first.effects.sky.pixels.end());
+
+        // The second frame shows the crater and its mask in step.
+        const wh::game::WorldFrame second = world.drawn_frame(state);
+        CHECK(second.effects.sky.revision > first_revision);
+        CHECK_FALSE(std::ranges::equal(second.effects.sky.pixels, first_mask));
+        CHECK(world.land_shown() < before);
+    }
+}
+
+TEST_CASE("a match's world exports sky terrain with lighting and particles off", "[game]") {
+    World world(WIDTH, HEIGHT, Sky::PAINTED, wh::game::MatchLook{.lighting = LightingLevel::OFF, .particles = false},
+                false, DrawBackend::SDL, true);
+    world.fade_in();
+    const wh::game::WorldFrame frame = world.drawn_frame(world.match.built->state);
+    CHECK_FALSE(frame.effects.sky.pixels.empty());
+    CHECK(frame.effects.lights.empty());
+    CHECK(frame.effects.particles.empty());
+}
+
+TEST_CASE("a match's world carries the map-anchored terrain mask the sky light reads", "[game]") {
+    World world(WIDTH, HEIGHT, Sky::PAINTED, {}, false, DrawBackend::SDL, true);
+    world.fade_in();
+    const wh::sim::MatchState& state = world.match.built->state;
+    const wh::game::WorldFrame first = world.drawn_frame(state);
+    REQUIRE(first.effects.sky.width > 0);
+    REQUIRE(first.effects.sky.height > 0);
+    CHECK(first.effects.sky.stride >= first.effects.sky.width);
+    CHECK(first.effects.sky.pixels.size() >=
+          static_cast<std::size_t>(first.effects.sky.stride) * static_cast<std::size_t>(first.effects.sky.height));
+    const std::int32_t start_left = first.effects.sky.left;
+    const std::int32_t start_top = first.effects.sky.top;
+    const std::uint64_t start_revision = first.effects.sky.revision;
+    REQUIRE(first.effects.sky.dirty.has_value());
+    const auto first_dirty = first.effects.sky.dirty.value();
+    CHECK(first_dirty.left == 0);
+    CHECK(first_dirty.top == 0);
+    CHECK(first_dirty.right == first.effects.sky.width);
+    CHECK(first_dirty.bottom == first.effects.sky.height);
+
+    // Panning the camera moves the view's map origin by the same whole
+    // pixels, while the terrain mask and its revision stay as they were.
+    const Fixed centre_x = Fixed::from_int(state.setup.map_left.whole() + (state.setup.map_width / 2));
+    const Fixed centre_y = Fixed::from_int(state.setup.map_top.whole() + (state.setup.map_height / 2));
+    world.world.place_camera({.target = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)},
+                              .ticked = {.x = centre_x + Fixed::from_int(3), .y = centre_y + Fixed::from_int(2)}});
+    const wh::game::WorldFrame panned = world.drawn_frame(state);
+    const std::vector<std::uint8_t> before_edit_sky(panned.effects.sky.pixels.begin(), panned.effects.sky.pixels.end());
+    CHECK(panned.effects.sky.left == start_left + 3);
+    CHECK(panned.effects.sky.top > start_top);
+    CHECK(panned.effects.sky.revision == start_revision);
+
+    // A land edit reaches the sky's terrain mask one frame later, together
+    // with the displayed landscape, never before it. Pick solid land inside
+    // the view so the crater visibly changes both.
+    const wh::renderer::ImageView shown_terrain{.width = panned.effects.sky.width,
+                                                .height = panned.effects.sky.height,
+                                                .stride = panned.effects.sky.width,
+                                                .pixels = panned.effects.sky.pixels};
+    std::int32_t land_x = -1;
+    std::int32_t land_y = -1;
+    for (std::int32_t y = std::max(panned.effects.sky.top + 120, 5);
+         y < std::min(panned.effects.sky.top + HEIGHT - 120, shown_terrain.height - 5) && land_x < 0; ++y) {
+        for (std::int32_t x = std::max(panned.effects.sky.left + 120, 5);
+             x < std::min(panned.effects.sky.left + WIDTH - 120, shown_terrain.width - 5); ++x) {
+            bool solid = true;
+            for (std::int32_t dy = -4; dy <= 4 && solid; ++dy) {
+                for (std::int32_t dx = -4; dx <= 4 && solid; ++dx) {
+                    solid = shown_terrain.at(x + dx, y + dy).value_or(0) != 0;
+                }
+            }
+
+            if (solid) {
+                land_x = x;
+                land_y = y;
+                break;
+            }
+        }
+    }
+
+    REQUIRE(land_x >= 0);
+    const std::size_t whole = world.land_shown();
+    wh::sim::ExplosionEffects blast{};
+    blast.blast.x = Fixed::from_int(land_x);
+    blast.blast.y = Fixed::from_int(land_y);
+    blast.blast.strength = 100;
+    blast.crater_radius = 100;
+    world.world.on_event(blast);
+    world.world.after_step(state);
+    const wh::game::WorldFrame pending = world.drawn_frame(state);
+    const std::vector<std::uint8_t> pending_sky(pending.effects.sky.pixels.begin(), pending.effects.sky.pixels.end());
+    CHECK(pending.effects.sky.revision == start_revision);
+    CHECK(world.land_shown() == whole);
+    CHECK(std::ranges::equal(pending_sky, before_edit_sky));
+    const wh::game::WorldFrame edited = world.drawn_frame(state);
+    CHECK(edited.effects.sky.revision > start_revision);
+    CHECK(world.land_shown() < whole);
+    CHECK_FALSE(std::ranges::equal(edited.effects.sky.pixels, pending_sky));
+    REQUIRE(edited.effects.sky.dirty.has_value());
+    const auto dirty = edited.effects.sky.dirty.value();
+    for (std::int32_t y = 0; y < edited.effects.sky.height; ++y) {
+        for (std::int32_t x = 0; x < edited.effects.sky.width; ++x) {
+            const std::size_t at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(edited.effects.sky.stride)) +
+                                   static_cast<std::size_t>(x);
+            if (edited.effects.sky.pixels[at] != pending_sky.at(at)) {
+                CHECK(x >= dirty.left);
+                CHECK(x < dirty.right);
+                CHECK(y >= dirty.top);
+                CHECK(y < dirty.bottom);
+            }
+        }
+    }
 }

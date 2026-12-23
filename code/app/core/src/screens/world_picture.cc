@@ -190,12 +190,19 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
             return std::unexpected(std::move(done.error()));
         }
 
-        const renderer::gpu::Style style{.drop_shadow = effects.shadow,
-                                         .lighting = effects.lighting,
-                                         .particles = effects.particles,
-                                         .bloom = effects.bloom};
-        const gpu::FrameEffects frame_effects{.style = style, .inputs = effects.inputs};
-        return presenter_.draw(commands.get(), screen, place, *renderer, palette, frame_effects);
+        renderer::gpu::Style style{.drop_shadow = effects.shadow,
+                                   .lighting = effects.lighting,
+                                   .particles = effects.particles,
+                                   .bloom = effects.bloom};
+        if (effects.global_illumination) {
+            style.lighting = std::nullopt;
+        }
+
+        const gpu::FrameEffects frame_effects{.style = style,
+                                              .inputs = effects.inputs,
+                                              .global_illumination = effects.global_illumination,
+                                              .global_lighting = effects.lighting.value_or(renderer::gpu::Lighting{})};
+        return presenter_.draw(commands, screen, place, *renderer, palette, frame_effects);
     }
 
     auto* picture = std::get_if<gpu::CPUPicture>(&target_);
@@ -208,7 +215,7 @@ std::expected<void, std::string> WorldPicture::draw(const sdl::CommandBuffer& co
         return std::unexpected(std::move(copied.error()));
     }
 
-    return presenter_.draw(commands.get(), screen, place, *picture, palette);
+    return presenter_.draw(commands, screen, place, *picture, palette);
 }
 
 }  // namespace wh::app

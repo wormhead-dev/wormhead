@@ -111,7 +111,7 @@ ZoomCanvas drawn_canvas(const GPU& gpu, SDL_GPUTextureFormat format) {
     ZoomCanvas zoom = must(ZoomCanvas::create(gpu.device, format));
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
     const SwapchainTexture canvas = must(zoom.canvas(commands.get(), CANVAS_SIZE));
-    must(presenter.draw(commands.get(), canvas, {.left = 0, .top = 0, .right = CANVAS_WIDTH, .bottom = CANVAS_HEIGHT},
+    must(presenter.draw(commands, canvas, {.left = 0, .top = 0, .right = CANVAS_WIDTH, .bottom = CANVAS_HEIGHT},
                         renderer, make_palette()));
     must(commands.submit());
     return zoom;

@@ -48,6 +48,7 @@ using wh::app::vsync_chosen;
 using Volume = Settings::Sound::Volume;
 using Scale = Settings::UI::Scale;
 using wh::game::DrawBackend;
+using wh::game::LightingLevel;
 using wh::game::MatchLook;
 using wh::rmlui::PageValue;
 using wh::rmlui::PageValues;
@@ -57,7 +58,7 @@ using wh::utils::utf8_text;
 TEST_CASE(
     "by default the Settings sections show no game folder, no name, a window not fullscreen with vsync and the "
     "modern loading screen, half the sound, off in the background, and a match with all its detail, solid tags, "
-    "replay info, drop shadow, all effects, lighting, particles and bloom",
+    "replay info, drop shadow, all effects, Low lighting, particles and bloom on",
     "[app]") {
     CHECK(settings_values(Settings{}) == PageValues{{"game_folder", std::string()},
                                                     {"has_game_folder", false},
@@ -91,7 +92,10 @@ TEST_CASE(
                                                     {"effects_less", std::string("settings:match:effects:off")},
                                                     {"effects_more", std::string()},
                                                     {"effects_next", std::string("settings:match:effects:off")},
-                                                    {"lighting", true},
+                                                    {"lighting", std::string("LOW")},
+                                                    {"lighting_less", std::string("settings:match:lighting:off")},
+                                                    {"lighting_more", std::string("settings:match:lighting:high")},
+                                                    {"lighting_next", std::string("settings:match:lighting:high")},
                                                     {"particles", true},
                                                     {"bloom", true},
                                                     {"cpu_draws", false}});
@@ -368,14 +372,14 @@ TEST_CASE("the Match section's detail steps from 0 to 5, and a press from 5 goes
 }
 
 TEST_CASE(
-    "the Match section shows the tags see-through, and the replay info, the drop shadow, the effects and their "
-    "switches off",
+    "the Match section shows the tags see-through, and the replay info, the drop shadow, the lighting, the effects "
+    "and their switches off",
     "[app]") {
     Settings settings;
     settings.match.see_through_tags = true;
     settings.match.replay_info = false;
     settings.match.drop_shadow = false;
-    settings.match.lighting = false;
+    settings.match.lighting = LightingLevel::OFF;
     settings.match.particles = false;
     settings.match.bloom = false;
     const PageValues values = settings_values(settings);
@@ -386,20 +390,53 @@ TEST_CASE(
     CHECK(values.at("effects_less") == PageValue{std::string()});
     CHECK(values.at("effects_more") == PageValue{std::string("settings:match:effects:all")});
     CHECK(values.at("effects_next") == PageValue{std::string("settings:match:effects:all")});
-    CHECK(values.at("lighting") == PageValue{false});
+    CHECK(values.at("lighting") == PageValue{std::string("OFF")});
+    CHECK(values.at("lighting_less") == PageValue{std::string()});
+    CHECK(values.at("lighting_more") == PageValue{std::string("settings:match:lighting:low")});
+    CHECK(values.at("lighting_next") == PageValue{std::string("settings:match:lighting:low")});
     CHECK(values.at("particles") == PageValue{false});
     CHECK(values.at("bloom") == PageValue{false});
+}
+
+TEST_CASE("the Match section's Lighting row shows Off, Low and High and steps between them", "[app]") {
+    Settings settings;
+    settings.match.lighting = LightingLevel::OFF;
+    PageValues values = settings_values(settings);
+    CHECK(values.at("lighting") == PageValue{std::string("OFF")});
+    CHECK(values.at("lighting_less") == PageValue{std::string()});
+    CHECK(values.at("lighting_more") == PageValue{std::string("settings:match:lighting:low")});
+    CHECK(values.at("lighting_next") == PageValue{std::string("settings:match:lighting:low")});
+
+    settings.match.lighting = LightingLevel::LOW;
+    values = settings_values(settings);
+    CHECK(values.at("lighting") == PageValue{std::string("LOW")});
+    CHECK(values.at("lighting_less") == PageValue{std::string("settings:match:lighting:off")});
+    CHECK(values.at("lighting_more") == PageValue{std::string("settings:match:lighting:high")});
+    CHECK(values.at("lighting_next") == PageValue{std::string("settings:match:lighting:high")});
+
+    settings.match.lighting = LightingLevel::HIGH;
+    values = settings_values(settings);
+    CHECK(values.at("lighting") == PageValue{std::string("HIGH")});
+    CHECK(values.at("lighting_less") == PageValue{std::string("settings:match:lighting:low")});
+    CHECK(values.at("lighting_more") == PageValue{std::string()});
+    CHECK(values.at("lighting_next") == PageValue{std::string("settings:match:lighting:off")});
 }
 
 TEST_CASE("the Match section shows the effects SOME when only some of their switches are on", "[app]") {
     Settings settings;
     settings.match.bloom = false;
     const PageValues values = settings_values(settings);
-    CHECK(values.at("lighting") == PageValue{true});
+    CHECK(values.at("lighting") == PageValue{std::string("LOW")});
     CHECK(values.at("effects") == PageValue{std::string("SOME")});
     CHECK(values.at("effects_less") == PageValue{std::string("settings:match:effects:off")});
     CHECK(values.at("effects_more") == PageValue{std::string("settings:match:effects:all")});
     CHECK(values.at("effects_next") == PageValue{std::string("settings:match:effects:all")});
+
+    settings.match.lighting = LightingLevel::HIGH;
+    CHECK(settings_values(settings).at("effects") == PageValue{std::string("SOME")});
+    settings.match.lighting = LightingLevel::OFF;
+    settings.match.particles = false;
+    CHECK(settings_values(settings).at("effects") == PageValue{std::string("OFF")});
 }
 
 TEST_CASE("each of the Match section's steppers asks for the look with its own setting changed", "[app]") {
@@ -416,9 +453,13 @@ TEST_CASE("each of the Match section's steppers asks for the look with its own s
         std::pair("settings:match:drop-shadow:off",
                   MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .drop_shadow = false}),
         std::pair("settings:match:drop-shadow:on", now),
-        std::pair("settings:match:lighting:off",
-                  MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .lighting = false}),
-        std::pair("settings:match:lighting:on", now),
+        std::pair(
+            "settings:match:lighting:off",
+            MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .lighting = LightingLevel::OFF}),
+        std::pair("settings:match:lighting:low", now),
+        std::pair(
+            "settings:match:lighting:high",
+            MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .lighting = LightingLevel::HIGH}),
         std::pair("settings:match:particles:off",
                   MatchLook{.detail = 2, .see_through_tags = true, .replay_info = false, .particles = false}),
         std::pair("settings:match:particles:on", now),
@@ -428,10 +469,15 @@ TEST_CASE("each of the Match section's steppers asks for the look with its own s
         std::pair("settings:match:effects:off", MatchLook{.detail = 2,
                                                           .see_through_tags = true,
                                                           .replay_info = false,
-                                                          .lighting = false,
+                                                          .lighting = LightingLevel::OFF,
                                                           .particles = false,
                                                           .bloom = false}),
-        std::pair("settings:match:effects:all", now));
+        std::pair("settings:match:effects:all", MatchLook{.detail = 2,
+                                                          .see_through_tags = true,
+                                                          .replay_info = false,
+                                                          .lighting = LightingLevel::HIGH,
+                                                          .particles = true,
+                                                          .bloom = true}));
     CAPTURE(action);
     CHECK(look_chosen(action, now) == wanted);
 }
@@ -440,17 +486,21 @@ TEST_CASE("the Match section's Effects row turns every effect on or off, from an
     const MatchLook mixed{.detail = 2,
                           .see_through_tags = true,
                           .replay_info = false,
-                          .lighting = true,
+                          .lighting = LightingLevel::LOW,
                           .particles = false,
                           .bloom = false};
     const MatchLook off{.detail = 2,
                         .see_through_tags = true,
                         .replay_info = false,
-                        .lighting = false,
+                        .lighting = LightingLevel::OFF,
                         .particles = false,
                         .bloom = false};
-    const MatchLook all = {
-        .detail = 2, .see_through_tags = true, .replay_info = false, .lighting = true, .particles = true};
+    const MatchLook all = {.detail = 2,
+                           .see_through_tags = true,
+                           .replay_info = false,
+                           .lighting = LightingLevel::HIGH,
+                           .particles = true,
+                           .bloom = true};
     CHECK(look_chosen("settings:match:effects:off", mixed) == off);
     CHECK(look_chosen("settings:match:effects:all", mixed) == all);
 }
@@ -472,6 +522,8 @@ TEST_CASE("no other action, and no detail level out of range, is a look", "[app]
         "settings:match:detail", "settings:match:tags:on",
         "settings:match:see-through-tags:", "settings:match:see-through-tags:ON", "settings:match:replay-info:yes",
         "settings:match:drop-shadow:", "settings:match:lighting:", "settings:match:lighting:ON",
+        "settings:match:global-illumination:", "settings:match:global-illumination:on",
+        "settings:match:lighting:medium", "settings:match:lighting:on",
         "settings:match:particles:", "settings:match:particles:yes", "settings:match:bloom:", "settings:match:bloom:ON",
         "settings:match:effects:", "settings:match:effects:some", "settings:match:effects:ALL",
         "settings:match:", "settings:ui-scale:2x", "match:rules", "");
@@ -588,6 +640,30 @@ TEST_CASE(
     }
 
     CHECK(text.find("about !=") == std::string::npos);
+}
+
+TEST_CASE("the Match section's page has one Lighting row with its levels and card, and no Global illumination row",
+          "[app]") {
+    const auto base = wh::sdl::base_folder();
+    REQUIRE(base.has_value());
+    std::ifstream file(*base / "pages" / "settings-match.rml");
+    REQUIRE(file);
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CHECK(text.contains("8 settings"));
+    CHECK(text.contains("<div>Lighting</div>"));
+    CHECK(text.contains("id=\"lighting-cpu\" class=\"note\" data-if=\"cpu_draws\">Needs an SDL renderer"));
+    CHECK(text.contains("id=\"lighting\" class=\"face stepper\""));
+    CHECK(text.contains("data-attr-action=\"lighting_next\""));
+    CHECK(text.contains("data-attr-step-left=\"lighting_less\""));
+    CHECK(text.contains("data-attr-step-right=\"lighting_more\""));
+    CHECK(text.contains("about == 'lighting'"));
+    CHECK(text.contains("<div class=\"about-title\">Lighting</div>"));
+    CHECK(text.contains("Off leaves it unlit"));
+    CHECK(text.contains("Low gives a dusky ambient light"));
+    CHECK(text.contains("High traces lights through the world"));
+    CHECK(text.contains("cave shade"));
+    CHECK_FALSE(text.contains("Global illumination"));
+    CHECK_FALSE(text.contains("global-illumination"));
 }
 
 TEST_CASE("the General section marks the folder and Reset buttons for action hints, not the name field", "[app]") {

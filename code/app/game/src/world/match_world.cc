@@ -45,6 +45,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -193,17 +194,20 @@ std::vector<renderer::gpu::Particle> screen_particles(std::span<const match_view
 }  // namespace
 
 MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& settings, const sim::MatchState& match,
-                       std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend)
+                       std::int32_t width, std::int32_t height, const MatchLook& look, DrawBackend backend,
+                       bool sky_shadows)
     : resources_(resources)
     , settings_(settings)
     , look_(look)
+    , sky_shadows_requested_(sky_shadows)
+    , sky_shadows_(sky_shadows && backend == DrawBackend::SDL)
     , world_{.width = width, .height = height}
     , hud_(world_)
     , raster_(backend, width, height)
     , driver_(raster_, *resources.art().sprites, resources)
     , hud_raster_(backend, width, height)
     , hud_driver_(hud_raster_, *resources.art().sprites, resources)
-    , land_(resources.art(), match, driver_)
+    , land_(resources.art(), match, driver_, sky_shadows, sky_shadows && backend == DrawBackend::SDL)
     , view_({.settings = settings,
              .panel_wanted = look.energy_bars,
              .landscape = {.detail = look.detail,
@@ -214,7 +218,7 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
              .sky_gradient_column = resources.sky_column(),
              .weapon_names = resources.language().weapon_names(),
              .ready_label = resources.language().ready_label(),
-             .lighting = backend == DrawBackend::SDL && look.lighting,
+             .lighting = backend == DrawBackend::SDL && look.lighting_on(),
              .particles = backend == DrawBackend::SDL && look.particles})
     , camera_view_(map_centre(match)) {
     const match_view::CameraPoint centre = map_centre(match);
@@ -450,6 +454,7 @@ void MatchWorld::ease(const sim::MatchState& match, const FrameSlew& slew) {
 }
 
 WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& times) {
+    land_.begin_frame();
     frame_toggle_ ^= 1U;
     driver_.set_frame_toggle(frame_toggle_);
     hud_driver_.set_frame_toggle(frame_toggle_);
@@ -566,19 +571,45 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     // follow the same fade and flash as the palette.
     renderer::gpu::EffectInputs effects;
     effects.fade = fade;
-    if (raster_.backend() == DrawBackend::SDL && (look_.lighting || look_.particles)) {
+    if (raster_.backend() == DrawBackend::SDL && (look_.lighting_on() || look_.particles || sky_shadows_)) {
         const std::int32_t margin_x = (world_.width - view.width) / 2;
         const ScreenPlace place = screen_place(
             drained, world_.width / 2, view_top + (view.height / 2),
             renderer::ClipRect{
                 .left = margin_x, .top = view_top, .right = margin_x + view.width, .bottom = view_top + view.height});
         const math::Fixed between = math::Fixed::from_raw(times.toward_next);
-        if (look_.lighting) {
+        if (look_.lighting_on()) {
             effects.lights = screen_lights(view_.lights(match, between), place);
         }
 
         if (look_.particles) {
             effects.particles = screen_particles(view_.particles(between), place);
+        }
+
+        if (sky_shadows_) {
+            // The land the display's landscape shows is the terrain mask the
+            // sky's light reads, anchored to the map so moving the view keeps
+            // its cells and shadows fixed. It trails the edited art as the
+            // displayed land does.
+            const renderer::ImageView terrain = land_.terrain();
+            const auto clamp_coordinate = [](std::int64_t value) {
+                return static_cast<std::int32_t>(std::clamp<std::int64_t>(
+                    value, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
+            };
+            std::optional<renderer::gpu::SkyDirtyRect> dirty;
+            if (const auto& changed = land_.terrain_dirty()) {
+                dirty = renderer::gpu::SkyDirtyRect{
+                    .left = changed->left, .top = changed->top, .right = changed->right, .bottom = changed->bottom};
+            }
+
+            effects.sky = {.pixels = terrain.pixels,
+                           .width = terrain.width,
+                           .height = terrain.height,
+                           .stride = terrain.stride,
+                           .revision = land_.revision(),
+                           .left = clamp_coordinate(place.camera_x - place.centre_x),
+                           .top = clamp_coordinate(place.camera_y - place.centre_y),
+                           .dirty = dirty};
         }
     }
 
@@ -622,7 +653,13 @@ void MatchWorld::set_backend(DrawBackend backend) {
     }
 
     const bool on_sdl = backend == DrawBackend::SDL;
-    view_.set_effects(on_sdl && look_.lighting, on_sdl && look_.particles);
+    const bool sky_shadows = sky_shadows_requested_ && on_sdl;
+    if (sky_shadows != sky_shadows_) {
+        sky_shadows_ = sky_shadows;
+        land_.set_sky_shadows(sky_shadows);
+    }
+
+    view_.set_effects(on_sdl && look_.lighting_on(), on_sdl && look_.particles);
 }
 
 audio::Listener MatchWorld::listener(const sim::MatchState& match) const {

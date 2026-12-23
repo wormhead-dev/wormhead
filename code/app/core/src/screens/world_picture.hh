@@ -27,6 +27,10 @@
 
 namespace wh::app {
 
+namespace test {
+struct AppAccess;
+}  // namespace test
+
 // The layer each of a frame's ops draws, the effects it is drawn with, and
 // the lights and particles they read. The inputs are borrowed and outlive
 // the draw.
@@ -37,6 +41,7 @@ struct WorldEffects {
     std::optional<renderer::gpu::Particles> particles;
     std::optional<renderer::gpu::Bloom> bloom;
     const renderer::gpu::EffectInputs* inputs = nullptr;
+    bool global_illumination = false;
 };
 
 // The picture a screen's world is drawn into, a match, the menu's sky or its
@@ -102,7 +107,16 @@ public:
         return backend() == game::DrawBackend::SDL ? presenter_.fallback_reason() : std::nullopt;
     }
 
+    // Why global illumination fell back to the ordinary lighting, when it
+    // did; none while the cascades run or run not at all.
+    [[nodiscard]] std::optional<std::string> global_illumination_fallback_reason() const {
+        return backend() == game::DrawBackend::SDL ? presenter_.global_illumination_fallback_reason() : std::nullopt;
+    }
+
 private:
+    // The tests' way to force the cascade fallback.
+    friend struct test::AppAccess;
+
     // What a frame is drawn into: the GPU's target, or the CPU's copied.
     using Target = std::variant<gpu::GPURenderer, gpu::CPUPicture>;
 

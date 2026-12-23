@@ -16,10 +16,12 @@ namespace wh::renderer::gpu {
 // keep the effects' two views apart:
 // - WATER_SHADOW is water for effects, and still takes the drop shadow as
 //   the water behind the land does;
-// - READABLE is readable text and marks that would otherwise be objects, for
-//   effects (front), and still casts the drop shadow as the things in the
-//   world do. Readable draws already in front of the water or in the HUD
-//   keep their FRONT or HUD layer and cast nothing.
+// - READABLE is readable text and marks that would otherwise be objects: the
+//   radiance cascades' sky enclosure dims them with the world around them,
+//   while they take no ordinary lighting, radiance or particles and still
+//   cast the drop shadow as the things in the world do. Readable draws
+//   already in front of the water or in the HUD keep their FRONT or HUD
+//   layer and cast nothing.
 enum class Layer : std::uint8_t {
     BACK,
     LAND,
@@ -54,7 +56,9 @@ struct LayerMark {
 
 // Whether the effects (lighting, fog, land shading, particles and bloom)
 // work on a layer's pixels: the world's (back, land, objects, water), never
-// what is in front of it (names, labels, rain) or the HUD.
+// the front layer or the HUD. READABLE marks keep no lighting, radiance or
+// particles, but the radiance cascades' sky enclosure dims them with the
+// world around them.
 [[nodiscard]] constexpr bool in_world(Layer layer) {
     return layer == Layer::BACK || layer == Layer::LAND || layer == Layer::OBJECT || layer == Layer::WATER ||
            layer == Layer::WATER_SHADOW;

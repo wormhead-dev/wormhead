@@ -2,7 +2,8 @@
 // The bloom's bright part on its coarse grid: each output cell sums what of
 // the world pixels it covers is brighter than the threshold and divides the
 // sum over the cell's area, matching wh::renderer::gpu::bloom_source() in
-// whole numbers.
+// whole numbers. When the radiometric cascades write 16-bit channels, their
+// luma is held to the display's white before the glow is worked out.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is
@@ -17,7 +18,7 @@ cbuffer BloomSource : register(b0, space3)
 {
     int4 image;    // the game image's width and height, 0, 0
     int4 grid;     // the grid's columns and rows, the cell's side, 0
-    uint4 setting; // the threshold, 0, 0, 0
+    uint4 setting; // the threshold, 1 when radiometric output is normalized, 0, 0
 };
 
 [[vk::binding(0, 2)]] Texture2D<uint4> picture : register(t0, space2);
@@ -57,7 +58,13 @@ uint4 bloom_source_ps(Placed placed) : SV_Target0
             }
 
             const uint4 colour = picture[uint2(x, y)];
-            const uint luma = ((colour.x * RED_WEIGHT) + (colour.y * GREEN_WEIGHT) + (colour.z * BLUE_WEIGHT)) / WHOLE;
+            uint luma = ((colour.x * RED_WEIGHT) + (colour.y * GREEN_WEIGHT) + (colour.z * BLUE_WEIGHT)) / WHOLE;
+            if (setting.y != 0u) {
+                // The cascades write radiometric 16-bit channels; normalize
+                // their luma to display white so glow stays bounded without
+                // clipping the bright pixels themselves.
+                luma = min(luma, BRIGHTEST);
+            }
             if (luma <= threshold) {
                 continue;
             }

@@ -8,8 +8,10 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace wh::sdl {
 
@@ -32,12 +34,17 @@ public:
 
     CommandBuffer(CommandBuffer&& other) noexcept;
     CommandBuffer& operator=(CommandBuffer&&) = delete;
-    // SDL forbids cancelling a buffer that holds a swapchain texture, so an
-    // unsubmitted one is submitted then, and cancelled otherwise.
+    // Cancels this buffer if it is dropped unsubmitted without a swapchain
+    // texture, submitting and running the submitted callbacks otherwise.
     ~CommandBuffer();
 
     // For a renderer that records into the buffer itself, as RmlUi's does.
     [[nodiscard]] SDL_GPUCommandBuffer* get() const { return buffer_; }
+
+    // Calls `done` once this buffer is submitted successfully: from `submit`
+    // or from the destructor that has to submit one holding a swapchain
+    // texture. A cancelled buffer or a failed submission calls none.
+    void after_submit(std::function<void()> done) const;
 
     // Waits for vsync, which paces the caller.
     [[nodiscard]] std::expected<SwapchainTexture, std::string> acquire_swapchain_texture(const Swapchain& swapchain);
@@ -46,8 +53,11 @@ public:
 private:
     explicit CommandBuffer(SDL_GPUCommandBuffer* buffer) : buffer_(buffer) {}
 
+    void notify_submitted() const;
+
     SDL_GPUCommandBuffer* buffer_;
     bool holds_swapchain_texture_ = false;
+    mutable std::vector<std::function<void()>> after_submit_;
 };
 
 [[nodiscard]] std::expected<RenderPass, std::string> begin_clear_pass(const CommandBuffer& buffer,

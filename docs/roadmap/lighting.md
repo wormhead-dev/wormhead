@@ -2,17 +2,19 @@
 
 A graphics effect from the [roadmap](../roadmap.md), built on the
 [effects pipeline](effects-pipeline.md). Its fixed ambient light and its
-explosion flashes and fire glows are built. The [light from the
-theme](theme-light.md), the [global lighting](global-lighting.md) and the
-[land shading](land-shading.md)'s soft shadows still build on it and are to
-come.
+explosion flashes and fire glows are built as the Low lighting level, with
+[global lighting](global-lighting.md) built as High to replace Low. The
+[light from the theme](theme-light.md) and the [land shading](land-shading.md)'s
+soft shadows still build on it and are to come.
 
 ## What the player sees
 
-The world takes a dusky ambient light. Explosions light up what is around
-them for a moment, and burning fires glow and flicker on the land and the
-worms near them. The HUD, the worms' names and health, and the team panel are
-never lit or darkened.
+At Low the world takes a dusky ambient light. Explosions light up what is
+around them for a moment, and burning fires glow and flicker on the land and
+the worms near them. At High the radiance cascades trace the same lights
+through the world and shade caves, overhangs and pits. The HUD and the team
+panel are never lit or darkened. In-world names and labels take no ordinary
+lighting, but High's sky enclosure dims them with the world around them.
 
 ## How it works
 
@@ -54,10 +56,15 @@ never lit or darkened.
 
 ## Settings
 
-`game::MatchLook::lighting` starts on. Settings > Match has the Lighting
-switch under the Effects row; it and the row say "Needs an SDL renderer" when
-the CPU renderer is chosen. The file keeps it as `match.lighting`. A missing
-or bad value falls back to on.
+`game::MatchLook::lighting` starts at `LightingLevel::LOW`. Settings > Match
+has one Lighting row, stepped Off, Low or High and cycling Off to Low to High
+to Off; it says "Needs an SDL renderer" when the CPU renderer is chosen. Off
+draws the world unlit, Low the ordinary lighting described above and High the
+radiance cascades. The file keeps the old switches `match.lighting` and
+`match.global_illumination` normalized to the level: Low saves lighting true
+and global illumination false, High both true, and Off both false. Loading
+turns global illumination true into High even when lighting was false, and
+otherwise lighting true into Low. A missing or bad value falls back to Low.
 
 ## Rules it keeps
 

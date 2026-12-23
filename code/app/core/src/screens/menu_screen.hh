@@ -484,6 +484,10 @@ public:
         return world_ ? world_->fallback_reason() : std::nullopt;
     }
 
+    [[nodiscard]] std::optional<std::string> global_illumination_fallback_reason() const {
+        return world_ ? world_->global_illumination_fallback_reason() : std::nullopt;
+    }
+
 private:
     // The tests' way to Match setup's choices without its pages.
     friend struct test::AppAccess;

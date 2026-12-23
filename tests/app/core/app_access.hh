@@ -19,7 +19,9 @@
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/match/game_input.hh>
 #include <wh/game/match/match_loading.hh>
+#include <wh/game/match/match_look.hh>
 #include <wh/game/schemes/match_scheme.hh>
+#include <wh/gpu/presenter.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/files/folder_dialog.hh>
 #include <wh/sdl/gpu/frame.hh>
@@ -38,6 +40,68 @@
 #include <variant>
 #include <vector>
 
+namespace wh::gpu::testing {
+
+// The tests' way to force the radiance cascades to fail without touching the
+// presenter's other resources.
+struct PresenterAccess {
+    // The map terrain mask the presenter actually uploaded for its last
+    // frame, as cached after the draw.
+    struct TerrainUpload {
+        bool uploaded = false;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+        std::int32_t stride = 0;
+        std::uint64_t revision = 0;
+        bool has_source = false;
+    };
+
+    [[nodiscard]] static TerrainUpload terrain(const Presenter& presenter) {
+        return {.uploaded = presenter.terrain_->uploaded,
+                .width = presenter.terrain_->width,
+                .height = presenter.terrain_->height,
+                .stride = presenter.terrain_->stride,
+                .revision = presenter.terrain_->revision,
+                .has_source = presenter.terrain_->source != nullptr};
+    }
+
+    static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
+            in_radiance_cascades = true;
+            return SDL_CreateGPUTexture(device, info);
+        }
+
+        if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT && in_radiance_cascades) {
+            SDL_SetError("radiance cascade allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+            return nullptr;
+        }
+
+        return SDL_CreateGPUTexture(device, info);
+    }
+
+    static SDL_GPUBuffer* refuse_effect_buffer(SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) {
+        SDL_SetError("effect buffer allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
+        return nullptr;
+    }
+
+    static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+
+    static void refuse_global_illumination_picture(Presenter& presenter) {
+        in_radiance_cascades = false;
+        presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
+    }
+
+    static void refuse_effect_buffers(Presenter& presenter) {
+        presenter.create_effect_buffer_ = &PresenterAccess::refuse_effect_buffer;
+    }
+
+    static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
+
+    static inline bool in_radiance_cascades = false;
+};
+
+}  // namespace wh::gpu::testing
+
 struct wh::app::test::AppAccess {
     // The size draw_world draws the world at, and the bytes of a pixel.
     static constexpr std::int32_t WORLD_WIDTH = 640;
@@ -47,6 +111,66 @@ struct wh::app::test::AppAccess {
     [[nodiscard]] static const Screen& screen(const App& app) { return app.running_->screen(); }
 
     [[nodiscard]] static const Toast& toast(const App& app) { return app.running_->toast(); }
+
+    // The map terrain mask the match's presenter uploaded for its last
+    // rendered frame.
+    [[nodiscard]] static wh::gpu::testing::PresenterAccess::TerrainUpload uploaded_terrain(MatchScreen& screen) {
+        return wh::gpu::testing::PresenterAccess::terrain(screen.picture_.presenter_);
+    }
+
+    static void refuse_global_illumination(WorldPicture& picture) {
+        wh::gpu::testing::PresenterAccess::refuse_global_illumination_picture(picture.presenter_);
+    }
+
+    static bool refuse_global_illumination(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        refuse_global_illumination(screen->picture_);
+        return true;
+    }
+
+    static void allow_global_illumination(WorldPicture& picture) {
+        wh::gpu::testing::PresenterAccess::allow_textures(picture.presenter_);
+    }
+
+    static bool refuse_effect_buffers(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        wh::gpu::testing::PresenterAccess::refuse_effect_buffers(screen->picture_.presenter_);
+        return true;
+    }
+
+    static bool refuse_palette_rendering(App& app) {
+        auto* screen = std::get_if<MatchScreen>(&app.running_->screen_);
+        if (screen == nullptr) {
+            return false;
+        }
+
+        wh::gpu::testing::PresenterAccess::refuse_resolve(screen->picture_.presenter_);
+        return true;
+    }
+
+    static bool replace_match(App& app, game::Match&& match, const game::MatchLook& look) {
+        const auto size = sdl::pixel_size(app.running_->window_);
+        if (!size) {
+            return false;
+        }
+
+        auto screen = MatchScreen::create(std::move(match), app.running_->device_,
+                                          sdl::swapchain_format(app.running_->swapchain_), *size, look);
+        if (!screen) {
+            return false;
+        }
+
+        app.running_->screen_ = std::move(*screen);
+        return true;
+    }
 
     static void queue_fallback_behind_notice(App& app) {
         auto& running = *app.running_;
