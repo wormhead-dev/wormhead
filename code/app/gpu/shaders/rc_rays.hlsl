@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The radiance cascades' ray pass, fused with the merge of the cascade above:
-// one probe per cell of a cascade's grid, each shooting `rays` directions over
-// its own interval [start, end). A ray gathers the emission field along its
-// way, losing its transmittance at the first caster it meets, and steps no
-// farther than the occlusion distance field says is clear. Lower cascades
-// immediately put their interval in front of the merged cascade above, sampled
-// bilinearly between its four nearest probes and averaged over its four rays
-// around this ray, so cascades run top down in two ping-pong atlases. Each
-// entry is (radiance red, green, blue, transmittance).
+// The radiance cascades' ray pass: one probe per cell of a cascade's grid,
+// each shooting `rays` directions over its own interval [start, end). A ray
+// gathers the emission field along its way, losing its transmittance at the
+// first caster it meets, and steps no farther than the occlusion distance
+// field says is clear. Each entry is (radiance red, green, blue, transmittance).
 //
-// Entries are packed direction-major: entry = (ray * probes) + probe, where
-// probe = (probe.y * probes_x) + probe.x, at
-// (entry % atlas_width, entry / atlas_width). Consecutive atlas entries are
-// therefore neighbouring probes in one direction, which the merge reads
-// coalesced.
+// The cascade's entries are packed in a row-major atlas: entry = (probe * rays)
+// + ray, at (entry % atlas_width, entry / atlas_width).
+//
+// Casters are tested through an exact occupancy pyramid built from the frame's
+// caster mask: a segment whose whole cell bounding box lies in empty 64x64,
+// 16x16 or 4x4 tiles is skipped as a whole, and otherwise each crossed cell is
+// tested by its bit in the 4x4 leaf mask.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is
@@ -29,18 +27,15 @@ cbuffer RcRays : register(b0, space3)
     int4 image;   // the game image's width and height, 0, 0
     int4 cascade; // probe spacing, interval start, interval end, 0 (in pixels)
     int4 grid;    // probes across, probes down, rays each probe, the atlas width
-    int4 layout;  // entries in the atlas, whether there is an upper cascade, 0, 0
+    int4 layout;  // entries in the atlas, 0, 0, 0
     int4 clip;    // active-light AABB to clip the outermost cascade: left, top, right, bottom
-    int4 upper;   // the upper cascade's probes across, probes down, rays, atlas width
-    int4 spacing; // this cascade's probe spacing, the upper cascade's probe spacing, 0, 0
 };
 
 [[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<float4> nearest : register(t1, space2);
-[[vk::binding(2, 2)]] Texture2D<float4> upper_merged : register(t2, space2);
-[[vk::binding(3, 2)]] Texture2D<uint> mask4 : register(t3, space2);
-[[vk::binding(4, 2)]] Texture2D<uint> mask16 : register(t4, space2);
-[[vk::binding(5, 2)]] Texture2D<uint> mask64 : register(t5, space2);
+[[vk::binding(2, 2)]] Texture2D<uint> mask4 : register(t2, space2);
+[[vk::binding(3, 2)]] Texture2D<uint> mask16 : register(t3, space2);
+[[vk::binding(4, 2)]] Texture2D<uint> mask64 : register(t4, space2);
 
 static const float PI = 3.14159265358979323846;
 static const int ITERATIONS = 12;
@@ -210,11 +205,6 @@ float corner_distance(int2 low, int2 high, int2 dims)
     return distance;
 }
 
-int floor_div_int(int value, int divisor)
-{
-    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
-}
-
 // Whether `pixel` holds a caster, tested by its bit in the 4x4 occupancy mask.
 bool cast_at(int2 pixel, int2 dims)
 {
@@ -228,54 +218,89 @@ bool cast_at(int2 pixel, int2 dims)
     return ((mask >> bit) & 1u) != 0u;
 }
 
-// The largest empty occupancy tile that wholly contains `pixel`, or 0 when
-// the 4x4 leaf already has a caster or the pixel is outside the picture.
-int empty_tile_side(int2 pixel, int2 dims)
+// Whether every occupancy tile touched by the inclusive cell box [low, high]
+// is empty, using the coarsest pyramid level that covers the box cheaply.
+bool box_empty(int2 low, int2 high, int2 dims)
 {
-    if (pixel.x < 0 || pixel.y < 0)
+    low = max(low, int2(0, 0));
+    high = min(high, dims - 1);
+    if (low.x > high.x || low.y > high.y)
     {
-        return 0;
+        return true;
     }
 
-    const int2 tile64 = int2(pixel.x / 64, pixel.y / 64);
-    if (tile64.x < (dims.x + 63) / 64 && tile64.y < (dims.y + 63) / 64 &&
-        mask64[uint2(tile64)] == 0u)
-    {
-        return 64;
-    }
-
-    const int2 tile16 = int2(pixel.x / 16, pixel.y / 16);
-    if (tile16.x < (dims.x + 15) / 16 && tile16.y < (dims.y + 15) / 16 &&
-        mask16[uint2(tile16)] == 0u)
-    {
-        return 16;
-    }
-
-    const int2 tile4 = int2(pixel.x / 4, pixel.y / 4);
-    if (tile4.x < (dims.x + 3) / 4 && tile4.y < (dims.y + 3) / 4 && mask4[uint2(tile4)] == 0u)
-    {
-        return 4;
-    }
-
-    return 0;
-}
-
-int2 tile_coord(int2 pixel, int side)
-{
-    return int2(floor_div_int(pixel.x, side), floor_div_int(pixel.y, side));
-}
-
-// Whether `pixel` holds a caster the ray may not pass through. The probe's
-// own four-pixel corner keeps its exemption; pixels outside the picture hold
-// no caster.
-bool blocking(int2 pixel, int2 base, float2 local_origin, bool origin_caster, int2 dims)
-{
-    if (!cast_at(pixel, dims))
+    const int2 c0 = low / 64;
+    const int2 c1 = high / 64;
+    int count = (c1.x - c0.x + 1) * (c1.y - c0.y + 1);
+    if (count > 64)
     {
         return false;
     }
 
-    return !(origin_caster && near_origin(pixel - base, local_origin));
+    bool any = false;
+    for (int y = c0.y; y <= c1.y && !any; ++y)
+    {
+        for (int x = c0.x; x <= c1.x; ++x)
+        {
+            if (mask64[uint2(x, y)] != 0u)
+            {
+                any = true;
+                break;
+            }
+        }
+    }
+
+    if (!any)
+    {
+        return true;
+    }
+
+    const int2 f0 = low / 16;
+    const int2 f1 = high / 16;
+    count = (f1.x - f0.x + 1) * (f1.y - f0.y + 1);
+    if (count > 64)
+    {
+        return false;
+    }
+
+    any = false;
+    for (int y = f0.y; y <= f1.y && !any; ++y)
+    {
+        for (int x = f0.x; x <= f1.x; ++x)
+        {
+            if (mask16[uint2(x, y)] != 0u)
+            {
+                any = true;
+                break;
+            }
+        }
+    }
+
+    if (!any)
+    {
+        return true;
+    }
+
+    const int2 q0 = low / 4;
+    const int2 q1 = high / 4;
+    count = (q1.x - q0.x + 1) * (q1.y - q0.y + 1);
+    if (count > 64)
+    {
+        return false;
+    }
+
+    for (int y = q0.y; y <= q1.y; ++y)
+    {
+        for (int x = q0.x; x <= q1.x; ++x)
+        {
+            if (mask4[uint2(x, y)] != 0u)
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 void advance_cross(inout int2 cell, inout float x_next, inout float y_next, int2 step, float x_rate,
@@ -304,14 +329,19 @@ void advance_cross(inout int2 cell, inout float x_next, inout float y_next, int2
 // after leaving its starting cell. A ray that only touches a caster at its
 // endpoints could otherwise jump over the caster's corner. `cell` is kept
 // relative to the probe base so crossings are computed on small coordinates.
-// Empty 64x64, 16x16 and 4x4 occupancy tiles are jumped across without
-// testing their pixels; mixed tiles test the leaf mask's bits.
+// A segment whose cell bounding box lies in empty occupancy tiles returns
+// before walking its pixels; otherwise each crossed cell tests its leaf bit.
 bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool origin_caster, int2 dims)
 {
     const float2 span = to - from;
     int2 cell = int2(floor(from + float2(0.5, 0.5)));
     const int2 last = int2(floor(to + float2(0.5, 0.5)));
     if (cell.x == last.x && cell.y == last.y)
+    {
+        return false;
+    }
+
+    if (box_empty(base + min(cell, last), base + max(cell, last), dims))
     {
         return false;
     }
@@ -330,46 +360,15 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
     {
         advance_cross(cell, x_next, y_next, step, x_rate, y_rate);
         ++entered;
-        while (true)
+        const int2 absolute = base + cell;
+        if (absolute.x >= 0 && absolute.y >= 0 && absolute.x < dims.x && absolute.y < dims.y)
         {
-            const int2 absolute = base + cell;
-            const int side = empty_tile_side(absolute, dims);
-            if (side == 0)
+            const uint leaf = mask4[uint2(absolute.x / 4, absolute.y / 4)];
+            const uint bit = uint(((absolute.y & 3) * 4) + (absolute.x & 3));
+            if (((leaf >> bit) & 1u) != 0u && !(origin_caster && near_origin(cell, local_origin)))
             {
-                break;
+                return true;
             }
-
-            if (cell.x == last.x && cell.y == last.y)
-            {
-                return false;
-            }
-
-            const int2 tile = tile_coord(absolute, side);
-            while (true)
-            {
-                if (entered >= 1024)
-                {
-                    return false;
-                }
-
-                advance_cross(cell, x_next, y_next, step, x_rate, y_rate);
-                ++entered;
-                const int2 next_tile = tile_coord(base + cell, side);
-                if (next_tile.x != tile.x || next_tile.y != tile.y)
-                {
-                    break;
-                }
-
-                if (cell.x == last.x && cell.y == last.y)
-                {
-                    return false;
-                }
-            }
-        }
-
-        if (blocking(base + cell, base, local_origin, origin_caster, dims))
-        {
-            return true;
         }
 
         if (cell.x == last.x && cell.y == last.y)
@@ -381,71 +380,6 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
     return false;
 }
 
-// The storage target rounds each cascade's result in half precision. The
-// fused merge rounds its own interval the same way before combining it with
-// the upper cascade, keeping the output bit for bit what separate passes wrote.
-float half_round(float value)
-{
-    return f16tof32(f32tof16(value));
-}
-
-float3 half_round3(float3 value)
-{
-    return float3(half_round(value.x), half_round(value.y), half_round(value.z));
-}
-
-// One entry of the upper cascade's merged atlas in direction-major order.
-float4 upper_at(int2 probe, int ray)
-{
-    const int probes = upper.x * upper.y;
-    const int entry_index = (ray * probes) + ((probe.y * upper.x) + probe.x);
-    return upper_merged[uint2(entry_index % upper.w, entry_index / upper.w)];
-}
-
-// This cascade's own interval in front of the upper cascade's intervals.
-float4 merge_upper(float3 radiance, float transmittance, int2 probe, int ray_index)
-{
-    const float low_space = float(spacing.x);
-    const float high_space = float(spacing.y);
-    const float across =
-        ((float(probe.x) * low_space) + ((low_space - 1.0) * 0.5) - ((high_space - 1.0) * 0.5)) / high_space;
-    const float down =
-        ((float(probe.y) * low_space) + ((low_space - 1.0) * 0.5) - ((high_space - 1.0) * 0.5)) / high_space;
-    const int x0 = int(floor(across));
-    const int y0 = int(floor(down));
-    const float tx = across - float(x0);
-    const float ty = down - float(y0);
-    const int cx0 = clamp(x0, 0, upper.x - 1);
-    const int cx1 = clamp(x0 + 1, 0, upper.x - 1);
-    const int cy0 = clamp(y0, 0, upper.y - 1);
-    const int cy1 = clamp(y0 + 1, 0, upper.y - 1);
-    const int base_ray = ray_index * 4;
-
-    float4 c00 = float4(0.0, 0.0, 0.0, 0.0);
-    float4 c10 = float4(0.0, 0.0, 0.0, 0.0);
-    float4 c01 = float4(0.0, 0.0, 0.0, 0.0);
-    float4 c11 = float4(0.0, 0.0, 0.0, 0.0);
-    for (int sample = 0; sample < 4; ++sample)
-    {
-        const int upper_ray = min(base_ray + sample, upper.z - 1);
-        c00 += upper_at(int2(cx0, cy0), upper_ray);
-        c10 += upper_at(int2(cx1, cy0), upper_ray);
-        c01 += upper_at(int2(cx0, cy1), upper_ray);
-        c11 += upper_at(int2(cx1, cy1), upper_ray);
-    }
-
-    c00 *= 0.25;
-    c10 *= 0.25;
-    c01 *= 0.25;
-    c11 *= 0.25;
-    const float4 next = (c00 * ((1.0 - tx) * (1.0 - ty))) + (c10 * (tx * (1.0 - ty))) +
-                        (c01 * ((1.0 - tx) * ty)) + (c11 * (tx * ty));
-    const float3 combined = min(max(radiance + (transmittance * next.rgb), float3(0.0, 0.0, 0.0)),
-                                float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
-    const float through = clamp(transmittance * next.a, 0.0, 1.0);
-    return float4(combined, through);
-}
-
 float4 rc_rays_ps(Placed placed) : SV_Target0
 {
     const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
@@ -454,9 +388,8 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
-    const int probes = grid.x * grid.y;
-    const int ray_index = entry_index / probes;
-    const int probe_index = entry_index % probes;
+    const int ray_index = entry_index % grid.z;
+    const int probe_index = entry_index / grid.z;
     const int px = probe_index % grid.x;
     const int py = probe_index / grid.x;
     const float spacing = float(cascade.x);
@@ -594,18 +527,5 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     }
 
     radiance = min(max(radiance, float3(0.0, 0.0, 0.0)), float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
-    if (layout.y == 0)
-    {
-        return float4(radiance, transmittance);
-    }
-
-    // The storage target rounds this cascade's own interval before the merge
-    // read it; keep that rounding so fused output matches separate passes.
-    const float4 own = float4(half_round3(radiance), half_round(transmittance));
-    if (own.a == 0.0)
-    {
-        return own;
-    }
-
-    return merge_upper(own.rgb, own.a, int2(px, py), ray_index);
+    return float4(radiance, transmittance);
 }

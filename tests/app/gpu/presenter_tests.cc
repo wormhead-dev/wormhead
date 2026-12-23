@@ -1419,7 +1419,7 @@ TEST_CASE("global illumination skips cascade passes with no active lights and ke
     CHECK(read_back(gpu, raw, 240, 1, 8) == before);
 
     // One, four and thirty-two active lights draw bit for bit deterministically,
-    // in both the screen and the direction-major ping-pong atlases.
+    // in both the screen and the row-major cascade atlases.
     for (const std::size_t count : {std::size_t{1}, std::size_t{4}, std::size_t{32}}) {
         CAPTURE(count);
         EffectInputs many;
@@ -1871,36 +1871,34 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     const auto final_entries = [&] { return read_back(gpu, final_raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
     const std::vector<std::uint8_t> blocked_final = final_entries();
-    // Direction-major cascade 0 (10 by 6 probes, 60 probes, 8 rays): entries
-    // for rays 0, 1 and 7 of probe (21.5, 1.5), probe index 5, cross the wall
-    // column and end blocked. Without the wall the same rays reach the end of
-    // the merged path with full transmittance.
-    const auto cascade0_entry = [](std::int32_t ray, std::int32_t probe) { return (ray * 60) + probe; };
-    for (const std::int32_t ray : {0, 1, 7}) {
-        CAPTURE(ray);
-        const std::size_t at = static_cast<std::size_t>(cascade0_entry(ray, 5)) * 8;
+    // Row-major cascade 0 (10 by 6 probes, 8 rays): entries 40, 41 and 47 are
+    // rays 0, 1 and 7 of probe (21.5, 1.5); they cross the wall column and end
+    // blocked. Without the wall the same rays reach the end of the merged path
+    // with full transmittance.
+    for (const std::int32_t entry : {40, 41, 47}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(blocked_entries.at(at + 6) == 0);
         CHECK(blocked_entries.at(at + 7) == 0);
     }
-    // Cascade 1 (5 by 3 probes, 15 probes, 32 rays) entry 15 is probe
-    // (3.5, 3.5)'s ray 1 over [4, 20); it first reaches the wall during its
-    // final step, guarding the final-step check.
-    const std::int32_t cascade1_entry = (1 * 15) + 0;
-    CHECK(blocked_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 6) == 0);
-    CHECK(blocked_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 7) == 0);
+    // Cascade 1 (5 by 3 probes, 32 rays) entry 1 is probe (3.5, 3.5)'s ray 1
+    // over [4, 20); it first reaches the wall during its final step, guarding
+    // the final-step check.
+    CHECK(blocked_final.at(8 + 6) == 0);
+    CHECK(blocked_final.at(8 + 7) == 0);
 
     const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
     static_cast<void>(draw(unobstructed));
     const std::vector<std::uint8_t> open_entries = raw_entries();
     const std::vector<std::uint8_t> open_final = final_entries();
-    for (const std::int32_t ray : {0, 1, 7}) {
-        CAPTURE(ray);
-        const std::size_t at = static_cast<std::size_t>(cascade0_entry(ray, 5)) * 8;
+    for (const std::int32_t entry : {40, 41, 47}) {
+        CAPTURE(entry);
+        const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(open_entries.at(at + 6) == 0);
         CHECK(open_entries.at(at + 7) == 0x3c);
     }
-    CHECK(open_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 6) == 0);
-    CHECK(open_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 7) == 0x3c);
+    CHECK(open_final.at(8 + 6) == 0);
+    CHECK(open_final.at(8 + 7) == 0x3c);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
@@ -1979,11 +1977,10 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     REQUIRE(raw != nullptr);
     const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
-    // Direction-major cascade 0 entries (ray * 60 + probe) for probes 25, 34
-    // and 35' rays 2, 7 and 4 cross the single caster pixel between sample
-    // steps, so their transmittance stays zero; with the caster absent they
-    // reach the merged path's end with full transmittance.
-    for (const std::int32_t entry : {145, 454, 275}) {
+    // Row-major cascade 0 entries 202, 279 and 284 cross the single caster
+    // pixel between sample steps, so their transmittance stays zero; with the
+    // caster absent they reach the merged path's end with full transmittance.
+    for (const std::int32_t entry : {202, 279, 284}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(blocked_entries.at(at + 6) == 0);
@@ -1993,7 +1990,7 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
     static_cast<void>(draw(unobstructed));
     const std::vector<std::uint8_t> open_entries = raw_entries();
-    for (const std::int32_t entry : {145, 454, 275}) {
+    for (const std::int32_t entry : {202, 279, 284}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(open_entries.at(at + 6) == 0);
@@ -3203,10 +3200,9 @@ TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixel
     const std::vector<std::uint8_t> wider = cascade_entries(20);
     constexpr std::int32_t PROBE_INDEX = 4;
     constexpr std::int32_t RAYS = 8;
-    constexpr std::int32_t PROBES = 20;
     for (std::int32_t ray = 0; ray < RAYS; ++ray) {
         CAPTURE(ray);
-        const std::size_t at = static_cast<std::size_t>((ray * PROBES) + PROBE_INDEX) * 8;
+        const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * RAYS) + ray) * 8;
         for (std::size_t byte = 0; byte < 8; ++byte) {
             CHECK(clipped.at(at + byte) == wider.at(at + byte));
         }
@@ -3251,7 +3247,7 @@ TEST_CASE("global illumination bounds a partial-edge probe's first step by its v
     const std::vector<std::uint8_t> wider = cascade_entries(20);
     constexpr std::int32_t PROBE_INDEX = 9;
     constexpr std::int32_t RAY = 3;
-    const std::size_t at = static_cast<std::size_t>((RAY * 20) + PROBE_INDEX) * 8;
+    const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * 8) + RAY) * 8;
     for (std::size_t byte = 0; byte < 8; ++byte) {
         CAPTURE(byte);
         CHECK(clipped.at(at + byte) == wider.at(at + byte));
@@ -3282,10 +3278,10 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
                                   palette, effects);
         }));
 
-    // Direction-major cascade 1 (8 by 8 probes, 64 probes, 32 rays, an atlas
-    // 1024 by 2 entries) is in the ping-pong target's second tile. Probe
-    // (19.5, 27.5) is index (2, 3), 26; its ray 16 crosses caster (14, 27)
-    // about ten pixels away, and its transmittance must be zero.
+    // Row-major cascade 1 (8 by 8 probes, 32 rays, an atlas 1024 by 2 entries)
+    // is in the ping-pong target's second tile. Probe (19.5, 27.5) is index
+    // (2, 3), 26; its ray 16 crosses caster (14, 27) about ten pixels away, and
+    // its transmittance must be zero.
     SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
@@ -3293,7 +3289,7 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
     constexpr std::int32_t PROBE_INDEX = (3 * 8) + 2;
     constexpr std::int32_t RAY = 16;
-    const std::int32_t entry = (RAY * 64) + PROBE_INDEX;
+    const std::int32_t entry = (PROBE_INDEX * 32) + RAY;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;
@@ -3431,20 +3427,19 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     };
     static_cast<void>(draw(renderer));
 
-    // Direction-major cascade 1 (1184 by 8 probes, 9472 probes, 32 rays, an
-    // atlas 1024 by 296 entries) is in the ping-pong target's second tile.
-    // Probe (8987.5, 27.5) is index (1123, 3), 4675; rays 0 and 15 head
-    // symmetrically down-right and down-left into the mirrored casters.
+    // Row-major cascade 1 (1184 by 8 probes, 32 rays, an atlas 1024 by 296
+    // entries) is in the ping-pong target's second tile. Probe (8987.5, 27.5)
+    // is index (1123, 3), 4675; rays 0 and 15 head symmetrically down-right
+    // and down-left into the mirrored casters.
     SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 296;
     const auto entries = [&] { return read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8); };
     const std::vector<std::uint8_t> blocked = entries();
-    constexpr std::int32_t PROBES = 1184 * 8;
     constexpr std::int32_t PROBE_INDEX = (3 * 1184) + 1123;
     const auto entry_at = [&](std::int32_t ray) {
-        const std::int32_t entry = (ray * PROBES) + PROBE_INDEX;
+        const std::int32_t entry = (PROBE_INDEX * 32) + ray;
         return ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                 static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                8;
@@ -3649,10 +3644,10 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
                                   palette, effects);
         }));
 
-    // Direction-major cascade 1 (5 by 7 probes, 35 probes, 32 rays, an atlas
-    // 1024 by 2 entries) is in the ping-pong target's second tile. Probe
-    // (35.5, 43.5) is index (4, 5), 29; its ray 9 begins outside the right
-    // edge and cuts corner pixel (33, 50) between sample points.
+    // Row-major cascade 1 (5 by 7 probes, 32 rays, an atlas 1024 by 2 entries)
+    // is in the ping-pong target's second tile. Probe (35.5, 43.5) is index
+    // (4, 5), 29; its ray 9 begins outside the right edge and cuts corner pixel
+    // (33, 50) between sample points.
     SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
@@ -3660,7 +3655,7 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
     constexpr std::int32_t PROBE_INDEX = (5 * 5) + 4;
     constexpr std::int32_t RAY = 9;
-    const std::int32_t entry = (RAY * 35) + PROBE_INDEX;
+    const std::int32_t entry = (PROBE_INDEX * 32) + RAY;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;

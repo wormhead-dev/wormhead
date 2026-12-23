@@ -121,6 +121,11 @@ struct RcRaysUniforms {
     std::array<std::int32_t, 4> grid{};
     std::array<std::int32_t, 4> layout{};
     std::array<std::int32_t, 4> clip{};
+};
+
+struct RcMergeUniforms {
+    std::array<std::int32_t, 4> image{};
+    std::array<std::int32_t, 4> lower{};
     std::array<std::int32_t, 4> upper{};
     std::array<std::int32_t, 4> spacing{};
 };
@@ -1135,6 +1140,11 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
         return std::unexpected(last_error());
     }
 
+    GPUPipeline merge = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_MERGE_PS, RC_FORMAT);
+    if (!merge) {
+        return std::unexpected(last_error());
+    }
+
     GPUPipeline gather = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_GATHER_PS, RC_FORMAT);
     if (!gather) {
         return std::unexpected(last_error());
@@ -1151,6 +1161,7 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
     rc_flood_ = std::move(flood);
     rc_occupancy_ = std::move(occupancy);
     rc_rays_ = std::move(rays);
+    rc_merge_ = std::move(merge);
     rc_gather_ = std::move(gather);
     rc_resolve_ = std::move(resolve);
     return {};
@@ -1191,8 +1202,8 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 
 std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int32_t height) const {
     const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sdf_a_ && rc_sdf_b_ &&
-                      rc_probe_ && rc_ping_a_ && rc_ping_b_ && rc_mask_.at(0) && rc_mask_.at(1) && rc_mask_.at(2) &&
-                      lit_image_;
+                      rc_probe_ && rc_ping_a_ && rc_ping_b_ && rc_raw_scratch_ && rc_mask_.at(0) && rc_mask_.at(1) &&
+                      rc_mask_.at(2) && lit_image_;
     if (fits) {
         return {};
     }
@@ -1243,6 +1254,11 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         return std::unexpected(ping_b.error());
     }
 
+    auto raw_scratch = make_rc_texture(device_, create_texture_, RC_ATLAS_WIDTH, atlas_height);
+    if (!raw_scratch) {
+        return std::unexpected(raw_scratch.error());
+    }
+
     std::array<GPUTexture, 3> masks;
     std::int32_t mask_width = width;
     std::int32_t mask_height = height;
@@ -1268,6 +1284,7 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     rc_probe_ = std::move(*probe);
     rc_ping_a_ = std::move(*ping_a);
     rc_ping_b_ = std::move(*ping_b);
+    rc_raw_scratch_ = std::move(*raw_scratch);
     rc_mask_ = std::move(masks);
     lit_image_ = std::move(*lit);
     rc_width_ = width;
@@ -1343,6 +1360,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         rc_flood_.reset();
         rc_occupancy_.reset();
         rc_rays_.reset();
+        rc_merge_.reset();
         rc_gather_.reset();
         rc_resolve_.reset();
         rc_emission_texture_.reset();
@@ -1352,6 +1370,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         lit_image_.reset();
         rc_ping_a_.reset();
         rc_ping_b_.reset();
+        rc_raw_scratch_.reset();
         for (GPUTexture& mask : rc_mask_) {
             mask.reset();
         }
@@ -1973,12 +1992,11 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
 
         const RcCascade& first = cascades.at(0);
         if (lights.emits) {
-            SDL_GPUTexture* target_atlas = rc_ping_a_.get();
-            SDL_GPUTexture* upper_atlas = rc_ping_b_.get();
+            SDL_GPUTexture* raw_scratch = rc_raw_scratch_.get();
+            SDL_GPUTexture* upper_atlas = rc_ping_a_.get();
             for (std::int32_t index = RADIANCE_CASCADES - 1; index >= 0; --index) {
-                const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
-                const bool has_upper = index + 1 < RADIANCE_CASCADES;
-                const RcCascade& upper = has_upper ? cascades.at(static_cast<std::size_t>(index) + 1) : cascade;
+                const auto lower_index = static_cast<std::size_t>(index);
+                const RcCascade& cascade = cascades.at(lower_index);
                 const std::array<std::int32_t, 4> clip =
                     index == RADIANCE_CASCADES - 1
                         ? std::array<std::int32_t, 4>{lights.left, lights.top, lights.right, lights.bottom}
@@ -1987,25 +2005,38 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                     .image = {width, height, 0, 0},
                     .cascade = {cascade.spacing, cascade.start, cascade.end, 0},
                     .grid = {cascade.probes_x, cascade.probes_y, cascade.rays, cascade.atlas_width},
-                    .layout = {cascade.total, has_upper ? 1 : 0, 0, 0},
-                    .clip = clip,
-                    .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
-                    .spacing = {cascade.spacing, upper.spacing, 0, 0}};
-                std::array<SDL_GPUTexture*, 6> ray_textures{
-                    rc_emission_texture_.get(), sdf_from, upper_atlas, rc_mask_.at(0).get(), rc_mask_.at(1).get(),
-                    rc_mask_.at(2).get()};
-                if (auto done = draw_full(target_atlas, rc_rays_, ray_textures, cascade.atlas_width,
-                                          cascade.atlas_height, rays);
+                    .layout = {cascade.total, 0, 0, 0},
+                    .clip = clip};
+                std::array<SDL_GPUTexture*, 5> ray_textures{rc_emission_texture_.get(), sdf_from, rc_mask_.at(0).get(),
+                                                            rc_mask_.at(1).get(), rc_mask_.at(2).get()};
+                SDL_GPUTexture* ray_target = index == RADIANCE_CASCADES - 1 ? upper_atlas : raw_scratch;
+                if (auto done =
+                        draw_full(ray_target, rc_rays_, ray_textures, cascade.atlas_width, cascade.atlas_height, rays);
                     !done) {
                     return done;
                 }
 
-                std::swap(target_atlas, upper_atlas);
+                if (index == RADIANCE_CASCADES - 1) {
+                    continue;
+                }
+
+                const RcCascade& upper = cascades.at(lower_index + 1);
+                const RcMergeUniforms merge{
+                    .image = {width, height, 0, 0},
+                    .lower = {cascade.probes_x, cascade.probes_y, cascade.rays, cascade.atlas_width},
+                    .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
+                    .spacing = {cascade.spacing, upper.spacing, cascade.total, upper.total}};
+                std::array<SDL_GPUTexture*, 2> merge_textures{raw_scratch, upper_atlas};
+                SDL_GPUTexture* merge_target = upper_atlas == rc_ping_a_.get() ? rc_ping_b_.get() : rc_ping_a_.get();
+                if (auto done = draw_full(merge_target, rc_merge_, merge_textures, cascade.atlas_width,
+                                          cascade.atlas_height, merge);
+                    !done) {
+                    return done;
+                }
+
+                upper_atlas = merge_target;
             }
 
-            // Five cascades is odd, so the last tile written (cascade 0) is the
-            // upper-atlas variable after the final swap; its atlas holds the
-            // whole merged path.
             const RcGatherUniforms gather{.grid = {first.probes_x, first.probes_y, first.rays, first.atlas_width},
                                           .layout = {first.total, 0, 0, 0}};
             std::array<SDL_GPUTexture*, 1> gather_textures{upper_atlas};
