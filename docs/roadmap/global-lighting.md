@@ -1,10 +1,9 @@
 # Global lighting
 
-Built as an opt-in match setting, `MatchLook::global_illumination`
-("Global illumination" on Settings > Match), on top of the
-[lighting](lighting.md) pipeline. It is off out of the box and replaces the
-ordinary lighting whenever it is on; it does not need the lighting switch
-on. The bounced light described below is still proposed.
+Built as the High level of `MatchLook::lighting` ("Lighting" on Settings >
+Match: Off, Low or High), on top of the [lighting](lighting.md) pipeline. Low
+is the default; High replaces Low's ordinary lighting whenever it is chosen.
+The bounced light described below is still proposed.
 
 ## What the player sees
 
@@ -84,8 +83,8 @@ Two kinds of light:
     the old 8-pixel cells, with no grid-aligned plateaus.
 - The backdrop's local light: a destroyed-land crater backdrop near an
   explosion light is clearly brighter than unlit, far sky and roofed cave
-  backdrop stay controlled, and global illumination off still matches the
-  ordinary resolved picture byte for byte.
+  backdrop stay controlled, and Low lighting still matches the ordinary
+  resolved picture byte for byte.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between
@@ -99,8 +98,10 @@ Estimate: about 600 lines of code and 450 of tests.
 
 ## Setting
 
-Global illumination has its own switch under Settings > Match, off out of the
-box. Turning it on replaces plain lighting, so enabling both draws global
-illumination alone; the switch is kept for later and a GPU that cannot set up
-the cascades falls back to ordinary lighting with a notice. Rows say "Needs an
-SDL renderer" when the CPU renderer is chosen.
+Global illumination is High on the Lighting row under Settings > Match;
+Lighting starts at Low. The row cycles Off, Low and High, with High replacing
+Low's ordinary lighting, and a GPU that cannot set up the cascades falls back
+to ordinary lighting with a notice. The Lighting row says "Needs an SDL
+renderer" when the CPU renderer is chosen. Saved files keep
+`match.lighting` and `match.global_illumination` normalized to the level:
+High wins a contradictory old combination, and Low is the default.

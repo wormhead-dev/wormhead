@@ -8,11 +8,11 @@ lighting](global-lighting.md); the other effects are still to build.
 ## What the player sees
 
 With every effect off, nothing new: the match looks just as Worms Armageddon
-does. With lighting and particles on, the world takes a dusky ambient light,
-explosions flash and fires glow, and glowing embers and splashes are drawn
-softly. With bloom on, the brightest parts glow over what is around them. With
-global illumination on, it replaces lighting: the sky lights open ground
-while caves, overhangs and pits fall into shade.
+does. With lighting at Low and particles on, the world takes a dusky ambient
+light, explosions flash and fires glow, and glowing embers and splashes are
+drawn softly. With bloom on, the brightest parts glow over what is around
+them. With lighting at High, the radiance cascades replace Low: the sky
+lights open ground while caves, overhangs and pits fall into shade.
 The pipeline adds a place in the GPU path where each graphics effect
 can work on full colours, knowing what each pixel shows.
 
@@ -115,15 +115,20 @@ writes the integer game image in place of the ordinary lighting
    (`resolved()`, `light_at()` for lighting, `particle_cover()` for
    particles, and `bloom_source()`, `blurred()`, `grid_at()`, `bloom()` for
    bloom). The shaders equal it byte for byte.
-7. **Settings.** Built: `game::MatchLook` has one switch per effect beside
-   `drop_shadow` (`lighting`, `particles` and `bloom`, on out of the box, and
-   `global_illumination`, off out of the box). Settings > Match has an
-   "Effects" row (Off, Some, All) and the single switches under it; the row
-   shows Some when the switches are mixed. Global illumination replaces
-   lighting when it is on, so enabling both draws global illumination alone.
-   Each row says "Needs an SDL renderer" when the CPU renderer is chosen, as
-   the drop shadow's row does. Fog of war will be different: chosen with the
-   game, not here ([fog-of-war.md](fog-of-war.md)).
+7. **Settings.** Built: `game::MatchLook` has the Lighting level beside
+   `drop_shadow` and the other effects. `LightingLevel::LOW` (the default)
+   draws ordinary lighting, `HIGH` replaces it with global illumination, and
+   `OFF` draws neither; `particles` and `bloom` start on. Settings > Match has
+   one Lighting row for Off, Low and High, cycling Off to Low to High to Off,
+   beside an "Effects" row (Off, Some, All) and the Particles and Bloom
+   switches; the row counts both Low and High as lighting on and shows Some
+   when the switches are mixed. High replaces Low, so enabling the effect
+   draws global illumination alone. Existing `match.lighting` and
+   `match.global_illumination` switches load into these levels, with global
+   illumination winning a contradictory pair and files saving the normalized
+   pair back. Each row says "Needs an SDL renderer" when the CPU renderer is
+   chosen, as the drop shadow's row does. Fog of war will be different: chosen
+   with the game, not here ([fog-of-war.md](fog-of-war.md)).
 
 ## Byte for byte
 
