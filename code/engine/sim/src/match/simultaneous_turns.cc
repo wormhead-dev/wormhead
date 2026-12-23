@@ -256,6 +256,7 @@ void start_simultaneous_turns(Manager& manager, MatchDelivery& delivery) {
     SimultaneousTurnState& state =
         match.simultaneous_turns.has_value() ? match.simultaneous_turns.value() : match.simultaneous_turns.emplace();
     state = SimultaneousTurnState{};
+    state.window_start_frame = static_cast<std::int32_t>(match.data.frame.frame);
     state.playing = team_bit(turn.team);
     state.teams[turn.team - 1].worm = static_cast<std::uint8_t>(turn.worm);
     state.teams[turn.team - 1].shooter_worm = static_cast<std::uint8_t>(turn.worm);
@@ -352,10 +353,12 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
                                     state.source_worm,
                                     state.crate_shower_team,
                                     state.attack_worm,
+                                    state.attack_team,
                                     state.attack_environmental,
                                     state.source_environmental};
     put_word(bytes, state.source_shot);
     put_word(bytes, state.source_depth);
+    put_word(bytes, static_cast<std::uint32_t>(state.window_start_frame));
 
     for (const SimultaneousTeamTurn& team : state.teams) {
         bytes.push_back(team.worm_turn_ended);
@@ -389,8 +392,14 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
     return hash_bytes(bytes);
 }
 
-bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon) {
+bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon, bool repeat_shot) {
     SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+    if (repeat_shot) {
+        // A repeated weapon's later shot takes one more round from the
+        // alliance; the team takes it as it owes it.
+        return available_ammo(match, team, weapon) != 0;
+    }
+
     const auto kind = static_cast<std::uint8_t>(std::to_underlying(weapon));
     if (team_turn.reserved_weapon == kind) {
         return true;
@@ -410,9 +419,13 @@ bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapo
     return true;
 }
 
-bool simultaneous_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon) {
+bool simultaneous_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon, bool repeat_shot) {
     if (!simultaneous_active(match) || !match.simultaneous_turns.has_value()) {
         return true;
+    }
+
+    if (repeat_shot) {
+        return available_ammo(match, team, weapon) != 0;
     }
 
     const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
@@ -570,7 +583,8 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
     }
 }
 
-SimultaneousAttackBinding::SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental)
+SimultaneousAttackBinding::SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental,
+                                                     std::int32_t source_team, bool preserve)
     : match_(match)
     , active_(simultaneous_active(match) && match.simultaneous_turns.has_value()) {
     if (!active_) {
@@ -579,9 +593,15 @@ SimultaneousAttackBinding::SimultaneousAttackBinding(MatchState& match, std::uin
 
     SimultaneousTurnState& state = match_.simultaneous_turns.value();
     previous_worm_ = state.attack_worm;
+    previous_team_ = state.attack_team;
     previous_environmental_ = state.attack_environmental;
-    state.attack_worm = !environmental && worm >= 1 && worm <= 8 ? static_cast<std::uint8_t>(worm) : std::uint8_t{0};
-    state.attack_environmental = environmental ? std::uint8_t{1} : std::uint8_t{0};
+    const bool attribution =
+        environmental && source_team >= 1 && source_team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS);
+    state.attack_worm =
+        (!environmental || attribution) && worm >= 1 && worm <= 8 ? static_cast<std::uint8_t>(worm) : std::uint8_t{0};
+    state.attack_team =
+        attribution && state.attack_worm != 0 ? static_cast<std::uint8_t>(source_team) : std::uint8_t{0};
+    state.attack_environmental = environmental ? (preserve ? std::uint8_t{2} : std::uint8_t{1}) : std::uint8_t{0};
 }
 
 SimultaneousAttackBinding::~SimultaneousAttackBinding() {
@@ -591,6 +611,7 @@ SimultaneousAttackBinding::~SimultaneousAttackBinding() {
 
     SimultaneousTurnState& state = match_.simultaneous_turns.value();
     state.attack_worm = previous_worm_;
+    state.attack_team = previous_team_;
     state.attack_environmental = previous_environmental_;
 }
 
@@ -607,24 +628,41 @@ SimultaneousAttackScope::SimultaneousAttackScope(MatchState& match, std::int32_t
     previous_shot_ = state.source_shot;
     previous_depth_ = state.source_depth;
     previous_environmental_ = state.source_environmental;
+    const bool valid_team = team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS);
 
-    if (team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
-        selected_team_ = static_cast<std::uint8_t>(team);
-        if (state.attack_environmental != 0) {
-            state.source_depth = previous_depth_ + 1;
-            state.source_team = selected_team_;
-            state.source_worm = state.teams[static_cast<std::size_t>(selected_team_ - 1)].shooter_worm;
-            state.source_shot = 0;
-            state.source_environmental = 1;
+    if (state.attack_environmental != 0) {
+        state.source_depth = previous_depth_ + 1;
+        state.source_shot = 0;
+        state.source_environmental = 1;
+        if (state.attack_team != 0) {
+            state.source_team = state.attack_team;
+            state.source_worm = state.attack_worm;
+        } else if (state.attack_environmental == 1 && valid_team) {
+            selected_team_ = static_cast<std::uint8_t>(team);
+            const std::uint8_t shooter = state.teams[static_cast<std::size_t>(selected_team_ - 1)].shooter_worm;
+            if (shooter != 0) {
+                state.source_team = selected_team_;
+                state.source_worm = shooter;
+            } else {
+                state.source_team = previous_team_;
+                state.source_worm = previous_worm_;
+            }
         } else {
-            selected_shot_ = begin_simultaneous_attack(match_, selected_team_, state.attack_worm);
+            state.source_team = previous_team_;
+            state.source_worm = previous_worm_;
         }
+        return;
+    }
+
+    if (valid_team) {
+        selected_team_ = static_cast<std::uint8_t>(team);
+        selected_shot_ = begin_simultaneous_attack(match_, selected_team_, state.attack_worm);
     } else {
         state.source_team = 0;
         state.source_worm = 0;
         state.source_shot = 0;
         state.source_depth = previous_depth_ + 1;
-        state.source_environmental = state.attack_environmental;
+        state.source_environmental = 0;
     }
 }
 

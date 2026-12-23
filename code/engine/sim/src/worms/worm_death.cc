@@ -422,7 +422,12 @@ void blow_up(Worm& worm, MatchDelivery& delivery) {
     const Fixed x = worm.entity.block.x;
     const Fixed y = worm.entity.block.y;
     const auto team = static_cast<std::int32_t>(worm.block.team);
-    const SimultaneousAttackBinding binding(match, 0, true);
+    const WormRecord& record = record_of(match, worm);
+    const bool killer = record.killer_team >= 1 && record.killer_team <= SIMULTANEOUS_TEAM_SLOTS &&
+                        record.killer_slot >= 1 && record.killer_slot <= 8;
+    const SimultaneousAttackBinding binding(match, killer ? record.killer_slot : std::uint32_t{0}, true,
+                                            killer ? static_cast<std::int32_t>(record.killer_team) : std::int32_t{0},
+                                            !killer);
     explode(delivery, x, y + Fixed::from_raw(0xA0000), DEATH_EXPLOSION_PUSH, DEATH_EXPLOSION_STRENGTH, 0, team);
     // Puffs of smoke along the worm's name, 24 pixels apart, 33 above it.
     const auto spread = static_cast<std::int32_t>(name_length(match, worm) / 12 + 1);

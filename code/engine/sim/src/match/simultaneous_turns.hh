@@ -40,13 +40,18 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 
 // Reserves the ammo of `team`'s shot with `weapon` in a simultaneous window:
 // true when the team already holds that shot's reservation, else when its
-// alliance has ammo, takes one and records it; false when none is left.
-[[nodiscard]] bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon);
+// alliance has ammo, takes one and records it; false when none is left. A
+// repeated weapon's later shot (`repeat_shot`) needs an actual round left and
+// leaves the taking to the team, which owes it.
+[[nodiscard]] bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapon weapon,
+                                             bool repeat_shot = false);
 
 // Whether `team`'s shot with `weapon` may still start in a simultaneous
-// window: the team already reserved it, or its alliance has ammo left. True
-// outside simultaneous play.
-[[nodiscard]] bool simultaneous_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon);
+// window: the team already reserved it, or its alliance has ammo left. A
+// repeated weapon's later shot (`repeat_shot`) needs an actual round left.
+// True outside simultaneous play.
+[[nodiscard]] bool simultaneous_shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon,
+                                               bool repeat_shot = false);
 
 // Takes `team`'s recorded ammo reservation, if any: the ammo was already
 // taken at the shot, so a later deduction is skipped. True when one was held.
@@ -81,10 +86,12 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
 
 // Records which shooter (or environmental blast) the attack being sent
 // belongs to, until the guard goes out of scope. Outside an active
-// simultaneous window it does nothing.
+// simultaneous window it does nothing. `source_team` with `worm` overrides an
+// environmental blast's attribution; `preserve` keeps the enclosing source.
 class SimultaneousAttackBinding {
 public:
-    SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental = false);
+    SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental = false,
+                              std::int32_t source_team = 0, bool preserve = false);
     ~SimultaneousAttackBinding();
 
     SimultaneousAttackBinding(const SimultaneousAttackBinding&) = delete;
@@ -94,6 +101,7 @@ private:
     MatchState& match_;
     bool active_ = false;
     std::uint8_t previous_worm_ = 0;
+    std::uint8_t previous_team_ = 0;
     std::uint8_t previous_environmental_ = 0;
 };
 

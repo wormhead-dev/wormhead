@@ -81,9 +81,11 @@ struct SimultaneousTurnState {
     std::uint32_t source_shot = 0;   // 1-based index in the source team's shots, 0 for none
     std::uint32_t source_depth = 0;  // nested attack-message deliveries holding a source
     std::uint8_t attack_worm = 0;    // the shooter the attack being sent belongs to (0 for any)
-    std::uint8_t attack_environmental = 0;  // the attack being sent is a death or object blast
+    std::uint8_t attack_team = 0;    // the team an environmental attack belongs to (0 for its blast team)
+    std::uint8_t attack_environmental = 0;  // 0 a shot's attack, 1 an environmental blast, 2 one preserving the source
     std::uint8_t source_environmental = 0;  // the damage being resolved is not a shot's
     std::uint8_t crate_shower_team = 0;  // the team whose crate shower is running (0 for the holder)
+    std::int32_t window_start_frame = 0;  // the frame the current simultaneous window began
     std::array<SimultaneousTeamTurn, SIMULTANEOUS_TEAM_SLOTS> teams{};
 
     friend bool operator==(const SimultaneousTurnState& left, const SimultaneousTurnState& right) {
@@ -91,9 +93,10 @@ struct SimultaneousTurnState {
                left.ending == right.ending && left.expired == right.expired && left.source_team == right.source_team &&
                left.source_worm == right.source_worm && left.source_shot == right.source_shot &&
                left.source_depth == right.source_depth && left.attack_worm == right.attack_worm &&
-               left.attack_environmental == right.attack_environmental &&
+               left.attack_team == right.attack_team && left.attack_environmental == right.attack_environmental &&
                left.source_environmental == right.source_environmental &&
-               left.crate_shower_team == right.crate_shower_team && left.teams == right.teams;
+               left.crate_shower_team == right.crate_shower_team &&
+               left.window_start_frame == right.window_start_frame && left.teams == right.teams;
     }
 };
 

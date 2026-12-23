@@ -3,6 +3,7 @@
 
 #include <manager/lines.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <weapons/traits.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/entities.hh>
@@ -193,6 +194,13 @@ void fly_rope(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
+    if (block.rope_used == 0 && !simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        // The window's last shot went to another team while the rope flew:
+        // it drops instead of attaching as a free shot.
+        block.rope_flying = 0;
+        return;
+    }
+
     const std::int32_t anchor_x = wrapping_add(x, wrapping_mul(caught, sine));
     const std::int32_t anchor_y = wrapping_add(y, wrapping_mul(caught, cosine));
     block.rope_flying = 0;
@@ -323,6 +331,10 @@ bool use_in_air(Worm& worm, MatchDelivery& delivery) {
         }
 
         if (block.rope_used != 0) {
+            return true;
+        }
+
+        if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
             return true;
         }
 

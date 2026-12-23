@@ -130,6 +130,12 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
     if (simultaneous) {
         shooter_team = match.simultaneous_turns.value().source_team;
         shooter_worm = match.simultaneous_turns.value().source_worm;
+        if (environmental && (shooter_team == 0 || shooter_worm == 0)) {
+            // An environmental blast with no source of its own still records
+            // its damage as the turn's last shown shooter does.
+            shooter_team = static_cast<std::int32_t>(turn.last_team);
+            shooter_worm = static_cast<std::int32_t>(turn.last_worm);
+        }
     }
 
     if (shooter_team == 0 || shooter_worm == 0) {
@@ -257,7 +263,7 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
             return;
         }
 
-        if (!reserve_simultaneous_ammo(match, team, weapon)) {
+        if (!reserve_simultaneous_ammo(match, team, weapon, used.repeats_pending != 0 && used.burst_shots > 1)) {
             return;
         }
 

@@ -1102,7 +1102,8 @@ bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     WormBlock& block = worm.block;
     const WeaponDef& weapon = definition_of(match, block.weapon);
 
-    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+    const bool repeat_shot = block.repeat_count != 0 && block.burst_shots > 1;
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
         return false;
     }
 
@@ -2341,6 +2342,12 @@ void tick_repeats(Worm& worm, MatchDelivery& delivery) {
         block.repeat_count = 0;
         block.repeat_number = 0;
         set_state(worm, block.active != 0 ? WormState::AIMING : WormState::IDLE, delivery);
+        if (block.shots > 0) {
+            // The burst's first shot left: putting the weapon away takes its
+            // owed ammo and runs its retreat.
+            weapon_put_away(worm, delivery);
+        }
+
         return;
     }
 

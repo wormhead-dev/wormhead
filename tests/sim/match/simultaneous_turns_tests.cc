@@ -20,6 +20,7 @@
 #include <worms/worm.hh>
 #include <worms/worm_bungee.hh>
 #include <worms/worm_parachute.hh>
+#include <worms/worm_rope.hh>
 #include <worms/worm_weapons.hh>
 
 #include <wh/sim/checksum/match_checksum.hh>
@@ -1018,8 +1019,10 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     field_changes_checksum([](SimultaneousTurnState& value) { value.source_depth = 1; });
     field_changes_checksum([](SimultaneousTurnState& value) { value.crate_shower_team = 1; });
     field_changes_checksum([](SimultaneousTurnState& value) { value.attack_worm = 1; });
+    field_changes_checksum([](SimultaneousTurnState& value) { value.attack_team = 1; });
     field_changes_checksum([](SimultaneousTurnState& value) { value.attack_environmental = 1; });
     field_changes_checksum([](SimultaneousTurnState& value) { value.source_environmental = 1; });
+    field_changes_checksum([](SimultaneousTurnState& value) { value.window_start_frame = 1; });
     const auto team_field_changes_checksum = [&](auto change) {
         for (std::size_t slot = 0; slot < SIMULTANEOUS_TEAM_SLOTS; ++slot) {
             field_changes_checksum([&](SimultaneousTurnState& value) { change(value.teams[slot]); });
@@ -1083,7 +1086,9 @@ TEST_CASE("a reload restores the simultaneous side state saved with the snapshot
     state.source_depth = 2;
     state.source_environmental = 1;
     state.attack_worm = 1;
+    state.attack_team = 2;
     state.attack_environmental = 1;
+    state.window_start_frame = 42;
     state.crate_shower_team = 2;
     state.teams[0] = SimultaneousTeamTurn{.worm_turn_ended = 1,
                                           .shot_ended_turn = 1,
@@ -1138,7 +1143,9 @@ TEST_CASE("a reload restores the simultaneous side state saved with the snapshot
     CHECK(match.state.simultaneous_turns.value().crate_shower_team == 2u);
     CHECK(match.state.simultaneous_turns.value().source_environmental == 1);
     CHECK(match.state.simultaneous_turns.value().attack_worm == 1);
+    CHECK(match.state.simultaneous_turns.value().attack_team == 2);
     CHECK(match.state.simultaneous_turns.value().attack_environmental == 1);
+    CHECK(match.state.simultaneous_turns.value().window_start_frame == 42);
     CHECK(match.team(2).block.has_turn == 1);
     CHECK(team_data(match, 2).active_worm == team2_worm);
     CHECK(match_checksum(match.state) == checksum);
@@ -1308,9 +1315,11 @@ TEST_CASE("a side state's equality compares every field", "[simultaneous turns]"
     state_differs([](SimultaneousTurnState& value) { value.source_shot = 1; });
     state_differs([](SimultaneousTurnState& value) { value.source_depth = 1; });
     state_differs([](SimultaneousTurnState& value) { value.attack_worm = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.attack_team = 1; });
     state_differs([](SimultaneousTurnState& value) { value.attack_environmental = 1; });
     state_differs([](SimultaneousTurnState& value) { value.source_environmental = 1; });
     state_differs([](SimultaneousTurnState& value) { value.crate_shower_team = 1; });
+    state_differs([](SimultaneousTurnState& value) { value.window_start_frame = 1; });
     state_differs([](SimultaneousTurnState& value) { value.teams[0].fired = 1; });
     TestMatch match({1});
     CHECK_FALSE(match.state.simultaneous_turns.has_value());
@@ -3102,8 +3111,8 @@ namespace {
 struct BlastScene : testing::TestWorld {
     ObjectId fires = NO_OBJECT;
 
-    BlastScene() : testing::TestWorld({1, 1}) {
-        configure_simultaneous(*this, 2);
+    BlastScene(std::initializer_list<int> per_team = {1, 1}) : testing::TestWorld(per_team) {
+        configure_simultaneous(*this, per_team.size());
         state.data.handles.free_slots[0] = 9;
         state.data.handles.free_slots[1] = 10;
         state.data.handles.free_slot_count = 2;
@@ -3122,8 +3131,13 @@ struct BlastScene : testing::TestWorld {
         state.objects.add(root, launcher);
         state.setup.weapons[1].ends_turn = 1;
         state.setup.weapons[1].starts_retreat = 0;
-        place_worm(1, 1, 5, 5);
-        place_worm(2, 1, 20, 20);
+        if (per_team.size() >= 1) {
+            place_worm(1, 1, 5, 5);
+        }
+
+        if (per_team.size() >= 2) {
+            place_worm(2, 1, 20, 20);
+        }
     }
 
     void open_shot() {
@@ -3399,20 +3413,90 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     {
         const SimultaneousAttackBinding binding(match.state, 1, true);
         CHECK(state.attack_worm == 0u);
+        CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
         const SimultaneousAttackScope scope(match.state, 0);
-        CHECK(state.source_team == 0u);
-        CHECK(state.source_worm == 0u);
+        CHECK(state.source_team == 1u);
+        CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
         CHECK(state.source_environmental == 1u);
         CHECK(state.source_depth == 1u);
     }
     CHECK(state.attack_worm == 0u);
+    CHECK(state.attack_team == 0u);
     CHECK(state.attack_environmental == 0u);
     CHECK(state.source_team == 1u);
     CHECK(state.source_shot == 1u);
+    CHECK(state.source_worm == 1u);
     CHECK(state.source_environmental == 0u);
     CHECK(state.source_depth == 0u);
+
+    // An environmental binding of a valid source team overrides the blast's
+    // team; one with no worm, or a team past the slots, falls back.
+    {
+        const SimultaneousAttackBinding binding(match.state, 1, true, 2, false);
+        CHECK(state.attack_worm == 1u);
+        CHECK(state.attack_team == 2u);
+        CHECK(state.attack_environmental == 1u);
+        const SimultaneousAttackScope scope(match.state, 1);
+        CHECK(state.source_team == 2u);
+        CHECK(state.source_worm == 1u);
+        CHECK(state.source_shot == 0u);
+        CHECK(state.source_environmental == 1u);
+    }
+    CHECK(state.source_team == 1u);
+    CHECK(state.source_worm == 1u);
+    CHECK(state.source_shot == 1u);
+    CHECK(state.attack_team == 0u);
+    {
+        const SimultaneousAttackBinding binding(match.state, 1, true, 9, false);
+        CHECK(state.attack_worm == 0u);
+        CHECK(state.attack_team == 0u);
+        CHECK(state.attack_environmental == 1u);
+    }
+    {
+        const SimultaneousAttackBinding binding(match.state, 0, true, 1, false);
+        CHECK(state.attack_worm == 0u);
+        CHECK(state.attack_team == 0u);
+        CHECK(state.attack_environmental == 1u);
+    }
+
+    // One marked to preserve keeps the enclosing source even when the blast
+    // has a team; a team without a shooter preserves it too.
+    {
+        const SimultaneousAttackBinding binding(match.state, 0, true, 0, true);
+        CHECK(state.attack_environmental == 2u);
+        const SimultaneousAttackScope scope(match.state, 1);
+        CHECK(state.source_team == 1u);
+        CHECK(state.source_worm == 1u);
+        CHECK(state.source_shot == 0u);
+        CHECK(state.source_environmental == 1u);
+    }
+    state.teams[0].shooter_worm = 0;
+    {
+        const SimultaneousAttackBinding binding(match.state, 0, true);
+        const SimultaneousAttackScope scope(match.state, 1);
+        CHECK(state.source_team == 1u);
+        CHECK(state.source_worm == 1u);
+        CHECK(state.source_shot == 0u);
+        CHECK(state.source_environmental == 1u);
+    }
+    state.teams[0].shooter_worm = 1;
+
+    // A non-environmental attack for no team keeps a source with no shot.
+    {
+        const SimultaneousAttackScope scope(match.state, 0);
+        CHECK(state.source_team == 0u);
+        CHECK(state.source_worm == 0u);
+        CHECK(state.source_shot == 0u);
+        CHECK(state.source_environmental == 0u);
+        CHECK(state.source_depth == 1u);
+    }
+    CHECK(state.source_team == 1u);
+    CHECK(state.source_worm == 1u);
+    CHECK(state.source_shot == 1u);
+    CHECK(state.source_depth == 0u);
+
     restore_simultaneous_source(match.state, 0, 0, 0, 0);
     CHECK(state.source_team == 0u);
     CHECK(state.source_worm == 0u);
@@ -3816,4 +3900,434 @@ TEST_CASE("real cluster fragments keep all their damage on their own shooter's s
     CHECK(field.record(2, first).shots_missed == 0u);
     CHECK(field.record(2, other).shots_fired == 1u);
     CHECK(field.record(2, other).shots_missed == 1u);
+}
+
+namespace {
+
+MineSettings simultaneous_mine(std::int32_t strength) {
+    return MineSettings{.trigger_radius = 48,
+                        .arm_ms = 0,
+                        .target_layers = 0x3C,
+                        .fuse_ms = 20,
+                        .unknown_1 = 0,
+                        .unknown_2 = 100,
+                        .strength = strength,
+                        .unknown_3 = 0};
+}
+
+void detonate_mine(MatchState& state, ObjectId mine) {
+    Mine& placed = state.objects.get<Mine>(mine);
+    placed.block.set_off = 1;
+    placed.block.fuse_ms = 20;
+}
+
+}  // namespace
+
+TEST_CASE("a dying worm's blast credits its killer and not the victim team", "[simultaneous turns]") {
+    BlastScene scene({1, 1, 1});
+    scene.place_worm(1, 1, 200, 200);
+    scene.place_worm(2, 1, 20, 10);
+    scene.place_worm(3, 1, 20, 20);
+    start(scene, 1);
+    open_team_shot(scene, 1, 1);
+    open_team_shot(scene, 2, 1);
+    open_team_shot(scene, 3, 1);
+    REQUIRE(scene.record(1, 1).damage_to_enemies == 0u);
+    REQUIRE(scene.record(2, 1).damage_to_enemies == 0u);
+
+    scene.record(2, 1).health = 0;
+    scene.record(2, 1).killer_team = 1;
+    scene.record(2, 1).killer_slot = 1;
+    scene.record(3, 1).health = 20;
+    scene.call(scene.worm_id(2, 1), [&](auto&, MatchDelivery& delivery) { blow_up(scene.worm(2, 1), delivery); });
+
+    CHECK(scene.record(3, 1).health == 0);
+    CHECK(scene.record(3, 1).damage_received == 20u);
+    CHECK(scene.record(3, 1).killer_team == 1u);
+    CHECK(scene.record(3, 1).killer_slot == 1u);
+    CHECK(scene.record(1, 1).damage_to_enemies == 20u);
+    CHECK(scene.record(1, 1).kills == 1u);
+    CHECK(scene.record(2, 1).damage_to_enemies == 0u);
+    CHECK(scene.record(2, 1).kills == 0u);
+    CHECK(scene.state.data.teams.turn_kills == 1u);
+    for (std::uint32_t team = 1; team <= 3; ++team) {
+        REQUIRE(scene.state.simultaneous_turns.value().teams[team - 1].shots.size() == 1);
+        CHECK(scene.state.simultaneous_turns.value().teams[team - 1].shots[0].damage_dealt == 0u);
+        CHECK(scene.state.simultaneous_turns.value().teams[team - 1].shots[0].resolved == 0u);
+        CHECK(scene.state.simultaneous_turns.value().teams[team - 1].shots[0].finalized == 0u);
+    }
+}
+
+TEST_CASE("a map mine's blast records its damage and kill without stealing a shot", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.place_worm(1, 1, 200, 200);
+    scene.place_worm(2, 1, 20, 20);
+    scene.open_shot();
+    scene.record(2, 1).health = 10;
+    const MineLaunch launch{.team = 0,
+                            .worm = 0,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(50), launch, false, true);
+    detonate_mine(scene.state, mine);
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    CHECK(scene.state.objects.at(mine).removed);
+    CHECK(scene.record(2, 1).health == 0);
+    CHECK(scene.record(2, 1).damage_received == 10u);
+    CHECK(scene.record(1, 1).damage_to_enemies == 10u);
+    CHECK(scene.record(1, 1).kills == 1u);
+    CHECK(scene.state.data.teams.turn_kills == 1u);
+    const SimultaneousTeamTurn& team_turn = scene.state.simultaneous_turns.value().teams[0];
+    REQUIRE(team_turn.shots.size() == 1);
+    CHECK(team_turn.damage_dealt == 0u);
+    CHECK(team_turn.kills == 0u);
+    CHECK(team_turn.shots[0].damage_dealt == 0u);
+    CHECK(team_turn.shots[0].resolved == 0);
+    CHECK(team_turn.shots[0].finalized == 0);
+}
+
+TEST_CASE("a player mine in the current window records its damaging shot", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.place_worm(1, 1, 200, 200);
+    scene.place_worm(2, 1, 20, 20);
+    start(scene, 1);
+    open_team_shot(scene, 1, 1);
+    const MineLaunch launch{.team = 1,
+                            .worm = 1,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(20), launch, false, true);
+    detonate_mine(scene.state, mine);
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    const std::uint32_t damage = scene.record(2, 1).damage_received;
+    CHECK(damage > 0u);
+    CHECK(scene.record(2, 1).health < 100);
+    CHECK(scene.record(1, 1).damage_to_enemies == damage);
+    const SimultaneousTeamTurn& team_turn = scene.state.simultaneous_turns.value().teams[0];
+    REQUIRE(team_turn.shots.size() == 1);
+    CHECK(team_turn.shots[0].damage_dealt == damage);
+    CHECK(team_turn.shots[0].resolved == 1);
+}
+
+TEST_CASE("a player mine strike credits its launching worm's own shot", "[simultaneous turns]") {
+    BlastScene scene({1, 2});
+    scene.place_worm(1, 1, 20, 20);
+    scene.place_worm(2, 1, 200, 200);
+    scene.place_worm(2, 2, 210, 210);
+    start(scene, 1);
+    open_team_shot(scene, 2, 1);
+    open_team_shot(scene, 2, 2);
+    const MineLaunch launch{.team = 2,
+                            .worm = 2,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(20), launch, false, true);
+    detonate_mine(scene.state, mine);
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    const std::uint32_t damage = scene.record(1, 1).damage_received;
+    REQUIRE(damage > 0u);
+    CHECK(scene.record(2, 1).damage_to_enemies == 0u);
+    CHECK(scene.record(2, 2).damage_to_enemies == damage);
+    const SimultaneousTeamTurn& team_turn = scene.state.simultaneous_turns.value().teams[1];
+    REQUIRE(team_turn.shots.size() == 2);
+    CHECK(team_turn.shots[0].worm == 1);
+    CHECK(team_turn.shots[0].damage_dealt == 0u);
+    CHECK(team_turn.shots[0].resolved == 0u);
+    CHECK(team_turn.shots[1].worm == 2);
+    CHECK(team_turn.shots[1].damage_dealt == damage);
+    CHECK(team_turn.shots[1].resolved == 1u);
+    finish_simultaneous_shot_stats(scene.state);
+    CHECK(scene.record(2, 2).shots_fired == 1u);
+    CHECK(scene.record(2, 2).shots_missed == 0u);
+    CHECK(scene.record(2, 2).most_damage_in_a_turn == static_cast<std::int32_t>(damage));
+}
+
+TEST_CASE("a player mine left from an earlier window is an environmental blast", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.place_worm(1, 1, 200, 200);
+    scene.place_worm(2, 1, 20, 20);
+    scene.state.data.frame.frame = 5;
+    const MineLaunch launch{.team = 1,
+                            .worm = 1,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(20), launch, false, true);
+    scene.state.data.frame.frame = 10;
+    start(scene, 1);
+    CHECK(scene.state.simultaneous_turns.value().window_start_frame == 10);
+    open_team_shot(scene, 1, 1);
+    detonate_mine(scene.state, mine);
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    const std::uint32_t damage = scene.record(2, 1).damage_received;
+    REQUIRE(damage > 0u);
+    CHECK(scene.record(1, 1).damage_to_enemies == damage);
+    const SimultaneousTeamTurn& team_turn = scene.state.simultaneous_turns.value().teams[0];
+    REQUIRE(team_turn.shots.size() == 1);
+    CHECK(team_turn.shots[0].damage_dealt == 0u);
+    CHECK(team_turn.shots[0].resolved == 0);
+}
+
+TEST_CASE("death blast attribution checks the killer's team and slot bounds", "[simultaneous turns]") {
+    for (const auto& [killer_team, killer_slot] :
+         {std::pair{std::uint32_t{0}, std::uint32_t{1}}, std::pair{std::uint32_t{7}, std::uint32_t{1}},
+          std::pair{std::uint32_t{1}, std::uint32_t{0}}, std::pair{std::uint32_t{1}, std::uint32_t{9}}}) {
+        CAPTURE(killer_team, killer_slot);
+        BlastScene scene;
+        scene.place_worm(1, 1, 200, 200);
+        scene.place_worm(2, 1, 400, 400);
+        start(scene, 1);
+        scene.record(1, 1).killer_team = killer_team;
+        scene.record(1, 1).killer_slot = killer_slot;
+        scene.call(scene.worm_id(1, 1), [&](auto&, MatchDelivery& delivery) { blow_up(scene.worm(1, 1), delivery); });
+        CHECK(scene.record(2, 1).damage_received == 0u);
+    }
+}
+
+TEST_CASE("a mine's player check handles inactive rules and a missing side state", "[simultaneous turns]") {
+    // Rules active, but no side state: the mine is an environmental blast.
+    {
+        BlastScene scene;
+        scene.place_worm(1, 1, 200, 200);
+        scene.state.simultaneous_turns.reset();
+        const MineLaunch launch{.team = 1,
+                                .worm = 1,
+                                .x = wh::math::Fixed::from_int(20),
+                                .y = wh::math::Fixed::from_int(10),
+                                .speed_x = {},
+                                .speed_y = {},
+                                .shot = {}};
+        const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(20), launch, false, true);
+        detonate_mine(scene.state, mine);
+        scene.deliver(mine, Message{.id = MessageId::FRAME});
+        CHECK(scene.state.objects.at(mine).removed);
+    }
+
+    // Active rules off: the mine is an environmental blast too.
+    {
+        BlastScene scene;
+        scene.state.wormhead_rules = WormheadRules{};
+        const MineLaunch launch{.team = 1,
+                                .worm = 1,
+                                .x = wh::math::Fixed::from_int(20),
+                                .y = wh::math::Fixed::from_int(10),
+                                .speed_x = {},
+                                .speed_y = {},
+                                .shot = {}};
+        const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(20), launch, false, true);
+        detonate_mine(scene.state, mine);
+        scene.deliver(mine, Message{.id = MessageId::FRAME});
+        CHECK(scene.state.objects.at(mine).removed);
+    }
+}
+
+TEST_CASE("environmental damage with no source falls back to the manager's last shooter", "[simultaneous turns]") {
+    {
+        TestMatch match = simultaneous_match({1, 1});
+        start(match, 1);
+        match.manager().turn.last_team = 2;
+        match.manager().turn.last_worm = 1;
+        restore_simultaneous_source(match.state, 0, 0, 0, 0, false);
+        {
+            const SimultaneousAttackBinding binding(match.state, 0, true);
+            const SimultaneousAttackScope scope(match.state, 0);
+            tell(match, MessageId::HEALTH_LOST, {1, 1, 25, 1});
+        }
+        CHECK(match.record(1, 1).damage_received == 25u);
+        CHECK(match.record(2, 1).damage_to_enemies == 25u);
+    }
+
+    {
+        TestMatch match = simultaneous_match({1, 1});
+        start(match, 1);
+        match.manager().turn.last_team = 2;
+        match.manager().turn.last_worm = 1;
+        SimultaneousTurnState& state = match.state.simultaneous_turns.value();
+        state.source_team = 1;
+        state.source_worm = 0;
+        state.source_shot = 0;
+        state.source_environmental = 1;
+        tell(match, MessageId::HEALTH_LOST, {1, 1, 10, 1});
+        CHECK(match.record(1, 1).damage_received == 10u);
+        CHECK(match.record(2, 1).damage_to_enemies == 10u);
+    }
+}
+
+TEST_CASE("a two-allied-team rope race gives the last rope to the first catch", "[simultaneous turns]") {
+    testing::TestWorld scene({1, 1});
+    configure_simultaneous(scene, 2);
+    scene.set_alliance(2, 0);
+    constexpr std::size_t ROPE = static_cast<std::size_t>(Weapon::NINJA_ROPE);
+    scene.state.data.teams.inventories[0].counts[ROPE] = 1;
+    WeaponDef& weapon = scene.state.setup.weapons[ROPE];
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::NINJA_ROPE);
+    weapon.options = static_cast<std::int32_t>(1U | (100U << 8));
+    scene.place_worm(1, 1, 32, 40);
+    scene.place_worm(2, 1, 32, 40);
+    scene.solid(0, 10, 64, 11);
+    start(scene, 1);
+    for (std::uint32_t team = 1; team <= 2; ++team) {
+        Worm& worm = scene.worm(team, 1);
+        worm.block.weapon = static_cast<std::uint32_t>(ROPE);
+        worm.block.active = 1;
+        worm.block.has_turn = 1;
+        worm.block.shot_limit = 1;
+        worm.block.shots = 0;
+        worm.entity.block.state = std::to_underlying(WormState::JUMPING);
+    }
+
+    scene.events.events.clear();
+    const auto throw_for = [&](ObjectId id) {
+        scene.call(id, [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                throw_rope(object, 0x8000, delivery);
+            }
+        });
+    };
+    const auto fly_for = [&](ObjectId id) {
+        scene.call(id, [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                fly_rope(object, delivery);
+            }
+        });
+    };
+    throw_for(scene.worm_id(1, 1));
+    throw_for(scene.worm_id(2, 1));
+    fly_for(scene.worm_id(1, 1));
+    fly_for(scene.worm_id(1, 1));
+    CHECK(state_of(scene.worm(1, 1)) == WormState::NINJA_ROPE);
+    CHECK(scene.worm(1, 1).block.rope_used == 1);
+    CHECK(scene.state.data.teams.inventories[0].counts[ROPE] == 0);
+    CHECK(scene.events.told<WeaponUsed>().size() == 1u);
+
+    fly_for(scene.worm_id(2, 1));
+    fly_for(scene.worm_id(2, 1));
+    CHECK(scene.worm(2, 1).block.rope_flying == 0);
+    CHECK(state_of(scene.worm(2, 1)) == WormState::JUMPING);
+    CHECK(scene.worm(2, 1).block.rope_used == 0);
+    CHECK(scene.worm(2, 1).block.shots == 0);
+    CHECK(scene.record(2, 1).use_counts[0] == 0u);
+    CHECK(scene.events.told<WeaponUsed>().size() == 1u);
+    CHECK(scene.events.told<WeaponPutAway>().size() == 1u);
+
+    // Firing in the air while the shared last rope is gone does not throw.
+    scene.call(scene.worm_id(2, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            fire_in_air(object, delivery);
+        }
+    });
+    CHECK(scene.worm(2, 1).block.rope_flying == 0);
+    CHECK(state_of(scene.worm(2, 1)) == WormState::JUMPING);
+    CHECK(scene.events.told<WeaponUsed>().size() == 1u);
+    CHECK(scene.events.told<WeaponPutAway>().size() == 1u);
+}
+
+namespace {
+
+std::size_t projectiles_in(const testing::TestMatch& match) {
+    std::size_t count = 0;
+    for (const auto& node : match.state.objects) {
+        if (!node.removed && std::holds_alternative<Projectile>(node.kind)) {
+            ++count;
+        }
+    }
+
+    return count;
+}
+
+}  // namespace
+
+TEST_CASE("a repeated weapon's next shot needs a round left after an alliance takes it", "[simultaneous turns]") {
+    for (const bool allied_race : {false, true}) {
+        CAPTURE(allied_race);
+        WeaponField field({1, 2});
+        field.set_alliance(2, 0);
+        field.state.data.teams.inventories[0].counts[1] = 2;
+        WeaponDef& weapon = field.state.setup.weapons[1];
+        weapon.aim_style = AimStyle::PLACED;
+        weapon.type = std::to_underlying(PlacedType::REPEATED);
+        weapon.options = std::to_underlying(PlacingMode::DROPPED);
+        weapon.shot_limit = 1;
+        weapon.ends_turn = 1;
+        weapon.starts_retreat = 1;
+        weapon.retreat_time = 3000;
+        change_weapon_settings<LaunchSettings>(weapon, [&](LaunchSettings& launch) {
+            launch.mode = std::to_underlying(PlacingMode::DROPPED);
+            launch.shots.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+            launch.shots.fixed_power_percent = 5;
+            launch.shots.first_shot = plain_blast_shot(20);
+        });
+        field.team(1).block.weapon = Weapon::BAZOOKA;
+        field.team(2).block.weapon = Weapon::BAZOOKA;
+        start(field, 1);
+        Worm& worm = field.worm(1, 1);
+        worm.block.weapon = 1;
+        worm.block.active = 1;
+        worm.block.has_turn = 1;
+        worm.block.shot_limit = 1;
+        worm.block.shots = 0;
+        worm.block.count_setting = 2;
+        field.events.events.clear();
+        bool dropped = false;
+        field.call(field.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                dropped = drop_placed_weapon(object, delivery);
+            }
+        });
+        REQUIRE(dropped);
+        CHECK(projectiles_in(field) == 1u);
+        CHECK(field.state.data.teams.inventories[0].counts[1] == 1);
+        CHECK(worm.block.repeat_count == 2u);
+        CHECK(worm.block.repeat_number == 2);
+        CHECK(worm.block.shots == 1);
+        CHECK(field.state.simultaneous_turns.value().teams[0].reserved_weapon == 1u);
+        CHECK(field.events.told<WeaponUsed>().size() == 1u);
+        CHECK(field.team(1).block.ammo_owed == 1);
+
+        if (allied_race) {
+            tell(field, MessageId::WEAPON_USED, {2, 1, 1, 1, 1, 1, 0, 1});
+            CHECK(field.state.data.teams.inventories[0].counts[1] == 0);
+        }
+
+        worm.block.repeat_delay_ms = 20;
+        field.call(field.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                tick_repeats(object, delivery);
+            }
+        });
+
+        if (allied_race) {
+            CHECK(projectiles_in(field) == 1u);
+            CHECK(field.state.data.teams.inventories[0].counts[1] == 0);
+            CHECK(worm.block.weapon == 0u);
+            CHECK(worm.block.shots == 0);
+            CHECK(worm.block.repeat_count == 0u);
+            CHECK(worm.block.repeat_number == 0);
+            CHECK(field.state.simultaneous_turns.value().teams[0].reserved_weapon == 0);
+            CHECK(field.state.simultaneous_turns.value().teams[0].retreat_active == 1);
+            CHECK(field.team(1).block.ammo_owed == 0);
+            CHECK(field.team(1).block.weapon == Weapon::NONE);
+            CHECK(field.events.told<WeaponUsed>().size() == 1u);
+            CHECK(field.events.told<WeaponPutAway>().size() == 1u);
+        } else {
+            CHECK(projectiles_in(field) == 2u);
+            CHECK(field.state.data.teams.inventories[0].counts[1] == 0);
+            CHECK(worm.block.weapon == 1u);
+            CHECK(worm.block.repeat_number == 3);
+            CHECK(field.events.told<WeaponUsed>().size() == 2u);
+            CHECK(field.events.told<WeaponPutAway>().empty());
+        }
+    }
 }
