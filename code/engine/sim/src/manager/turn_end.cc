@@ -497,7 +497,7 @@ bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
         // A team that hurt itself: "stupid" or "oi, nutter" from the nearest
         // other team, or its own "bummer", by the draw's high half.
         const std::uint32_t team = turn.self_kill_team;
-        const bool valid_team = static_cast<std::uint32_t>(team - 1) < SIMULTANEOUS_TEAM_SLOTS;
+        const bool valid_team = team - 1 < SIMULTANEOUS_TEAM_SLOTS;
         const bool simultaneous =
             simultaneous_active(match) && match.simultaneous_turns.has_value() && turn.cursors.placing_worms == 0;
         const bool shot_ended =
