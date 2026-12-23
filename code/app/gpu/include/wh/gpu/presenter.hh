@@ -169,7 +169,9 @@ private:
         bool uploaded = false;
         std::uint64_t generation = 0;
         // The committed map bytes, row by row without padding, for finding the
-        // changed rectangle of the next revision.
+        // changed rectangle of the next revision. A zero width or height means
+        // a texture recreation or full cycling upload is pending submission, so
+        // a cancelled frame forces the next one to upload the whole map.
         std::vector<std::uint8_t> pixels;
         std::int32_t pixels_width = 0;
         std::int32_t pixels_height = 0;

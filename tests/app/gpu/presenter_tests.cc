@@ -2653,6 +2653,112 @@ TEST_CASE("a cancelled sky terrain upload is sent again on the next draw", "[gpu
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("a cancelled terrain resize is reuploaded when the map reverts to its old shape", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t OTHER_WIDTH = 112;
+    constexpr std::int32_t OTHER_HEIGHT = 96;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    SkyMap resized = rc_sky_map(OTHER_WIDTH, OTHER_HEIGHT);
+    rc_map_fill(resized, {.left = 0, .top = 24, .right = OTHER_WIDTH, .bottom = 36}, 1);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const ClipRect whole{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const auto draw = [&](Presenter& shown_by, const SkyMap& terrain_map, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, terrain_map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(terrain_map, VIEW_LEFT, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, whole, renderer,
+                               palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(presenter, map);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+
+    // A cancelled resize recreates the live GPU textures at the new shape;
+    // reverting to the old map must upload it whole rather than trust the old
+    // CPU shadow against the new texture.
+    CHECK(draw(presenter, resized, false).empty());
+    const std::vector<std::uint8_t> reverted = draw(presenter, map);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(reverted == initial);
+    CHECK(reverted == draw(fresh, map));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("a cancelled full terrain upload is reuploaded when the map reverts to its old bytes", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    SkyMap filled = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(filled, {.left = 0, .top = 0, .right = MAP_WIDTH, .bottom = MAP_HEIGHT}, 1);
+    filled.revision = map.revision + 1;
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const ClipRect whole{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const auto draw = [&](Presenter& shown_by, const SkyMap& terrain_map, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, terrain_map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(terrain_map, VIEW_LEFT, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, whole, renderer,
+                               palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(presenter, map);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+
+    // A cancelled whole-map upload cycles the same-size texture; reverting to
+    // the old bytes must still upload the whole map.
+    CHECK(draw(presenter, filled, false).empty());
+    const std::vector<std::uint8_t> reverted = draw(presenter, map);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(reverted == initial);
+    CHECK(reverted == draw(fresh, map));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination sky cache reuses panned views and commits edits only when submitted", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -2864,6 +2970,58 @@ TEST_CASE("global illumination sky cache falls back to a viewport grid for a hug
     const std::vector<std::uint8_t> panned = draw(presenter, VIEW_LEFT + 1);
     Presenter fresh_pan = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     CHECK(panned == draw(fresh_pan, VIEW_LEFT + 1));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("a cancelled full sky cache rebuild is rebuilt when the view returns", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 9;
+    constexpr std::int32_t MAP_WIDTH = ((2048 + 1) * 4);
+    constexpr std::int32_t MAP_HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 53;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = VIEW_LEFT + 4, .top = 4, .right = VIEW_LEFT + 5, .bottom = 5}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW_WIDTH, MAP_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, VIEW_WIDTH, MAP_HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = VIEW_WIDTH, .height = MAP_HEIGHT},
+                               {.left = 0, .top = 0, .right = VIEW_WIDTH, .bottom = MAP_HEIGHT}, renderer, palette,
+                               effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    static_cast<void>(draw(presenter, VIEW_LEFT));
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    // Moving one pixel changes the cached anchor but keeps the sky grid size.
+    const std::vector<std::uint8_t> moved = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+
+    // A cancelled rebuild back at the old anchor cycles the sky texture;
+    // returning to the previous anchor must rebuild it instead of trusting the
+    // stale cache entry left valid by the cancelled command buffer.
+    CHECK(draw(presenter, VIEW_LEFT, false).empty());
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    const std::vector<std::uint8_t> returned = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 3);
+    CHECK(returned == moved);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(returned == draw(fresh, VIEW_LEFT + 1));
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }

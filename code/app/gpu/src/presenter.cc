@@ -694,16 +694,29 @@ std::expected<void, std::string> upload_terrain_and_hierarchy(
     std::int32_t& terrain_height, GPUTexture& fine_texture, std::int32_t& fine_across, std::int32_t& fine_down,
     GPUTexture& coarse_texture, std::int32_t& coarse_across, std::int32_t& coarse_down, GPUTransferBuffer& transfer,
     std::uint32_t& transfer_size, std::uint64_t& uploaded_terrain_bytes, std::uint64_t& uploaded_hierarchy_bytes,
-    std::uint64_t& copy_passes, std::uint64_t& upload_regions, std::uint32_t& last_row_pitch) {
+    std::uint64_t& copy_passes, std::uint64_t& upload_regions, std::uint32_t& last_row_pitch, bool& shadow_invalid) {
+    shadow_invalid = false;
+    const bool terrain_recreated =
+        terrain_texture == nullptr || terrain_width != sky.width || terrain_height != sky.height;
     if (auto ensured = ensure_r8_texture(device, create_texture, terrain_texture, terrain_width, terrain_height,
                                          sky.width, sky.height);
         !ensured) {
         return ensured;
     }
 
+    if (terrain_recreated) {
+        // The old contents are gone until this frame is submitted.
+        shadow_invalid = true;
+    }
+
     PackedUpload pack;
     if (dirty_right > dirty_left && dirty_bottom > dirty_top) {
         const bool full = dirty_left == 0 && dirty_top == 0 && dirty_right == sky.width && dirty_bottom == sky.height;
+        if (full) {
+            // A cycling upload leaves the texture undefined until submission.
+            shadow_invalid = true;
+        }
+
         const std::int32_t rect_width = dirty_right - dirty_left;
         const std::int32_t rect_height = dirty_bottom - dirty_top;
         pack_upload_region(
@@ -723,12 +736,16 @@ std::expected<void, std::string> upload_terrain_and_hierarchy(
                                           std::int32_t& stored_down) -> std::expected<void, std::string> {
         const std::int32_t texture_across = (sky.width + side - 1) / side;
         const std::int32_t texture_down = (sky.height + side - 1) / side;
-        const bool rebuild =
-            shape_changed || texture == nullptr || stored_across != texture_across || stored_down != texture_down;
+        const bool recreated = texture == nullptr || stored_across != texture_across || stored_down != texture_down;
+        const bool rebuild = shape_changed || recreated;
         if (auto ensured = ensure_r8_texture(device, create_texture, texture, stored_across, stored_down,
                                              texture_across, texture_down);
             !ensured) {
             return ensured;
+        }
+
+        if (recreated) {
+            shadow_invalid = true;
         }
 
         std::int32_t left_tile = 0;
@@ -751,6 +768,10 @@ std::expected<void, std::string> upload_terrain_and_hierarchy(
         const std::int32_t rect_across = right_tile - left_tile;
         const std::int32_t rect_down = bottom_tile - top_tile;
         const bool full = left_tile == 0 && top_tile == 0 && rect_across == texture_across && rect_down == texture_down;
+        if (full) {
+            shadow_invalid = true;
+        }
+
         pack_upload_region(
             pack, texture.get(), left_tile, top_tile, rect_across, rect_down, full,
             [&](std::int32_t row, std::uint8_t* destination, std::size_t row_width) {
@@ -1494,8 +1515,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         if (changed) {
             const auto width_size = static_cast<std::size_t>(sky.width);
             const auto height_size = static_cast<std::size_t>(sky.height);
-            const bool shape_same = terrain_->pixels_width == sky.width && terrain_->pixels_height == sky.height &&
-                                    terrain_->pixels.size() == width_size * height_size;
+            const bool shape_same =
+                terrain_->texture != nullptr && terrain_->width == sky.width && terrain_->height == sky.height &&
+                terrain_->fine != nullptr && terrain_->coarse != nullptr && terrain_->pixels_width == sky.width &&
+                terrain_->pixels_height == sky.height && terrain_->pixels.size() == width_size * height_size;
             std::uint64_t scanned_bytes = 0;
             std::int32_t left = sky.width;
             std::int32_t top = sky.height;
@@ -1613,18 +1636,23 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                 std::uint64_t copy_passes = 0;
                 std::uint64_t upload_regions = 0;
                 std::uint32_t last_row_pitch = 0;
+                bool shadow_invalid = false;
                 if (auto uploaded = upload_terrain_and_hierarchy(
                         device_, commands, sky, left, top, right, bottom, !shape_same, create_texture_,
                         terrain_->texture, terrain_->width, terrain_->height, terrain_->fine, terrain_->fine_width,
                         terrain_->fine_height, terrain_->coarse, terrain_->coarse_width, terrain_->coarse_height,
                         terrain_->transfer, terrain_->transfer_size, terrain_bytes, hierarchy_bytes, copy_passes,
-                        upload_regions, last_row_pitch);
+                        upload_regions, last_row_pitch, shadow_invalid);
                     !uploaded) {
                     rc_error_ = std::move(uploaded.error());
                     reset_rc();
                     rc_ready = false;
                 } else {
                     terrain_->uploaded = false;
+                    if (shadow_invalid) {
+                        terrain_->pixels_width = 0;
+                        terrain_->pixels_height = 0;
+                    }
                     auto terrain = terrain_;
                     const std::uint64_t generation = ++terrain->generation;
                     const std::int32_t stride = sky.stride;
@@ -1666,10 +1694,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                         terrain->upload_regions += committed_upload_regions;
                         terrain->last_row_pitch = committed_row_pitch;
                         terrain->scan_bytes += committed_scan_bytes;
+                        terrain->pixels_width = committed_width;
+                        terrain->pixels_height = committed_height;
                         if (replace_pixels) {
                             terrain->pixels = std::move(*full_commit);
-                            terrain->pixels_width = committed_width;
-                            terrain->pixels_height = committed_height;
                         } else if (rect_right > rect_left && rect_bottom > rect_top) {
                             const std::int32_t rect_width = rect_right - rect_left;
                             for (std::int32_t row = rect_top; row < rect_bottom; ++row) {
@@ -2057,6 +2085,9 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             }
 
             if (!scheduled) {
+                // Cycling the sky grid invalidates its old contents until this
+                // frame is submitted.
+                sky_cache->valid = false;
                 if (auto done =
                         draw_full(sky_cache->texture.get(), rc_sky_, sky_textures, sky_columns, sky_rows, sky_uniforms);
                     !done) {
