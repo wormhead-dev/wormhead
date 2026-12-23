@@ -138,6 +138,16 @@ struct wh::gpu::testing::PresenterAccess {
 
     static std::uint64_t sky_builds(const Presenter& presenter) { return presenter.sky_cache_->builds; }
 
+    static SDL_GPUTexture* mask_texture(const Presenter& presenter, std::size_t level) {
+        return level < presenter.rc_mask_.size() ? presenter.rc_mask_.at(level).get() : nullptr;
+    }
+
+    static SDL_GPUTextureFormat mask_format(const Presenter& presenter) { return presenter.mask_format_; }
+
+    static void force_mask_format(Presenter& presenter, SDL_GPUTextureFormat format) {
+        presenter.mask_format_override_ = format;
+    }
+
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
     static inline std::size_t texture_used = 0;
     static inline int ordinary_pictures = 0;
@@ -3329,6 +3339,131 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
         CAPTURE(ray);
         const std::size_t at = entry_at(ray);
         CHECK(clear.at(at + 7) != 0);
+    }
+}
+
+TEST_CASE("global illumination occupancy pyramid masks match the casters exactly", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 20;
+    constexpr std::int32_t HEIGHT = 18;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 3, .y = 8, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(
+        gpu, WIDTH, HEIGHT,
+        {ClipRect{.left = 1, .top = 1, .right = 2, .bottom = 2}, ClipRect{.left = 5, .top = 3, .right = 6, .bottom = 4},
+         ClipRect{.left = 17, .top = 15, .right = 18, .bottom = 16}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    static_cast<void>(presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, rc_effects(inputs, lighting));
+        }));
+
+    const SDL_GPUTextureFormat format = wh::gpu::testing::PresenterAccess::mask_format(presenter);
+    CAPTURE(static_cast<int>(format));
+    REQUIRE(format != SDL_GPU_TEXTUREFORMAT_INVALID);
+    const int bytes_per_pixel = format == SDL_GPU_TEXTUREFORMAT_R16_UINT   ? 2
+                                : format == SDL_GPU_TEXTUREFORMAT_R32_UINT ? 4
+                                                                           : 8;
+    const auto mask_at = [&](std::size_t level, std::int32_t across, std::int32_t down, std::int32_t x,
+                             std::int32_t y) {
+        SDL_GPUTexture* texture = wh::gpu::testing::PresenterAccess::mask_texture(presenter, level);
+        REQUIRE(texture != nullptr);
+        const std::vector<std::uint8_t> bytes = read_back(gpu, texture, across, down, bytes_per_pixel);
+        const std::size_t at =
+            (static_cast<std::size_t>(y) * static_cast<std::size_t>(across) + static_cast<std::size_t>(x)) *
+            static_cast<std::size_t>(bytes_per_pixel);
+        if (format == SDL_GPU_TEXTUREFORMAT_R16_UINT) {
+            return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8);
+        }
+
+        if (format == SDL_GPU_TEXTUREFORMAT_R32_UINT) {
+            return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8) |
+                   (static_cast<std::uint32_t>(bytes.at(at + 2)) << 16) |
+                   (static_cast<std::uint32_t>(bytes.at(at + 3)) << 24);
+        }
+
+        return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8);
+    };
+
+    // 4x4 pixel masks: 5 by 5 tiles.
+    CHECK(mask_at(0, 5, 5, 0, 0) == (1u << 5));
+    CHECK(mask_at(0, 5, 5, 1, 0) == (1u << 13));
+    CHECK(mask_at(0, 5, 5, 4, 3) == (1u << 13));
+    for (std::int32_t y = 0; y < 5; ++y) {
+        for (std::int32_t x = 0; x < 5; ++x) {
+            if ((x == 0 && y == 0) || (x == 1 && y == 0) || (x == 4 && y == 3)) {
+                continue;
+            }
+            CHECK(mask_at(0, 5, 5, x, y) == 0u);
+        }
+    }
+
+    // 16x16 masks of 4x4 children: 2 by 2 tiles.
+    CHECK(mask_at(1, 2, 2, 0, 0) == ((1u << 0) | (1u << 1)));
+    CHECK(mask_at(1, 2, 2, 1, 0) == (1u << 12));
+    CHECK(mask_at(1, 2, 2, 0, 1) == 0u);
+    CHECK(mask_at(1, 2, 2, 1, 1) == 0u);
+
+    // 64x64 mask of 16x16 children: 1 by 1 tile.
+    CHECK(mask_at(2, 1, 1, 0, 0) == ((1u << 0) | (1u << 1)));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination occupancy pyramid format fallbacks are bit-exact", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 24;
+    constexpr std::int32_t HEIGHT = 17;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 5, .y = 8, .radius = 16, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 10, .top = 0, .right = 11, .bottom = HEIGHT},
+                                                  ClipRect{.left = 3, .top = 12, .right = 9, .bottom = 13}});
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&](Presenter& presenter) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            });
+    };
+    Presenter baseline = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const std::vector<std::uint8_t> expected = draw(baseline);
+    const auto expected_format = wh::gpu::testing::PresenterAccess::mask_format(baseline);
+    CAPTURE(static_cast<int>(expected_format));
+    for (const SDL_GPUTextureFormat format :
+         {SDL_GPU_TEXTUREFORMAT_R16_UINT, SDL_GPU_TEXTUREFORMAT_R32_UINT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT}) {
+        CAPTURE(static_cast<int>(format));
+        if (!SDL_GPUTextureSupportsFormat(
+                gpu.device.get(), format, SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ)) {
+            continue;
+        }
+        Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        wh::gpu::testing::PresenterAccess::force_mask_format(presenter, format);
+        CHECK(draw(presenter) == expected);
+        CHECK(wh::gpu::testing::PresenterAccess::mask_format(presenter) == format);
+        CHECK_FALSE(presenter.global_illumination_fallback_reason());
+        CHECK_FALSE(presenter.fallback_reason());
     }
 }
 

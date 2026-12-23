@@ -47,6 +47,7 @@ SHADERS = [
     ('rc_sky_ps', 'rc_sky.hlsl', 'fragment'),
     ('rc_seed_ps', 'rc_seed.hlsl', 'fragment'),
     ('rc_flood_ps', 'rc_flood.hlsl', 'fragment'),
+    ('rc_occupancy_ps', 'rc_occupancy.hlsl', 'fragment'),
     ('rc_rays_ps', 'rc_rays.hlsl', 'fragment'),
     ('rc_gather_ps', 'rc_gather.hlsl', 'fragment'),
     ('rc_resolve_ps', 'rc_resolve.hlsl', 'fragment'),

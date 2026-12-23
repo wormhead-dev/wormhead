@@ -37,8 +37,10 @@ cbuffer RcRays : register(b0, space3)
 
 [[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<float4> nearest : register(t1, space2);
-[[vk::binding(2, 2)]] Texture2D<uint> casts : register(t2, space2);
-[[vk::binding(3, 2)]] Texture2D<float4> upper_merged : register(t3, space2);
+[[vk::binding(2, 2)]] Texture2D<float4> upper_merged : register(t2, space2);
+[[vk::binding(3, 2)]] Texture2D<uint> mask4 : register(t3, space2);
+[[vk::binding(4, 2)]] Texture2D<uint> mask16 : register(t4, space2);
+[[vk::binding(5, 2)]] Texture2D<uint> mask64 : register(t5, space2);
 
 static const float PI = 3.14159265358979323846;
 static const int ITERATIONS = 12;
@@ -208,17 +210,67 @@ float corner_distance(int2 low, int2 high, int2 dims)
     return distance;
 }
 
-// Whether `pixel` holds a caster the ray may not pass through. The probe's
-// own four-pixel corner keeps its exemption; pixels outside the picture hold
-// no caster.
-bool blocking(int2 pixel, int2 base, float2 local_origin, bool origin_caster, int2 dims)
+int floor_div_int(int value, int divisor)
+{
+    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+}
+
+// Whether `pixel` holds a caster, tested by its bit in the 4x4 occupancy mask.
+bool cast_at(int2 pixel, int2 dims)
 {
     if (pixel.x < 0 || pixel.y < 0 || pixel.x >= dims.x || pixel.y >= dims.y)
     {
         return false;
     }
 
-    if (casts[uint2(pixel)] == 0u)
+    const uint mask = mask4[uint2(pixel.x / 4, pixel.y / 4)];
+    const uint bit = uint((pixel.y & 3) * 4 + (pixel.x & 3));
+    return ((mask >> bit) & 1u) != 0u;
+}
+
+// The largest empty occupancy tile that wholly contains `pixel`, or 0 when
+// the 4x4 leaf already has a caster or the pixel is outside the picture.
+int empty_tile_side(int2 pixel, int2 dims)
+{
+    if (pixel.x < 0 || pixel.y < 0)
+    {
+        return 0;
+    }
+
+    const int2 tile64 = int2(pixel.x / 64, pixel.y / 64);
+    if (tile64.x < (dims.x + 63) / 64 && tile64.y < (dims.y + 63) / 64 &&
+        mask64[uint2(tile64)] == 0u)
+    {
+        return 64;
+    }
+
+    const int2 tile16 = int2(pixel.x / 16, pixel.y / 16);
+    if (tile16.x < (dims.x + 15) / 16 && tile16.y < (dims.y + 15) / 16 &&
+        mask16[uint2(tile16)] == 0u)
+    {
+        return 16;
+    }
+
+    const int2 tile4 = int2(pixel.x / 4, pixel.y / 4);
+    if (tile4.x < (dims.x + 3) / 4 && tile4.y < (dims.y + 3) / 4 && mask4[uint2(tile4)] == 0u)
+    {
+        return 4;
+    }
+
+    return 0;
+}
+
+int2 tile_coord(int2 pixel, int side)
+{
+    return int2(floor_div_int(pixel.x, side), floor_div_int(pixel.y, side));
+}
+
+// Whether `pixel` holds a caster the ray may not pass through. The probe's
+// own four-pixel corner keeps its exemption; pixels outside the picture hold
+// no caster.
+bool blocking(int2 pixel, int2 base, float2 local_origin, bool origin_caster, int2 dims)
+{
+    if (!cast_at(pixel, dims))
     {
         return false;
     }
@@ -226,10 +278,34 @@ bool blocking(int2 pixel, int2 base, float2 local_origin, bool origin_caster, in
     return !(origin_caster && near_origin(pixel - base, local_origin));
 }
 
+void advance_cross(inout int2 cell, inout float x_next, inout float y_next, int2 step, float x_rate,
+                   float y_rate)
+{
+    if (abs(x_next - y_next) <= 1.0e-6)
+    {
+        cell.x += step.x;
+        cell.y += step.y;
+        x_next += x_rate;
+        y_next += y_rate;
+    }
+    else if (x_next < y_next)
+    {
+        cell.x += step.x;
+        x_next += x_rate;
+    }
+    else
+    {
+        cell.y += step.y;
+        y_next += y_rate;
+    }
+}
+
 // Whether the segment from `from` to `to` enters any blocking pixel cell
 // after leaving its starting cell. A ray that only touches a caster at its
 // endpoints could otherwise jump over the caster's corner. `cell` is kept
 // relative to the probe base so crossings are computed on small coordinates.
+// Empty 64x64, 16x16 and 4x4 occupancy tiles are jumped across without
+// testing their pixels; mixed tiles test the leaf mask's bits.
 bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool origin_caster, int2 dims)
 {
     const float2 span = to - from;
@@ -249,24 +325,46 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
     float y_next = abs(span.y) > 1.0e-6 ? (y_edge - from.y) / span.y : 1.0e30;
     x_next = max(x_next, 0.0);
     y_next = max(y_next, 0.0);
-    for (int guard = 0; guard < 1024; ++guard)
+    int entered = 0;
+    while (entered < 1024)
     {
-        if (abs(x_next - y_next) <= 1.0e-6)
+        advance_cross(cell, x_next, y_next, step, x_rate, y_rate);
+        ++entered;
+        while (true)
         {
-            cell.x += step.x;
-            cell.y += step.y;
-            x_next += x_rate;
-            y_next += y_rate;
-        }
-        else if (x_next < y_next)
-        {
-            cell.x += step.x;
-            x_next += x_rate;
-        }
-        else
-        {
-            cell.y += step.y;
-            y_next += y_rate;
+            const int2 absolute = base + cell;
+            const int side = empty_tile_side(absolute, dims);
+            if (side == 0)
+            {
+                break;
+            }
+
+            if (cell.x == last.x && cell.y == last.y)
+            {
+                return false;
+            }
+
+            const int2 tile = tile_coord(absolute, side);
+            while (true)
+            {
+                if (entered >= 1024)
+                {
+                    return false;
+                }
+
+                advance_cross(cell, x_next, y_next, step, x_rate, y_rate);
+                ++entered;
+                const int2 next_tile = tile_coord(base + cell, side);
+                if (next_tile.x != tile.x || next_tile.y != tile.y)
+                {
+                    break;
+                }
+
+                if (cell.x == last.x && cell.y == last.y)
+                {
+                    return false;
+                }
+            }
         }
 
         if (blocking(base + cell, base, local_origin, origin_caster, dims))
@@ -382,10 +480,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     // wrongly give a wall beside a probe the probe's own exemption; all four
     // corner pixels must be in the picture to grant it.
     const bool corners_in_bounds = raw_low.x >= 0 && raw_low.y >= 0 && raw_high.x < dims.x && raw_high.y < dims.y;
-    const bool origin_caster = corners_in_bounds && casts[uint2(low_pixel.x, low_pixel.y)] != 0u &&
-                               casts[uint2(high_pixel.x, low_pixel.y)] != 0u &&
-                               casts[uint2(low_pixel.x, high_pixel.y)] != 0u &&
-                               casts[uint2(high_pixel.x, high_pixel.y)] != 0u;
+    const bool origin_caster = corners_in_bounds && cast_at(int2(low_pixel.x, low_pixel.y), dims) &&
+                               cast_at(int2(high_pixel.x, low_pixel.y), dims) &&
+                               cast_at(int2(low_pixel.x, high_pixel.y), dims) &&
+                               cast_at(int2(high_pixel.x, high_pixel.y), dims);
 
     // A ray whose whole interval misses the picture cannot gather emission or
     // meet a caster there. The outermost cascade has nothing merged behind it,
@@ -419,7 +517,7 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         // The nearest cascade starts on the probe's pixel corner, which
         // belongs to no one pixel; the corner stops no ray before it moves.
         const bool at_corner = t <= 0.0;
-        if (inside && casts[uint2(pixel)] != 0u && !near && !at_corner)
+        if (inside && cast_at(pixel, dims) && !near && !at_corner)
         {
             transmittance = 0.0;
             break;

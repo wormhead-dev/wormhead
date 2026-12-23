@@ -111,6 +111,10 @@ struct RcFloodUniforms {
     std::array<std::int32_t, 4> jump{};
 };
 
+struct RcOccupancyUniforms {
+    std::array<std::int32_t, 4> source{};
+};
+
 struct RcRaysUniforms {
     std::array<std::int32_t, 4> image{};
     std::array<std::int32_t, 4> cascade{};
@@ -1053,6 +1057,31 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
         return std::unexpected(last_error());
     }
 
+    const auto supports_mask = [&](SDL_GPUTextureFormat format) {
+        return SDL_GPUTextureSupportsFormat(device_, format, SDL_GPU_TEXTURETYPE_2D, GAME_IMAGE_USAGE);
+    };
+    mask_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    if (mask_format_override_) {
+        if (supports_mask(*mask_format_override_)) {
+            mask_format_ = *mask_format_override_;
+        }
+    } else if (supports_mask(SDL_GPU_TEXTUREFORMAT_R16_UINT)) {
+        mask_format_ = SDL_GPU_TEXTUREFORMAT_R16_UINT;
+    } else if (supports_mask(SDL_GPU_TEXTUREFORMAT_R32_UINT)) {
+        mask_format_ = SDL_GPU_TEXTUREFORMAT_R32_UINT;
+    } else if (supports_mask(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT)) {
+        mask_format_ = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT;
+    }
+
+    if (mask_format_ == SDL_GPU_TEXTUREFORMAT_INVALID) {
+        return std::unexpected("the GPU cannot draw and read the radiance cascades' occupancy pyramid");
+    }
+
+    GPUPipeline occupancy = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_OCCUPANCY_PS, mask_format_);
+    if (!occupancy) {
+        return std::unexpected(last_error());
+    }
+
     GPUPipeline flood = make_pipeline(device_, shaders::QUAD_VS, shaders::RC_FLOOD_PS, RC_FORMAT);
     if (!flood) {
         return std::unexpected(last_error());
@@ -1077,6 +1106,7 @@ std::expected<void, std::string> Presenter::ensure_rc() const {
     rc_sky_ = std::move(sky);
     rc_seed_ = std::move(seed);
     rc_flood_ = std::move(flood);
+    rc_occupancy_ = std::move(occupancy);
     rc_rays_ = std::move(rays);
     rc_gather_ = std::move(gather);
     rc_resolve_ = std::move(resolve);
@@ -1118,7 +1148,8 @@ std::expected<void, std::string> Presenter::fit_image(std::int32_t width, std::i
 
 std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int32_t height) const {
     const bool fits = rc_width_ == width && rc_height_ == height && rc_emission_texture_ && rc_sdf_a_ && rc_sdf_b_ &&
-                      rc_probe_ && rc_ping_a_ && rc_ping_b_ && lit_image_;
+                      rc_probe_ && rc_ping_a_ && rc_ping_b_ && rc_mask_.at(0) && rc_mask_.at(1) && rc_mask_.at(2) &&
+                      lit_image_;
     if (fits) {
         return {};
     }
@@ -1169,6 +1200,20 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
         return std::unexpected(ping_b.error());
     }
 
+    std::array<GPUTexture, 3> masks;
+    std::int32_t mask_width = width;
+    std::int32_t mask_height = height;
+    for (GPUTexture& mask : masks) {
+        mask_width = (mask_width + 3) / 4;
+        mask_height = (mask_height + 3) / 4;
+        auto made = make_texture(device_, create_texture_, mask_format_, GAME_IMAGE_USAGE, mask_width, mask_height);
+        if (!made) {
+            return std::unexpected(made.error());
+        }
+
+        mask = std::move(*made);
+    }
+
     auto lit = make_texture(device_, create_texture_, GAME_IMAGE_FORMAT, GAME_IMAGE_USAGE, width, height);
     if (!lit) {
         return std::unexpected(lit.error());
@@ -1180,6 +1225,7 @@ std::expected<void, std::string> Presenter::fit_rc(std::int32_t width, std::int3
     rc_probe_ = std::move(*probe);
     rc_ping_a_ = std::move(*ping_a);
     rc_ping_b_ = std::move(*ping_b);
+    rc_mask_ = std::move(masks);
     lit_image_ = std::move(*lit);
     rc_width_ = width;
     rc_height_ = height;
@@ -1252,6 +1298,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         rc_sky_.reset();
         rc_seed_.reset();
         rc_flood_.reset();
+        rc_occupancy_.reset();
         rc_rays_.reset();
         rc_gather_.reset();
         rc_resolve_.reset();
@@ -1262,6 +1309,11 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         lit_image_.reset();
         rc_ping_a_.reset();
         rc_ping_b_.reset();
+        for (GPUTexture& mask : rc_mask_) {
+            mask.reset();
+        }
+
+        mask_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
         rc_width_ = 0;
         rc_height_ = 0;
         terrain_ = std::make_shared<Terrain>(device_);
@@ -1555,6 +1607,27 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                 return done;
             }
 
+            // The occupancy pyramid: 4x4 pixel bitmasks, then 16x16 and 64x64
+            // masks of non-empty children, built from the frame's caster mask.
+            SDL_GPUTexture* mask_source = renderer.casts();
+            std::int32_t mask_source_width = width;
+            std::int32_t mask_source_height = height;
+            for (std::size_t level = 0; level < rc_mask_.size(); ++level) {
+                const std::int32_t mask_width = (mask_source_width + 3) / 4;
+                const std::int32_t mask_height = (mask_source_height + 3) / 4;
+                const RcOccupancyUniforms occupancy{.source = {mask_source_width, mask_source_height, 0, 0}};
+                std::array<SDL_GPUTexture*, 1> occupancy_textures{mask_source};
+                if (auto done = draw_full(rc_mask_.at(level).get(), rc_occupancy_, occupancy_textures, mask_width,
+                                          mask_height, occupancy);
+                    !done) {
+                    return done;
+                }
+
+                mask_source = rc_mask_.at(level).get();
+                mask_source_width = mask_width;
+                mask_source_height = mask_height;
+            }
+
             std::int32_t jump = 1;
             const std::int32_t limit = std::max(width, height);
             while (jump <= limit / 2) {
@@ -1716,8 +1789,9 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                     .clip = clip,
                     .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
                     .spacing = {cascade.spacing, upper.spacing, 0, 0}};
-                std::array<SDL_GPUTexture*, 4> ray_textures{rc_emission_texture_.get(), sdf_from, renderer.casts(),
-                                                            upper_atlas};
+                std::array<SDL_GPUTexture*, 6> ray_textures{
+                    rc_emission_texture_.get(), sdf_from, upper_atlas, rc_mask_.at(0).get(), rc_mask_.at(1).get(),
+                    rc_mask_.at(2).get()};
                 if (auto done = draw_full(target_atlas, rc_rays_, ray_textures, cascade.atlas_width,
                                           cascade.atlas_height, rays);
                     !done) {

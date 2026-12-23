@@ -232,6 +232,7 @@ private:
     mutable wh::sdl::GPUPipeline rc_sky_;
     mutable wh::sdl::GPUPipeline rc_seed_;
     mutable wh::sdl::GPUPipeline rc_flood_;
+    mutable wh::sdl::GPUPipeline rc_occupancy_;
     mutable wh::sdl::GPUPipeline rc_rays_;
     mutable wh::sdl::GPUPipeline rc_gather_;
     mutable wh::sdl::GPUPipeline rc_resolve_;
@@ -267,6 +268,9 @@ private:
     mutable wh::sdl::GPUTexture rc_probe_;
     mutable wh::sdl::GPUTexture rc_ping_a_;
     mutable wh::sdl::GPUTexture rc_ping_b_;
+    mutable std::array<wh::sdl::GPUTexture, 3> rc_mask_;
+    mutable SDL_GPUTextureFormat mask_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::optional<SDL_GPUTextureFormat> mask_format_override_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
 
