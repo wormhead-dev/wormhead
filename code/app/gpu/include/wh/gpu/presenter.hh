@@ -197,7 +197,6 @@ private:
     mutable wh::sdl::GPUPipeline rc_seed_;
     mutable wh::sdl::GPUPipeline rc_flood_;
     mutable wh::sdl::GPUPipeline rc_rays_;
-    mutable wh::sdl::GPUPipeline rc_merge_;
     mutable wh::sdl::GPUPipeline rc_gather_;
     mutable wh::sdl::GPUPipeline rc_resolve_;
     mutable std::optional<std::string> resolve_error_;
@@ -216,23 +215,23 @@ private:
     mutable wh::sdl::GPUTexture grid_other_;
     mutable std::int32_t grid_width_ = 0;
     mutable std::int32_t grid_height_ = 0;
-    // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
+    // The radiance cascades' targets: R16G16B16A16_FLOAT.
     // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
     // the integer map-anchored sky visibility grid at 4-pixel cells,
     // `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance field (ping-ponged),
-    // `rc_probe_` the gathered nearest cascade's probes, `rc_raw_` each
-    // cascade's own interval and `rc_merged_` the intervals merged. The last
-    // cascade's merged interval is its own raw one, so `rc_merged_` is unused
-    // there. The sky's terrain mask, R8_UINT, is cached here and uploaded only
-    // when its descriptor changes, committing the descriptor once the command
-    // buffer that uploaded it is submitted.
+    // `rc_probe_` the gathered nearest cascade's probes, and `rc_ping_a_` and
+    // `rc_ping_b_` the cascades' direction-major atlases, run top down with
+    // each fused ray-and-merge pass writing the next lower cascade. The sky's
+    // terrain mask, R8_UINT, is cached here and uploaded only when its
+    // descriptor changes, committing the descriptor once the command buffer
+    // that uploaded it is submitted.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
     mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
     mutable wh::sdl::GPUTexture rc_sdf_b_;
     mutable wh::sdl::GPUTexture rc_probe_;
-    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_raw_;
-    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_merged_;
+    mutable wh::sdl::GPUTexture rc_ping_a_;
+    mutable wh::sdl::GPUTexture rc_ping_b_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
 

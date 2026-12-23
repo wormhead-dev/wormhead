@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The radiance cascades' first pass: one probe per cell of a cascade's grid,
-// each shooting `rays` directions over its own interval [start, end). A ray
-// gathers the emission field along its way, losing its transmittance at the
-// first caster it meets, and steps no farther than the occlusion distance
-// field says is clear. Each entry is (radiance red, green, blue, transmittance).
+// The radiance cascades' ray pass, fused with the merge of the cascade above:
+// one probe per cell of a cascade's grid, each shooting `rays` directions over
+// its own interval [start, end). A ray gathers the emission field along its
+// way, losing its transmittance at the first caster it meets, and steps no
+// farther than the occlusion distance field says is clear. Lower cascades
+// immediately put their interval in front of the merged cascade above, sampled
+// bilinearly between its four nearest probes and averaged over its four rays
+// around this ray, so cascades run top down in two ping-pong atlases. Each
+// entry is (radiance red, green, blue, transmittance).
 //
-// The cascade's entries are packed in a row-major atlas: entry = (probe * rays)
-// + ray, at (entry % atlas_width, entry / atlas_width).
+// Entries are packed direction-major: entry = (ray * probes) + probe, where
+// probe = (probe.y * probes_x) + probe.x, at
+// (entry % atlas_width, entry / atlas_width). Consecutive atlas entries are
+// therefore neighbouring probes in one direction, which the merge reads
+// coalesced.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is
@@ -22,13 +29,16 @@ cbuffer RcRays : register(b0, space3)
     int4 image;   // the game image's width and height, 0, 0
     int4 cascade; // probe spacing, interval start, interval end, 0 (in pixels)
     int4 grid;    // probes across, probes down, rays each probe, the atlas width
-    int4 layout;  // entries in the atlas, 0, 0, 0
+    int4 layout;  // entries in the atlas, whether there is an upper cascade, 0, 0
     int4 clip;    // active-light AABB to clip the outermost cascade: left, top, right, bottom
+    int4 upper;   // the upper cascade's probes across, probes down, rays, atlas width
+    int4 spacing; // this cascade's probe spacing, the upper cascade's probe spacing, 0, 0
 };
 
 [[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<float4> nearest : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<uint> casts : register(t2, space2);
+[[vk::binding(3, 2)]] Texture2D<float4> upper_merged : register(t3, space2);
 
 static const float PI = 3.14159265358979323846;
 static const int ITERATIONS = 12;
@@ -273,6 +283,71 @@ bool crosses_caster(float2 from, float2 to, int2 base, float2 local_origin, bool
     return false;
 }
 
+// The storage target rounds each cascade's result in half precision. The
+// fused merge rounds its own interval the same way before combining it with
+// the upper cascade, keeping the output bit for bit what separate passes wrote.
+float half_round(float value)
+{
+    return f16tof32(f32tof16(value));
+}
+
+float3 half_round3(float3 value)
+{
+    return float3(half_round(value.x), half_round(value.y), half_round(value.z));
+}
+
+// One entry of the upper cascade's merged atlas in direction-major order.
+float4 upper_at(int2 probe, int ray)
+{
+    const int probes = upper.x * upper.y;
+    const int entry_index = (ray * probes) + ((probe.y * upper.x) + probe.x);
+    return upper_merged[uint2(entry_index % upper.w, entry_index / upper.w)];
+}
+
+// This cascade's own interval in front of the upper cascade's intervals.
+float4 merge_upper(float3 radiance, float transmittance, int2 probe, int ray_index)
+{
+    const float low_space = float(spacing.x);
+    const float high_space = float(spacing.y);
+    const float across =
+        ((float(probe.x) * low_space) + ((low_space - 1.0) * 0.5) - ((high_space - 1.0) * 0.5)) / high_space;
+    const float down =
+        ((float(probe.y) * low_space) + ((low_space - 1.0) * 0.5) - ((high_space - 1.0) * 0.5)) / high_space;
+    const int x0 = int(floor(across));
+    const int y0 = int(floor(down));
+    const float tx = across - float(x0);
+    const float ty = down - float(y0);
+    const int cx0 = clamp(x0, 0, upper.x - 1);
+    const int cx1 = clamp(x0 + 1, 0, upper.x - 1);
+    const int cy0 = clamp(y0, 0, upper.y - 1);
+    const int cy1 = clamp(y0 + 1, 0, upper.y - 1);
+    const int base_ray = ray_index * 4;
+
+    float4 c00 = float4(0.0, 0.0, 0.0, 0.0);
+    float4 c10 = float4(0.0, 0.0, 0.0, 0.0);
+    float4 c01 = float4(0.0, 0.0, 0.0, 0.0);
+    float4 c11 = float4(0.0, 0.0, 0.0, 0.0);
+    for (int sample = 0; sample < 4; ++sample)
+    {
+        const int upper_ray = min(base_ray + sample, upper.z - 1);
+        c00 += upper_at(int2(cx0, cy0), upper_ray);
+        c10 += upper_at(int2(cx1, cy0), upper_ray);
+        c01 += upper_at(int2(cx0, cy1), upper_ray);
+        c11 += upper_at(int2(cx1, cy1), upper_ray);
+    }
+
+    c00 *= 0.25;
+    c10 *= 0.25;
+    c01 *= 0.25;
+    c11 *= 0.25;
+    const float4 next = (c00 * ((1.0 - tx) * (1.0 - ty))) + (c10 * (tx * (1.0 - ty))) +
+                        (c01 * ((1.0 - tx) * ty)) + (c11 * (tx * ty));
+    const float3 combined = min(max(radiance + (transmittance * next.rgb), float3(0.0, 0.0, 0.0)),
+                                float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
+    const float through = clamp(transmittance * next.a, 0.0, 1.0);
+    return float4(combined, through);
+}
+
 float4 rc_rays_ps(Placed placed) : SV_Target0
 {
     const int entry_index = (int(placed.position.y) * grid.w) + int(placed.position.x);
@@ -281,8 +356,9 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
-    const int ray_index = entry_index % grid.z;
-    const int probe_index = entry_index / grid.z;
+    const int probes = grid.x * grid.y;
+    const int ray_index = entry_index / probes;
+    const int probe_index = entry_index % probes;
     const int px = probe_index % grid.x;
     const int py = probe_index / grid.x;
     const float spacing = float(cascade.x);
@@ -316,24 +392,19 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     // so it may also skip intervals missing every active light's AABB.
     const float2 start_at = local_origin + (direction * start);
     const float2 end_at = local_origin + (direction * end);
-    if (!segment_hits_box(start_at, end_at, float2(-0.5 - float(base.x), -0.5 - float(base.y)),
-                          float2(float(dims.x) - 0.5 - float(base.x), float(dims.y) - 0.5 - float(base.y))))
-    {
-        return float4(0.0, 0.0, 0.0, 1.0);
-    }
-
-    if (clip.z > clip.x && clip.w > clip.y &&
+    const bool misses_picture =
+        !segment_hits_box(start_at, end_at, float2(-0.5 - float(base.x), -0.5 - float(base.y)),
+                          float2(float(dims.x) - 0.5 - float(base.x), float(dims.y) - 0.5 - float(base.y)));
+    const bool outside_lights =
+        clip.z > clip.x && clip.w > clip.y &&
         !segment_hits_box(start_at, end_at, float2(float(clip.x) - float(base.x), float(clip.y) - float(base.y)),
-                          float2(float(clip.z) - float(base.x), float(clip.w) - float(base.y))))
-    {
-        return float4(0.0, 0.0, 0.0, 1.0);
-    }
+                          float2(float(clip.z) - float(base.x), float(clip.w) - float(base.y)));
 
     float t = start;
-    bool reached_end = false;
+    bool reached_end = misses_picture || outside_lights;
     float3 radiance = float3(0.0, 0.0, 0.0);
     float transmittance = 1.0;
-    for (int step = 0; step < ITERATIONS; ++step)
+    for (int step = 0; step < ITERATIONS && !reached_end; ++step)
     {
         if (t >= end)
         {
@@ -425,5 +496,18 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     }
 
     radiance = min(max(radiance, float3(0.0, 0.0, 0.0)), float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE));
-    return float4(radiance, transmittance);
+    if (layout.y == 0)
+    {
+        return float4(radiance, transmittance);
+    }
+
+    // The storage target rounds this cascade's own interval before the merge
+    // read it; keep that rounding so fused output matches separate passes.
+    const float4 own = float4(half_round3(radiance), half_round(transmittance));
+    if (own.a == 0.0)
+    {
+        return own;
+    }
+
+    return merge_upper(own.rgb, own.a, int2(px, py), ray_index);
 }

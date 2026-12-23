@@ -118,12 +118,22 @@ struct wh::gpu::testing::PresenterAccess {
         presenter.create_texture_ = &PresenterAccess::refuse_terrain_texture;
     }
 
+    // The two ping-pong atlases after a draw: `index` 0 is the final merged
+    // cascade 0, and 1 is the merged cascade 1 left in the other tile.
     static SDL_GPUTexture* raw_cascade(const Presenter& presenter, std::size_t index) {
-        return index < presenter.rc_raw_.size() ? presenter.rc_raw_.at(index).get() : nullptr;
+        if (index == 0) {
+            return presenter.rc_ping_a_.get();
+        }
+
+        if (index == 1) {
+            return presenter.rc_ping_b_.get();
+        }
+
+        return nullptr;
     }
 
     static SDL_GPUTexture* merged_cascade(const Presenter& presenter, std::size_t index) {
-        return index < presenter.rc_merged_.size() ? presenter.rc_merged_.at(index).get() : nullptr;
+        return raw_cascade(presenter, index);
     }
 
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
@@ -1825,32 +1835,36 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     const auto final_entries = [&] { return read_back(gpu, final_raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
     const std::vector<std::uint8_t> blocked_final = final_entries();
-    // Cascade 0 entries 40, 41 and 47 are rays 0, 1 and 7 of probe (21.5,
-    // 1.5); they cross the wall column and end blocked. Without the wall the
-    // same rays reach the end of the interval with full transmittance.
-    for (const std::int32_t entry : {40, 41, 47}) {
-        CAPTURE(entry);
-        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+    // Direction-major cascade 0 (10 by 6 probes, 60 probes, 8 rays): entries
+    // for rays 0, 1 and 7 of probe (21.5, 1.5), probe index 5, cross the wall
+    // column and end blocked. Without the wall the same rays reach the end of
+    // the merged path with full transmittance.
+    const auto cascade0_entry = [](std::int32_t ray, std::int32_t probe) { return (ray * 60) + probe; };
+    for (const std::int32_t ray : {0, 1, 7}) {
+        CAPTURE(ray);
+        const std::size_t at = static_cast<std::size_t>(cascade0_entry(ray, 5)) * 8;
         CHECK(blocked_entries.at(at + 6) == 0);
         CHECK(blocked_entries.at(at + 7) == 0);
     }
-    // Cascade 1 entry 1 is probe (3.5, 3.5)'s ray 1 over [4, 20); it first
-    // reaches the wall during its final step, guarding the final-step check.
-    CHECK(blocked_final.at(8 + 6) == 0);
-    CHECK(blocked_final.at(8 + 7) == 0);
+    // Cascade 1 (5 by 3 probes, 15 probes, 32 rays) entry 15 is probe
+    // (3.5, 3.5)'s ray 1 over [4, 20); it first reaches the wall during its
+    // final step, guarding the final-step check.
+    const std::int32_t cascade1_entry = (1 * 15) + 0;
+    CHECK(blocked_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 6) == 0);
+    CHECK(blocked_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 7) == 0);
 
     const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
     static_cast<void>(draw(unobstructed));
     const std::vector<std::uint8_t> open_entries = raw_entries();
     const std::vector<std::uint8_t> open_final = final_entries();
-    for (const std::int32_t entry : {40, 41, 47}) {
-        CAPTURE(entry);
-        const std::size_t at = static_cast<std::size_t>(entry) * 8;
+    for (const std::int32_t ray : {0, 1, 7}) {
+        CAPTURE(ray);
+        const std::size_t at = static_cast<std::size_t>(cascade0_entry(ray, 5)) * 8;
         CHECK(open_entries.at(at + 6) == 0);
         CHECK(open_entries.at(at + 7) == 0x3c);
     }
-    CHECK(open_final.at(8 + 6) == 0);
-    CHECK(open_final.at(8 + 7) == 0x3c);
+    CHECK(open_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 6) == 0);
+    CHECK(open_final.at((static_cast<std::size_t>(cascade1_entry) * 8) + 7) == 0x3c);
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
 }
@@ -1929,11 +1943,11 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     REQUIRE(raw != nullptr);
     const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
-    // Cascade 0 entries 202, 279 and 284 are rays that cross the single
-    // caster pixel between sample steps, so their transmittance stays zero;
-    // with the caster absent they reach the interval end with full
-    // transmittance.
-    for (const std::int32_t entry : {202, 279, 284}) {
+    // Direction-major cascade 0 entries (ray * 60 + probe) for probes 25, 34
+    // and 35' rays 2, 7 and 4 cross the single caster pixel between sample
+    // steps, so their transmittance stays zero; with the caster absent they
+    // reach the merged path's end with full transmittance.
+    for (const std::int32_t entry : {145, 454, 275}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(blocked_entries.at(at + 6) == 0);
@@ -1943,7 +1957,7 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     const GPURenderer unobstructed = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
     static_cast<void>(draw(unobstructed));
     const std::vector<std::uint8_t> open_entries = raw_entries();
-    for (const std::int32_t entry : {202, 279, 284}) {
+    for (const std::int32_t entry : {145, 454, 275}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(open_entries.at(at + 6) == 0);
@@ -2946,9 +2960,10 @@ TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixel
     const std::vector<std::uint8_t> wider = cascade_entries(20);
     constexpr std::int32_t PROBE_INDEX = 4;
     constexpr std::int32_t RAYS = 8;
+    constexpr std::int32_t PROBES = 20;
     for (std::int32_t ray = 0; ray < RAYS; ++ray) {
         CAPTURE(ray);
-        const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * RAYS) + ray) * 8;
+        const std::size_t at = static_cast<std::size_t>((ray * PROBES) + PROBE_INDEX) * 8;
         for (std::size_t byte = 0; byte < 8; ++byte) {
             CHECK(clipped.at(at + byte) == wider.at(at + byte));
         }
@@ -2993,7 +3008,7 @@ TEST_CASE("global illumination bounds a partial-edge probe's first step by its v
     const std::vector<std::uint8_t> wider = cascade_entries(20);
     constexpr std::int32_t PROBE_INDEX = 9;
     constexpr std::int32_t RAY = 3;
-    const std::size_t at = static_cast<std::size_t>((PROBE_INDEX * 8) + RAY) * 8;
+    const std::size_t at = static_cast<std::size_t>((RAY * 20) + PROBE_INDEX) * 8;
     for (std::size_t byte = 0; byte < 8; ++byte) {
         CAPTURE(byte);
         CHECK(clipped.at(at + byte) == wider.at(at + byte));
@@ -3024,17 +3039,18 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
                                   palette, effects);
         }));
 
-    // Cascade 2 has 4 by 4 probes, 128 rays each, an atlas 1024 by 2 entries.
-    // Probe (39.5, 39.5) is probe index (2, 2); its ray 73 crosses caster
-    // (14, 27), and its stored transmittance must be zero.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    // Direction-major cascade 1 (8 by 8 probes, 64 probes, 32 rays, an atlas
+    // 1024 by 2 entries) is in the ping-pong target's second tile. Probe
+    // (19.5, 27.5) is index (2, 3), 26; its ray 16 crosses caster (14, 27)
+    // about ten pixels away, and its transmittance must be zero.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 2;
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = (2 * 4) + 2;
-    constexpr std::int32_t RAY = 73;
-    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    constexpr std::int32_t PROBE_INDEX = (3 * 8) + 2;
+    constexpr std::int32_t RAY = 16;
+    const std::int32_t entry = (RAY * 64) + PROBE_INDEX;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;
@@ -3148,9 +3164,9 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const EffectInputs inputs{
         .lights = {
             Light{
-                .x = 8991, .y = 31, .radius = 1024, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256},
+                .x = 8991, .y = 28, .radius = 1024, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256},
             Light{.x = 8992,
-                  .y = 31,
+                  .y = 28,
                   .radius = 1024,
                   .colour = {.red = 255, .green = 255, .blue = 255},
                   .strength = 256}}};
@@ -3159,46 +3175,52 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
-                                                 {ClipRect{.left = 8652, .top = 32, .right = 8653, .bottom = 33},
-                                                  ClipRect{.left = 9331, .top = 32, .right = 9332, .bottom = 33}});
+                                                 {ClipRect{.left = 8977, .top = 28, .right = 8978, .bottom = 29},
+                                                  ClipRect{.left = 8997, .top = 28, .right = 8998, .bottom = 29}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
-    static_cast<void>(presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
-            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
-                                  palette, effects);
-        }));
+    const auto draw = [&](const GPURenderer& scene) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
+                                      palette, effects);
+            });
+    };
+    static_cast<void>(draw(renderer));
 
-    // Cascade 4 has spacing 64, 148 by 1 probes, 2048 rays each, an atlas
-    // 1024 by 296 entries. Probe (8991.5, 31.5) is probe index 140; rays 0 and
-    // 1023 start in the two mirrored casters, while rays 1 and 1022 pass by
-    // them through the symmetric lights.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 4);
+    // Direction-major cascade 1 (1184 by 8 probes, 9472 probes, 32 rays, an
+    // atlas 1024 by 296 entries) is in the ping-pong target's second tile.
+    // Probe (8987.5, 27.5) is index (1123, 3), 4675; rays 0 and 15 head
+    // symmetrically down-right and down-left into the mirrored casters.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 296;
-    const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = 140;
-    constexpr std::int32_t RAYS = 2048;
+    const auto entries = [&] { return read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8); };
+    const std::vector<std::uint8_t> blocked = entries();
+    constexpr std::int32_t PROBES = 1184 * 8;
+    constexpr std::int32_t PROBE_INDEX = (3 * 1184) + 1123;
     const auto entry_at = [&](std::int32_t ray) {
-        const std::int32_t entry = (PROBE_INDEX * RAYS) + ray;
+        const std::int32_t entry = (ray * PROBES) + PROBE_INDEX;
         return ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                 static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                8;
     };
-    for (const std::int32_t ray : {0, 1023}) {
+    for (const std::int32_t ray : {0, 15}) {
         CAPTURE(ray);
         const std::size_t at = entry_at(ray);
-        for (std::size_t byte = 0; byte < 8; ++byte) {
-            CHECK(entries.at(at + byte) == 0);
-        }
+        CHECK(blocked.at(at + 6) == 0);
+        CHECK(blocked.at(at + 7) == 0);
     }
-    for (const std::int32_t ray : {1, 1022}) {
+
+    // Without the casters both rays reach the interval with radiance.
+    const GPURenderer open = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
+    static_cast<void>(draw(open));
+    const std::vector<std::uint8_t> clear = entries();
+    for (const std::int32_t ray : {0, 15}) {
         CAPTURE(ray);
         const std::size_t at = entry_at(ray);
-        CHECK(std::ranges::any_of(entries.begin() + static_cast<std::ptrdiff_t>(at),
-                                  entries.begin() + static_cast<std::ptrdiff_t>(at + 6),
-                                  [](std::uint8_t byte) { return byte != 0; }));
+        CHECK(clear.at(at + 7) != 0);
     }
 }
 
@@ -3241,8 +3263,8 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
         SKIP("no video driver or GPU device");
     }
 
-    constexpr std::int32_t WIDTH = 35;
-    constexpr std::int32_t HEIGHT = 48;
+    constexpr std::int32_t WIDTH = 34;
+    constexpr std::int32_t HEIGHT = 51;
     const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
     const EffectInputs inputs{.lights = {Light{.x = 0, .y = 0, .radius = 1}}};
     const std::string driver = GENERATE(from_range(drivers()));
@@ -3250,7 +3272,7 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     const GPURenderer renderer =
-        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 34, .top = 47, .right = 35, .bottom = 48}});
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 33, .top = 50, .right = 34, .bottom = 51}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
@@ -3259,17 +3281,18 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
                                   palette, effects);
         }));
 
-    // Cascade 2 has 3 by 3 probes, 128 rays each, an atlas 1024 by 2 entries.
-    // Probe (39.5, 23.5) is probe index (2, 1); its ray 36 cuts pixel (34, 47)
-    // while every sampled point of the step is outside the picture.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    // Direction-major cascade 1 (5 by 7 probes, 35 probes, 32 rays, an atlas
+    // 1024 by 2 entries) is in the ping-pong target's second tile. Probe
+    // (35.5, 43.5) is index (4, 5), 29; its ray 9 begins outside the right
+    // edge and cuts corner pixel (33, 50) between sample points.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 2;
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = (1 * 3) + 2;
-    constexpr std::int32_t RAY = 36;
-    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    constexpr std::int32_t PROBE_INDEX = (5 * 5) + 4;
+    constexpr std::int32_t RAY = 9;
+    const std::int32_t entry = (RAY * 35) + PROBE_INDEX;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;

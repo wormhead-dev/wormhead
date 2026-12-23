@@ -48,7 +48,6 @@ SHADERS = [
     ('rc_seed_ps', 'rc_seed.hlsl', 'fragment'),
     ('rc_flood_ps', 'rc_flood.hlsl', 'fragment'),
     ('rc_rays_ps', 'rc_rays.hlsl', 'fragment'),
-    ('rc_merge_ps', 'rc_merge.hlsl', 'fragment'),
     ('rc_gather_ps', 'rc_gather.hlsl', 'fragment'),
     ('rc_resolve_ps', 'rc_resolve.hlsl', 'fragment'),
 ]

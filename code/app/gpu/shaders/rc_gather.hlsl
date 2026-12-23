@@ -29,11 +29,13 @@ float4 rc_gather_ps(Placed placed) : SV_Target0
     }
 
     const int probe_index = (probe.y * grid.x) + probe.x;
+    const int probes = grid.x * grid.y;
     float3 radiance = float3(0.0, 0.0, 0.0);
     float transmittance = 0.0;
     for (int ray = 0; ray < grid.z; ++ray)
     {
-        const int entry_index = (probe_index * grid.z) + ray;
+        // Entries are direction-major: one ray's probes are contiguous.
+        const int entry_index = (ray * probes) + probe_index;
         if (entry_index >= layout.x)
         {
             break;
