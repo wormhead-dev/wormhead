@@ -92,7 +92,8 @@ constexpr std::string_view BLOOM_ACTION = "settings:match:bloom:";
 // all of them on.
 constexpr std::string_view EFFECTS_OFF_ACTION = "settings:match:effects:off";
 constexpr std::string_view EFFECTS_ALL_ACTION = "settings:match:effects:all";
-constexpr std::array EFFECT_SWITCHES{&game::MatchLook::lighting, &game::MatchLook::particles, &game::MatchLook::bloom};
+constexpr std::array EFFECT_SWITCHES{&game::MatchLook::particles, &game::MatchLook::bloom};
+constexpr std::array LIGHTING_LEVELS{game::LightingLevel::OFF, game::LightingLevel::LOW, game::LightingLevel::HIGH};
 
 // The General section's Reset all settings button's action.
 constexpr std::string_view RESET_ACTION = "settings:reset";
@@ -137,6 +138,18 @@ std::optional<bool> switched(std::string_view action, std::string_view named) {
 }
 
 std::string detail_action(std::int32_t detail) { return std::format("{}{}", DETAIL_ACTION, detail); }
+
+std::string lighting_action(game::LightingLevel level) {
+    return std::format("{}{}", LIGHTING_ACTION, game::lighting_name(level));
+}
+
+std::string lighting_text(game::LightingLevel level) {
+    std::string text(game::lighting_name(level));
+    std::ranges::transform(text, text.begin(), [](char letter) {
+        return letter >= 'a' && letter <= 'z' ? static_cast<char>(letter - 'a' + 'A') : letter;
+    });
+    return text;
+}
 
 std::string screen_action(std::string_view name) { return std::format("{}{}", SCREEN_ACTION, name); }
 
@@ -226,13 +239,20 @@ rmlui::PageValues settings_values(const Settings& settings) {
     values.emplace("replay_info", settings.match.replay_info);
     values.emplace("drop_shadow", settings.match.drop_shadow);
     const auto effect_on = [&](bool game::MatchLook::* effect) { return settings.match.*effect; };
-    const bool any_effects = std::ranges::any_of(EFFECT_SWITCHES, effect_on);
-    const bool all_effects = std::ranges::all_of(EFFECT_SWITCHES, effect_on);
+    const bool any_effects = settings.match.lighting_on() || std::ranges::any_of(EFFECT_SWITCHES, effect_on);
+    const bool all_effects = settings.match.lighting_on() && std::ranges::all_of(EFFECT_SWITCHES, effect_on);
     values.emplace("effects", all_effects ? "ALL" : any_effects ? "SOME" : "OFF");
     values.emplace("effects_less", any_effects ? std::string(EFFECTS_OFF_ACTION) : std::string());
     values.emplace("effects_more", all_effects ? std::string() : std::string(EFFECTS_ALL_ACTION));
     values.emplace("effects_next", all_effects ? std::string(EFFECTS_OFF_ACTION) : std::string(EFFECTS_ALL_ACTION));
-    values.emplace("lighting", settings.match.lighting);
+    const auto level =
+        static_cast<std::size_t>(std::ranges::find(LIGHTING_LEVELS, settings.match.lighting) - LIGHTING_LEVELS.begin());
+    const bool least = level == 0;
+    const bool greatest = level + 1 == LIGHTING_LEVELS.size();
+    values.emplace("lighting", lighting_text(settings.match.lighting));
+    values.emplace("lighting_less", least ? std::string() : lighting_action(LIGHTING_LEVELS.at(level - 1)));
+    values.emplace("lighting_more", greatest ? std::string() : lighting_action(LIGHTING_LEVELS.at(level + 1)));
+    values.emplace("lighting_next", lighting_action(LIGHTING_LEVELS.at(greatest ? 0 : level + 1)));
     values.emplace("particles", settings.match.particles);
     values.emplace("bloom", settings.match.bloom);
     values.emplace("cpu_draws", settings.window.backend == game::DrawBackend::CPU);
@@ -455,8 +475,15 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
         return look;
     }
 
-    if (const auto lighting = switched(action, LIGHTING_ACTION)) {
-        look.lighting = *lighting;
+    if (action.starts_with(LIGHTING_ACTION)) {
+        const std::string_view named = action.substr(LIGHTING_ACTION.size());
+        const auto found = std::ranges::find_if(
+            LIGHTING_LEVELS, [named](game::LightingLevel level) { return game::lighting_name(level) == named; });
+        if (found == LIGHTING_LEVELS.end()) {
+            return std::nullopt;
+        }
+
+        look.lighting = *found;
         return look;
     }
 
@@ -472,6 +499,7 @@ std::optional<game::MatchLook> look_chosen(std::string_view action, const game::
 
     if (action == EFFECTS_OFF_ACTION || action == EFFECTS_ALL_ACTION) {
         const bool on = action == EFFECTS_ALL_ACTION;
+        look.lighting = on ? game::LightingLevel::HIGH : game::LightingLevel::OFF;
         for (const auto effect : EFFECT_SWITCHES) {
             look.*effect = on;
         }

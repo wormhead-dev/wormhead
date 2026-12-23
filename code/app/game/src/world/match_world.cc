@@ -218,7 +218,7 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
              .sky_gradient_column = resources.sky_column(),
              .weapon_names = resources.language().weapon_names(),
              .ready_label = resources.language().ready_label(),
-             .lighting = backend == DrawBackend::SDL && look.lighting,
+             .lighting = backend == DrawBackend::SDL && look.lighting_on(),
              .particles = backend == DrawBackend::SDL && look.particles})
     , camera_view_(map_centre(match)) {
     const match_view::CameraPoint centre = map_centre(match);
@@ -571,14 +571,14 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
     // follow the same fade and flash as the palette.
     renderer::gpu::EffectInputs effects;
     effects.fade = fade;
-    if (raster_.backend() == DrawBackend::SDL && (look_.lighting || look_.particles || sky_shadows_)) {
+    if (raster_.backend() == DrawBackend::SDL && (look_.lighting_on() || look_.particles || sky_shadows_)) {
         const std::int32_t margin_x = (world_.width - view.width) / 2;
         const ScreenPlace place = screen_place(
             drained, world_.width / 2, view_top + (view.height / 2),
             renderer::ClipRect{
                 .left = margin_x, .top = view_top, .right = margin_x + view.width, .bottom = view_top + view.height});
         const math::Fixed between = math::Fixed::from_raw(times.toward_next);
-        if (look_.lighting) {
+        if (look_.lighting_on()) {
             effects.lights = screen_lights(view_.lights(match, between), place);
         }
 
@@ -652,7 +652,7 @@ void MatchWorld::set_backend(DrawBackend backend) {
         land_.set_sky_shadows(sky_shadows);
     }
 
-    view_.set_effects(on_sdl && look_.lighting, on_sdl && look_.particles);
+    view_.set_effects(on_sdl && look_.lighting_on(), on_sdl && look_.particles);
 }
 
 audio::Listener MatchWorld::listener(const sim::MatchState& match) const {

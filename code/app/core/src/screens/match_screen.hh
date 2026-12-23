@@ -36,6 +36,10 @@
 
 namespace wh::app {
 
+namespace test {
+struct AppAccess;
+}  // namespace test
+
 // A match playing, a recorded one or one this machine plays, drawn as WA.exe
 // draws it, under the pages: at the screen's own size, or, drawn by SDL, its
 // world zoomed in smoothly (MatchZoom) under a HUD that stays at the
@@ -142,11 +146,18 @@ public:
 
     [[nodiscard]] std::optional<std::string> fallback_reason() const { return picture_.fallback_reason(); }
 
+    [[nodiscard]] std::optional<std::string> global_illumination_fallback_reason() const {
+        return picture_.global_illumination_fallback_reason();
+    }
+
 private:
+    // The tests' way to force the cascade fallback.
+    friend struct test::AppAccess;
+
     MatchScreen(game::Match&& match, WorldPicture&& picture, WorldPicture&& hud, gpu::ZoomCanvas&& canvas,
                 std::optional<renderer::gpu::DropShadow> shadow, std::optional<renderer::gpu::Lighting> lighting,
                 std::optional<renderer::gpu::Particles> particles, std::optional<renderer::gpu::Bloom> bloom,
-                const sdl::PixelSize& screen);
+                bool global_illumination, const sdl::PixelSize& screen);
 
     // The sizes the match draws for: its picture's, and with it the HUD's
     // own when `zoomed`.
@@ -174,6 +185,7 @@ private:
     std::optional<renderer::gpu::Lighting> lighting_;
     std::optional<renderer::gpu::Particles> particles_;
     std::optional<renderer::gpu::Bloom> bloom_;
+    bool global_illumination_ = false;
     MatchZoom zoom_;
     // The screen drawn on last.
     sdl::PixelSize screen_;

@@ -1595,6 +1595,29 @@ void RunningApp::advance(std::uint64_t now_ms) {
         fallback_shown_ = true;
     }
 
+    if (global_illumination_fallback_pending_) {
+        // The queued notice belongs to the screen that failed. A screen
+        // change can reach advance before the next draw, so revalidate here
+        // too: a new screen where global illumination works, or the palette
+        // path, clears the stale notice before it can show.
+        const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
+        const auto gi_failure =
+            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
+        if (palette_fallback || !gi_failure) {
+            global_illumination_fallback_pending_ = false;
+        }
+    }
+
+    if (global_illumination_fallback_pending_ && !toast_.shown()) {
+        toast_.show(ui_,
+                    {.heading = "Global illumination is off",
+                     .name = {},
+                     .reason = "The GPU couldn't set up radiance cascades, so the match uses its ordinary lighting. "
+                               "Your setting is kept for later."});
+        global_illumination_fallback_pending_ = false;
+        global_illumination_fallback_shown_ = true;
+    }
+
     const auto* playing = std::get_if<MatchScreen>(&screen_);
     match_mark_.follow(ui_, playing != nullptr && playing->match().backend() == game::DrawBackend::SDL, game_folder_);
     if (auto* match = std::get_if<MatchScreen>(&screen_)) {
@@ -1683,10 +1706,32 @@ std::expected<void, std::string> RunningApp::draw() {
         return std::unexpected(std::move(drawn.error()));
     }
 
-    if (!fallback_shown_ && !fallback_pending_) {
-        if (const auto reason = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_)) {
-            spdlog::warn("using palette rendering for the GPU picture: {}", *reason);
+    const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
+    if (palette_fallback) {
+        // The palette path needs neither the cascades nor ordinary lighting,
+        // so its notice and warning supersede any global illumination notice
+        // for this picture without consuming the app's one GI warning.
+        global_illumination_fallback_pending_ = false;
+        if (!fallback_shown_ && !fallback_pending_) {
+            spdlog::warn("using palette rendering for the GPU picture: {}", *palette_fallback);
             fallback_pending_ = true;
+        }
+    } else {
+        const auto reason =
+            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
+        if (reason) {
+            if (!global_illumination_fallback_logged_) {
+                spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
+                global_illumination_fallback_logged_ = true;
+            }
+
+            if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
+                global_illumination_fallback_pending_ = true;
+            }
+        } else {
+            // A queued notice belongs to the screen that failed; leaving it
+            // for a picture where global illumination works cancels it.
+            global_illumination_fallback_pending_ = false;
         }
     }
 
@@ -2915,9 +2960,10 @@ void RunningApp::set_wormnat2(bool wormnat2) {
 
 void RunningApp::set_match_look(const game::MatchLook& look) {
     spdlog::info(
-        "match detail {}, see-through tags {}, replay info {}, drop shadow {}, lighting {}, particles {}, bloom {}",
+        "match detail {}, see-through tags {}, replay info {}, drop shadow {}, lighting {}, particles {}, "
+        "bloom {}",
         look.detail, look.see_through_tags ? "on" : "off", look.replay_info ? "on" : "off",
-        look.drop_shadow ? "on" : "off", look.lighting ? "on" : "off", look.particles ? "on" : "off",
+        look.drop_shadow ? "on" : "off", game::lighting_name(look.lighting), look.particles ? "on" : "off",
         look.bloom ? "on" : "off");
     settings_.match = look;
     settings_changed_ = true;

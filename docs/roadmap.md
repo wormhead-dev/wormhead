@@ -4,8 +4,9 @@ What comes after the compatible game. The list is not in order and has no dates.
 Each item links to its research page in [roadmap/](roadmap/): what the
 player sees, how it would work, where it goes, how it is tested, and what is
 still to decide. The [effects pipeline](roadmap/effects-pipeline.md),
-[lighting](roadmap/lighting.md), [particles](roadmap/particles.md) and
-[bloom](roadmap/bloom.md) are built, and their pages say what is; the other names on the pages are
+[lighting](roadmap/lighting.md), [particles](roadmap/particles.md),
+[bloom](roadmap/bloom.md) and [global lighting](roadmap/global-lighting.md)
+are built, and their pages say what is; the other names on the pages are
 proposals.
 
 Every item here is WORMHEAD's own, beyond what the original game does, so the
@@ -23,9 +24,11 @@ rules for such features hold for all of them ([rules.md](rules.md)):
 ## Graphics
 
 The effects have a section of their own on Settings > Match: one "Effects"
-row (Off, Some, All), with a switch per effect under it, beside the drop
-shadow's switch. Fog of war is the exception: it is chosen with the game, so
-every player in a match plays under it or nobody does.
+row (Off, Some, All), with the Lighting row (Off, Low or High), Particles and
+Bloom under it, beside the drop shadow's switch. Low is the ordinary lighting
+and High the radiance cascades; the Effects row counts both Low and High as
+lighting on. Fog of war is the exception: it is chosen with the game, so every
+player in a match plays under it or nobody does.
 
 - **[Effects pipeline](roadmap/effects-pipeline.md).** Built. The base for
   the effects below: the GPU turns the game's palette picture into a
@@ -37,9 +40,10 @@ every player in a match plays under it or nobody does.
   row by row, and a worm, mine or barrel that has sunk wobbles with them
   and takes the water's tint.
 - **[Lighting](roadmap/lighting.md).** Built (the fixed ambient light and the
-  lights of explosions and fires). The world takes a dusky ambient light.
-  Explosions flash, with a reach that grows with the blast, and fires glow
-  and flicker. The HUD, the names and the team panel are never lit.
+  lights of explosions and fires). At Low the world takes a dusky ambient
+  light. At High the radiance cascades trace the lights through the world;
+  the HUD and the team panel are never lit, while in-world names and labels
+  darken with the world in enclosures.
 - **[Land shading](roadmap/land-shading.md).** The land's rim is lit where it
   faces the sun, and the sky right beside the land is darker. With lighting
   on, the land casts soft shadows from each light.
@@ -50,10 +54,10 @@ every player in a match plays under it or nobody does.
 - **[Bloom](roadmap/bloom.md).** Built. The brightest parts of the world glow over
   what is around them: flashes, fires and embers. The pixel art under the
   glow stays sharp.
-- **[Global lighting](roadmap/global-lighting.md).** Caves, overhangs and pits
-  get less of the sky's light on the land, the things in it and the backdrop
-  behind them, while open sky stays bright. A blast near brown earth lights
-  its surroundings brown.
+- **[Global lighting](roadmap/global-lighting.md).** Built as High lighting.
+  Caves, overhangs and pits get less of the sky's light on the land, the
+  things in it and the backdrop behind them, while open sky stays bright. The
+  bounced light on its page remains proposed.
 - **[Light from the theme](roadmap/theme-light.md).** Planned: how the
   lighting finds its ambient light from the map's own sky, dimmer and bluer
   at night, warmer at dusk. It works on any map, custom ones too, and has no

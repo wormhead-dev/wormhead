@@ -57,6 +57,10 @@ public:
 
     [[nodiscard]] std::optional<std::string> fallback_reason() const { return picture_.fallback_reason(); }
 
+    [[nodiscard]] std::optional<std::string> global_illumination_fallback_reason() const {
+        return picture_.global_illumination_fallback_reason();
+    }
+
 private:
     MenuWorld(game::MenuScene&& scene, WorldPicture&& picture);
 

@@ -1,8 +1,9 @@
 # Global lighting
 
-A planned graphics effect from the [roadmap](../roadmap.md), built on
-the [lighting](lighting.md). With the [land shading](land-shading.md) on, the
-bounce also uses its distance field, for the lights' shadows.
+Built as the High level of `MatchLook::lighting` ("Lighting" on Settings >
+Match: Off, Low or High), on top of the [lighting](lighting.md) pipeline. Low
+is the default; High replaces Low's ordinary lighting whenever it is chosen.
+The bounced light described below is still proposed.
 
 ## What the player sees
 
@@ -10,8 +11,8 @@ Two kinds of light:
 
 - **The sky's light.** Caves, overhangs and pits with a roof get less of the
   sky's light than open ground, so a worm in a tunnel sits in shade.
-- **Bounced light.** The lights' light, coloured by what it falls on,
-  spills onto what is around it. A blast near brown earth lights its
+- **Bounced light (proposed).** The lights' light, coloured by what it falls
+  on, spills onto what is around it. A blast near brown earth lights its
   surroundings a warm brown, and a fire on grass casts a little green.
 
 ## How it works
@@ -31,12 +32,22 @@ Two kinds of light:
   temporal smoothing.
 - **Dimming by the sky's light.** Land and object pixels lose ambient light
   by how little sky their cell sees: up to 96/256, never below the ambient
-  floor, so caves, overhangs and pits read clearly darker. Background pixels
-  under the same enclosure lose up to 88/256 with the dim eased in cubically
-  from fully open sky, so open backdrop stays at full ambient and an isolated
-  narrow ridge leaves no dark outline. Water, the layers in front of the
-  world and the HUD keep the full ambient. Cave shade multiplies only the
-  ambient light, not the light of explosions and fires.
+  floor, so caves, overhangs and pits read clearly darker. In-world readable
+  marks lose the same up-to-96/256 enclosure dim without ordinary lighting,
+  radiance or particles, so names and labels stay readable and darken with
+  the world around them. Background pixels under the same enclosure lose up
+  to 88/256 with the dim eased in cubically from fully open sky, so open
+  backdrop stays at full ambient and an isolated narrow ridge leaves no dark
+  outline. Water, the front layer and HUD keep the full ambient. Cave shade
+  multiplies only the ambient light, not the light of explosions and
+  fires.
+- **Local light on the backdrop.** The backdrop, the sky and the background
+  seen through destroyed land, takes a share of the frame's local light that
+  opens with its sky exposure: from the lighting rig's background base share
+  (at least 192/256) where enclosed to 320/256 where fully exposed. A crater
+  explosion therefore lights the backdrop visible through the broken land,
+  while enclosed cave backdrop keeps the base share and far sky takes only a
+  faint spill from distant lights.
 - **Kept up to date as the land changes.** The terrain mask is the solid
   collision land the display's landscape shows, so a crater, cut or landed
   girder reaches it one frame later together with the visible land. Its
@@ -65,9 +76,15 @@ Two kinds of light:
     pixel's shade fixed;
   - an off-screen roof, a crater opening the roof, moving objects not casting,
     and an update equal to a rebuild;
+  - readable marks dimming in enclosures without lighting or particles, with
+    front, water and HUD controls unchanged;
   - mirror symmetry of roofs and corner-tied rays;
   - smooth monotonic falloff across diagonal roof and ridge edges finer than
     the old 8-pixel cells, with no grid-aligned plateaus.
+- The backdrop's local light: a destroyed-land crater backdrop near an
+  explosion light is clearly brighter than unlit, far sky and roofed cave
+  backdrop stay controlled, and Low lighting still matches the ordinary
+  resolved picture byte for byte.
 - The bounce grid: the colour taken from the land under a light, and the
   blur's edges.
 - Device tests: random scenes with the land and its sky changing between
@@ -79,8 +96,12 @@ Two kinds of light:
 
 Estimate: about 600 lines of code and 450 of tests.
 
-## Open questions
+## Setting
 
-- Should global lighting turn on plain lighting by itself, or should
-  Settings show it only when lighting is on? The proposal: it needs
-  lighting, so its row is shown under lighting's.
+Global illumination is High on the Lighting row under Settings > Match;
+Lighting starts at Low. The row cycles Off, Low and High, with High replacing
+Low's ordinary lighting, and a GPU that cannot set up the cascades falls back
+to ordinary lighting with a notice. The Lighting row says "Needs an SDL
+renderer" when the CPU renderer is chosen. Saved files keep
+`match.lighting` and `match.global_illumination` normalized to the level:
+High wins a contradictory old combination, and Low is the default.

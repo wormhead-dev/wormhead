@@ -154,6 +154,7 @@ using wh::controls::Key;
 using wh::controls::MouseButton;
 using wh::game::DrawBackend;
 using wh::game::FrameClock;
+using wh::game::LightingLevel;
 using wh::match_setup::QuickOption;
 using wh::match_setup::SchemeRule;
 using wh::match_setup::StepEnds;
@@ -403,6 +404,13 @@ std::size_t logged(const wh::testing::CapturedLogs& logs, std::string_view start
         logs.logged(), [start](const wh::testing::Logged& entry) { return entry.text.starts_with(start); }));
 }
 
+// How many warnings of the logs mention `text`.
+std::size_t warned_with(const wh::testing::CapturedLogs& logs, std::string_view text) {
+    return static_cast<std::size_t>(std::ranges::count_if(logs.warnings(), [text](const wh::testing::Logged& entry) {
+        return entry.text.find(text) != std::string::npos;
+    }));
+}
+
 // Whether the Replays card shows the lit row's map once its read finishes,
 // as the frames go on.
 bool map_shown(App& app, const wh::testing::CapturedLogs& logs) {
@@ -632,6 +640,330 @@ TEST_CASE("the palette fallback waits for the current toast and is announced onc
     REQUIRE(app.draw().has_value());
     app.advance(3 * DURATION);
     CHECK_FALSE(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a global illumination fallback keeps the saved setting and is announced once", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::HIGH;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    app.advance(0);
+    constexpr std::string_view REASON = "radiance cascade allocation failed";
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    CHECK(warned_with(logs, REASON) == 1);
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
+    REQUIRE(AppAccess::toast(app).shown());
+    CHECK(AppAccess::ui(app).shows(wh::rmlui::PageLayer::OVERLAY));
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = DURATION;
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+    now = 2 * DURATION;
+    app.advance(now);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    for (int frame = 0; frame < 3; ++frame) {
+        REQUIRE(app.draw().has_value());
+        now += wh::game::FrameClock::FRAME_MS;
+        app.advance(now);
+    }
+
+    CHECK(logged(logs, WARNING) == 1);
+    CHECK(warned_with(logs, REASON) == 1);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
+    CHECK(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+}
+
+TEST_CASE("a palette fallback takes priority over an obsolete global illumination notice", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    // The long recording's blast has particles in view, which need an effect
+    // buffer after the cascades fail; refusing that buffer sends the match
+    // all the way to the palette path.
+    constexpr std::uint64_t BLAST_MS = 29'500;
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame", game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::HIGH;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    app.advance(0);
+    for (std::uint64_t now = FrameClock::FRAME_MS; now < BLAST_MS; now += FrameClock::FRAME_MS) {
+        app.advance(now);
+    }
+    app.advance(BLAST_MS);
+
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(AppAccess::refuse_effect_buffers(app));
+    REQUIRE(app.draw().has_value());
+    const auto* screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(screen != nullptr);
+    CHECK(screen->fallback_reason() == "effect buffer allocation failed");
+    CHECK(screen->global_illumination_fallback_reason() == "radiance cascade allocation failed");
+    app.advance(BLAST_MS);
+    constexpr std::string_view PALETTE = "using palette rendering for the GPU picture: ";
+    constexpr std::string_view ILLUMINATION = "using ordinary lighting for global illumination: ";
+    constexpr std::string_view CASCADE_REASON = "radiance cascade allocation failed";
+    CHECK(logged(logs, PALETTE) == 1);
+    CHECK(logged(logs, ILLUMINATION) == 0);
+    CHECK(warned_with(logs, CASCADE_REASON) == 0);
+    REQUIRE(AppAccess::toast(app).shown());
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = BLAST_MS + DURATION;
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+    now = BLAST_MS + (2 * DURATION);
+    app.advance(now);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    for (int frame = 0; frame < 3; ++frame) {
+        REQUIRE(app.draw().has_value());
+        now += FrameClock::FRAME_MS;
+        app.advance(now);
+    }
+
+    CHECK(logged(logs, PALETTE) == 1);
+    CHECK(logged(logs, ILLUMINATION) == 0);
+    CHECK(warned_with(logs, CASCADE_REASON) == 0);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a palette fallback while global illumination is off leaves the next match's GI warning", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto match = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::LOW;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*match)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+    app.advance(0);
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    std::uint64_t now = DURATION;
+    app.advance(now);
+    REQUIRE(AppAccess::toast(app).shown());
+    now = 2 * DURATION;
+    app.advance(now);
+    REQUIRE_FALSE(AppAccess::toast(app).shown());
+
+    // A fresh match with GI on must still get its own GI fallback warning.
+    auto next = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                      wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                      wh::controls::default_bindings());
+    REQUIRE(next.has_value());
+    wh::game::MatchLook look;
+    look.lighting = LightingLevel::HIGH;
+    REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    app.advance(now);
+    CHECK(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a global illumination failure before a palette toast appears still warns once and shows its notice",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto first = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(first.has_value());
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::LOW;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*first)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+
+    // The next match fails GI before the first match's palette toast appears.
+    auto next = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                      wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                      wh::controls::default_bindings());
+    REQUIRE(next.has_value());
+    wh::game::MatchLook look;
+    look.lighting = LightingLevel::HIGH;
+    REQUIRE(AppAccess::replace_match(app, std::move(*next), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+
+    app.advance(0);
+    REQUIRE(AppAccess::toast(app).shown());
+    // Drawing under the palette toast must not log the GI warning again.
+    REQUIRE(app.draw().has_value());
+    CHECK(logged(logs, WARNING) == 1);
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    app.advance(DURATION);
+    CHECK(AppAccess::toast(app).shown());
+    app.advance(2 * DURATION);
+    CHECK(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a queued global illumination notice is dropped when the next match's illumination works", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    auto first = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                       wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                       wh::controls::default_bindings());
+    REQUIRE(first.has_value());
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::LOW;
+    const wh::testing::CapturedLogs logs;
+    App app = App::create({.settings = settings,
+                           .game_folder = game.game.folder().root(),
+                           .visibility = Visibility::HIDDEN,
+                           .match = std::move(*first)})
+                  .value();
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_palette_rendering(app));
+    REQUIRE(app.draw().has_value());
+
+    // Queue GI's failure notice behind the first match's palette toast.
+    auto failing = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(failing.has_value());
+    wh::game::MatchLook look;
+    look.lighting = LightingLevel::HIGH;
+    REQUIRE(AppAccess::replace_match(app, std::move(*failing), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    app.advance(0);
+    REQUIRE(AppAccess::toast(app).shown());
+
+    // Leaving that match for one whose global illumination works cancels the
+    // notice still waiting behind the palette toast.
+    auto working = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(working.has_value());
+    REQUIRE(AppAccess::replace_match(app, std::move(*working), look));
+    const auto* screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(screen != nullptr);
+    REQUIRE(app.draw().has_value());
+    CHECK_FALSE(screen->global_illumination_fallback_reason());
+
+    constexpr auto DURATION = wh::app::Toast::SHOWN_MS;
+    app.advance(DURATION);
+    CHECK(AppAccess::toast(app).shown());
+    app.advance(2 * DURATION);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(3 * DURATION);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(logged(logs, WARNING) == 1);
+
+    // Another match that fails global illumination logs no second warning; its
+    // notice is still delivered because the earlier queued one was cancelled.
+    auto another = wh::game::Match::load(game.recording(), game.game.folder().root(),
+                                         wh::testing::folder_builtin_schemes(game.game.folder().root()),
+                                         wh::controls::default_bindings());
+    REQUIRE(another.has_value());
+    REQUIRE(AppAccess::replace_match(app, std::move(*another), look));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    CHECK(logged(logs, WARNING) == 1);
+    const auto* another_screen = std::get_if<MatchScreen>(&AppAccess::screen(app));
+    REQUIRE(another_screen != nullptr);
+    REQUIRE(another_screen->global_illumination_fallback_reason());
+    app.advance(4 * DURATION);
+    CHECK(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a queued global illumination notice is cleared before leaving its replay", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    Settings settings = game.settings();
+    settings.match.lighting = LightingLevel::HIGH;
+    const wh::testing::CapturedLogs logs;
+    App app = on_replays(settings);
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    AppAccess::finish_loading(app);
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    REQUIRE(AppAccess::refuse_global_illumination(app));
+    REQUIRE(app.draw().has_value());
+    constexpr std::string_view WARNING =
+        "using ordinary lighting for global illumination: radiance cascade allocation failed";
+    CHECK(logged(logs, WARNING) == 1);
+    REQUIRE_FALSE(AppAccess::toast(app).shown());
+
+    // Escape leaves the replay; the main loop advances before drawing the
+    // menu, so the stale queued notice must already be cancelled.
+    press(SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    app.handle_events();
+    REQUIRE(std::holds_alternative<MenuScreen>(AppAccess::screen(app)));
+    app.advance(0);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    REQUIRE(app.draw().has_value());
+    app.advance(wh::app::Toast::SHOWN_MS);
+    app.advance(2 * wh::app::Toast::SHOWN_MS);
+    CHECK_FALSE(AppAccess::toast(app).shown());
+    CHECK(logged(logs, WARNING) == 1);
 }
 
 TEST_CASE("an app given no match starts on the menu, which time leaves as it is", "[app]") {
@@ -5066,9 +5398,10 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     CHECK(app.take_settings_changed());
 
     // Under it the drop shadow's, on out of the box, which a press turns
-    // off, then the effects' row, all on, which a press turns off, and the
-    // lighting, particles and bloom switches, now off, which each press turns on
-    // again.
+    // off, then the effects' row, all on out of the box, which a press turns
+    // all off and the next all on at High lighting. Under it the Lighting
+    // row cycles from High to Off and then Low, and the particles and bloom
+    // switches, now on, turn off with a press.
     press(SDL_SCANCODE_DOWN, SDLK_DOWN);
     app.handle_events();
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
@@ -5079,18 +5412,32 @@ TEST_CASE("the Match section's steppers change how a match is drawn, and it is s
     app.handle_events();
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
     app.handle_events();
-    CHECK_FALSE(app.settings().match.lighting);
+    CHECK(app.settings().match.lighting == LightingLevel::OFF);
     CHECK_FALSE(app.settings().match.particles);
     CHECK_FALSE(app.settings().match.bloom);
     CHECK(app.take_settings_changed());
-    for (const auto& [member, next] :
-         {std::pair{&wh::game::MatchLook::lighting, true}, std::pair{&wh::game::MatchLook::particles, true},
-          std::pair{&wh::game::MatchLook::bloom, true}}) {
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::HIGH);
+    CHECK(app.settings().match.particles);
+    CHECK(app.settings().match.bloom);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_DOWN, SDLK_DOWN);
+    app.handle_events();
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::OFF);
+    CHECK(app.take_settings_changed());
+    press(SDL_SCANCODE_RETURN, SDLK_RETURN);
+    app.handle_events();
+    CHECK(app.settings().match.lighting == LightingLevel::LOW);
+    CHECK(app.take_settings_changed());
+    for (const auto member : {&wh::game::MatchLook::particles, &wh::game::MatchLook::bloom}) {
         press(SDL_SCANCODE_DOWN, SDLK_DOWN);
         app.handle_events();
         press(SDL_SCANCODE_RETURN, SDLK_RETURN);
         app.handle_events();
-        CHECK(app.settings().match.*member == next);
+        CHECK_FALSE(app.settings().match.*member);
         CHECK(app.take_settings_changed());
     }
 }
@@ -5232,7 +5579,7 @@ TEST_CASE("Reset all settings asks to be pressed again, and puts back all but th
     settings.match = {.detail = 2,
                       .see_through_tags = true,
                       .replay_info = false,
-                      .lighting = false,
+                      .lighting = LightingLevel::HIGH,
                       .particles = false,
                       .bloom = false};
     settings.controls.bindings.bind(wh::controls::Action::FIRE, {{.control = Key::A}});
@@ -7005,7 +7352,7 @@ constexpr float SECOND_PLAYER_ROW_Y = 223.0F;
 constexpr float REMOVE_PLAYER_X = 770.0F;
 constexpr float REMOVE_PLAYER_Y = 382.0F;
 
-} // namespace
+}  // namespace
 
 TEST_CASE("a click on another player's row in the host's lobby and REMOVE send the player away", "[app]") {
     if (!gpu_available()) {
