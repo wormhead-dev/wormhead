@@ -44,6 +44,11 @@ float4 rc_merge_ps(Placed placed) : SV_Target0
     }
 
     const float4 own = raw[uint2(entry_index % lower.w, entry_index / lower.w)];
+    if (own.a == 0.0)
+    {
+        return float4(min(max(own.rgb, float3(0.0, 0.0, 0.0)), float3(MAX_RADIANCE, MAX_RADIANCE, MAX_RADIANCE)), 0.0);
+    }
+
     const int ray_index = entry_index % lower.z;
     const int probe_index = entry_index / lower.z;
     const int px = probe_index % lower.x;

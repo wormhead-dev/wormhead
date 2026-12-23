@@ -122,6 +122,10 @@ struct wh::gpu::testing::PresenterAccess {
         return index < presenter.rc_raw_.size() ? presenter.rc_raw_.at(index).get() : nullptr;
     }
 
+    static SDL_GPUTexture* merged_cascade(const Presenter& presenter, std::size_t index) {
+        return index < presenter.rc_merged_.size() ? presenter.rc_merged_.at(index).get() : nullptr;
+    }
+
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
     static inline std::size_t texture_used = 0;
     static inline int ordinary_pictures = 0;
@@ -1327,6 +1331,71 @@ TEST_CASE("global illumination with no lights takes the ambient light as lightin
     CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
     CHECK_FALSE(presenter.fallback_reason());
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
+}
+
+TEST_CASE("global illumination skips cascade passes with no active lights and keeps output exact", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_target(renderer, target, planes);
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const Style style{.lighting = lighting, .particles = Particles{}};
+    EffectInputs dark;
+    dark.particles = {Particle{.x = (8 * 16) + 8, .y = (5 * 16) + 8, .radius = 2}};
+    dark.fade.to_black = 0x2000;
+    const RgbaImage expected = resolved(target, planes, palette, style, dark);
+    const auto expected_screen = expected_resolved_screen(expected, WHOLE_SCREEN);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](const EffectInputs& inputs) {
+        const FrameEffects effects{
+            .style = style, .inputs = &inputs, .global_illumination = true, .global_lighting = lighting};
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+
+    const std::vector<std::uint8_t> empty = draw(dark);
+    CHECK(first_difference(empty, expected_screen, RC_SCREEN_FORMAT) == "");
+    EffectInputs inert = dark;
+    inert.lights = {Light{.x = 3, .y = 8, .radius = 0}, Light{.x = 3, .y = 8, .radius = 8, .strength = 0}};
+    CHECK(draw(inert) == empty);
+    EffectInputs far = dark;
+    far.lights = {Light{.x = 1000, .y = 1000, .radius = 8}};
+    CHECK(draw(far) == empty);
+
+    // A no-light frame does not overwrite the cascade atlases: the last
+    // active-light entries stay intact because the passes were skipped.
+    EffectInputs active;
+    active.lights = {Light{.x = 3, .y = 8, .radius = 8}};
+    static_cast<void>(draw(active));
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+    REQUIRE(raw != nullptr);
+    const std::vector<std::uint8_t> before = read_back(gpu, raw, 240, 1, 8);
+    static_cast<void>(draw(dark));
+    CHECK(read_back(gpu, raw, 240, 1, 8) == before);
+
+    // One, four and thirty-two active lights draw deterministically.
+    for (const std::size_t count : {std::size_t{1}, std::size_t{4}, std::size_t{32}}) {
+        CAPTURE(count);
+        EffectInputs many;
+        for (std::size_t index = 0; index < count; ++index) {
+            many.lights.push_back(Light{.x = static_cast<std::int32_t>((index * 5) % SCREEN_WIDTH),
+                                        .y = static_cast<std::int32_t>((index * 3) % SCREEN_HEIGHT),
+                                        .radius = 8});
+        }
+
+        CHECK(draw(many) == draw(many));
+    }
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
 }
 
 TEST_CASE("global illumination lights the world near a light, falls off and casts shadows behind a caster", "[gpu]") {
@@ -2938,7 +3007,7 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
 
     constexpr std::int32_t SIDE = 64;
     const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
-    const EffectInputs inputs;
+    const EffectInputs inputs{.lights = {Light{.x = 0, .y = 0, .radius = 1}}};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
@@ -3175,7 +3244,7 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
     constexpr std::int32_t WIDTH = 35;
     constexpr std::int32_t HEIGHT = 48;
     const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
-    const EffectInputs inputs;
+    const EffectInputs inputs{.lights = {Light{.x = 0, .y = 0, .radius = 1}}};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);

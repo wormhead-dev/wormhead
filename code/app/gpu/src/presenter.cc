@@ -114,6 +114,7 @@ struct RcRaysUniforms {
     std::array<std::int32_t, 4> cascade{};
     std::array<std::int32_t, 4> grid{};
     std::array<std::int32_t, 4> layout{};
+    std::array<std::int32_t, 4> clip{};
 };
 
 struct RcMergeUniforms {
@@ -345,6 +346,13 @@ std::optional<RcCascade> rc_cascade(std::int32_t width, std::int32_t height, std
 struct LightBuffer {
     std::size_t count = 0;
     std::uint32_t records_offset = 0;  // bytes
+    // Whether any recorded light emits, and the bounds of the pixels those
+    // lights can reach (inclusive centres +/- their radius).
+    bool emits = false;
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
 };
 
 // The light storage buffer: a tile grid of 64-by-64 pixel tiles, each tile's
@@ -356,6 +364,7 @@ struct LightBuffer {
 // lights cost nothing per pixel.
 LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width, std::int32_t height,
                                std::vector<std::uint32_t>& words) {
+    LightBuffer result;
     constexpr std::uint32_t WHOLE = 256;
     constexpr std::uint32_t STRENGTH_SHIFT = 16;
     constexpr std::int32_t TILE = 64;
@@ -406,6 +415,24 @@ LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width
             std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND));
         const auto radius = static_cast<std::int32_t>(std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS));
         const std::uint32_t strength = std::min(light.strength, WHOLE);
+        const bool emits =
+            radius > 0 && strength > 0 && (light.colour.red != 0 || light.colour.green != 0 || light.colour.blue != 0);
+        if (emits) {
+            if (!result.emits) {
+                result.left = x - radius;
+                result.top = y - radius;
+                result.right = x + radius;
+                result.bottom = y + radius;
+            } else {
+                result.left = std::min(result.left, x - radius);
+                result.top = std::min(result.top, y - radius);
+                result.right = std::max(result.right, x + radius);
+                result.bottom = std::max(result.bottom, y + radius);
+            }
+
+            result.emits = true;
+        }
+
         const std::size_t at = index * 4;
         records.at(at) = static_cast<std::uint32_t>(x);
         records.at(at + 1) = static_cast<std::uint32_t>(y);
@@ -454,7 +481,9 @@ LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width
 
     std::copy(entries.begin(), entries.end(), words.begin() + static_cast<std::ptrdiff_t>(header_words));
     std::copy(records.begin(), records.end(), words.begin() + static_cast<std::ptrdiff_t>(records_word_offset));
-    return {.count = count, .records_offset = static_cast<std::uint32_t>(records_word_offset * 4)};
+    result.count = count;
+    result.records_offset = static_cast<std::uint32_t>(records_word_offset * 4);
+    return result;
 }
 
 // Whether `sky` holds a usable map terrain mask.
@@ -1266,12 +1295,13 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                       static_cast<std::uint32_t>(std::clamp(inputs.fade.to_black, 0, WHOLE_FRACTION)), 0, 0};
     std::size_t light_count = 0;
     std::uint32_t light_offset = 0;
+    LightBuffer lights;
     if (resolve_has_lighting || rc_ready) {
         if (resolve_has_lighting) {
             light_uniforms(resolving, resolve_lighting, inputs.lights);
         }
 
-        const LightBuffer lights = build_light_buffer(inputs.lights, width, height, light_upload_);
+        lights = build_light_buffer(inputs.lights, width, height, light_upload_);
         light_count = lights.count;
         light_offset = lights.records_offset;
         if (resolve_has_lighting) {
@@ -1359,52 +1389,54 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             cascades.at(static_cast<std::size_t>(index)) = *found;
         }
 
-        const RcEmissionUniforms emission{
-            .image = {width, height, 0, 0},
-            .light_limits = {0u, static_cast<std::uint32_t>(light_count), 0u, light_offset}};
-        std::array<SDL_GPUBuffer*, 1> emission_buffers{light_count == 0 ? empty_.get() : light_words_.get()};
-        if (auto done = draw_full(rc_emission_texture_.get(), rc_emission_, std::span<SDL_GPUTexture*>{}, width, height,
-                                  emission, emission_buffers);
-            !done) {
-            return done;
-        }
-
-        std::array<SDL_GPUTexture*, 1> seed_textures{renderer.casts()};
-        if (auto done = draw_full(rc_sdf_a_.get(), rc_seed_, seed_textures, width, height,
-                                  RcSeedUniforms{.image = {width, height, 0, 0}});
-            !done) {
-            return done;
-        }
-
-        std::int32_t jump = 1;
-        const std::int32_t limit = std::max(width, height);
-        while (jump <= limit / 2) {
-            jump *= 2;
-        }
-
-        // Each ping-pong target recycles at most once per frame; later
-        // writes into it in this frame reuse its backing.
-        bool sdf_a_written = true;
-        bool sdf_b_written = false;
         SDL_GPUTexture* sdf_from = rc_sdf_a_.get();
-        SDL_GPUTexture* sdf_to = rc_sdf_b_.get();
-        for (; jump >= 1; jump /= 2) {
-            const bool fresh = sdf_to == rc_sdf_b_.get() ? !sdf_b_written : !sdf_a_written;
-            std::array<SDL_GPUTexture*, 1> flood_textures{sdf_from};
-            if (auto done =
-                    draw_full(sdf_to, rc_flood_, flood_textures, width, height,
-                              RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}}, {}, fresh);
+        if (lights.emits) {
+            const RcEmissionUniforms emission{
+                .image = {width, height, 0, 0},
+                .light_limits = {0u, static_cast<std::uint32_t>(light_count), 0u, light_offset}};
+            std::array<SDL_GPUBuffer*, 1> emission_buffers{light_count == 0 ? empty_.get() : light_words_.get()};
+            if (auto done = draw_full(rc_emission_texture_.get(), rc_emission_, std::span<SDL_GPUTexture*>{}, width,
+                                      height, emission, emission_buffers);
                 !done) {
                 return done;
             }
 
-            if (sdf_to == rc_sdf_b_.get()) {
-                sdf_b_written = true;
-            } else {
-                sdf_a_written = true;
+            std::array<SDL_GPUTexture*, 1> seed_textures{renderer.casts()};
+            if (auto done = draw_full(rc_sdf_a_.get(), rc_seed_, seed_textures, width, height,
+                                      RcSeedUniforms{.image = {width, height, 0, 0}});
+                !done) {
+                return done;
             }
 
-            std::swap(sdf_from, sdf_to);
+            std::int32_t jump = 1;
+            const std::int32_t limit = std::max(width, height);
+            while (jump <= limit / 2) {
+                jump *= 2;
+            }
+
+            // Each ping-pong target recycles at most once per frame; later
+            // writes into it in this frame reuse its backing.
+            bool sdf_a_written = true;
+            bool sdf_b_written = false;
+            SDL_GPUTexture* sdf_to = rc_sdf_b_.get();
+            for (; jump >= 1; jump /= 2) {
+                const bool fresh = sdf_to == rc_sdf_b_.get() ? !sdf_b_written : !sdf_a_written;
+                std::array<SDL_GPUTexture*, 1> flood_textures{sdf_from};
+                if (auto done =
+                        draw_full(sdf_to, rc_flood_, flood_textures, width, height,
+                                  RcFloodUniforms{.image = {width, height, 0, 0}, .jump = {jump, 0, 0, 0}}, {}, fresh);
+                    !done) {
+                    return done;
+                }
+
+                if (sdf_to == rc_sdf_b_.get()) {
+                    sdf_b_written = true;
+                } else {
+                    sdf_a_written = true;
+                }
+
+                std::swap(sdf_from, sdf_to);
+            }
         }
 
         // The sky grid is aligned to map pixels; its cells cover the view's
@@ -1460,47 +1492,56 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             return done;
         }
 
-        SDL_GPUTexture* nearest = sdf_from;
-        for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
-            const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
-            const RcRaysUniforms rays{.image = {width, height, 0, 0},
-                                      .cascade = {cascade.spacing, cascade.start, cascade.end, 0},
-                                      .grid = {cascade.probes_x, cascade.probes_y, cascade.rays, cascade.atlas_width},
-                                      .layout = {cascade.total, 0, 0, 0}};
-            std::array<SDL_GPUTexture*, 3> ray_textures{rc_emission_texture_.get(), nearest, renderer.casts()};
-            if (auto done = draw_full(rc_raw_.at(static_cast<std::size_t>(index)).get(), rc_rays_, ray_textures,
-                                      cascade.atlas_width, cascade.atlas_height, rays);
-                !done) {
-                return done;
-            }
-        }
-
-        for (std::int32_t index = RADIANCE_CASCADES - 2; index >= 0; --index) {
-            const auto lower_index = static_cast<std::size_t>(index);
-            const auto upper_index = lower_index + 1;
-            const RcCascade& lower = cascades.at(lower_index);
-            const RcCascade& upper = cascades.at(upper_index);
-            SDL_GPUTexture* upper_merged =
-                index + 1 == RADIANCE_CASCADES - 1 ? rc_raw_.at(upper_index).get() : rc_merged_.at(upper_index).get();
-            const RcMergeUniforms merge{.image = {width, height, 0, 0},
-                                        .lower = {lower.probes_x, lower.probes_y, lower.rays, lower.atlas_width},
-                                        .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
-                                        .spacing = {lower.spacing, upper.spacing, lower.total, upper.total}};
-            std::array<SDL_GPUTexture*, 2> merge_textures{rc_raw_.at(lower_index).get(), upper_merged};
-            if (auto done = draw_full(rc_merged_.at(lower_index).get(), rc_merge_, merge_textures, lower.atlas_width,
-                                      lower.atlas_height, merge);
-                !done) {
-                return done;
-            }
-        }
-
         const RcCascade& first = cascades.at(0);
-        const RcGatherUniforms gather{.grid = {first.probes_x, first.probes_y, first.rays, first.atlas_width},
-                                      .layout = {first.total, 0, 0, 0}};
-        std::array<SDL_GPUTexture*, 1> gather_textures{rc_merged_.at(0).get()};
-        if (auto done = draw_full(rc_probe_.get(), rc_gather_, gather_textures, first.probes_x, first.probes_y, gather);
-            !done) {
-            return done;
+        if (lights.emits) {
+            SDL_GPUTexture* nearest = sdf_from;
+            for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+                const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
+                const std::array<std::int32_t, 4> clip =
+                    index == RADIANCE_CASCADES - 1
+                        ? std::array<std::int32_t, 4>{lights.left, lights.top, lights.right, lights.bottom}
+                        : std::array<std::int32_t, 4>{};
+                const RcRaysUniforms rays{
+                    .image = {width, height, 0, 0},
+                    .cascade = {cascade.spacing, cascade.start, cascade.end, 0},
+                    .grid = {cascade.probes_x, cascade.probes_y, cascade.rays, cascade.atlas_width},
+                    .layout = {cascade.total, 0, 0, 0},
+                    .clip = clip};
+                std::array<SDL_GPUTexture*, 3> ray_textures{rc_emission_texture_.get(), nearest, renderer.casts()};
+                if (auto done = draw_full(rc_raw_.at(static_cast<std::size_t>(index)).get(), rc_rays_, ray_textures,
+                                          cascade.atlas_width, cascade.atlas_height, rays);
+                    !done) {
+                    return done;
+                }
+            }
+
+            for (std::int32_t index = RADIANCE_CASCADES - 2; index >= 0; --index) {
+                const auto lower_index = static_cast<std::size_t>(index);
+                const auto upper_index = lower_index + 1;
+                const RcCascade& lower = cascades.at(lower_index);
+                const RcCascade& upper = cascades.at(upper_index);
+                SDL_GPUTexture* upper_merged = index + 1 == RADIANCE_CASCADES - 1 ? rc_raw_.at(upper_index).get()
+                                                                                  : rc_merged_.at(upper_index).get();
+                const RcMergeUniforms merge{.image = {width, height, 0, 0},
+                                            .lower = {lower.probes_x, lower.probes_y, lower.rays, lower.atlas_width},
+                                            .upper = {upper.probes_x, upper.probes_y, upper.rays, upper.atlas_width},
+                                            .spacing = {lower.spacing, upper.spacing, lower.total, upper.total}};
+                std::array<SDL_GPUTexture*, 2> merge_textures{rc_raw_.at(lower_index).get(), upper_merged};
+                if (auto done = draw_full(rc_merged_.at(lower_index).get(), rc_merge_, merge_textures,
+                                          lower.atlas_width, lower.atlas_height, merge);
+                    !done) {
+                    return done;
+                }
+            }
+
+            const RcGatherUniforms gather{.grid = {first.probes_x, first.probes_y, first.rays, first.atlas_width},
+                                          .layout = {first.total, 0, 0, 0}};
+            std::array<SDL_GPUTexture*, 1> gather_textures{rc_merged_.at(0).get()};
+            if (auto done =
+                    draw_full(rc_probe_.get(), rc_gather_, gather_textures, first.probes_x, first.probes_y, gather);
+                !done) {
+                return done;
+            }
         }
 
         std::array<std::uint32_t, 4> rc_rig = lighting_rig(rc_lighting);
@@ -1508,7 +1549,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
         const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
                                            .probes = {first.spacing, first.probes_x, first.probes_y, 0},
                                            .light_rig = rc_rig,
-                                           .light_limits = {RC_MOST_LIGHT, 0u, 0u, 0u},
+                                           .light_limits = {RC_MOST_LIGHT, lights.emits ? 1u : 0u, 0u, 0u},
                                            .particle_count = particle_setting,
                                            .fade = resolving.fade,
                                            .sky_grid = {sky_columns, sky_rows, cell, 0},

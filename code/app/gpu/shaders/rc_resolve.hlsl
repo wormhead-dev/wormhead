@@ -22,7 +22,7 @@ cbuffer RcResolve : register(b0, space3) {
     int4 image;          // the game image's width and height, the channel cap, 0
     int4 probes;         // probe spacing, probes across, probes down, 0
     uint4 light_rig;     // the ambient red, green and blue (128..256), the background's base share (0..256)
-    uint4 light_limits;  // the most a channel takes (256..1024), 0, 0, 0
+    uint4 light_limits;  // the most a channel takes (256..1024), whether radiance is present, 0, 0
     int4 particle_count; // the particles (at most 256), their strength (0..256), the records' byte offset, 0
     uint4 fade;          // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
     int4 sky_grid;       // sky grid cells across, cells down, cell side, 0
@@ -272,7 +272,7 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
         return uint4(channels, 255u);
     }
 
-    const float4 radiance = probe_radiance(at, probes);
+    const float4 radiance = light_limits.y != 0u ? probe_radiance(at, probes) : float4(0.0, 0.0, 0.0, 1.0);
     const float3 added_float = max(radiance.rgb, float3(0.0, 0.0, 0.0)) * TRANSPORT_SCALE;
     uint3 added = uint3(min(added_float, float3(MOST_ADDED, MOST_ADDED, MOST_ADDED)) + float3(0.5, 0.5, 0.5));
     const bool sky_layer = layer == LAYER_BACK || layer == LAYER_LAND || layer == LAYER_OBJECT;

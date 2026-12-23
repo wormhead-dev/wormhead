@@ -23,6 +23,7 @@ cbuffer RcRays : register(b0, space3)
     int4 cascade; // probe spacing, interval start, interval end, 0 (in pixels)
     int4 grid;    // probes across, probes down, rays each probe, the atlas width
     int4 layout;  // entries in the atlas, 0, 0, 0
+    int4 clip;    // active-light AABB to clip the outermost cascade: left, top, right, bottom
 };
 
 [[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
@@ -100,6 +101,57 @@ bool segment_in_picture(float2 from, float2 to, int2 base, int4 image)
     }
 
     return t_min <= t_max && t_max >= 0.0 && t_min <= 1.0;
+}
+
+// Whether the segment from `from` to `to` can meet the axis-aligned `low` to
+// `high` box (inclusive), with a one-pixel margin so boundary rounding never
+// clips a ray that touches it.
+bool segment_hits_box(float2 from, float2 to, float2 low, float2 high)
+{
+    low -= float2(1.0, 1.0);
+    high += float2(1.0, 1.0);
+    const float2 span = to - from;
+    float t_min = 0.0;
+    float t_max = 1.0;
+    if (abs(span.x) <= 1.0e-6)
+    {
+        if (from.x < low.x || from.x > high.x)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        const float a = (low.x - from.x) / span.x;
+        const float b = (high.x - from.x) / span.x;
+        t_min = max(t_min, min(a, b));
+        t_max = min(t_max, max(a, b));
+        if (t_min > t_max)
+        {
+            return false;
+        }
+    }
+
+    if (abs(span.y) <= 1.0e-6)
+    {
+        if (from.y < low.y || from.y > high.y)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        const float a = (low.y - from.y) / span.y;
+        const float b = (high.y - from.y) / span.y;
+        t_min = max(t_min, min(a, b));
+        t_max = min(t_max, max(a, b));
+        if (t_min > t_max)
+        {
+            return false;
+        }
+    }
+
+    return t_min <= 1.0 && t_max >= 0.0;
 }
 
 // A probe lies on the corner between four pixels. Its own caster exemption
@@ -259,6 +311,24 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
                                casts[uint2(low_pixel.x, high_pixel.y)] != 0u &&
                                casts[uint2(high_pixel.x, high_pixel.y)] != 0u;
 
+    // A ray whose whole interval misses the picture cannot gather emission or
+    // meet a caster there. The outermost cascade has nothing merged behind it,
+    // so it may also skip intervals missing every active light's AABB.
+    const float2 start_at = local_origin + (direction * start);
+    const float2 end_at = local_origin + (direction * end);
+    if (!segment_hits_box(start_at, end_at, float2(-0.5 - float(base.x), -0.5 - float(base.y)),
+                          float2(float(dims.x) - 0.5 - float(base.x), float(dims.y) - 0.5 - float(base.y))))
+    {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    if (clip.z > clip.x && clip.w > clip.y &&
+        !segment_hits_box(start_at, end_at, float2(float(clip.x) - float(base.x), float(clip.y) - float(base.y)),
+                          float2(float(clip.z) - float(base.x), float(clip.w) - float(base.y))))
+    {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
     float t = start;
     bool reached_end = false;
     float3 radiance = float3(0.0, 0.0, 0.0);
@@ -337,12 +407,6 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
         if (in_picture(middle, base, image))
         {
             const int2 sample_at = pixel_at(middle, base, dims);
-            if (blocking(sample_at, base, local_origin, origin_caster, dims))
-            {
-                transmittance = 0.0;
-                break;
-            }
-
             radiance += transmittance * emission[uint2(sample_at)].rgb * delta;
         }
 
