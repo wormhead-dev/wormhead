@@ -4,14 +4,16 @@
 // everything below.
 #include <manager/lines.hh>
 #include <manager/manager_frame.hh>
+#include <manager/manager_internal.hh>
 #include <manager/manager_sound.hh>
 #include <manager/manager_update.hh>
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_scope.hh>
+#include <turn/turn_policy.hh>
 #include <world/physics.hh>
 
 #include <wh/math/wrapping.hh>
@@ -108,36 +110,17 @@ void frame(Manager& manager, const Message& message, MatchDelivery& delivery) {
     }
 }
 
-// The retreat a used weapon gives the turn (weapon_retreat_ms), by the state
-// of the turn's worm.
-void set_weapon_retreat(Manager& manager, MatchState& match, Weapon weapon) {
-    ManagerTurnBlock& turn = manager.turn;
-    const std::optional<WormState> state =
-        turn.team == 0 ? std::nullopt : std::optional{worm_record(match, turn.team, turn.worm).control_state};
-    turn.retreat_time_total_ms = weapon_retreat_ms(match, weapon, turn.retreat_time_total_ms, state);
-}
-
 // Message HEALTH_LOST (the turn statistics, and the kill statistics): a worm
 // lost health, perhaps for good: the statistics of the turn's shooter and of
 // its victim.
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const bool simultaneous =
-        simultaneous_active(match) && match.simultaneous_turns.has_value() && turn.cursors.placing_worms == 0;
-    const bool environmental = simultaneous && match.simultaneous_turns.value().source_environmental != 0;
+    const TurnPolicy& policy = turn_policy(match);
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
-    if (simultaneous) {
-        shooter_team = match.simultaneous_turns.value().source_team;
-        shooter_worm = match.simultaneous_turns.value().source_worm;
-        if (environmental && (shooter_team == 0 || shooter_worm == 0)) {
-            // An environmental blast with no source of its own still records
-            // its damage as the turn's last shown shooter does.
-            shooter_team = static_cast<std::int32_t>(turn.last_team);
-            shooter_worm = static_cast<std::int32_t>(turn.last_worm);
-        }
-    }
+    bool environmental = false;
+    policy.resolve_damage_source(match, turn, shooter_team, shooter_worm, environmental);
 
     if (shooter_team == 0 || shooter_worm == 0) {
         return;
@@ -228,206 +211,9 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
-    if (simultaneous && !environmental) {
-        if (!add_simultaneous_shot_damage(match, static_cast<std::uint32_t>(shooter_team),
-                                          static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
-                                          victim.health == 0)) {
-            SimultaneousTeamTurn& team_turn =
-                match.simultaneous_turns.value().teams[static_cast<std::uint32_t>(shooter_team) - 1];
-            team_turn.damage_dealt += static_cast<std::uint32_t>(damage);
-            if (victim.health == 0) {
-                ++team_turn.kills;
-            }
-        }
-    }
-
-    delivery.forward(message);
-}
-
-// Message WEAPON_USED: the turn's worm used a weapon.
-void weapon_used(Manager& manager, const Message& message, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-
-    const auto used = decode<WeaponUsed>(message);
-    if (simultaneous_turn(match)) {
-        const Weapon weapon = used.weapon;
-        if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
-            match.unported.note("message WEAPON_USED with a weapon past the table");
-            return;
-        }
-
-        const auto team = static_cast<std::uint32_t>(used.team);
-        if (team < 1 || team > SIMULTANEOUS_TEAM_SLOTS || !simultaneous_plays(match, team)) {
-            delivery.forward(message);
-            return;
-        }
-
-        if (!reserve_simultaneous_ammo(match, team, weapon, used.repeats_pending != 0 && used.burst_shots > 1)) {
-            return;
-        }
-
-        const WeaponDef& definition = weapon_def(match.setup, weapon);
-        SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-        const bool first_in_burst = used.burst_shots <= 1 && (used.shots <= 1 || settings.shots_keep_turn);
-        if (definition.ends_turn != 0 && first_in_burst) {
-            add_simultaneous_team_shot(match, team, static_cast<std::uint32_t>(used.worm));
-        }
-        // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
-        // only a shot without repeats sets the retreat time again.
-        if (used.repeats_pending == 0) {
-            const std::uint32_t active = team_record(match, team).active_worm;
-            const std::optional<WormState> state = active >= 1 && active <= 8
-                                                       ? std::optional{worm_record(match, team, active).control_state}
-                                                       : std::nullopt;
-            team_turn.retreat_time_total_ms = weapon_retreat_ms(match, weapon, team_turn.retreat_time_total_ms, state);
-        }
-
-        if (definition.ends_turn != 0) {
-            team_record(match, team).flags &= ~8u;
-        }
-
-        if (team_turn.worm_turn_ended == 0 && team_turn.retreat_active == 0 && used.shots != used.shot_limit &&
-            definition.ends_turn != 0 && !settings.shots_keep_turn) {
-            send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(team)});
-            team_turn.worm_turn_ended = 1;
-        }
-
-        if (definition.ends_turn != 0) {
-            team_turn.shot_ended_turn = 1;
-        }
-
-        delivery.forward(message);
-
-        if (definition.starts_retreat != 0 && (turn.cursors.placing_worms != 0 || !settings.shots_keep_turn) &&
-            decode<WeaponUsed>(message).burst_shots == 1) {
-            TurnSync& sync = match.transient.sync;
-            if (sync.snapshot_taken == 0 && sync.replaying == 0) {
-                sync.ready = 1;
-            }
-        }
-
-        if (definition.ends_turn != 0) {
-            team_turn.fired = 1;
-        }
-
-        if (definition.aim_style == AimStyle::IN_PLACE && in_place_type(definition) == InPlaceType::SELECT_WORM) {
-            set_worm_choice(match, team, true);
-        }
-
-        return;
-    }
-
-    const Weapon weapon = used.weapon;
-    if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
-        match.unported.note("message WEAPON_USED with a weapon past the table");
-        return;
-    }
-
-    const WeaponDef& definition = weapon_def(match.setup, weapon);
-
-    if (used.repeats_pending == 0 || !settings.rules().repeating_weapons_keep_retreat()) {
-        set_weapon_retreat(manager, match, weapon);
-    }
-
-    if (definition.ends_turn != 0) {
-        // Between turns the turn's team is 0, and WA.exe clears the bit in
-        // the word before its first team record; its own matches never send
-        // 73 then.
-        if (turn.team == 0) {
-            match.unported.note("message WEAPON_USED between turns");
-        } else {
-            team_record(match, turn.team).flags &= ~8u;
-        }
-    }
-
-    if (turn.worm_turn_ended == 0 && turn.retreat_active == 0 && used.shots != used.shot_limit &&
-        definition.ends_turn != 0 && !settings.shots_keep_turn) {
-        send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(turn.team)});
-        turn.worm_turn_ended = 1;
-    }
-
-    if (definition.ends_turn != 0) {
-        turn.shot_ended_turn = 1;
-    }
-
-    delivery.forward(message);
-
-    if (definition.starts_retreat != 0 && (turn.cursors.placing_worms != 0 || !settings.shots_keep_turn) &&
-        decode<WeaponUsed>(message).burst_shots == 1) {  // read again after the children, as WA.exe does
-        TurnSync& sync = match.transient.sync;
-        if (sync.snapshot_taken == 0 && sync.replaying == 0) {
-            sync.ready = 1;
-        }
-    }
-
-    if (definition.ends_turn != 0) {
-        turn.fired = 1;
-    }
-
-    if (definition.aim_style == AimStyle::IN_PLACE && in_place_type(definition) == InPlaceType::SELECT_WORM) {
-        match.data.frame.worm_select = 1;
-    }
-}
-
-// Message WEAPON_PUT_AWAY: the weapon is done with; the retreat starts.
-void weapon_done(Manager& manager, const Message& message, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-
-    const Weapon weapon = decode<WeaponPutAway>(message).weapon;
-    if (simultaneous_turn(match)) {
-        if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
-            match.unported.note("message WEAPON_PUT_AWAY with a weapon past the table");
-            return;
-        }
-
-        const auto team = static_cast<std::uint32_t>(decode<WeaponPutAway>(message).team);
-        if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team)) {
-            const WeaponDef& definition = weapon_def(match.setup, weapon);
-            SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-            if (definition.starts_retreat != 0 && (turn.cursors.placing_worms != 0 || !settings.shots_keep_turn)) {
-                team_turn.retreat_active = 1;
-
-                // WORMHEAD logic is past repeating_weapons_keep_retreat's
-                // cut-off: a repeated placed weapon keeps its retreat time.
-                if (!(definition.aim_style == AimStyle::PLACED && placed_type(definition) != PlacedType::SINGLE)) {
-                    const std::uint32_t active = team_record(match, team).active_worm;
-                    const std::optional<WormState> state =
-                        active >= 1 && active <= 8 ? std::optional{worm_record(match, team, active).control_state}
-                                                   : std::nullopt;
-                    team_turn.retreat_time_total_ms =
-                        weapon_retreat_ms(match, weapon, team_turn.retreat_time_total_ms, state);
-                }
-
-                if (team == turn.team) {
-                    turn.timer_target = 0;
-                }
-            }
-        }
-
-        delivery.forward(message);
-        return;
-    }
-
-    if (std::to_underlying(weapon) < 0 || std::to_underlying(weapon) >= static_cast<std::int32_t>(WEAPON_COUNT)) {
-        match.unported.note("message WEAPON_PUT_AWAY with a weapon past the table");
-        return;
-    }
-
-    const WeaponDef& definition = weapon_def(match.setup, weapon);
-    if (definition.starts_retreat != 0 && (turn.cursors.placing_worms != 0 || !settings.shots_keep_turn)) {
-        turn.retreat_active = 1;
-
-        if (!(definition.aim_style == AimStyle::PLACED && placed_type(definition) != PlacedType::SINGLE &&
-              settings.rules().repeating_weapons_keep_retreat())) {
-            set_weapon_retreat(manager, match, weapon);
-        }
-
-        turn.timer_target = 0;
-    }
+    policy.record_shot_damage(match, turn, static_cast<std::uint32_t>(shooter_team),
+                              static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
+                              victim.health == 0, environmental);
 
     delivery.forward(message);
 }
@@ -482,6 +268,8 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
                                      .amount = 1,
                                      .doublings = static_cast<std::int32_t>(turn.turn_time_doublings)});
 }
+
+}  // namespace
 
 // The base handler.
 void receive_base(Manager& manager, const Message& message, MatchDelivery& delivery) {
@@ -606,8 +394,6 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
     }
 }
 
-}  // namespace
-
 void receive(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
@@ -635,13 +421,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         const auto blast = decode<Explosion>(message);
         turn.active_worm_x = blast.x;
         turn.active_worm_y = blast.y;
-        const SimultaneousAttackScope source(match, blast.team);
+        const AttackScope source(match, blast.team);
         receive_base(manager, message, delivery);
         return;
     }
     case MessageId::PUSH: {
         const auto push = decode<Push>(message);
-        const SimultaneousAttackScope source(match, push.team);
+        const AttackScope source(match, push.team);
         receive_base(manager, message, delivery);
         return;
     }
@@ -665,69 +451,17 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::END_TURN:
-        if (simultaneous_turn(match)) {
-            const std::int32_t word = decode<EndTurn>(message).team;
-            if (word < 1 || word > static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS)) {
-                return;
-            }
-
-            const auto team = static_cast<std::uint32_t>(word);
-            if (!simultaneous_plays(match, team)) {
-                return;
-            }
-
-            if (match.simultaneous_turns.value().teams[team - 1].shot_ended_turn == 0) {
-                queue_team_line(delivery, nearest_other_team_or(match, team, turn.active_worm_x, turn.active_worm_y),
-                                ids::SpeechCategory::COWARD);
-            }
-
-            hold_physics(match, 12);
-            end_simultaneous_team(manager, delivery, team);
-            return;
-        }
-
-        if (turn.team == 0) {
-            return;
-        }
-
-        // A turn ended without a shot: a coward, says the nearest other
-        // team.
-        if (turn.shot_ended_turn == 0) {
-            queue_team_line(delivery, nearest_other_team_or(match, turn.team, turn.active_worm_x, turn.active_worm_y),
-                            ids::SpeechCategory::COWARD);
-        }
-
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        turn.turn_end_phase = 1;
+        turn_policy(match).end_turn_message(manager, message, delivery);
         return;
     case MessageId::SURRENDER: {
         // A team surrenders; when it has the turn, the turn ends too.
         const std::int32_t team = decode<Surrender>(message).team;
-        if (simultaneous_turn(match)) {
-            const bool playing = team >= 1 && team <= static_cast<std::int32_t>(SIMULTANEOUS_TEAM_SLOTS) &&
-                                 simultaneous_plays(match, static_cast<std::uint32_t>(team));
-            receive_base(manager, message, delivery);
-
-            if (playing) {
-                end_simultaneous_team(manager, delivery, static_cast<std::uint32_t>(team));
-                hold_physics(match, 12);
-            }
-
-            queue_team_line(
-                delivery,
-                nearest_other_team_or(match, static_cast<std::uint32_t>(team), turn.active_worm_x, turn.active_worm_y),
-                ids::SpeechCategory::COWARD);
-            return;
-        }
-
-        const bool has_turn = team == static_cast<std::int32_t>(turn.team);
+        const TurnPolicy& policy = turn_policy(match);
+        const bool has_turn = policy.surrender_has_turn(match, turn, team);
         receive_base(manager, message, delivery);
 
         if (has_turn) {
-            end_turn(manager, delivery);
-            turn.turn_end_phase = 1;
-            hold_physics(match, 12);
+            policy.finish_surrender(manager, delivery, team);
         }
 
         // And the nearest other team calls it a coward.
@@ -737,28 +471,15 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
             ids::SpeechCategory::COWARD);
         return;
     }
-    case MessageId::SELECT_WEAPON:
-        if (simultaneous_turn(match)) {
-            const auto choice = decode<SelectWeapon>(message);
-            const auto team = static_cast<std::uint32_t>(choice.team);
-            // WORMHEAD logic is past retreat_blocks_weapon_select's cut-off.
-            if (team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_plays(match, team)) {
-                const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-                if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
-                    return;
-                }
-            }
-
-            receive_base(manager, message, delivery);
-            return;
-        }
-
-        if (turn.retreat_active != 0 && settings.rules().retreat_blocks_weapon_select()) {
+    case MessageId::SELECT_WEAPON: {
+        const auto team = static_cast<std::uint32_t>(decode<SelectWeapon>(message).team);
+        if (turn_policy(match).blocks_weapon_select(match, turn, team)) {
             return;
         }
 
         receive_base(manager, message, delivery);
         return;
+    }
     case MessageId::SUDDEN_DEATH:
         if (!settings.no_team_draw_after_delay) {
             turn.sudden_death_turns = 1;
@@ -766,100 +487,9 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
 
         turn.round_time_left_ms = 0;
         return;
-    case MessageId::NEXT_WORM: {
-        if (simultaneous_turn(match)) {
-            const auto team = static_cast<std::uint32_t>(decode<NextWorm>(message).team);
-            if (team < 1 || team > SIMULTANEOUS_TEAM_SLOTS || !simultaneous_plays(match, team) ||
-                !may_choose_worm(match, team) || match.simultaneous_turns.value().expired != 0) {
-                return;
-            }
-
-            const bool holder = team == turn.team;
-            const std::uint32_t worm = holder ? turn.worm : team_record(match, team).active_worm;
-            if (worm == 0 || worm_record(match, team, worm).turn_running != 0) {
-                return;
-            }
-
-            // WORMHEAD logic is past placing_blocks_next_worm's cut-off.
-            if (turn.cursors.placing_worms != 0) {
-                return;
-            }
-
-            receive_base(manager, message, delivery);
-
-            if (match.data.random.game_state != GameState::FAULT) {
-                match.simultaneous_turns.value().teams[team - 1].worm =
-                    static_cast<std::uint8_t>(team_record(match, team).active_worm);
-            }
-
-            if (!holder || match.data.random.game_state == GameState::FAULT) {
-                return;
-            }
-
-            const TeamRecord& record = team_record(match, turn.team);
-            turn.worm = record.active_worm;
-
-            if (turn.worm >= 1 && turn.worm <= 8 &&
-                worm_record(match, turn.team, turn.worm).control_state != WormState::AWAITING_SPAWN) {
-                const ObjectId active = find_worm(delivery.objects(), static_cast<std::int32_t>(turn.team),
-                                                  static_cast<std::int32_t>(turn.worm));
-                if (active != NO_OBJECT) {
-                    delivery.call(active, [&](auto& object, MatchDelivery&) {
-                        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
-                            turn.active_worm_x = object.entity.block.x;
-                            turn.active_worm_y = object.entity.block.y;
-                        }
-                    });
-                }
-            }
-
-            turn.last_team = turn.team;
-            turn.last_worm = turn.worm;
-            return;
-        }
-
-        if (match.data.frame.worm_select == 0) {
-            return;
-        }
-
-        if (decode<NextWorm>(message).team != static_cast<std::int32_t>(turn.team)) {
-            return;
-        }
-
-        if (worm_record(match, turn.team, turn.worm).turn_running != 0) {
-            return;
-        }
-
-        if (settings.rules().placing_blocks_next_worm() && turn.cursors.placing_worms != 0) {
-            return;
-        }
-
-        receive_base(manager, message, delivery);
-
-        if (match.data.random.game_state == GameState::FAULT) {
-            return;
-        }
-
-        const TeamRecord& record = team_record(match, turn.team);
-        turn.worm = record.active_worm;
-
-        if (worm_record(match, turn.team, turn.worm).control_state != WormState::AWAITING_SPAWN) {
-            const ObjectId worm = find_worm(delivery.objects(), static_cast<std::int32_t>(turn.team),
-                                            static_cast<std::int32_t>(turn.worm));
-            if (worm != NO_OBJECT) {
-                delivery.call(worm, [&](auto& object, MatchDelivery&) {
-                    if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
-                        turn.active_worm_x = object.entity.block.x;
-                        turn.active_worm_y = object.entity.block.y;
-                    }
-                });
-            }
-        }
-
-        turn.last_team = turn.team;
-        turn.last_worm = turn.worm;
+    case MessageId::NEXT_WORM:
+        turn_policy(match).next_worm(manager, message, delivery);
         return;
-    }
     case MessageId::SHOW_DAMAGE: {
         receive_base(manager, message, delivery);
 
@@ -877,11 +507,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         }
 
         if (!settings.worm_select_after_moving) {
-            if (simultaneous_turn(match)) {
-                set_worm_choice(match, static_cast<std::uint32_t>(decode<KeyPressed>(message).team), false);
-            } else {
-                match.data.frame.worm_select = 0;
-            }
+            turn_policy(match).clear_worm_choice_on_key(match,
+                                                        static_cast<std::uint32_t>(decode<KeyPressed>(message).team));
         }
 
         receive_base(manager, message, delivery);
@@ -890,10 +517,10 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         record_damage(manager, message, delivery);
         return;
     case MessageId::WEAPON_USED:
-        weapon_used(manager, message, delivery);
+        turn_policy(match).weapon_used(manager, message, delivery);
         return;
     case MessageId::WEAPON_PUT_AWAY:
-        weapon_done(manager, message, delivery);
+        turn_policy(match).weapon_done(manager, message, delivery);
         return;
     case MessageId::CRATE_BONUS: {
         const std::uint32_t team = turn.last_team;

@@ -12,7 +12,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
-#include <match/simultaneous_turns.hh>
+#include <turn/attack_binding.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -304,7 +304,7 @@ bool die(StrikeWorm& worm, const AnimationFrame& shown, MatchDelivery& delivery)
     }
 
     const EntityBlock& entity = worm.entity.block;
-    const SimultaneousAttackBinding binding(delivery.context(), static_cast<std::uint32_t>(worm.block.slot));
+    const AttackBinding binding(delivery.context(), static_cast<std::uint32_t>(worm.block.slot));
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, BLAST_STRENGTH, 0,
             worm.block.team);
     hold_physics(match, PHYSICS_FRAMES);

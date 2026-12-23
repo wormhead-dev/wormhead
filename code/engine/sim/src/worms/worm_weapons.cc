@@ -9,8 +9,8 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/turn_policy.hh>
 #include <weapons/launch.hh>
 #include <weapons/projectile_sound.hh>
 #include <weapons/traits.hh>
@@ -658,7 +658,7 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
-    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 
@@ -1103,7 +1103,7 @@ bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     const WeaponDef& weapon = definition_of(match, block.weapon);
 
     const bool repeat_shot = block.repeat_count != 0 && block.burst_shots > 1;
-    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
+    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
         return false;
     }
 
@@ -1358,7 +1358,7 @@ void fire_targeted_in_flight(Worm& worm, MatchDelivery& delivery) {
 void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
-    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 

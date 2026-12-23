@@ -7,9 +7,9 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <objects/fire.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_binding.hh>
 #include <weapons/homing_shot.hh>
 #include <weapons/projectile_sound.hh>
 #include <weapons/traits.hh>
@@ -224,9 +224,9 @@ void explode_shot(Projectile& projectile, Fixed x, Fixed y, MatchDelivery& deliv
         strength != 0) {
         const std::int32_t drop = wrapping_mul(shot.explosion_drop_percent, shot.explosion_size) / 200;
         const bool environmental = block.launch.team == 0;
-        const SimultaneousAttackBinding binding(
-            delivery.context(), environmental ? std::uint32_t{0} : static_cast<std::uint32_t>(block.launch.worm),
-            environmental);
+        const AttackBinding binding(delivery.context(),
+                                    environmental ? std::uint32_t{0} : static_cast<std::uint32_t>(block.launch.worm),
+                                    environmental);
         explode(delivery, x, y + Fixed::from_int(drop), shot.explosion_push_percent, strength, 1, block.launch.team);
     }
 
@@ -1100,9 +1100,9 @@ bool projectile_confirm_hit(Projectile& projectile, ObjectId other, HitSide dire
 
         const std::int32_t strength = drawn_size(match, shot.bounce_explosion_size, shot.bounce_explosion_variance);
         const bool environmental = block.launch.team == 0;
-        const SimultaneousAttackBinding binding(
-            delivery.context(), environmental ? std::uint32_t{0} : static_cast<std::uint32_t>(block.launch.worm),
-            environmental);
+        const AttackBinding binding(delivery.context(),
+                                    environmental ? std::uint32_t{0} : static_cast<std::uint32_t>(block.launch.worm),
+                                    environmental);
         explode(delivery, x, y, shot.bounce_explosion_push, strength, 0, block.launch.team);
     }
 

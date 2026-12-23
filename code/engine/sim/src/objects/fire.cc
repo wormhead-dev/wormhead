@@ -10,8 +10,8 @@
 #include <match/draws.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_binding.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/crater.hh>
 #include <world/entities.hh>
@@ -329,7 +329,7 @@ void burn_nearby(Fire& fire, MatchDelivery& delivery) {
     // A fire's WA stream record carries its team but not the worm that lit
     // it; the attack binds to its team's earliest outstanding shot. A fire
     // of no team is an environmental attack.
-    const SimultaneousAttackBinding binding(match, 0, fire.block.launch.team == 0);
+    const AttackBinding binding(match, 0, fire.block.launch.team == 0);
 
     if (fire.block.burning == 0) {
         return;

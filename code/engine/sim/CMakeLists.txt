@@ -175,6 +175,7 @@ add_library(wh-sim STATIC
     src/manager/manager.cc
     src/manager/manager_construct.cc
     src/manager/manager_construct.hh
+    src/manager/manager_internal.hh
     src/manager/manager_frame.cc
     src/manager/manager_frame.hh
     src/manager/manager_sound.cc
@@ -201,7 +202,6 @@ add_library(wh-sim STATIC
     src/match/handles.hh
     src/match/presence.cc
     src/match/presence.hh
-    src/match/simultaneous_turns.cc
     src/match/simultaneous_turns.hh
     src/match/registry.cc
     src/match/registry.hh
@@ -275,6 +275,17 @@ add_library(wh-sim STATIC
     src/teams/team_construct.hh
     src/teams/team_records.cc
     src/teams/team_records.hh
+    src/turn/attack_binding.cc
+    src/turn/attack_binding.hh
+    src/turn/attack_scope.cc
+    src/turn/attack_scope.hh
+    src/turn/sequential_turn_policy.cc
+    src/turn/sequential_turn_policy.hh
+    src/turn/simultaneous_turn_policy.cc
+    src/turn/simultaneous_turn_policy.hh
+    src/turn/simultaneous_turns.cc
+    src/turn/turn_policy.cc
+    src/turn/turn_policy.hh
     src/teams/team_roster_build.cc
     src/teams/team_roster_build.hh
     src/weapons/air_strike.cc

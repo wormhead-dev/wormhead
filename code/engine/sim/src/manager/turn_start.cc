@@ -5,8 +5,8 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
 #include <wh/sim/messages/set_wind_target.hh>
@@ -426,9 +426,8 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
         turn.setup_queue_call_pending = 0;
     }
 
-    // Under WORMHEAD's simultaneous turn mode every other team in play starts
-    // its turn in the same window.
-    start_simultaneous_turns(manager, delivery);
+    // The turn policy starts the other teams in a simultaneous window.
+    turn_policy(match).start_turn_extension(manager, delivery);
 }
 
 }  // namespace wh::sim

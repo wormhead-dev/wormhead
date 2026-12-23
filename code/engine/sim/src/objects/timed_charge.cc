@@ -10,8 +10,8 @@
 #include <match/camera.hh>
 #include <match/handles.hh>
 #include <match/registry.hh>
-#include <match/simultaneous_turns.hh>
 #include <objects/gas_cloud.hh>
+#include <turn/attack_binding.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -76,7 +76,7 @@ void destroy_charge(MatchDelivery& delivery, ObjectId self) {
 // Then it explodes where it is and goes.
 void blow_up(TimedCharge& charge, MatchDelivery& delivery) {
     const EntityBlock& entity = charge.entity.block;
-    const SimultaneousAttackBinding binding(delivery.context(), static_cast<std::uint32_t>(charge.block.launch.worm));
+    const AttackBinding binding(delivery.context(), static_cast<std::uint32_t>(charge.block.launch.worm));
     explode(delivery, entity.x, entity.y, BLAST_PUSH_PERCENT, charge.block.settings.blast_strength, 0,
             charge.block.launch.team);
     hold_physics(delivery.context(), PHYSICS_FRAMES);
