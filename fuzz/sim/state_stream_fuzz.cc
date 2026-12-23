@@ -88,7 +88,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                                static_cast<std::size_t>(data[3]) << 16) %
                               (size - HEADER + 1);
     const std::uint8_t* const records = data + HEADER;
-    const wh::sim::StateImage image{.hashed = {records, records + split}, .unhashed = {records + split, data + size}};
+    const wh::sim::StateImage image{.hashed = {records, records + split},
+                                    .unhashed = {records + split, data + size},
+                                    .simultaneous_turns = std::nullopt};
 
     const auto state = wh::sim::read_state(image, settings);
     if (!state) {

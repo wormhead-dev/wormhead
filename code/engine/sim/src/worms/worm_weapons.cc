@@ -9,6 +9,7 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <weapons/launch.hh>
 #include <weapons/projectile_sound.hh>
@@ -657,6 +658,10 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     enum class Next {
         FIRE,
         NEEDS_TARGET,
@@ -1087,15 +1092,20 @@ LaunchAim launch_aim(Worm& worm, const WeaponDef& weapon, MatchState& match) {
     }
 }
 
-void fire(Worm& worm, MatchDelivery& delivery) {
+bool fire(Worm& worm, MatchDelivery& delivery) {
     const WeaponDef& weapon = definition_of(delivery.context(), worm.block.weapon);
-    fire_from(worm, launch_aim(worm, weapon, delivery.context()), delivery);
+    return fire_from(worm, launch_aim(worm, weapon, delivery.context()), delivery);
 }
 
-void fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
+bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
     const WeaponDef& weapon = definition_of(match, block.weapon);
+
+    const bool repeat_shot = block.repeat_count != 0 && block.burst_shots > 1;
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
+        return false;
+    }
 
     // The camera's boxes are cleared when the burst's shots so far reach its
     // length.
@@ -1230,6 +1240,7 @@ void fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     worm.entity.block.targetable = 0;
     launch_shot(delivery, weapon, launch);
     worm.entity.block.targetable = 1;
+    return true;
 }
 
 namespace {
@@ -1277,7 +1288,11 @@ void drop_charged_shot(Worm& worm, MatchDelivery& delivery) {
         break;
     }
 
-    fire_from(worm, aimed, delivery);
+    if (!fire_from(worm, aimed, delivery)) {
+        --block.shots;
+        return;
+    }
+
     weapon_put_away(worm, delivery);
 }
 
@@ -1315,7 +1330,11 @@ bool drop_placed_weapon(Worm& worm, MatchDelivery& delivery) {
         break;
     }
 
-    fire(worm, delivery);
+    if (!fire(worm, delivery)) {
+        --block.shots;
+        return false;
+    }
+
     start_repeats(worm, match);
 
     if (block.burst_length == 1) {
@@ -1328,13 +1347,21 @@ bool drop_placed_weapon(Worm& worm, MatchDelivery& delivery) {
 void fire_targeted_in_flight(Worm& worm, MatchDelivery& delivery) {
     start_shot_in_flight(worm.block);
     worm.block.weapon_power = {};
-    fire(worm, delivery);
+    if (!fire(worm, delivery)) {
+        --worm.block.shots;
+        return;
+    }
+
     weapon_put_away(worm, delivery);
 }
 
 void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     const WeaponDef& weapon = definition_of(match, block.weapon);
     start_shot_in_flight(block);
     block.weapon_power = {};
@@ -1373,7 +1400,7 @@ void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
         (in_place_type(weapon) == InPlaceType::SURRENDER || in_place_type(weapon) == InPlaceType::SKIP_GO) &&
         match.settings.rules().surrender_and_skip_go_keep_weapon();
     const WormState before = state_of(worm);
-    fire(worm, delivery);
+    static_cast<void>(fire(worm, delivery));
 
     if (!keeps_weapon && state_of(worm) == before && block.shots == block.shot_limit) {
         weapon_put_away(worm, delivery);
@@ -2077,7 +2104,15 @@ void tick_firing(Worm& worm, MatchDelivery& delivery) {
             return;
         }
 
-        fire(worm, delivery);
+        if (!fire(worm, delivery)) {
+            if (block.shots > 0) {
+                --block.shots;
+            }
+
+            set_state(worm, block.active != 0 ? WormState::AIMING : WormState::IDLE, delivery);
+            return;
+        }
+
         start_repeats(worm, match);
         const WormState state = state_of(worm);
         if (state == WormState::FIRING || state == WormState::FIRING_AGAIN) {
@@ -2304,7 +2339,20 @@ void tick_repeats(Worm& worm, MatchDelivery& delivery) {
         }
     }
 
-    fire(worm, delivery);
+    if (!fire(worm, delivery)) {
+        block.repeat_count = 0;
+        block.repeat_number = 0;
+        if (block.shots > 0) {
+            // The burst's first shot left: putting the weapon away takes its
+            // owed ammo and runs its retreat.
+            weapon_put_away(worm, delivery);
+        } else if (keeps_weapon_out(state_of(worm))) {
+            set_state(worm, WormState::IDLE, delivery);
+        }
+
+        return;
+    }
+
     block.repeat_number = math::wrapping_add(block.repeat_number, 1);
 }
 

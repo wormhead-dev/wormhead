@@ -292,12 +292,20 @@ TEST_CASE("a match with WORMHEAD rules starts WA's path and the low-level apply 
     CHECK_FALSE(base->built->state.wormhead_rules.has_value());
     CHECK(sim::match_checksum(base->built->state) == wa_checksum);
 
+    // A non-simultaneous rule state does not turn on simultaneous side state.
+    const sim::WormheadRules sequential{.ghost_worms = true};
+    wh::match_setup::apply_wormhead_rules(*base->built, sequential);
+    CHECK(base->built->state.settings.rules().wormhead());
+    CHECK(base->built->state.wormhead_rules.value() == sequential);
+    CHECK_FALSE(base->built->state.simultaneous_turns.has_value());
+
     wh::match_setup::apply_wormhead_rules(*base->built, rules);
     CHECK(base->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     CHECK(base->built->state.settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     CHECK(base->built->state.settings.rules().wormhead());
     REQUIRE(base->built->state.wormhead_rules.has_value());
     CHECK(base->built->state.wormhead_rules.value() == rules);
+    CHECK(base->built->state.simultaneous_turns.has_value());
     CHECK(sim::match_checksum(base->built->state) != wa_checksum);
 }
 
@@ -336,7 +344,9 @@ TEST_CASE("a directly constructed request with valid but unsupported WORMHEAD ru
           "[wormhead rules][setup]") {
     wh::match_setup::test::SyntheticGame game;
     for (const sim::WormheadRules& rules : {sim::WormheadRules{.ghost_worms = true},
-                                            sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS}}) {
+                                            sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                                                               .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE},
+                                            sim::WormheadRules{.fog_of_war = sim::WormheadFogOfWarRule{}}}) {
         wh::match_setup::LiveRequest live = wh::testing::offline_request();
         live.request.wormhead_rules = rules;
         const auto set_up =
@@ -351,7 +361,8 @@ TEST_CASE("an inherited request with valid but unsupported WORMHEAD rules stops 
     wh::match_setup::test::SyntheticGame game;
     wh::match_setup::LiveRequest live = wh::testing::offline_request();
     sim::setup::MatchRequest counted = live.request;
-    counted.wormhead_rules = sim::WormheadRules{.ghost_worms = true};
+    counted.wormhead_rules = sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                                                .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE};
     const sim::setup::MatchRequest next =
         sim::setup::next_round_request(counted, sim::setup::PreMatch{}, sim::RoundResults{});
     REQUIRE(next.wormhead_rules.has_value());
@@ -361,6 +372,60 @@ TEST_CASE("an inherited request with valid but unsupported WORMHEAD rules stops 
     REQUIRE_FALSE(set_up.has_value());
     CHECK(set_up.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
     CHECK(set_up.error().detail == "WORMHEAD rules this version doesn't play yet");
+}
+
+TEST_CASE("only standard simultaneous turns with the settle policy are playable here", "[wormhead rules]") {
+    const sim::WormheadRules supported{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                                       .turn_end = sim::WormheadTurnEndPolicy::SETTLE};
+    CHECK(supported_wormhead_rules(supported));
+    CHECK_FALSE(playable_wormhead_rules(supported).has_value());
+    const std::vector<std::uint8_t> block = block_of(
+        {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = assets::WormheadTurnEndPolicy::SETTLE});
+    CHECK(parse_wormhead_rules(block).value() == std::optional<sim::WormheadRules>{supported});
+    const auto for_match = wormhead_rules_for_match(block);
+    REQUIRE(for_match.has_value());
+    CHECK(for_match->value() == supported);
+    CHECK(plays_wormhead_rules(block));
+
+    const std::vector<sim::WormheadRules> refused{
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+         .community = {.crate_before_attack = sim::WormheadCrateBeforeAttack::ANY}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .community = {.require_attack_from_rope = true}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+         .community = {.attack_target = sim::WormheadAttackTargetRule::LEADER}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .map = {.spawn_zone = SPAWN}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .map = {.finish_zone = FINISH}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+         .fog_of_war = sim::WormheadFogOfWarRule{.radius = 960, .cell_size = 8, .line_of_sight = true}},
+        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+         .rising_water = sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 1, .rise_pixels = 20}},
+        {.game_mode = sim::WormheadGameMode::RACE, .map = {.finish_zone = FINISH}},
+        {.turn_mode = sim::WormheadTurnMode::SEQUENTIAL, .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE},
+        {.turn_mode = sim::WormheadTurnMode::SEQUENTIAL, .ghost_worms = true},
+    };
+    for (const sim::WormheadRules& rules : refused) {
+        CHECK_FALSE(supported_wormhead_rules(rules));
+        CHECK(playable_wormhead_rules(rules).has_value());
+    }
+}
+
+TEST_CASE("a supported WORMHEAD match sets up at the WORMHEAD logic version", "[wormhead rules][setup]") {
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game);
+    wh::match_setup::LiveRequest live = wh::testing::offline_request();
+    const sim::WormheadRules rules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                                   .turn_end = sim::WormheadTurnEndPolicy::SETTLE};
+    live.request.wormhead_rules = rules;
+    const auto set_up =
+        wh::match_setup::set_up_match(live.request, live.land, game.folder(), wh::match_setup::GfxArchive::GFX);
+    REQUIRE(set_up.has_value());
+    CHECK(set_up->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
+    REQUIRE(set_up->built->state.wormhead_rules.has_value());
+    CHECK(set_up->built->state.wormhead_rules.value() == rules);
+    CHECK(set_up->built->state.simultaneous_turns.has_value());
+    CHECK(set_up->start_checksum == sim::match_checksum(set_up->built->state));
 }
 
 TEST_CASE("a match request with rules that cannot be played stops at setup", "[wormhead rules][setup]") {

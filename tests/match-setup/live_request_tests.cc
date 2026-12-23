@@ -362,10 +362,18 @@ TEST_CASE("an offline match checks its WORMHEAD rules block", "[live request]") 
 
     // Active rules this build cannot play are refused, as are a race without
     // a finish zone.
-    choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
+    choices.wormhead_rules = assets::write_wormhead_rules({.fog_of_war = assets::WormheadFogOfWarRule{}}).value();
     const auto unsupported = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
+    // Standard simultaneous turns with SETTLE are this slice's playable rule.
+    choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+                                                           .turn_end = assets::WormheadTurnEndPolicy::SETTLE})
+                                 .value();
+    const auto supported = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(supported.has_value());
+    REQUIRE(supported->request.wormhead_rules.has_value());
+    CHECK(supported->request.wormhead_rules.value().turn_mode == wh::sim::WormheadTurnMode::SIMULTANEOUS);
     choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
     const auto unplayable = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unplayable.has_value());

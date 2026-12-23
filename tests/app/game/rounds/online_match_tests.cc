@@ -772,7 +772,7 @@ TEST_CASE("an online round whose WORMHEAD rules don't read or can't be played sa
     const auto unreadable = machines.start(choices);
     REQUIRE_FALSE(unreadable.has_value());
     CHECK(unreadable.error() == "the WORMHEAD rules don't read");
-    choices.wormhead_rules = {1, 1, 4, 0, 0, 1, 1};
+    choices.wormhead_rules = {1, 1, 4, 0, 1, 0, 1};
     const auto unsupported = machines.start(choices);
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error() == "WORMHEAD doesn't play these rules yet");
@@ -785,7 +785,8 @@ TEST_CASE("an online later round inheriting unsupported WORMHEAD rules says so",
     REQUIRE(first.has_value());
     PlayedRound before{};
     before.counted = first->live.request;
-    before.counted.wormhead_rules = wh::sim::WormheadRules{.ghost_worms = true};
+    before.counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
+                                                           .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
     const auto started = machines.start(choices, before);
     REQUIRE_FALSE(started.has_value());
     CHECK(started.error() == "WORMHEAD doesn't play these rules yet");

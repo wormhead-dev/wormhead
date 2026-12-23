@@ -130,6 +130,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/oil_drum.hh
     include/wh/sim/state/participant.hh
     include/wh/sim/state/projectile.hh
+    include/wh/sim/state/simultaneous_turns.hh
     include/wh/sim/state/roster_record.hh
     include/wh/sim/state/roster_worm.hh
     include/wh/sim/state/rules.hh
@@ -200,6 +201,8 @@ add_library(wh-sim STATIC
     src/match/handles.hh
     src/match/presence.cc
     src/match/presence.hh
+    src/match/simultaneous_turns.cc
+    src/match/simultaneous_turns.hh
     src/match/registry.cc
     src/match/registry.hh
     src/match/reload.cc

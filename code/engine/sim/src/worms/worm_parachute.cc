@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <worms/worm_parachute.hh>
 
+#include <match/simultaneous_turns.hh>
 #include <weapons/traits.hh>
 #include <world/entities.hh>
 #include <worms/worm.hh>
@@ -14,14 +15,19 @@
 namespace wh::sim {
 
 void open_parachute(Worm& worm, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
     WormBlock& block = worm.block;
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     block.aim_shown = 0;
     block.weapon_power = {};
     block.burst_shots = 1;
     block.burst_length = 1;
     set_state(worm, WormState::PARACHUTE, delivery);
     ++block.shots;
-    fire(worm, delivery);
+    static_cast<void>(fire(worm, delivery));
     weapon_put_away(worm, delivery);
 }
 

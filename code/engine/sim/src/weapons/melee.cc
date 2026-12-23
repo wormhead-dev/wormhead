@@ -2,6 +2,7 @@
 #include <weapons/melee.hh>
 
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -32,7 +33,9 @@ constexpr std::int32_t HIT_PRIORITY = 3;
 bool strike(MatchDelivery& delivery, const Strike& strike) {
     MatchState& match = delivery.context();
     const ObjectId self = delivery.self();
-    const auto team = static_cast<std::int32_t>(match.objects.get<Worm>(self).block.team);
+    const Worm& worm = match.objects.get<Worm>(self);
+    const auto team = static_cast<std::int32_t>(worm.block.team);
+    const SimultaneousAttackBinding binding(match, worm.block.slot);
     const std::int32_t own_alliance = alliance_of(match, static_cast<std::uint32_t>(team));
     const std::uint32_t layers = strike.layers & ~2U;
     const std::int32_t reach = (strike.reach_x + strike.reach_y) >> 16;

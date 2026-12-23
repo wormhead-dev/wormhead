@@ -31,9 +31,12 @@ namespace wh::match_setup {
 [[nodiscard]] std::expected<std::optional<sim::WormheadRules>, sim::setup::SetupStop> parse_wormhead_rules(
     std::span<const std::uint8_t> block);
 
-// Whether this build plays every rule `rules` asks for. No rule behavior other
-// than WA's is implemented yet, so only a game with no active rule is
-// supported; an active rule is refused rather than silently played as WA's.
+// Whether this build plays every rule `rules` asks for. Supported now is a
+// game with no active rule (WA's own path) and WORMHEAD's standard battle
+// royale turn mode alone: STANDARD game mode, SIMULTANEOUS turns, the SETTLE
+// turn-end policy and no ghost worms, community rules, map zones, fog of war
+// or rising water. Anything else active is refused rather than silently
+// played as WA's or with rules this build lacks.
 [[nodiscard]] bool supported_wormhead_rules(const sim::WormheadRules& rules);
 
 // Why `rules` cannot enter playable setup in this build, or none:

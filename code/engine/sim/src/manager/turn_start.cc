@@ -5,6 +5,7 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 
 #include <wh/math/wrapping.hh>
@@ -287,6 +288,35 @@ std::int32_t peek_next_turn_team_keeping_spawn(Manager& manager, MatchState& mat
     return team;
 }
 
+bool starts_with_worm_choice(MatchState& match, std::uint32_t team) {
+    const Settings& settings = match.settings;
+    if (settings.worm_select != WormSelect::CHOSEN ||
+        (!settings.rules().worm_select_past_sudden_death() && match.transient.sudden_death_begun != 0 &&
+         settings.worm_select_until_sudden_death)) {
+        return false;
+    }
+
+    if (!settings.rules().worm_select_needs_two_worms()) {
+        return true;
+    }
+
+    const auto count = static_cast<std::uint8_t>(settings.roster[static_cast<std::size_t>(team - 1)].worm_count);
+    const TeamRecord& record = team_record(match, team);
+    std::int32_t standing = 0;
+    for (std::size_t worm = 0; worm < count; ++worm) {
+        if (worm >= record.worms.size()) {
+            match.unported.note("a roster worm count past the eight worms");
+            break;
+        }
+
+        if (record.worms[worm].health > 0) {
+            ++standing;
+        }
+    }
+
+    return standing >= 2;
+}
+
 void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
@@ -323,36 +353,7 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     // sudden death has begun if the scheme says so, and only from a team with
     // two worms standing.
     FrameBlock& frame = match.data.frame;
-
-    if (settings.rules().worm_select_past_sudden_death()) {
-        frame.worm_select = settings.worm_select == WormSelect::CHOSEN ? 1 : 0;
-    } else {
-        frame.worm_select = settings.worm_select == WormSelect::CHOSEN && (match.transient.sudden_death_begun == 0 ||
-                                                                           !settings.worm_select_until_sudden_death)
-                                ? 1
-                                : 0;
-    }
-
-    if (settings.rules().worm_select_needs_two_worms() && frame.worm_select != 0) {
-        const auto count =
-            static_cast<std::uint8_t>(settings.roster[static_cast<std::size_t>(turn.team - 1)].worm_count);
-        const TeamRecord& record = team_record(match, turn.team);
-        std::int32_t standing = 0;
-        for (std::size_t worm = 0; worm < count; ++worm) {
-            if (worm >= record.worms.size()) {
-                match.unported.note("a roster worm count past the eight worms");
-                break;
-            }
-
-            if (record.worms[worm].health > 0) {
-                ++standing;
-            }
-        }
-
-        if (count < 1 || standing < 2) {
-            frame.worm_select = 0;
-        }
-    }
+    frame.worm_select = starts_with_worm_choice(match, turn.team) ? 1 : 0;
 
     send_manager(delivery, TurnStarts{.team = team});
 
@@ -424,6 +425,10 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     if (!worm_awaits_placement(match)) {
         turn.setup_queue_call_pending = 0;
     }
+
+    // Under WORMHEAD's simultaneous turn mode every other team in play starts
+    // its turn in the same window.
+    start_simultaneous_turns(manager, delivery);
 }
 
 }  // namespace wh::sim

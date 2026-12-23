@@ -74,7 +74,7 @@ Landscape small_landscape(std::uint8_t fill) {
 
 recording::Snapshot small_snapshot(std::uint8_t fill) {
     recording::Snapshot snapshot;
-    snapshot.image = {.hashed = {1, 2, 3, fill}, .unhashed = {fill}};
+    snapshot.image = {.hashed = {1, 2, 3, fill}, .unhashed = {fill}, .simultaneous_turns = std::nullopt};
     snapshot.values = {{"crate count", 3}, {"placement random", -7}};
     snapshot.cache_entity = 2;
     snapshot.overlaps = {0, 1, 2};

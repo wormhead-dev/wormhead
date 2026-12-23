@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/entities.hh>
@@ -80,6 +81,7 @@ bool reach(DragonBall& ball, MatchDelivery& delivery) {
             }
         }
 
+        const SimultaneousAttackBinding binding(match, static_cast<std::uint32_t>(block.launch.worm));
         const math::Angle angle{static_cast<std::uint16_t>(Fixed::from_int(block.degrees).raw() / 360)};
         const std::int32_t across = block.launch.speed_x.raw() < 0 ? -PUSH_TENTHS : PUSH_TENTHS;
         send_to(delivery, target,

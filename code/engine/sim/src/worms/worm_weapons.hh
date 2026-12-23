@@ -40,8 +40,9 @@ void mark_turn_ready(MatchState& match);
 
 // The shot leaves: the launch from the aim, the manager hears message
 // 73, the worm's record counts the weapon, and the weapon's launcher
-// spawns the shot.
-void fire(Worm& worm, MatchDelivery& delivery);
+// spawns the shot. False when a simultaneous window no longer lets the
+// shot start.
+bool fire(Worm& worm, MatchDelivery& delivery);
 
 // The weapons used in flight, from a rope, the jet pack or the air: the turn
 // gets one more shot, a burst of one, and the weapon is put away after
@@ -92,7 +93,7 @@ struct LaunchAim {
 [[nodiscard]] LaunchAim launch_aim(Worm& worm, const WeaponDef& weapon, MatchState& match);
 
 // The shot from a launch the caller worked out.
-void fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery);
+bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery);
 
 // Their frames (the game's switch).
 void tick_charge(Worm& worm, MatchDelivery& delivery);  // 104,

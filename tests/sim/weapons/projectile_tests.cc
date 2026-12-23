@@ -1704,6 +1704,19 @@ TEST_CASE("a bounce makes an explosion of the shot's bounce size where the shot 
     CHECK(range.manager().turn.active_worm_y == Fixed());
 }
 
+TEST_CASE("a teamless shot's bounce explosion carries no team", "[projectile]") {
+    Range range;
+    ShotConfig shot = fused_shot();
+    shot.bounce_directions = 1u << 3;
+    shot.bounce_explosion_size = 20;
+    LaunchParams launch = launch_at(20, 10);
+    launch.team = 0;
+    const ObjectId id = range.fire(weapon_of(shot), launch);
+    REQUIRE(id != NO_OBJECT);
+    CHECK(range.hit(id, range.landscape, HitSide::DOWN));
+    CHECK_FALSE(range.gone(id));
+}
+
 TEST_CASE("a projectile that starts or stops floating lets the camera follow it again", "[projectile]") {
     Range range;
     const ObjectId id = range.fire(weapon_of(fused_shot()), launch_at(20, 10));

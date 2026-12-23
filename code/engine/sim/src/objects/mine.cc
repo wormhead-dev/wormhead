@@ -10,6 +10,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -244,9 +245,17 @@ bool takes_setter_team(const MatchState& match) {
 // The priority of every sound a mine queues.
 constexpr std::int32_t MINE_SOUND_PRIORITY = 5;
 
-// Then it explodes 16 pixels below itself and goes.
+// Then it explodes 16 pixels below itself and goes. A player's mine from this
+// window binds its shot; a map mine or one left from an earlier window is an
+// environmental blast.
 void blow_up(Mine& mine, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
     const EntityBlock& entity = mine.entity.block;
+    const bool player_shot = mine.block.launch.worm != 0 && simultaneous_active(match) &&
+                             match.simultaneous_turns.has_value() &&
+                             mine.block.registered_frame >= match.simultaneous_turns.value().window_start_frame;
+    const SimultaneousAttackBinding binding(
+        match, player_shot ? static_cast<std::uint32_t>(mine.block.launch.worm) : std::uint32_t{0}, !player_shot);
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, mine.block.strength, 0,
             mine.block.launch.team);
     destroy_mine(delivery, delivery.self());

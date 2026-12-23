@@ -15,7 +15,8 @@ namespace wh::sim {
 
 // Reads `snapshot` (write_state's image of the match at the sync point) the way the
 // reload does and keeps the rest of `match`: its setup, landscape and its undo, spawn
-// keys and the state outside the stream. Then, as the reload does, the teams with a
+// keys and the state outside the stream; the simultaneous side state comes from the
+// snapshot beside the stream. Then, as the reload does, the teams with a
 // worm in play are counted again and the camera's focus level is 14. The entities and
 // teams come new from the stream, with none of their state outside it, so the
 // collision cache and the registries of mines and fires by object start over. On an

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,13 @@ namespace wh::sim {
 struct StateImage {
     std::vector<std::uint8_t> hashed;    // record 0
     std::vector<std::uint8_t> unhashed;  // record 1
+    // WORMHEAD's simultaneous side state saved alongside the two records,
+    // outside WA's stream and checksum. The streamed image is what compares.
+    std::optional<SimultaneousTurnState> simultaneous_turns;
 
-    friend bool operator==(const StateImage&, const StateImage&) = default;
+    friend bool operator==(const StateImage& left, const StateImage& right) {
+        return left.hashed == right.hashed && left.unhashed == right.unhashed;
+    }
 };
 
 enum class StateError {

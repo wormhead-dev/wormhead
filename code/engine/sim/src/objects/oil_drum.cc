@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/simultaneous_turns.hh>
 #include <objects/fire.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -93,6 +94,7 @@ void frame(OilDrum& drum, const Message& message, MatchDelivery& delivery) {
 
         // It explodes, and four fires fly from it with a whoosh; the
         // camera looks (drawing).
+        const SimultaneousAttackBinding binding(match, 0, true);
         explode(delivery, entity.x, entity.y, BLAST_PUSH_PERCENT, BLAST_STRENGTH, 0, block.set_off_by);
         throw_fires_to_corners(match, entity.x, entity.y, DRUM_FIRE_MS, DRUM_FIRE_GENERATIONS, block.set_off_by);
         constexpr std::int32_t WHOOSH_PRIORITY = 5;
