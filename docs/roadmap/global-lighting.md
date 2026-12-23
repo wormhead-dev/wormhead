@@ -57,9 +57,11 @@ Two kinds of light:
 - **Kept up to date as the land changes.** The terrain mask is the solid
   collision land the display's landscape shows, so a crater, cut or landed
   girder reaches it one frame later together with the visible land. Only the
-  changed rectangle is uploaded, its revision invalidates the cached sky
-  grid, and a submitted command buffer commits both; a cancelled buffer
-  leaves them to be sent again, so an update always equals a rebuild.
+  changed rectangle and the overlapping hierarchy tiles are uploaded, only
+  the sky cells whose rays can reach the changed pixels are recomputed, and a
+  submitted command buffer commits all of it; a cancelled buffer leaves them
+  to be sent again, do descriptor-only revisions with identical bytes do no
+  upload or sky work, so an update always equals a rebuild.
 - **The bounce.** Before the resolve pass, an 8-pixel grid takes the mean
   colour of its land, objects and water, times the light the lights give
   its centre. With land shading on, that light is read through the land's
@@ -78,15 +80,16 @@ work:
   whose interval misses every active light's reach, contributes nothing and
   is skipped; the redundant per-step caster sample is gone, a zero-transmittance
   merge short-circuits, and resolution skips probe sampling with no radiance.
-- Rays are generated in direction-major atlases and fused with the merge of
-  the next cascade, running top down through two ping-pong atlases. The
-  manual bilinear upper-cascade lookup and half-precision rounding preserve
-  the previous separate-pass output bit for bit.
+- Rays and their upper-cascade merge stay separate matching row-major passes:
+  each cascade's rays render into one scratch atlas and merge into a pair of
+  ping-pong atlases, so three atlases replace the previous nine while keeping
+  the old measured shader shapes and bit-exact output.
 - An exact 3-level caster occupancy pyramid (4x4 pixel masks, 16x16 and 64x64
   masks of non-empty children) is built from the frame's caster mask and
   stored in R16_UINT, falling back to R32_UINT or R16G16B16A16_UINT when the
-  device cannot render R16. Ray segment traversal jumps empty 64x64/16x16/4x4
-  tiles and bit-tests the 4x4 leaf mask, preserving the exact ray results.
+  device cannot render R16. A ray segment whose pixel-cell bounding box lies
+  wholly in empty 64x64/16x16/4x4 tiles is skipped without walking its cells;
+  other segments bit-test the 4x4 leaf mask per cell, preserving exact rays.
 - Hierarchical exact hit and emission integration (Phase B) is deliberately
   not enabled: the emission field is a non-uniform light field that occupancy
   tiles cannot bound, and replacing the distance-field stepper's fixed
