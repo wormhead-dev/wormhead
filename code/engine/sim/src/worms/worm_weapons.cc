@@ -2341,11 +2341,12 @@ void tick_repeats(Worm& worm, MatchDelivery& delivery) {
     if (!fire(worm, delivery)) {
         block.repeat_count = 0;
         block.repeat_number = 0;
-        set_state(worm, block.active != 0 ? WormState::AIMING : WormState::IDLE, delivery);
         if (block.shots > 0) {
             // The burst's first shot left: putting the weapon away takes its
             // owed ammo and runs its retreat.
             weapon_put_away(worm, delivery);
+        } else if (keeps_weapon_out(state_of(worm))) {
+            set_state(worm, WormState::IDLE, delivery);
         }
 
         return;

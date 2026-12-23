@@ -2835,6 +2835,7 @@ TEST_CASE("a zero-health worm is ended by timeout instead of retreating", "[simu
 
 TEST_CASE("nested and cross-team attack scopes restore the previous source", "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
+    match.state.settings.shots_keep_turn = true;
     match.state.setup.weapons[1].ends_turn = 1;
     match.state.setup.weapons[1].starts_retreat = 0;
     start(match, 1);
@@ -3307,7 +3308,8 @@ TEST_CASE("failed in-flight launches after an allied ammo race keep the weapon a
     CHECK(worm.block.repeat_number == 0u);
     CHECK(worm.entity.block.state == std::to_underlying(WormState::IDLE));
 
-    // While the worm still has the turn, its failed repeat returns to aiming.
+    // While the worm still has the turn, its failed repeat leaves no aiming
+    // state behind when there is no weapon left.
     worm.block.active = 1;
     reset();
     worm.block.repeat_count = 1;
@@ -3316,7 +3318,7 @@ TEST_CASE("failed in-flight launches after an allied ammo race keep the weapon a
     invoke(tick_repeats);
     CHECK(worm.block.repeat_count == 0u);
     CHECK(worm.block.repeat_number == 0u);
-    CHECK(worm.entity.block.state == std::to_underlying(WormState::AIMING));
+    CHECK(worm.entity.block.state == std::to_underlying(WormState::IDLE));
     worm.block.active = 0;
 
     // A bungee off a ledge takes the same availability guard.
@@ -4311,6 +4313,7 @@ TEST_CASE("a repeated weapon's next shot needs a round left after an alliance ta
         if (allied_race) {
             CHECK(projectiles_in(field) == 1u);
             CHECK(field.state.data.teams.inventories[0].counts[1] == 0);
+            CHECK(state_of(worm) == WormState::IDLE);
             CHECK(worm.block.weapon == 0u);
             CHECK(worm.block.shots == 0);
             CHECK(worm.block.repeat_count == 0u);
@@ -4329,5 +4332,198 @@ TEST_CASE("a repeated weapon's next shot needs a round left after an alliance ta
             CHECK(field.events.told<WeaponUsed>().size() == 2u);
             CHECK(field.events.told<WeaponPutAway>().empty());
         }
+    }
+}
+
+TEST_CASE("a refused repeat leaves a hanging or jumping worm's motion alone", "[simultaneous turns]") {
+    struct Case {
+        WormState state;
+        Layer layer;
+    };
+
+    for (const Case& test :
+         {Case{WormState::NINJA_ROPE, Layer::SWINGING_WORMS}, Case{WormState::JUMPING, Layer::JUMPING_WORMS}}) {
+        CAPTURE(test.state);
+        TestMatch match = simultaneous_match({1});
+        match.state.data.teams.inventories[0].counts[weapon_index(Weapon::BAZOOKA)] = 0;
+        start(match, 1);
+        Worm& worm = match.worm(1, 1);
+        worm.block.weapon = 1;
+        worm.block.active = 1;
+        worm.block.shots = 1;
+        worm.block.shot_limit = 1;
+        worm.block.repeat_count = 2;
+        worm.block.repeat_number = 2;
+        worm.block.repeat_delay_ms = 20;
+        worm.block.burst_shots = 2;
+        worm.block.burst_length = 2;
+        worm.block.fall_damage = 77;
+        worm.block.rope_used = 1;
+        worm.block.rope_flying = 1;
+        worm.entity.block.state = std::to_underlying(test.state);
+        worm.entity.block.layer = test.layer;
+        worm.entity.block.projectile_physics = 1;
+        worm.entity.block.collides_with = layer_bit(Layer::LANDSCAPE) | layer_bit(Layer::SWINGING_WORMS);
+        match.events.events.clear();
+        match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                tick_repeats(object, delivery);
+            }
+        });
+        CHECK(state_of(worm) == test.state);
+        CHECK(worm.block.rope_used == 1);
+        CHECK(worm.block.rope_flying == 1);
+        CHECK(worm.block.fall_damage == 77u);
+        CHECK(worm.entity.block.layer == test.layer);
+        CHECK(worm.entity.block.projectile_physics == 1);
+        CHECK(worm.entity.block.collides_with == (layer_bit(Layer::LANDSCAPE) | layer_bit(Layer::SWINGING_WORMS)));
+        CHECK(worm.block.weapon == 0u);
+        CHECK(worm.block.shots == 0);
+        CHECK(worm.block.repeat_count == 0u);
+        CHECK(worm.block.repeat_number == 0);
+        CHECK(match.events.told<WeaponPutAway>().size() == 1u);
+    }
+
+    // With no shot spent yet, a firing state still returns to idle instead of
+    // being left in a weapon-out state.
+    TestMatch match = simultaneous_match({1});
+    match.state.data.teams.inventories[0].counts[weapon_index(Weapon::BAZOOKA)] = 0;
+    start(match, 1);
+    Worm& worm = match.worm(1, 1);
+    worm.block.weapon = 1;
+    worm.block.active = 1;
+    worm.block.shots = 0;
+    worm.block.repeat_count = 2;
+    worm.block.repeat_number = 2;
+    worm.block.repeat_delay_ms = 20;
+    worm.block.burst_shots = 2;
+    worm.block.burst_length = 2;
+    worm.entity.block.state = std::to_underlying(WormState::FIRING);
+    match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            tick_repeats(object, delivery);
+        }
+    });
+    CHECK(state_of(worm) == WormState::IDLE);
+    CHECK(worm.block.weapon == 0u);
+    CHECK(worm.block.shots == 0);
+    CHECK(worm.block.repeat_count == 0u);
+    CHECK(worm.block.repeat_number == 0);
+}
+
+TEST_CASE("a repeated placed weapon's two cows count as one shot when both hit", "[simultaneous turns]") {
+    WeaponField field({1, 1});
+    field.place_worm(1, 1, 20, 20);
+    field.place_worm(2, 1, 60, 20);
+    field.state.data.teams.inventories[0].counts[1] = 2;
+    WeaponDef& weapon = field.state.setup.weapons[1];
+    weapon.aim_style = AimStyle::PLACED;
+    weapon.type = std::to_underlying(PlacedType::REPEATED);
+    weapon.options = std::to_underlying(PlacingMode::DROPPED);
+    weapon.shot_limit = 1;
+    weapon.ends_turn = 1;
+    weapon.starts_retreat = 1;
+    weapon.retreat_time = 3000;
+    change_weapon_settings<LaunchSettings>(weapon, [&](LaunchSettings& launch) {
+        launch.mode = std::to_underlying(PlacingMode::DROPPED);
+        launch.shots.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+        launch.shots.fixed_power_percent = 5;
+        launch.shots.first_shot = plain_blast_shot(20);
+    });
+    field.team(1).block.weapon = Weapon::BAZOOKA;
+    field.team(2).block.weapon = Weapon::BAZOOKA;
+    start(field, 1);
+    field.record(2, 1).health = 1000;
+    Worm& worm = field.worm(1, 1);
+    worm.block.weapon = 1;
+    worm.block.active = 1;
+    worm.block.has_turn = 1;
+    worm.block.shot_limit = 1;
+    worm.block.shots = 0;
+    worm.block.count_setting = 2;
+    field.events.events.clear();
+    bool dropped = false;
+    field.call(field.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            dropped = drop_placed_weapon(object, delivery);
+        }
+    });
+    REQUIRE(dropped);
+    worm.block.repeat_delay_ms = 20;
+    field.call(field.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            tick_repeats(object, delivery);
+        }
+    });
+    CHECK(field.events.told<WeaponUsed>().size() == 2u);
+    const SimultaneousTeamTurn& team_turn = field.state.simultaneous_turns.value().teams[0];
+    REQUIRE(team_turn.shots.size() == 1u);
+
+    std::vector<ObjectId> projectiles;
+    for (const auto& node : field.state.objects) {
+        if (!node.removed && std::holds_alternative<Projectile>(node.kind)) {
+            projectiles.push_back(node.id);
+        }
+    }
+    REQUIRE(projectiles.size() == 2u);
+    const EntityBlock& victim = field.state.objects.get<Worm>(field.worm_id(2, 1)).entity.block;
+    std::uint32_t previous_damage = 0;
+    for (const ObjectId id : projectiles) {
+        Projectile& projectile = field.state.objects.get<Projectile>(id);
+        projectile.entity.block.x = victim.x;
+        projectile.entity.block.y = victim.y;
+        field.explode_now(id);
+        const std::uint32_t damage_so_far = field.record(1, 1).damage_to_enemies;
+        CHECK(damage_so_far > previous_damage);
+        previous_damage = damage_so_far;
+    }
+    const std::uint32_t damage = previous_damage;
+    REQUIRE(damage > 0u);
+    CHECK(field.record(2, 1).damage_received > 0u);
+    CHECK(field.record(1, 1).damage_to_enemies == damage);
+    const std::uint32_t shot_damage = team_turn.shots[0].damage_dealt;
+    CHECK(shot_damage >= damage);
+    CHECK(team_turn.shots[0].resolved == 1);
+    finish_simultaneous_shot_stats(field.state);
+    CHECK(field.record(1, 1).shots_fired == 1u);
+    CHECK(field.record(1, 1).shots_missed == 0u);
+    CHECK(field.record(1, 1).most_damage_in_a_turn == static_cast<std::int32_t>(shot_damage));
+}
+
+TEST_CASE("a burst weapon's later pellets do not add simultaneous shots", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.setup.weapons[1].starts_retreat = 0;
+    match.state.setup.weapons[1].shot_limit = 1;
+    start(match, 1);
+    for (std::int32_t burst = 1; burst <= 3; ++burst) {
+        tell(match, MessageId::WEAPON_USED, {1, 1, 1, 1, burst, 3, 0, 1});
+        tell(match, MessageId::HEALTH_LOST, {2, 1, burst * 10, 1});
+    }
+    const SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[0];
+    REQUIRE(team_turn.shots.size() == 1u);
+    CHECK(team_turn.shots[0].damage_dealt == 60u);
+    CHECK(team_turn.shots[0].resolved == 1);
+    finish_simultaneous_shot_stats(match.state);
+    CHECK(match.record(1, 1).shots_fired == 1u);
+    CHECK(match.record(1, 1).shots_missed == 0u);
+    CHECK(match.record(1, 1).damage_to_enemies == 60u);
+    CHECK(match.record(1, 1).most_damage_in_a_turn == 60);
+}
+
+TEST_CASE("a two-shot weapon adds a shot for its second pull only when shots keep the turn", "[simultaneous turns]") {
+    for (const bool keep : {false, true}) {
+        CAPTURE(keep);
+        TestMatch match = simultaneous_match({1});
+        match.state.settings.shots_keep_turn = keep;
+        WeaponDef& weapon = match.state.setup.weapons[1];
+        weapon.ends_turn = 1;
+        weapon.starts_retreat = 0;
+        weapon.shot_limit = 2;
+        start(match, 1);
+        tell(match, MessageId::WEAPON_USED, {1, 1, 1, 2, 1, 1, 0, 1});
+        tell(match, MessageId::WEAPON_USED, {1, 1, 2, 2, 1, 1, 0, 1});
+        const SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[0];
+        CHECK(team_turn.shots.size() == (keep ? 2u : 1u));
     }
 }

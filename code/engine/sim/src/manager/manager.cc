@@ -269,7 +269,8 @@ void weapon_used(Manager& manager, const Message& message, MatchDelivery& delive
 
         const WeaponDef& definition = weapon_def(match.setup, weapon);
         SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-        if (definition.ends_turn != 0) {
+        const bool first_in_burst = used.burst_shots <= 1 && (used.shots <= 1 || settings.shots_keep_turn);
+        if (definition.ends_turn != 0 && first_in_burst) {
             add_simultaneous_team_shot(match, team, static_cast<std::uint32_t>(used.worm));
         }
         // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
