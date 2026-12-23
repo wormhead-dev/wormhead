@@ -333,8 +333,8 @@ std::optional<RcCascade> rc_cascade(std::int32_t width, std::int32_t height, std
         return std::nullopt;
     }
 
-    constexpr std::int64_t atlas_width = RC_ATLAS_WIDTH;
-    const std::int64_t atlas_height = (total + atlas_width - 1) / atlas_width;
+    constexpr std::int64_t ATLAS_WIDTH = RC_ATLAS_WIDTH;
+    const std::int64_t atlas_height = (total + ATLAS_WIDTH - 1) / ATLAS_WIDTH;
     if (atlas_height > RC_MOST_TEXTURE_SIDE) {
         return std::nullopt;
     }
@@ -345,7 +345,7 @@ std::optional<RcCascade> rc_cascade(std::int32_t width, std::int32_t height, std
                      .rays = static_cast<std::int32_t>(rays),
                      .probes_x = static_cast<std::int32_t>(probes_x),
                      .probes_y = static_cast<std::int32_t>(probes_y),
-                     .atlas_width = static_cast<std::int32_t>(atlas_width),
+                     .atlas_width = static_cast<std::int32_t>(ATLAS_WIDTH),
                      .atlas_height = static_cast<std::int32_t>(atlas_height),
                      .total = static_cast<std::int32_t>(total)};
 }
@@ -1776,7 +1776,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             for (std::int32_t index = RADIANCE_CASCADES - 1; index >= 0; --index) {
                 const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
                 const bool has_upper = index + 1 < RADIANCE_CASCADES;
-                const RcCascade& upper = has_upper ? cascades.at(static_cast<std::size_t>(index + 1)) : cascade;
+                const RcCascade& upper = has_upper ? cascades.at(static_cast<std::size_t>(index) + 1) : cascade;
                 const std::array<std::int32_t, 4> clip =
                     index == RADIANCE_CASCADES - 1
                         ? std::array<std::int32_t, 4>{lights.left, lights.top, lights.right, lights.bottom}
