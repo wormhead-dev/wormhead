@@ -229,24 +229,12 @@ bool box_empty(int2 low, int2 high, int2 dims)
         return true;
     }
 
-    // Short segments probe the 4x4 leaves directly instead of paying for the
-    // coarse levels.
-    if (high.x - low.x < 4 && high.y - low.y < 4)
+    // A short segment inside one 4x4 leaf only needs that leaf mask.
+    const int2 leaf_low = low >> 2;
+    const int2 leaf_high = high >> 2;
+    if (leaf_low.x == leaf_high.x && leaf_low.y == leaf_high.y)
     {
-        const int2 leaf_low = low >> 2;
-        const int2 leaf_high = high >> 2;
-        for (int y = leaf_low.y; y <= leaf_high.y; ++y)
-        {
-            for (int x = leaf_low.x; x <= leaf_high.x; ++x)
-            {
-                if (mask4[uint2(x, y)] != 0u)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return mask4[uint2(leaf_low)] == 0u;
     }
 
     const int2 c0 = low / 64;
@@ -451,7 +439,10 @@ float4 rc_rays_ps(Placed placed) : SV_Target0
     const bool misses_picture =
         !segment_hits_box(start_at, end_at, float2(-0.5 - float(base.x), -0.5 - float(base.y)),
                           float2(float(dims.x) - 0.5 - float(base.x), float(dims.y) - 0.5 - float(base.y)));
-    const bool has_clip = clip.z > clip.x && clip.w > clip.y;
+    // A light box covering the whole picture cannot skip any picture sample;
+    // treat it as no clip so the per-sample test disappears on common frames.
+    const bool has_clip = clip.z > clip.x && clip.w > clip.y && !(clip.x <= 0 && clip.y <= 0 &&
+                                                                 clip.z >= image.x - 1 && clip.w >= image.y - 1);
     const bool outside_lights =
         has_clip && !segment_hits_box(start_at, end_at,
                                       float2(float(clip.x) - float(base.x), float(clip.y) - float(base.y)),

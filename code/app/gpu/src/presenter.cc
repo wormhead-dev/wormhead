@@ -2047,7 +2047,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             if (map_terrain) {
                 const std::uint64_t generation = ++sky_cache->generation;
                 submitted.after_submit([sky_cache, generation, map_width, map_height, current_content_revision,
-                                        anchor_column, anchor_row, sky_columns, sky_rows, cell, pass_ran, pass_cells] {
+                                        anchor_column, anchor_row, sky_columns, sky_rows, pass_ran, pass_cells] {
                     if (sky_cache->generation != generation) {
                         return;
                     }
