@@ -5003,3 +5003,99 @@ TEST_CASE("a simultaneous self-kill reaction speech follows the killing team's s
     CHECK(react(no_state));
     CHECK(no_state.events.told<SoundQueued>().size() == 1u);
 }
+
+TEST_CASE("a mid-air rope re-shoot attaches on a team's last rope", "[simultaneous turns]") {
+    testing::TestWorld scene({1, 1});
+    configure_simultaneous(scene, 2);
+    scene.state.settings.super_weapons = SuperWeapons::ON;
+    constexpr std::size_t ROPE = static_cast<std::size_t>(Weapon::NINJA_ROPE);
+    scene.state.data.teams.inventories[0].counts[ROPE] = 1;
+    WeaponDef& weapon = scene.state.setup.weapons[ROPE];
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::NINJA_ROPE);
+    weapon.options = static_cast<std::int32_t>(1U | (100U << 8));
+    weapon.starts_retreat = 0;
+    weapon.ends_turn = 0;
+    scene.place_worm(1, 1, 32, 40);
+    scene.place_worm(2, 1, 200, 200);
+    scene.solid(0, 10, 64, 11);
+    start(scene, 1);
+
+    Worm& worm = scene.worm(1, 1);
+    worm.block.weapon = static_cast<std::uint32_t>(ROPE);
+    worm.block.active = 1;
+    worm.block.has_turn = 1;
+    worm.block.shot_limit = 1;
+    worm.block.shots = 0;
+    worm.block.facing = 1;
+    worm.block.aim_angle = 0x10000;
+    worm.entity.block.state = std::to_underlying(WormState::JUMPING);
+    scene.events.events.clear();
+    const auto run_worm = [&](auto action) {
+        scene.call(scene.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                action(object, delivery);
+            }
+        });
+    };
+    run_worm([](Worm& actor, MatchDelivery& delivery) { throw_rope(actor, 0x8000, delivery); });
+    run_worm([](Worm& actor, MatchDelivery& delivery) { fly_rope(actor, delivery); });
+    run_worm([](Worm& actor, MatchDelivery& delivery) { fly_rope(actor, delivery); });
+    REQUIRE(state_of(worm) == WormState::NINJA_ROPE);
+    CHECK(worm.block.rope_used == 1);
+    CHECK(worm.block.ropes_left == 1);
+    CHECK(scene.state.data.teams.inventories[0].counts[ROPE] == 0);
+    CHECK(scene.state.simultaneous_turns.value().teams[0].reserved_weapon == 0);
+    CHECK(scene.events.told<WeaponUsed>().size() == 1u);
+    CHECK(scene.events.told<WeaponPutAway>().size() == 1u);
+    CHECK(scene.record(1, 1).use_counts[0] == 1u);
+
+    run_worm([&](Worm& actor, MatchDelivery& delivery) { set_state(actor, WormState::JUMPING, delivery); });
+    CHECK(state_of(worm) == WormState::JUMPING);
+    CHECK(worm.block.rope_used == 1);
+    worm.block.weapon = static_cast<std::uint32_t>(ROPE);
+    worm.block.active = 1;
+    run_worm([](Worm& actor, MatchDelivery& delivery) { fire_in_air(actor, delivery); });
+    CHECK(worm.block.rope_flying == 1);
+    run_worm([](Worm& actor, MatchDelivery& delivery) { fly_rope(actor, delivery); });
+    run_worm([](Worm& actor, MatchDelivery& delivery) { fly_rope(actor, delivery); });
+
+    CHECK(state_of(worm) == WormState::NINJA_ROPE);
+    CHECK(worm.block.rope_flying == 0);
+    CHECK(worm.block.rope_used == 1);
+    CHECK(worm.block.ropes_left == 0);
+    CHECK(scene.state.data.teams.inventories[0].counts[ROPE] == 0);
+    CHECK(scene.state.simultaneous_turns.value().teams[0].reserved_weapon == 0);
+    CHECK(scene.state.simultaneous_turns.value().teams[0].shots.empty());
+    CHECK(scene.events.told<WeaponUsed>().size() == 1u);
+    CHECK(scene.events.told<WeaponPutAway>().size() == 1u);
+    CHECK(scene.record(1, 1).use_counts[0] == 2u);
+}
+
+TEST_CASE("manual placement self-kill reaction speech uses the manager's shot mark", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({2, 1});
+    enable_simultaneous_turns(match.state);
+    match.manager().turn.cursors.placing_worms = 1;
+    start(match, 1);
+    REQUIRE(match.state.simultaneous_turns.has_value());
+    CHECK(match.state.simultaneous_turns.value().teams[0].shot_ended_turn == 0);
+
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.self_kill_team = 1;
+    turn.shot_ended_turn = 1;
+    match.events.events.clear();
+    bool said = false;
+    match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+            said = react_to_turn(object, delivery);
+        }
+    });
+    CHECK(said);
+    CHECK(turn.self_kill_team == 0u);
+    const auto queued = match.events.told<SoundQueued>();
+    REQUIRE(queued.size() == 1u);
+    const auto* speech = std::get_if<wh::ids::SpeechLine>(&queued[0].sound);
+    REQUIRE(speech != nullptr);
+    CHECK((speech->line == wh::ids::SpeechCategory::STUPID || speech->line == wh::ids::SpeechCategory::OI_NUTTER ||
+           speech->line == wh::ids::SpeechCategory::BUMMER));
+}

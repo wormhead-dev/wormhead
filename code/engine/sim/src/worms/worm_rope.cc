@@ -326,16 +326,18 @@ bool use_in_air(Worm& worm, MatchDelivery& delivery) {
             return true;
         }
 
-        if (match.settings.super_weapons != SuperWeapons::OFF && match.settings.rules().super_rope_rethrows()) {
+        if (block.rope_used == 0 && !simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+            return true;
+        }
+
+        const bool can_rethrow =
+            match.settings.super_weapons != SuperWeapons::OFF && match.settings.rules().super_rope_rethrows();
+        if (!can_rethrow && block.rope_used != 0) {
+            return true;
+        }
+
+        if (can_rethrow && !simultaneous_active(match)) {
             block.rope_used = 0;
-        }
-
-        if (block.rope_used != 0) {
-            return true;
-        }
-
-        if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
-            return true;
         }
 
         limit_aim(worm, match);
