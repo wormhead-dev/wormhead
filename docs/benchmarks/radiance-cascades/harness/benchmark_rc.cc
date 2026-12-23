@@ -309,7 +309,7 @@ FrameEffects effects_for(const Measured& config) {
                         .global_lighting = config.lighting};
 }
 
-bool draw_one(const Measured& config, SDL_GPUCommandBuffer* commands) {
+bool draw_one(const Measured& config, const CommandBuffer& commands) {
     if (config.vary_revision) {
         ++*config.map_revision;
         config.inputs->sky.revision = *config.map_revision;
@@ -330,27 +330,29 @@ bool draw_one(const Measured& config, SDL_GPUCommandBuffer* commands) {
     return true;
 }
 
-Stats measure(const Measured& config, SDL_GPUDevice* device, int latency_frames, int batch_frames, int warmup) {
+Stats measure(const Measured& config, const wh::sdl::GpuDevice& device, int latency_frames, int batch_frames,
+              int warmup) {
+    SDL_GPUDevice* gpu = device.get();
     for (int frame = 0; frame < warmup; ++frame) {
-        SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(device);
-        if (commands == nullptr) {
-            emit("ERROR: SDL_AcquireGPUCommandBuffer failed in warmup");
+        std::expected<CommandBuffer, std::string> acquired = CommandBuffer::acquire(device);
+        if (!acquired) {
+            emit(std::format("ERROR: CommandBuffer::acquire failed in warmup: {}", acquired.error()));
             return {};
         }
 
+        CommandBuffer commands = std::move(*acquired);
         if (!draw_one(config, commands)) {
-            SDL_CancelGPUCommandBuffer(commands);
             return {};
         }
 
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+        SDL_GPUFence* fence = commands.submit_and_acquire_fence();
         if (fence == nullptr) {
-            emit("ERROR: SDL_SubmitGPUCommandBufferAndAcquireFence failed in warmup");
+            emit("ERROR: submit_and_acquire_fence failed in warmup");
             return {};
         }
 
-        SDL_WaitForGPUFences(device, true, &fence, 1);
-        SDL_ReleaseGPUFence(device, fence);
+        SDL_WaitForGPUFences(gpu, true, &fence, 1);
+        SDL_ReleaseGPUFence(gpu, fence);
     }
 
     Stats stats;
@@ -363,30 +365,30 @@ Stats measure(const Measured& config, SDL_GPUDevice* device, int latency_frames,
 
     for (int frame = 0; frame < latency_frames; ++frame) {
         const auto t0 = Clock::now();
-        SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(device);
-        if (commands == nullptr) {
-            emit("ERROR: SDL_AcquireGPUCommandBuffer failed");
+        std::expected<CommandBuffer, std::string> acquired = CommandBuffer::acquire(device);
+        if (!acquired) {
+            emit(std::format("ERROR: CommandBuffer::acquire failed: {}", acquired.error()));
             return stats;
         }
 
+        CommandBuffer commands = std::move(*acquired);
         if (!draw_one(config, commands)) {
-            SDL_CancelGPUCommandBuffer(commands);
             return stats;
         }
 
         const auto t1 = Clock::now();
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+        SDL_GPUFence* fence = commands.submit_and_acquire_fence();
         if (fence == nullptr) {
-            emit("ERROR: SDL_SubmitGPUCommandBufferAndAcquireFence failed");
+            emit("ERROR: submit_and_acquire_fence failed");
             return stats;
         }
 
-        if (!SDL_WaitForGPUFences(device, true, &fence, 1)) {
+        if (!SDL_WaitForGPUFences(gpu, true, &fence, 1)) {
             emit("ERROR: SDL_WaitForGPUFences failed");
         }
 
         const auto t2 = Clock::now();
-        SDL_ReleaseGPUFence(device, fence);
+        SDL_ReleaseGPUFence(gpu, fence);
         records.push_back(milliseconds(t0, t1));
         waits.push_back(milliseconds(t1, t2));
         totals.push_back(milliseconds(t0, t2));
@@ -405,15 +407,15 @@ Stats measure(const Measured& config, SDL_GPUDevice* device, int latency_frames,
         bool failed = false;
         for (int frame = 0; frame < batch_frames; ++frame) {
             const auto r0 = Clock::now();
-            SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(device);
-            if (commands == nullptr) {
-                emit("ERROR: SDL_AcquireGPUCommandBuffer failed in batch");
+            std::expected<CommandBuffer, std::string> acquired = CommandBuffer::acquire(device);
+            if (!acquired) {
+                emit(std::format("ERROR: CommandBuffer::acquire failed in batch: {}", acquired.error()));
                 failed = true;
                 break;
             }
 
+            CommandBuffer commands = std::move(*acquired);
             if (!draw_one(config, commands)) {
-                SDL_CancelGPUCommandBuffer(commands);
                 failed = true;
                 break;
             }
@@ -421,24 +423,27 @@ Stats measure(const Measured& config, SDL_GPUDevice* device, int latency_frames,
             const auto r1 = Clock::now();
             record_sum += milliseconds(r0, r1);
             if (frame + 1 == batch_frames) {
-                last = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+                last = commands.submit_and_acquire_fence();
                 if (last == nullptr) {
-                    emit("ERROR: SDL_SubmitGPUCommandBufferAndAcquireFence failed in batch");
+                    emit("ERROR: submit_and_acquire_fence failed in batch");
                     failed = true;
                     break;
                 }
-            } else if (!SDL_SubmitGPUCommandBuffer(commands)) {
-                emit("ERROR: SDL_SubmitGPUCommandBuffer failed in batch");
-                failed = true;
-                break;
+            } else {
+                const std::expected<void, std::string> submitted = commands.submit();
+                if (!submitted) {
+                    emit(std::format("ERROR: CommandBuffer::submit failed in batch: {}", submitted.error()));
+                    failed = true;
+                    break;
+                }
             }
         }
 
         if (!failed && last != nullptr) {
-            SDL_WaitForGPUFences(device, true, &last, 1);
+            SDL_WaitForGPUFences(gpu, true, &last, 1);
             const auto end = Clock::now();
             const double wall = milliseconds(start, end);
-            SDL_ReleaseGPUFence(device, last);
+            SDL_ReleaseGPUFence(gpu, last);
             stats.batch_ms = wall / static_cast<double>(batch_frames);
             stats.batch_record_ms = record_sum / static_cast<double>(batch_frames);
             stats.batch_fps = stats.batch_ms > 0.0 ? 1000.0 / stats.batch_ms : 0.0;
@@ -644,7 +649,7 @@ void run_matrix(const GPU& gpu, const Names& names) {
                                 .global_illumination = gi,
                                 .vary_revision = false,
                                 .map_revision = &scene.map.revision};
-                const Stats stats = measure(config, gpu.device.get(), latency_frames, batch_frames, 4);
+                const Stats stats = measure(config, gpu.device, latency_frames, batch_frames, 4);
                 if (gi && scene.presenter->global_illumination_fallback_reason()) {
                     emit(std::format("WARN GI fallback: {}", *scene.presenter->global_illumination_fallback_reason()));
                 }
@@ -676,13 +681,13 @@ void run_matrix(const GPU& gpu, const Names& names) {
                                 .global_illumination = true,
                                 .vary_revision = false,
                                 .map_revision = &scene.map.revision};
-                const Stats stats = measure(config, gpu.device.get(), 30, 20, 4);
+                const Stats stats = measure(config, gpu.device, 30, 20, 4);
                 emit_stats("lights", names, width, height, true, false, count, radius, width, height, -1, 30, stats);
 
                 for (const int stage : {1, 2}) {
                     reset_bench_stops();
                     wh::gpu::benchmark_stop_stage = stage;
-                    const Stats light_stage = measure(config, gpu.device.get(), 20, 0, 2);
+                    const Stats light_stage = measure(config, gpu.device, 20, 0, 2);
                     emit_stats("light_stage", names, width, height, true, false, count, radius, width, height, stage, 20,
                                light_stage);
                 }
@@ -716,7 +721,7 @@ void run_matrix(const GPU& gpu, const Names& names) {
                                         .global_illumination = gi,
                                         .vary_revision = false,
                                         .map_revision = &scene.map.revision};
-                        const Stats stats = measure(config, gpu.device.get(), 24, 0, 3);
+                        const Stats stats = measure(config, gpu.device, 24, 0, 3);
                         emit_stats("stage", names, width, height, gi, bloom, scene.inputs.lights.size(), radius, width,
                                    height, stage, 24, stats);
                     }
@@ -752,13 +757,13 @@ void run_matrix(const GPU& gpu, const Names& names) {
             };
             reset_bench_stops();
             wh::gpu::benchmark_stop_stage = 5;
-            emit_cascade("rays_limit_0", 6, measure(lcm_config(), gpu.device.get(), 30, 0, 3));
+            emit_cascade("rays_limit_0", 6, measure(lcm_config(), gpu.device, 30, 0, 3));
             for (std::int32_t limit = 1; limit <= RADIANCE_CASCADES; ++limit) {
                 reset_bench_stops();
                 wh::gpu::benchmark_stop_stage = 6;
                 wh::gpu::benchmark_rays_limit = limit;
                 emit_cascade(std::format("rays_limit_{}", limit), 6,
-                             measure(lcm_config(), gpu.device.get(), 30, 0, 3));
+                             measure(lcm_config(), gpu.device, 30, 0, 3));
             }
 
             for (std::int32_t limit = 1; limit <= RADIANCE_CASCADES - 1; ++limit) {
@@ -766,7 +771,7 @@ void run_matrix(const GPU& gpu, const Names& names) {
                 wh::gpu::benchmark_stop_stage = 7;
                 wh::gpu::benchmark_merge_limit = limit;
                 emit_cascade(std::format("merge_limit_{}", limit), 7,
-                             measure(lcm_config(), gpu.device.get(), 30, 0, 3));
+                             measure(lcm_config(), gpu.device, 30, 0, 3));
             }
 
             reset_bench_stops();
@@ -790,7 +795,7 @@ void run_matrix(const GPU& gpu, const Names& names) {
                                 .global_illumination = true,
                                 .vary_revision = false,
                                 .map_revision = &scene.map.revision};
-                const Stats stats = measure(config, gpu.device.get(), 10, 0, 3);
+                const Stats stats = measure(config, gpu.device, 10, 0, 3);
                 emit_stats("stage4k", names, width, height, true, false, scene.inputs.lights.size(), radius, width,
                            height, stage, 10, stats);
             }
@@ -830,7 +835,7 @@ void run_upload(const GPU& gpu, const Names& names) {
                             .global_illumination = true,
                             .vary_revision = vary,
                             .map_revision = &map.revision};
-            const Stats stats = measure(config, gpu.device.get(), 30, 20, 4);
+            const Stats stats = measure(config, gpu.device, 30, 20, 4);
             emit_stats(vary ? "upload_every_frame" : "upload_cached", names, WIDTH, HEIGHT, true, false,
                        scene.inputs.lights.size(), radius, map_width, map_height, -1, 30, stats);
         }
@@ -850,7 +855,7 @@ TEST_CASE("radiance cascades benchmark", "[.rcbench]") {
     GPU gpu = driver.empty() ? make_gpu() : make_gpu(driver);
     const std::string actual_driver = SDL_GetGPUDeviceDriver(gpu.device.get());
     Names names{.driver = actual_driver};
-    emit(std::format("# rc-perf benchmark commit=577bdccbf89600d352ad4beae5fccac98634624c requested_driver={} "
+    emit(std::format("# rc-perf benchmark commit=e6b900d7bf2ef701b3bb497555889d1a651817f0 requested_driver={} "
                      "actual_driver={}",
                      driver.empty() ? "<default>" : driver, actual_driver));
     run_matrix(gpu, names);

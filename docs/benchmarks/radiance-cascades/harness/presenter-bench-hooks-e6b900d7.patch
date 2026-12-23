@@ -1,0 +1,146 @@
+diff --git a/code/app/gpu/src/presenter.cc b/code/app/gpu/src/presenter.cc
+index 372fdff73..8c97c234a 100644
+--- a/code/app/gpu/src/presenter.cc
++++ b/code/app/gpu/src/presenter.cc
+@@ -24,6 +24,13 @@
+ 
+ namespace wh::gpu {
+ 
++// Benchmark-only stop point (temporary, isolated RC performance worktree).
++// -1 runs the whole draw; positive stages return after the numbered step.
++int benchmark_stop_stage = -1;
++// Sub-limits for the cascade loops when stop stage 6 (rays) or 7 (merge).
++int benchmark_rays_limit = -1;
++int benchmark_merge_limit = -1;
++
+ namespace {
+ 
+ using renderer::gpu::Blend;
+@@ -1347,6 +1354,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+         return done;
+     }
+ 
++    if (benchmark_stop_stage == 1) {
++        return {};
++    }
++
+     SDL_GPUTexture* lit_picture = image_.get();
+     if (rc_ready) {
+         std::array<RcCascade, RADIANCE_CASCADES> cascades{};
+@@ -1369,6 +1380,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             return done;
+         }
+ 
++        if (benchmark_stop_stage == 2) {
++            return {};
++        }
++
+         std::array<SDL_GPUTexture*, 1> seed_textures{renderer.casts()};
+         if (auto done = draw_full(rc_sdf_a_.get(), rc_seed_, seed_textures, width, height,
+                                   RcSeedUniforms{.image = {width, height, 0, 0}});
+@@ -1376,6 +1391,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             return done;
+         }
+ 
++        if (benchmark_stop_stage == 3) {
++            return {};
++        }
++
+         std::int32_t jump = 1;
+         const std::int32_t limit = std::max(width, height);
+         while (jump <= limit / 2) {
+@@ -1407,6 +1426,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             std::swap(sdf_from, sdf_to);
+         }
+ 
++        if (benchmark_stop_stage == 4) {
++            return {};
++        }
++
+         // The sky grid is aligned to map pixels; its cells cover the view's
+         // interpolated cell range from one cell before it to two after it
+         // (-1/+2), held in the target's maximum size of four extra cells
+@@ -1460,7 +1483,15 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             return done;
+         }
+ 
++        if (benchmark_stop_stage == 5) {
++            return {};
++        }
++
+         SDL_GPUTexture* nearest = sdf_from;
++        if (benchmark_stop_stage == 6 && benchmark_rays_limit == 0) {
++            return {};
++        }
++
+         for (std::int32_t index = 0; index < RADIANCE_CASCADES; ++index) {
+             const RcCascade& cascade = cascades.at(static_cast<std::size_t>(index));
+             const RcRaysUniforms rays{.image = {width, height, 0, 0},
+@@ -1473,6 +1504,18 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+                 !done) {
+                 return done;
+             }
++
++            if (benchmark_stop_stage == 6 && benchmark_rays_limit > 0 && index + 1 >= benchmark_rays_limit) {
++                return {};
++            }
++        }
++
++        if (benchmark_stop_stage == 6) {
++            return {};
++        }
++
++        if (benchmark_stop_stage == 7 && benchmark_merge_limit == 0) {
++            return {};
+         }
+ 
+         for (std::int32_t index = RADIANCE_CASCADES - 2; index >= 0; --index) {
+@@ -1492,6 +1535,15 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+                 !done) {
+                 return done;
+             }
++
++            if (benchmark_stop_stage == 7 && benchmark_merge_limit > 0 &&
++                (RADIANCE_CASCADES - 1 - index) >= benchmark_merge_limit) {
++                return {};
++            }
++        }
++
++        if (benchmark_stop_stage == 7) {
++            return {};
+         }
+ 
+         const RcCascade& first = cascades.at(0);
+@@ -1503,6 +1555,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             return done;
+         }
+ 
++        if (benchmark_stop_stage == 8) {
++            return {};
++        }
++
+         std::array<std::uint32_t, 4> rc_rig = lighting_rig(rc_lighting);
+         rc_rig.at(3) = std::max(rc_rig.at(3), RC_BACK_SHARE);
+         const RcResolveUniforms resolve_rc{.image = {width, height, look ? 65535 : 255, 0},
+@@ -1524,6 +1580,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+             return done;
+         }
+ 
++        if (benchmark_stop_stage == 9) {
++            return {};
++        }
++
+         lit_picture = lit_image_.get();
+     }
+ 
+@@ -1557,6 +1617,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
+         }
+     }
+ 
++    if (benchmark_stop_stage == 10) {
++        return {};
++    }
++
+     {
+         SDL_GPUColorTargetInfo target{};
+         target.texture = screen.texture;

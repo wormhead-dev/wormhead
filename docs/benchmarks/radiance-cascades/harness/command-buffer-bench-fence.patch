@@ -1,0 +1,39 @@
+diff --git a/code/app/sdl/include/wh/sdl/gpu/frame.hh b/code/app/sdl/include/wh/sdl/gpu/frame.hh
+index de7e1d767..a54672853 100644
+--- a/code/app/sdl/include/wh/sdl/gpu/frame.hh
++++ b/code/app/sdl/include/wh/sdl/gpu/frame.hh
+@@ -50,6 +50,9 @@ public:
+     [[nodiscard]] std::expected<SwapchainTexture, std::string> acquire_swapchain_texture(const Swapchain& swapchain);
+     [[nodiscard]] std::expected<void, std::string> submit();
+ 
++    // Benchmark-only: submits and returns a fence, running submitted callbacks.
++    [[nodiscard]] SDL_GPUFence* submit_and_acquire_fence();
++
+ private:
+     explicit CommandBuffer(SDL_GPUCommandBuffer* buffer) : buffer_(buffer) {}
+ 
+diff --git a/code/app/sdl/src/gpu/frame.cc b/code/app/sdl/src/gpu/frame.cc
+index 2a36bd0cf..4f5710e95 100644
+--- a/code/app/sdl/src/gpu/frame.cc
++++ b/code/app/sdl/src/gpu/frame.cc
+@@ -67,6 +67,20 @@ std::expected<void, std::string> CommandBuffer::submit() {
+     return {};
+ }
+ 
++SDL_GPUFence* CommandBuffer::submit_and_acquire_fence() {
++    SDL_GPUCommandBuffer* buffer = std::exchange(buffer_, nullptr);
++    if (buffer == nullptr) {
++        return nullptr;
++    }
++
++    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(buffer);
++    if (fence != nullptr) {
++        notify_submitted();
++    }
++
++    return fence;
++}
++
+ std::expected<RenderPass, std::string> begin_clear_pass(const CommandBuffer& buffer, const SwapchainTexture& texture,
+                                                         const SDL_FColor& colour) {
+     SDL_GPUColorTargetInfo target{};
