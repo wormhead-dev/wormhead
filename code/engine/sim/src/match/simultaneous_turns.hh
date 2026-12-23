@@ -84,6 +84,10 @@ void add_simultaneous_team_shot(MatchState& match, std::uint32_t team, std::uint
 void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint8_t worm, std::uint32_t shot,
                                  std::uint32_t depth, bool environmental = false);
 
+// Clears the window's damage source fields once its turns have ended, so
+// damage sent between windows is not credited to the window's last shooter.
+void clear_simultaneous_source(MatchState& match);
+
 // Records which shooter (or environmental blast) the attack being sent
 // belongs to, until the guard goes out of scope. Outside an active
 // simultaneous window it does nothing. `source_team` with `worm` overrides an

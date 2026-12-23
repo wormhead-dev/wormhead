@@ -583,6 +583,18 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
     }
 }
 
+void clear_simultaneous_source(MatchState& match) {
+    if (!simultaneous_active(match) || !match.simultaneous_turns.has_value()) {
+        return;
+    }
+
+    SimultaneousTurnState& state = match.simultaneous_turns.value();
+    state.source_team = 0;
+    state.source_worm = 0;
+    state.source_shot = 0;
+    state.source_environmental = 0;
+}
+
 SimultaneousAttackBinding::SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental,
                                                      std::int32_t source_team, bool preserve)
     : match_(match)

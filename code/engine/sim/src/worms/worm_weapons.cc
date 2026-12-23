@@ -1358,6 +1358,10 @@ void fire_targeted_in_flight(Worm& worm, MatchDelivery& delivery) {
 void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
+    if (!simultaneous_shot_available(match, block.team, weapon_kind(block.weapon))) {
+        return;
+    }
+
     const WeaponDef& weapon = definition_of(match, block.weapon);
     start_shot_in_flight(block);
     block.weapon_power = {};
@@ -1396,10 +1400,7 @@ void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
         (in_place_type(weapon) == InPlaceType::SURRENDER || in_place_type(weapon) == InPlaceType::SKIP_GO) &&
         match.settings.rules().surrender_and_skip_go_keep_weapon();
     const WormState before = state_of(worm);
-    if (!fire(worm, delivery)) {
-        --block.shots;
-        return;
-    }
+    static_cast<void>(fire(worm, delivery));
 
     if (!keeps_weapon && state_of(worm) == before && block.shots == block.shot_limit) {
         weapon_put_away(worm, delivery);

@@ -544,6 +544,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         return true;
     }
 
+    clear_simultaneous_source(match);
     turn.last_team = 0;
     turn.last_worm = 0;
     match.data.frame.movement_speed = 1;

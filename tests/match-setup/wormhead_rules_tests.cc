@@ -292,12 +292,20 @@ TEST_CASE("a match with WORMHEAD rules starts WA's path and the low-level apply 
     CHECK_FALSE(base->built->state.wormhead_rules.has_value());
     CHECK(sim::match_checksum(base->built->state) == wa_checksum);
 
+    // A non-simultaneous rule state does not turn on simultaneous side state.
+    const sim::WormheadRules sequential{.ghost_worms = true};
+    wh::match_setup::apply_wormhead_rules(*base->built, sequential);
+    CHECK(base->built->state.settings.rules().wormhead());
+    CHECK(base->built->state.wormhead_rules.value() == sequential);
+    CHECK_FALSE(base->built->state.simultaneous_turns.has_value());
+
     wh::match_setup::apply_wormhead_rules(*base->built, rules);
     CHECK(base->built->settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     CHECK(base->built->state.settings.logic_version == sim::WORMHEAD_LOGIC_VERSION);
     CHECK(base->built->state.settings.rules().wormhead());
     REQUIRE(base->built->state.wormhead_rules.has_value());
     CHECK(base->built->state.wormhead_rules.value() == rules);
+    CHECK(base->built->state.simultaneous_turns.has_value());
     CHECK(sim::match_checksum(base->built->state) != wa_checksum);
 }
 

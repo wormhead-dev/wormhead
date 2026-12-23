@@ -327,8 +327,9 @@ void burn_nearby(Fire& fire, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const ObjectId self = delivery.self();
     // A fire's WA stream record carries its team but not the worm that lit
-    // it; the attack binds to its team's earliest outstanding shot.
-    const SimultaneousAttackBinding binding(match, 0);
+    // it; the attack binds to its team's earliest outstanding shot. A fire
+    // of no team is an environmental attack.
+    const SimultaneousAttackBinding binding(match, 0, fire.block.launch.team == 0);
 
     if (fire.block.burning == 0) {
         return;

@@ -354,23 +354,49 @@ void blow_up_dead_worm(Manager& manager, MatchDelivery& delivery) {
 
 bool say_queued_reaction(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    const std::uint32_t team = manager.turn.last_team;
-    if (team == 0) {
-        return false;
+    const auto say = [&](std::uint32_t team, std::uint32_t worm) {
+        WormRecord& record = worm_record(match, team, worm);
+        const auto reaction = static_cast<std::int32_t>(record.queued_reactions);
+        record.queued_reactions = 0;
+
+        if (reaction == 0) {
+            return false;
+        }
+
+        const std::int32_t table = reaction >= 0x0E ? 0x0D : reaction - 1;
+        say_reaction(delivery, ~(table + 5), team_line_kind(match.settings.roster[team - 1].speech_bank), record.name,
+                     QUEUED_REACTION_LISTS + table, reaction);
+        return true;
+    };
+
+    if (!simultaneous_active(match)) {
+        const std::uint32_t team = manager.turn.last_team;
+        if (team == 0) {
+            return false;
+        }
+
+        return say(team, manager.turn.last_worm);
     }
 
-    WormRecord& worm = worm_record(match, team, manager.turn.last_worm);
-    const auto reaction = static_cast<std::int32_t>(worm.queued_reactions);
-    worm.queued_reactions = 0;
-
-    if (reaction == 0) {
-        return false;
+    // Every team that killed in the window queued a reaction on its own
+    // shooter; the holder's shown worm is said first, then the rest in order.
+    const std::uint32_t last_team = manager.turn.last_team;
+    const std::uint32_t last_worm = manager.turn.last_worm;
+    if (last_team >= 1 && last_team <= SIMULTANEOUS_TEAM_SLOTS && last_worm >= 1 && last_worm <= 8 &&
+        say(last_team, last_worm)) {
+        return true;
     }
 
-    const std::int32_t table = reaction >= 0x0E ? 0x0D : reaction - 1;
-    say_reaction(delivery, ~(table + 5), team_line_kind(match.settings.roster[team - 1].speech_bank), worm.name,
-                 QUEUED_REACTION_LISTS + table, reaction);
-    return true;
+    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
+    for (std::uint32_t team = 1; team <= teams; ++team) {
+        for (std::uint32_t worm = 1; worm <= 8; ++worm) {
+            if (say(team, worm)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {

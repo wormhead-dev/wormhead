@@ -25,6 +25,7 @@
 
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/match_event.hh>
+#include <wh/sim/events/sound.hh>
 #include <wh/sim/match.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/reload.hh>
@@ -4526,4 +4527,300 @@ TEST_CASE("a two-shot weapon adds a shot for its second pull only when shots kee
         const SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[0];
         CHECK(team_turn.shots.size() == (keep ? 2u : 1u));
     }
+}
+
+TEST_CASE("clearing the simultaneous source handles inactive rules and missing state", "[simultaneous turns]") {
+    TestMatch inactive({1});
+    clear_simultaneous_source(inactive.state);
+    CHECK_FALSE(inactive.state.simultaneous_turns.has_value());
+
+    TestMatch missing = simultaneous_match({1});
+    missing.state.simultaneous_turns.reset();
+    clear_simultaneous_source(missing.state);
+    CHECK_FALSE(missing.state.simultaneous_turns.has_value());
+
+    TestMatch active = simultaneous_match({1});
+    start(active, 1);
+    SimultaneousTurnState& state = active.state.simultaneous_turns.value();
+    state.source_team = 1;
+    state.source_worm = 1;
+    state.source_shot = 1;
+    state.source_environmental = 1;
+    state.source_depth = 2;
+    clear_simultaneous_source(active.state);
+    CHECK(state.source_team == 0u);
+    CHECK(state.source_worm == 0u);
+    CHECK(state.source_shot == 0u);
+    CHECK(state.source_environmental == 0u);
+    CHECK(state.source_depth == 2u);
+}
+
+namespace {
+
+// Ends both teams' turns in a simultaneous window with team 1's shot still
+// the selected source, leaving the settled window between turns.
+void end_window_with_source(TestMatch& match) {
+    SimultaneousTurnState& state = match.state.simultaneous_turns.value();
+    for (SimultaneousTeamTurn& team : state.teams) {
+        team.shot_ended_turn = 1;
+    }
+
+    tell(match, MessageId::END_TURN, {1});
+    tell(match, MessageId::END_TURN, {2});
+    LineQueue& lines = match.state.transient.lines;
+    lines.head = 0;
+    lines.tail = 0;
+    lines.state = LineState::NONE;
+    lines.hold_ms = 0;
+    match.state.data.frame.physics_countdown = 0;
+    match.state.transient.lose_control_timer = 0;
+}
+
+}  // namespace
+
+TEST_CASE("post-window poison does not credit the window's last shooter", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.setup.weapons[1].starts_retreat = 0;
+    start(match, 1);
+    tell(match, MessageId::WEAPON_USED, {1, 1, 1, 1, 1, 1, 0, 1});
+    REQUIRE(match.state.simultaneous_turns.value().source_team == 1u);
+    end_window_with_source(match);
+    REQUIRE(match.state.simultaneous_turns.value().source_team == 1u);
+
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.poison_pending = 1;
+    match.worm(2, 1).block.poison = 10;
+    update(match);
+
+    CHECK(match.state.simultaneous_turns.value().source_team == 0u);
+    CHECK(match.state.simultaneous_turns.value().source_worm == 0u);
+    CHECK(match.record(2, 1).health == 90);
+    CHECK(match.record(2, 1).damage_received == 0u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.record(1, 1).kills == 0u);
+    CHECK(match.state.data.teams.teams[0].previous_alliance_group == 0);
+    CHECK(match.state.data.teams.turn_kills == 0u);
+    CHECK(turn.damage_dealt == 0u);
+    CHECK(turn.kills == 0u);
+}
+
+TEST_CASE("post-window water rise and health drop do not credit the last shooter", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.setup.weapons[1].starts_retreat = 0;
+    start(match, 1);
+    tell(match, MessageId::WEAPON_USED, {1, 1, 1, 1, 1, 1, 0, 1});
+    end_window_with_source(match);
+    REQUIRE(match.state.simultaneous_turns.value().source_team == 1u);
+
+    Settings& settings = match.state.settings;
+    settings.water_rise_per_turn = 10;
+    settings.sudden_death_health_drop = 30;
+    settings.sudden_death_ends_round = false;
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.water_rise_pending = 1;
+    update(match);
+
+    CHECK(match.state.simultaneous_turns.value().source_team == 0u);
+    CHECK(match.manager().frame.water_rise_seconds == 1);
+    CHECK(match.record(1, 1).health == 70);
+    CHECK(match.record(2, 1).health == 70);
+    CHECK(match.record(1, 1).damage_received == 0u);
+    CHECK(match.record(2, 1).damage_received == 0u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.state.data.teams.teams[0].previous_alliance_group == 0);
+    CHECK(match.state.data.teams.turn_kills == 0u);
+    CHECK(turn.damage_dealt == 0u);
+    CHECK(turn.kills == 0u);
+
+    // A worm the raised water then drowns records no damage against the
+    // window's former shooter either.
+    Worm& victim = match.worm(2, 1);
+    victim.entity.block.drowned = 1;
+    match.deliver(match.worm_id(2, 1), Message{.id = MessageId::FRAME});
+    CHECK(match.record(2, 1).health == 0);
+    CHECK(match.record(2, 1).damage_received == 0u);
+    CHECK(match.record(1, 1).damage_to_enemies == 0u);
+    CHECK(match.record(1, 1).kills == 0u);
+    CHECK(match.state.data.teams.teams[0].previous_alliance_group == 0);
+    CHECK(match.state.data.teams.turn_kills == 0u);
+    CHECK(turn.damage_dealt == 0u);
+    CHECK(turn.kills == 0u);
+}
+
+TEST_CASE("a crate sheep's teamless explosion records damage and kills without stealing a shot",
+          "[simultaneous turns]") {
+    BlastScene scene;
+    scene.open_shot();
+    scene.place_worm(2, 1, 60, 20);
+    ShuffleBag& bag = scene.state.data.random.bags[2];
+    bag.remaining = 1;
+    bag.entries[0] = 0;
+    ShotSet sheep{};
+    sheep.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+    sheep.first_shot = plain_blast_shot(20);
+    scene.state.setup.sheep_copy = std::bit_cast<decltype(scene.state.setup.sheep_copy)>(sheep);
+    scene.state.setup.map_width = 640;
+    scene.state.setup.map_height = 480;
+    CrateContents contents{};
+    contents.kind = CrateKind::WEAPON;
+    contents.weapon = Weapon::SHEEP;
+    contents.drop_x = wh::math::Fixed::from_int(500);
+    contents.drop_y = wh::math::Fixed::from_int(400);
+    ObjectId crate = NO_OBJECT;
+    scene.call(scene.root, [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+            crate = spawn_crate(delivery, contents, CrateEntry::PARACHUTE);
+        }
+    });
+    REQUIRE(crate != NO_OBJECT);
+    scene.deliver(crate, Message{.id = MessageId::BLOW_UP_CRATE});
+    scene.deliver(crate, Message{.id = MessageId::FRAME});
+    CHECK(scene.state.objects.at(crate).removed);
+
+    ObjectId sheep_id = NO_OBJECT;
+    for (const auto& node : scene.state.objects) {
+        if (node.removed) {
+            continue;
+        }
+
+        if (const auto* projectile = std::get_if<Projectile>(&node.kind);
+            projectile != nullptr && projectile->block.launch.team == 0) {
+            sheep_id = node.id;
+        }
+    }
+
+    REQUIRE(sheep_id != NO_OBJECT);
+    scene.record(2, 1).health = 15;
+    Projectile& projectile = scene.state.objects.get<Projectile>(sheep_id);
+    const EntityBlock& victim = scene.state.objects.get<Worm>(scene.worm_id(2, 1)).entity.block;
+    projectile.entity.block.x = victim.x;
+    projectile.entity.block.y = victim.y;
+    projectile.entity.block.speed_x = {};
+    projectile.entity.block.speed_y = {};
+    projectile.block.fuse_left_ms = 0;
+    projectile.block.delay_left = 0;
+    scene.deliver(sheep_id, Message{.id = MessageId::FRAME});
+
+    CHECK(scene.state.objects.at(sheep_id).removed);
+    CHECK(scene.record(2, 1).health == 0);
+    CHECK(scene.record(2, 1).damage_received == 15u);
+    CHECK(scene.record(1, 1).damage_to_enemies == 15u);
+    CHECK(scene.record(1, 1).kills == 1u);
+    CHECK(scene.state.data.teams.turn_kills == 1u);
+    scene.check_unstolen();
+}
+
+TEST_CASE("a teamless fire burn records damage and a kill without stealing a shot", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.place_worm(1, 1, 200, 200);
+    scene.open_shot();
+    scene.place_worm(2, 1, 20, 20);
+    scene.record(2, 1).health = 5;
+    const FireLaunch launch{.x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(20),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .spread_way = 0,
+                            .unknown_1 = 0,
+                            .damage = 7,
+                            .lifetime_ms = 5000,
+                            .spread_ms = 100,
+                            .generations = 0,
+                            .lasting = 0,
+                            .team = 0};
+    const ObjectId fire = construct_fire(scene.state, launch);
+    REQUIRE(fire != NO_OBJECT);
+    scene.state.data.frame.frame = 1;
+    scene.deliver(fire, Message{.id = MessageId::FRAME});
+
+    CHECK(scene.record(2, 1).health == 0);
+    CHECK(scene.record(2, 1).damage_received == 5u);
+    CHECK(scene.record(1, 1).damage_to_enemies == 5u);
+    CHECK(scene.record(1, 1).kills == 1u);
+    CHECK(scene.state.data.teams.turn_kills == 1u);
+    scene.check_unstolen();
+}
+
+TEST_CASE("an unavailable in-place shot queues no sound or animation", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1});
+    match.state.data.teams.inventories[0].counts[weapon_index(Weapon::BAZOOKA)] = 0;
+    WeaponDef& weapon = match.state.setup.weapons[1];
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::DRAGON_BALL);
+    start(match, 1);
+    Worm& worm = match.worm(1, 1);
+    worm.block.weapon = 1;
+    worm.block.active = 1;
+    worm.block.shot_limit = 1;
+    worm.block.shots = 0;
+    worm.block.burst_shots = 1;
+    worm.block.burst_length = 1;
+    worm.entity.block.state = std::to_underlying(WormState::JUMPING);
+    worm.animation = {};
+    worm.animation.glyph = 7;
+    match.events.events.clear();
+    match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            use_in_place_in_flight(object, delivery);
+        }
+    });
+    CHECK(worm.block.shots == 0);
+    CHECK(worm.block.weapon == 1u);
+    CHECK(state_of(worm) == WormState::JUMPING);
+    CHECK(worm.animation.glyph == 7);
+    CHECK(worm.animation.queue[0].glyph == 0);
+    CHECK(match.events.told<SoundQueued>().empty());
+}
+
+TEST_CASE("queued reactions drain from every killing team's shooter in a simultaneous window", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1, 1});
+    match.state.setup.weapons[1].ends_turn = 1;
+    match.state.setup.weapons[1].starts_retreat = 0;
+    start(match, 1);
+    const auto say_queued = [&] {
+        bool said = false;
+        match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+                said = say_queued_reaction(object, delivery);
+            }
+        });
+        return said;
+    };
+
+    // A non-holder team's kill is queued on its own worm and said at the
+    // window's end even while the holder's shown worm has none.
+    match.state.data.teams.inventories[1].counts[1] = 1;
+    tell(match, MessageId::WEAPON_USED, {2, 1, 1, 1, 1, 1, 0, 1});
+    match.record(3, 1).health = 0;
+    tell(match, MessageId::HEALTH_LOST, {3, 1, 100, 1});
+    CHECK(match.record(2, 1).queued_reactions == 1u);
+    match.manager().turn.last_team = 1;
+    match.manager().turn.last_worm = 1;
+    CHECK(say_queued());
+    CHECK(match.record(2, 1).queued_reactions == 0u);
+    CHECK(match.record(1, 1).queued_reactions == 0u);
+
+    // Every bound of the holder's shown worm falls through to the scan.
+    for (const auto& [team, worm] : {std::pair{0u, 0u}, std::pair{7u, 1u}, std::pair{1u, 0u}, std::pair{1u, 9u}}) {
+        CAPTURE(team, worm);
+        match.record(2, 1).queued_reactions = 1;
+        match.manager().turn.last_team = team;
+        match.manager().turn.last_worm = worm;
+        CHECK(say_queued());
+        CHECK(match.record(2, 1).queued_reactions == 0u);
+    }
+
+    // The holder's shown worm is said first, then another team's.
+    match.record(1, 1).queued_reactions = 1;
+    match.record(2, 1).queued_reactions = 2;
+    match.manager().turn.last_team = 1;
+    match.manager().turn.last_worm = 1;
+    CHECK(say_queued());
+    CHECK(match.record(1, 1).queued_reactions == 0u);
+    CHECK(match.record(2, 1).queued_reactions == 2u);
+    CHECK(say_queued());
+    CHECK(match.record(2, 1).queued_reactions == 0u);
+    CHECK_FALSE(say_queued());
 }
