@@ -261,7 +261,9 @@ bool tick_suicide_bomber(Worm& worm, MatchDelivery& delivery) {
                             y + Fixed::from_raw(wrapping_mul(16, dy)), weapon->options, team);
     }
 
+    const SimultaneousAttackBinding binding(delivery.context(), block.slot);
     if (const std::int32_t health = record_of(match, worm).health; health != 0) {
+        const SimultaneousAttackScope scope(match, team);
         spend_health(worm, health, true, 1, delivery);
     }
 
@@ -270,7 +272,6 @@ bool tick_suicide_bomber(Worm& worm, MatchDelivery& delivery) {
     }
 
     // Its own blast, of the weapon's strength, which asks for hit reports.
-    const SimultaneousAttackBinding binding(delivery.context(), block.slot);
     explode(delivery, x, y, 100, weapon->parameter, 1, team);
     set_state(worm, WormState::DEAD, delivery);
     destroy_worm(worm, delivery);

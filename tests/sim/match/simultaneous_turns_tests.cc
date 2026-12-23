@@ -18,7 +18,9 @@
 #include <weapons/weapon_settings.hh>
 #include <world/entities.hh>
 #include <worms/worm.hh>
+#include <worms/worm_actions.hh>
 #include <worms/worm_bungee.hh>
+#include <worms/worm_kamikaze.hh>
 #include <worms/worm_parachute.hh>
 #include <worms/worm_rope.hh>
 #include <worms/worm_weapons.hh>
@@ -4823,4 +4825,181 @@ TEST_CASE("queued reactions drain from every killing team's shooter in a simulta
     CHECK(say_queued());
     CHECK(match.record(2, 1).queued_reactions == 0u);
     CHECK_FALSE(say_queued());
+}
+
+TEST_CASE("a Suicide Bomber's self-kill credits its own shot and leaves another team's shot alone",
+          "[simultaneous turns]") {
+    BlastScene scene;
+    WeaponDef& bomber = scene.state.setup.weapons[weapon_index(Weapon::SUICIDE_BOMBER)];
+    bomber.aim_style = AimStyle::IN_PLACE;
+    bomber.type = std::to_underlying(InPlaceType::SUICIDE_BOMBER);
+    bomber.shot_limit = 1;
+    bomber.ends_turn = 1;
+    bomber.starts_retreat = 0;
+    bomber.options = 7;
+    bomber.parameter = 30;
+    scene.state.data.teams.inventories[0].counts[weapon_index(Weapon::SUICIDE_BOMBER)] = 1;
+    scene.place_worm(1, 1, 20, 20);
+    scene.place_worm(2, 1, 200, 200);
+    start(scene, 1);
+
+    Worm& bomber_worm = scene.worm(1, 1);
+    bomber_worm.block.weapon = static_cast<std::uint32_t>(Weapon::SUICIDE_BOMBER);
+    bomber_worm.entity.block.state = std::to_underlying(WormState::SUICIDE_BOMBER);
+    bomber_worm.animation.value = 0x10000;
+    scene.record(1, 1).health = 40;
+    tell(scene, MessageId::WEAPON_USED, {1, 1, 1, 1, 1, 1, 0, static_cast<std::int32_t>(Weapon::SUICIDE_BOMBER)});
+    REQUIRE(scene.state.simultaneous_turns.value().teams[0].shots.size() == 1u);
+
+    open_team_shot(scene, 2, 1);
+    const SimultaneousTurnState& state = scene.state.simultaneous_turns.value();
+    REQUIRE(state.source_team == 2u);
+    REQUIRE(state.source_worm == 1u);
+    REQUIRE(state.source_shot == 1u);
+    REQUIRE(state.teams[1].shots.size() == 1u);
+
+    scene.call(scene.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            CHECK(tick_suicide_bomber(object, delivery));
+        }
+    });
+
+    CHECK(scene.state.objects.at(scene.worm_id(1, 1)).removed);
+    CHECK(scene.record(1, 1).health == 0);
+    CHECK(scene.record(1, 1).damage_received == 40u);
+    CHECK(scene.record(1, 1).damage_to_enemies == 0u);
+    CHECK(scene.record(1, 1).damage_to_allies == 40u);
+    CHECK(scene.record(1, 1).allies_killed == 1u);
+    CHECK(scene.record(1, 1).kills == 0u);
+    CHECK(scene.record(2, 1).damage_to_enemies == 0u);
+    CHECK(scene.record(2, 1).kills == 0u);
+    CHECK(scene.record(2, 1).queued_reactions == 0u);
+    CHECK(scene.manager().turn.self_kill_team == 1u);
+    CHECK(scene.manager().turn.kills == 1u);
+    CHECK(scene.manager().turn.damage_dealt == 40u);
+
+    const SimultaneousTeamTurn& first_turn = state.teams[0];
+    const SimultaneousTeamTurn& second_turn = state.teams[1];
+    REQUIRE(first_turn.shots.size() == 1);
+    CHECK(first_turn.shots[0].damage_dealt == 40u);
+    CHECK(first_turn.shots[0].kills == 1u);
+    CHECK(first_turn.shots[0].resolved == 1);
+    REQUIRE(second_turn.shots.size() == 1);
+    CHECK(second_turn.shots[0].damage_dealt == 0u);
+    CHECK(second_turn.shots[0].resolved == 0);
+    CHECK(state.source_team == 2u);
+    CHECK(state.source_worm == 1u);
+    CHECK(state.source_shot == 1u);
+    CHECK(state.source_environmental == 0u);
+    CHECK(state.source_depth == 0u);
+
+    finish_simultaneous_shot_stats(scene.state);
+    CHECK(scene.record(1, 1).shots_fired == 1u);
+    CHECK(scene.record(1, 1).shots_missed == 0u);
+    CHECK(scene.record(1, 1).most_damage_in_a_turn == 40);
+    CHECK(scene.record(2, 1).shots_fired == 1u);
+    CHECK(scene.record(2, 1).shots_missed == 1u);
+}
+
+TEST_CASE("manual placement keeps placement-turn falling and drowning damage accounting", "[simultaneous turns]") {
+    {
+        TestMatch match = simultaneous_match({1, 1});
+        enable_simultaneous_turns(match.state);
+        match.manager().turn.cursors.placing_worms = 1;
+        start(match, 1);
+        REQUIRE(match.state.simultaneous_turns.has_value());
+        CHECK(match.state.simultaneous_turns.value().source_team == 0u);
+        CHECK(match.manager().turn.last_team == 1u);
+        CHECK(match.manager().turn.last_worm == 1u);
+
+        match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                spend_health(object, 10, false, 1, delivery);
+            }
+        });
+        CHECK(match.record(1, 1).health == 90);
+        CHECK(match.record(1, 1).damage_received == 10u);
+        CHECK(match.record(1, 1).damage_to_allies == 10u);
+        CHECK(match.state.data.teams.teams[0].previous_alliance_group == 10);
+        CHECK(match.manager().turn.damage_dealt == 10u);
+        CHECK(match.state.simultaneous_turns.value().source_team == 0u);
+    }
+
+    {
+        TestMatch match = simultaneous_match({1, 1});
+        enable_simultaneous_turns(match.state);
+        match.manager().turn.cursors.placing_worms = 1;
+        start(match, 1);
+        CHECK(match.state.simultaneous_turns.value().source_team == 0u);
+        match.worm(1, 1).entity.block.drowned = 1;
+        match.deliver(match.worm_id(1, 1), Message{.id = MessageId::FRAME});
+        CHECK(match.record(1, 1).health == 0);
+        CHECK(match.record(1, 1).damage_received == 100u);
+        CHECK(match.record(1, 1).damage_to_allies == 100u);
+        CHECK(match.record(1, 1).allies_killed == 1u);
+        CHECK(match.state.data.teams.teams[0].previous_alliance_group == 100);
+        CHECK(match.manager().turn.damage_dealt == 100u);
+        CHECK(match.manager().turn.kills == 1u);
+        CHECK(match.manager().turn.self_kill_team == 1u);
+    }
+}
+
+TEST_CASE("a simultaneous self-kill reaction speech follows the killing team's shot end", "[simultaneous turns]") {
+    const auto react = [](TestMatch& match) {
+        bool said = false;
+        match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+                said = react_to_turn(object, delivery);
+            }
+        });
+        return said;
+    };
+
+    for (const bool ended : {false, true}) {
+        CAPTURE(ended);
+        TestMatch match = simultaneous_match({2, 1});
+        match.state.setup.weapons[1].ends_turn = 1;
+        match.state.setup.weapons[1].starts_retreat = 0;
+        start(match, 1);
+        tell(match, MessageId::WEAPON_USED, {1, 2, 1, 1, 1, 1, 0, 1});
+        SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[0];
+        REQUIRE(team_turn.shot_ended_turn == 1u);
+        team_turn.shot_ended_turn = ended ? 1u : 0u;
+        match.record(1, 2).health = 0;
+        tell(match, MessageId::HEALTH_LOST, {1, 2, 100, 1});
+        ManagerTurnBlock& turn = match.manager().turn;
+        CHECK(turn.self_kill_team == 1u);
+        CHECK(turn.shot_ended_turn == 0u);
+        match.events.events.clear();
+        CHECK(react(match));
+        CHECK(turn.self_kill_team == 0u);
+        const auto queued = match.events.told<SoundQueued>();
+        CHECK(queued.size() == (ended ? 1u : 0u));
+        if (ended) {
+            const auto* speech = std::get_if<wh::ids::SpeechLine>(&queued[0].sound);
+            REQUIRE(speech != nullptr);
+            CHECK((speech->line == wh::ids::SpeechCategory::STUPID ||
+                   speech->line == wh::ids::SpeechCategory::OI_NUTTER ||
+                   speech->line == wh::ids::SpeechCategory::BUMMER));
+        }
+    }
+
+    // An out-of-range self-kill team is cleared without reading a record.
+    TestMatch invalid = simultaneous_match({2, 1});
+    start(invalid, 1);
+    invalid.manager().turn.self_kill_team = 7;
+    invalid.events.events.clear();
+    CHECK(react(invalid));
+    CHECK(invalid.manager().turn.self_kill_team == 0u);
+    CHECK(invalid.events.told<SoundQueued>().empty());
+
+    // Active rules without side state fall back to the manager's shot mark.
+    TestMatch no_state = simultaneous_match({2, 1});
+    start(no_state, 1);
+    no_state.state.simultaneous_turns.reset();
+    no_state.manager().turn.self_kill_team = 1;
+    no_state.manager().turn.shot_ended_turn = 1;
+    no_state.events.events.clear();
+    CHECK(react(no_state));
+    CHECK(no_state.events.told<SoundQueued>().size() == 1u);
 }

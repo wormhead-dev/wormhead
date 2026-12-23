@@ -123,7 +123,8 @@ void set_weapon_retreat(Manager& manager, MatchState& match, Weapon weapon) {
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const bool simultaneous = simultaneous_active(match) && match.simultaneous_turns.has_value();
+    const bool simultaneous =
+        simultaneous_active(match) && match.simultaneous_turns.has_value() && turn.cursors.placing_worms == 0;
     const bool environmental = simultaneous && match.simultaneous_turns.value().source_environmental != 0;
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
