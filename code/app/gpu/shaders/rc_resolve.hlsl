@@ -32,12 +32,12 @@ cbuffer RcResolve : register(b0, space3) {
 
 // The game image before the lights (the palette's colours after the drop
 // shadow), the layer each pixel was drawn by, the averaged cascade-0 probes,
-// the sky's open-ray grid, and the particles as a grid of 16-by-16 pixel
+// the sky's open-ray count grid, and the particles as a grid of 16-by-16 pixel
 // tiles.
 [[vk::binding(0, 2)]] Texture2D<uint4> picture : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<uint> layers : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<float4> lit_probes : register(t2, space2);
-[[vk::binding(3, 2)]] Texture2D<uint4> sky : register(t3, space2);
+[[vk::binding(3, 2)]] Texture2D<uint> sky : register(t3, space2);
 [[vk::binding(4, 2)]] ByteAddressBuffer particle_words : register(t4, space2);
 
 static const uint WHOLE = 256u;
@@ -146,8 +146,9 @@ uint3 scattered(int2 at, uint layer, uint3 channels) {
 
 int floor_div(int value, int divisor) { return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor); }
 
-// One sky grid cell's open share in 256ths, clamped to the map's own cells
-// and then to the grid's cells, so the map's edges repeat the edge cell.
+// One sky grid cell's open share in 256ths, from the R8 open-ray count,
+// clamped to the map's own cells and then to the grid's cells, so the map's
+// edges repeat the edge cell.
 uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     const int columns = max(grid.x, 1);
     const int rows = max(grid.y, 1);
@@ -155,7 +156,7 @@ uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     const int map_row = clamp(row, 0, map_cells.y);
     const int x = clamp(map_column - anchor.z, 0, columns - 1);
     const int y = clamp(map_row - anchor.w, 0, rows - 1);
-    return sky[uint2(x, y)].x;
+    return sky[uint2(x, y)] * 16u;
 }
 
 int axis_last_cell(int map_size, int cell) {

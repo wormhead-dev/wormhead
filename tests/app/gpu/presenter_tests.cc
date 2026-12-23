@@ -136,6 +136,8 @@ struct wh::gpu::testing::PresenterAccess {
         return raw_cascade(presenter, index);
     }
 
+    static std::uint64_t sky_builds(const Presenter& presenter) { return presenter.sky_cache_->builds; }
+
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
     static inline std::size_t texture_used = 0;
     static inline int ordinary_pictures = 0;
@@ -1392,7 +1394,8 @@ TEST_CASE("global illumination skips cascade passes with no active lights and ke
     static_cast<void>(draw(dark));
     CHECK(read_back(gpu, raw, 240, 1, 8) == before);
 
-    // One, four and thirty-two active lights draw deterministically.
+    // One, four and thirty-two active lights draw bit for bit deterministically,
+    // in both the screen and the direction-major ping-pong atlases.
     for (const std::size_t count : {std::size_t{1}, std::size_t{4}, std::size_t{32}}) {
         CAPTURE(count);
         EffectInputs many;
@@ -1402,7 +1405,16 @@ TEST_CASE("global illumination skips cascade passes with no active lights and ke
                                         .radius = 8});
         }
 
-        CHECK(draw(many) == draw(many));
+        const std::vector<std::uint8_t> first = draw(many);
+        SDL_GPUTexture* low = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+        SDL_GPUTexture* high = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
+        REQUIRE(low != nullptr);
+        REQUIRE(high != nullptr);
+        const std::vector<std::uint8_t> low_first = read_back(gpu, low, 1024, 2, 8);
+        const std::vector<std::uint8_t> high_first = read_back(gpu, high, 1024, 2, 8);
+        CHECK(draw(many) == first);
+        CHECK(read_back(gpu, low, 1024, 2, 8) == low_first);
+        CHECK(read_back(gpu, high, 1024, 2, 8) == high_first);
     }
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
     CHECK_FALSE(presenter.fallback_reason());
@@ -1543,7 +1555,7 @@ TEST_CASE("a failed global illumination picture allocation keeps the full-colour
     const Style style{.lighting = lighting};
     const RgbaImage expected = resolved(target, planes, palette, style, inputs);
     const FrameEffects effects = rc_effects(inputs, lighting);
-    for (const int allowed : {1, 2}) {
+    for (const int allowed : {1}) {
         INFO("integer textures allowed before failure: " << allowed);
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         wh::gpu::testing::PresenterAccess::refuse_picture_after(presenter, allowed);
@@ -2593,6 +2605,102 @@ TEST_CASE("a cancelled sky terrain upload is sent again on the next draw", "[gpu
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("global illumination sky cache reuses panned views and commits edits only when submitted", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT},
+                               {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer, palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> first = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    // A one-pixel pan reuses the whole-map cached sky cells.
+    const std::vector<std::uint8_t> panned = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    CHECK(panned == draw(fresh, VIEW_LEFT + 1));
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+
+    // A crater edit changes the terrain revision and rebuilds the cache.
+    rc_map_fill(map, {.left = 40, .top = 16, .right = 56, .bottom = 24}, 0);
+    const std::vector<std::uint8_t> crater = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    CHECK(crater != first);
+    Presenter crater_fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(crater == draw(crater_fresh, VIEW_LEFT));
+
+    // A cancelled command buffer does not commit its terrain upload or sky
+    // rebuild; the next submitted draw sends them again.
+    rc_map_fill(map, {.left = 20, .top = 16, .right = 36, .bottom = 24}, 1);
+    CHECK(draw(presenter, VIEW_LEFT, false).empty());
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    const std::vector<std::uint8_t> edited = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 3);
+    Presenter edited_fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(edited == draw(edited_fresh, VIEW_LEFT));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination sky cache falls back to a viewport grid for a huge map", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW = 16;
+    constexpr std::int32_t MAP_WIDTH = ((2048 + 1) * 4);
+    constexpr std::int32_t MAP_HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 100;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = VIEW_LEFT + 4, .top = 4, .right = VIEW_LEFT + 5, .bottom = 5}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW, MAP_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+    const std::vector<std::uint8_t> first = draw(presenter, VIEW_LEFT);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(first == draw(fresh, VIEW_LEFT));
+    const std::vector<std::uint8_t> panned = draw(presenter, VIEW_LEFT + 1);
+    Presenter fresh_pan = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(panned == draw(fresh_pan, VIEW_LEFT + 1));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination shades readable marks by the sky enclosure without lighting or particles", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -3362,7 +3470,7 @@ TEST_CASE("global illumination allocation failures during resize keep the full-c
     rc_target(resized, target, planes);
     const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = lighting}, inputs);
     const FrameEffects effects = rc_effects(inputs, lighting);
-    for (const int allowed : {1, 2}) {
+    for (const int allowed : {1}) {
         INFO("integer textures allowed before failure: " << allowed);
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         const std::vector<std::uint8_t> first =

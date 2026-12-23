@@ -148,9 +148,17 @@ private:
     struct Terrain {
         explicit Terrain(SDL_GPUDevice* device)
             : texture(nullptr, {.device = device})
+            , fine(nullptr, {.device = device})
+            , coarse(nullptr, {.device = device})
             , transfer(nullptr, {.device = device}) {}
 
         wh::sdl::GPUTexture texture;
+        wh::sdl::GPUTexture fine;
+        wh::sdl::GPUTexture coarse;
+        std::int32_t fine_width = 0;
+        std::int32_t fine_height = 0;
+        std::int32_t coarse_width = 0;
+        std::int32_t coarse_height = 0;
         wh::sdl::GPUTransferBuffer transfer;
         std::uint32_t transfer_size = 0;
         std::int32_t width = 0;
@@ -160,6 +168,33 @@ private:
         const std::uint8_t* source = nullptr;
         bool uploaded = false;
         std::uint64_t generation = 0;
+        // The committed map bytes, row by row without padding, for finding the
+        // changed rectangle of the next revision.
+        std::vector<std::uint8_t> pixels;
+    };
+
+    // The radiance cascades' sky result: the map's cells' open-ray counts in
+    // an R8_UINT texture, keyed by the terrain revision and the anchored grid.
+    // Shared with a submission callback, which commits the key once the pass
+    // that wrote it is submitted.
+    struct SkyCache {
+        explicit SkyCache(SDL_GPUDevice* device) : texture(nullptr, {.device = device}) {}
+
+        wh::sdl::GPUTexture texture;
+        std::int32_t columns = 0;
+        std::int32_t rows = 0;
+        bool valid = false;
+        std::int32_t map_width = 0;
+        std::int32_t map_height = 0;
+        std::uint64_t revision = 0;
+        const std::uint8_t* source = nullptr;
+        std::int32_t anchor_column = 0;
+        std::int32_t anchor_row = 0;
+        std::int32_t grid_columns = 0;
+        std::int32_t grid_rows = 0;
+        std::int32_t cell = 0;
+        std::uint64_t generation = 0;
+        std::uint64_t builds = 0;
     };
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
@@ -168,6 +203,7 @@ private:
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
         , terrain_(std::make_shared<Terrain>(device))
+        , sky_cache_(std::make_shared<SkyCache>(device))
         , light_words_(nullptr, {.device = device})
         , light_transfer_(nullptr, {.device = device})
         , particle_words_(nullptr, {.device = device})
@@ -226,7 +262,6 @@ private:
     // descriptor changes, committing the descriptor once the command buffer
     // that uploaded it is submitted.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
-    mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
     mutable wh::sdl::GPUTexture rc_sdf_b_;
     mutable wh::sdl::GPUTexture rc_probe_;
@@ -236,6 +271,7 @@ private:
     mutable std::int32_t rc_height_ = 0;
 
     mutable std::shared_ptr<Terrain> terrain_;
+    mutable std::shared_ptr<SkyCache> sky_cache_;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;
