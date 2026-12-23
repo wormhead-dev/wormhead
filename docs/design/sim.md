@@ -186,5 +186,25 @@ message and a look at what changed. The comparisons of whole matches with
 WA.exe stay the same: the same setup and commands through wh-sim and through
 WA.exe, with every frame's state and every sync checksum compared.
 
+## 10. Turn modes
+
+WA's sequential turn and WORMHEAD's simultaneous turn window are one closed
+set of turn modes. `src/turn/turn_policy.hh` names the operations the shared
+manager, weapon and worm code asks for: the turn start, frame and end, worm
+choices, blocked actions, shot availability and ammo, damage attribution and
+shot statistics. The match's active rules choose the policy through
+`turn_policy(match)`; that is the same WORMHEAD active-rules logic version and
+SETTLE turn-end gate that activates the simultaneous side state.
+
+`SequentialTurnPolicy` (`src/turn/sequential_turn_policy.cc`) holds WA's
+one-team turn, its timeout, retreat and messages. `SimultaneousTurnPolicy`
+(`src/turn/simultaneous_turn_policy.cc`) holds the simultaneous window, its
+manager messages and its damage and shot accounting, over the per-team side
+state in `src/turn/simultaneous_turns.cc`. Shared weapon and object code uses
+the policy's attack source binding and scope operations rather than naming
+simultaneous state. Each mode is a plain class of static operations behind
+one operation table, not virtual handlers: a WA match selects the sequential
+policy and steps exactly as before.
+
 How a match is set up is in [setup.md](setup.md), and its sound in
 [audio.md](audio.md).
