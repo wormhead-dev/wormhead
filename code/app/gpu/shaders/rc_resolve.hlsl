@@ -22,7 +22,7 @@ cbuffer RcResolve : register(b0, space3) {
     int4 image;          // the game image's width and height, the channel cap, 0
     int4 probes;         // probe spacing, probes across, probes down, 0
     uint4 light_rig;     // the ambient red, green and blue (128..256), the background's base share (0..256)
-    uint4 light_limits;  // the most a channel takes (256..1024), 0, 0, 0
+    uint4 light_limits;  // the most a channel takes (256..1024), whether radiance is present, 0, 0
     int4 particle_count; // the particles (at most 256), their strength (0..256), the records' byte offset, 0
     uint4 fade;          // the screen flash and fade to black, both 16.16 (0..65536), 0, 0
     int4 sky_grid;       // sky grid cells across, cells down, cell side, 0
@@ -32,12 +32,12 @@ cbuffer RcResolve : register(b0, space3) {
 
 // The game image before the lights (the palette's colours after the drop
 // shadow), the layer each pixel was drawn by, the averaged cascade-0 probes,
-// the sky's open-ray grid, and the particles as a grid of 16-by-16 pixel
+// the sky's open-ray count grid, and the particles as a grid of 16-by-16 pixel
 // tiles.
 [[vk::binding(0, 2)]] Texture2D<uint4> picture : register(t0, space2);
 [[vk::binding(1, 2)]] Texture2D<uint> layers : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<float4> lit_probes : register(t2, space2);
-[[vk::binding(3, 2)]] Texture2D<uint4> sky : register(t3, space2);
+[[vk::binding(3, 2)]] Texture2D<uint> sky : register(t3, space2);
 [[vk::binding(4, 2)]] ByteAddressBuffer particle_words : register(t4, space2);
 
 static const uint WHOLE = 256u;
@@ -146,8 +146,9 @@ uint3 scattered(int2 at, uint layer, uint3 channels) {
 
 int floor_div(int value, int divisor) { return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor); }
 
-// One sky grid cell's open share in 256ths, clamped to the map's own cells
-// and then to the grid's cells, so the map's edges repeat the edge cell.
+// One sky grid cell's open share in 256ths, from the R8 open-ray count,
+// clamped to the map's own cells and then to the grid's cells, so the map's
+// edges repeat the edge cell.
 uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     const int columns = max(grid.x, 1);
     const int rows = max(grid.y, 1);
@@ -155,7 +156,7 @@ uint sky_cell(int column, int row, int4 grid, int4 anchor, int2 map_cells) {
     const int map_row = clamp(row, 0, map_cells.y);
     const int x = clamp(map_column - anchor.z, 0, columns - 1);
     const int y = clamp(map_row - anchor.w, 0, rows - 1);
-    return sky[uint2(x, y)].x;
+    return sky[uint2(x, y)] * 16u;
 }
 
 int axis_last_cell(int map_size, int cell) {
@@ -272,7 +273,7 @@ uint4 rc_resolve_ps(Placed placed) : SV_Target0 {
         return uint4(channels, 255u);
     }
 
-    const float4 radiance = probe_radiance(at, probes);
+    const float4 radiance = light_limits.y != 0u ? probe_radiance(at, probes) : float4(0.0, 0.0, 0.0, 1.0);
     const float3 added_float = max(radiance.rgb, float3(0.0, 0.0, 0.0)) * TRANSPORT_SCALE;
     uint3 added = uint3(min(added_float, float3(MOST_ADDED, MOST_ADDED, MOST_ADDED)) + float3(0.5, 0.5, 0.5));
     const bool sky_layer = layer == LAYER_BACK || layer == LAYER_LAND || layer == LAYER_OBJECT;

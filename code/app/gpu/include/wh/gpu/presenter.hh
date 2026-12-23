@@ -148,9 +148,17 @@ private:
     struct Terrain {
         explicit Terrain(SDL_GPUDevice* device)
             : texture(nullptr, {.device = device})
+            , fine(nullptr, {.device = device})
+            , coarse(nullptr, {.device = device})
             , transfer(nullptr, {.device = device}) {}
 
         wh::sdl::GPUTexture texture;
+        wh::sdl::GPUTexture fine;
+        wh::sdl::GPUTexture coarse;
+        std::int32_t fine_width = 0;
+        std::int32_t fine_height = 0;
+        std::int32_t coarse_width = 0;
+        std::int32_t coarse_height = 0;
         wh::sdl::GPUTransferBuffer transfer;
         std::uint32_t transfer_size = 0;
         std::int32_t width = 0;
@@ -160,6 +168,48 @@ private:
         const std::uint8_t* source = nullptr;
         bool uploaded = false;
         std::uint64_t generation = 0;
+        // The committed map bytes, row by row without padding, for finding the
+        // changed rectangle of the next revision. A zero width or height means
+        // a texture recreation or full cycling upload is pending submission, so
+        // a cancelled frame forces the next one to upload the whole map.
+        std::vector<std::uint8_t> pixels;
+        std::int32_t pixels_width = 0;
+        std::int32_t pixels_height = 0;
+        // Advances only when the map bytes actually change, so descriptor-only
+        // revisions do not invalidate the sky cache.
+        std::uint64_t content_revision = 0;
+        // Test-visible accounting of the upload work actually sent.
+        std::uint64_t uploads = 0;
+        std::uint64_t uploaded_bytes = 0;
+        std::uint64_t hierarchy_bytes = 0;
+        std::uint64_t copy_passes = 0;
+        std::uint64_t upload_regions = 0;
+        std::uint32_t last_row_pitch = 0;
+        std::uint64_t scan_bytes = 0;
+    };
+
+    // The radiance cascades' sky result: the map's cells' open-ray counts in
+    // an R8_UINT texture, keyed by the terrain revision and the anchored grid.
+    // Shared with a submission callback, which commits the key once the pass
+    // that wrote it is submitted.
+    struct SkyCache {
+        explicit SkyCache(SDL_GPUDevice* device) : texture(nullptr, {.device = device}) {}
+
+        wh::sdl::GPUTexture texture;
+        std::int32_t columns = 0;
+        std::int32_t rows = 0;
+        bool valid = false;
+        std::int32_t map_width = 0;
+        std::int32_t map_height = 0;
+        std::uint64_t content_revision = 0;
+        std::int32_t anchor_column = 0;
+        std::int32_t anchor_row = 0;
+        std::int32_t grid_columns = 0;
+        std::int32_t grid_rows = 0;
+        std::int32_t cell = 0;
+        std::uint64_t generation = 0;
+        std::uint64_t builds = 0;
+        std::uint64_t cells_updated = 0;
     };
 
     Presenter(SDL_GPUDevice* device, wh::sdl::GPUPipeline pipeline, wh::sdl::GPUPipeline cover,
@@ -168,6 +218,7 @@ private:
         , pipeline_(std::move(pipeline))
         , cover_(std::move(cover))
         , terrain_(std::make_shared<Terrain>(device))
+        , sky_cache_(std::make_shared<SkyCache>(device))
         , light_words_(nullptr, {.device = device})
         , light_transfer_(nullptr, {.device = device})
         , particle_words_(nullptr, {.device = device})
@@ -194,8 +245,8 @@ private:
     mutable wh::sdl::GPUPipeline bloom_;
     mutable wh::sdl::GPUPipeline rc_emission_;
     mutable wh::sdl::GPUPipeline rc_sky_;
-    mutable wh::sdl::GPUPipeline rc_seed_;
     mutable wh::sdl::GPUPipeline rc_flood_;
+    mutable wh::sdl::GPUPipeline rc_occupancy_;
     mutable wh::sdl::GPUPipeline rc_rays_;
     mutable wh::sdl::GPUPipeline rc_merge_;
     mutable wh::sdl::GPUPipeline rc_gather_;
@@ -216,27 +267,36 @@ private:
     mutable wh::sdl::GPUTexture grid_other_;
     mutable std::int32_t grid_width_ = 0;
     mutable std::int32_t grid_height_ = 0;
-    // The radiance cascades' targets at the game image's size: R16G16B16A16_FLOAT.
-    // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
-    // the integer map-anchored sky visibility grid at 4-pixel cells,
-    // `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance field (ping-ponged),
-    // `rc_probe_` the gathered nearest cascade's probes, `rc_raw_` each
-    // cascade's own interval and `rc_merged_` the intervals merged. The last
-    // cascade's merged interval is its own raw one, so `rc_merged_` is unused
-    // there. The sky's terrain mask, R8_UINT, is cached here and uploaded only
-    // when its descriptor changes, committing the descriptor once the command
-    // buffer that uploaded it is submitted.
+    // The radiance cascades' floating-point targets: R16G16B16A16_FLOAT,
+    // except the distance-field pair's R16G16_FLOAT (or R16G16B16A16_FLOAT
+    // when the GPU does not support it). `rc_emission_texture_` holds the
+    // frame's light field, `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance
+    // field (ping-ponged), `rc_probe_` the gathered nearest cascade's probes,
+    // `rc_raw_scratch_` the current cascade's raw ray entries, and `rc_ping_a_`
+    // and `rc_ping_b_` the row-major atlases, run top down with separate ray
+    // and merge passes writing the next lower cascade. `rc_mask_` holds the
+    // occupancy pyramid's masks in the chosen unsigned format. The map-anchored
+    // R8_UINT sky visibility grid at 4-pixel cells lives in
+    // `sky_cache_->texture`; the R8_UINT terrain mask is cached in `terrain_`
+    // and uploaded only when its bytes change, committing the upload or
+    // descriptor once the command buffer is submitted.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
-    mutable wh::sdl::GPUTexture rc_sky_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
     mutable wh::sdl::GPUTexture rc_sdf_b_;
     mutable wh::sdl::GPUTexture rc_probe_;
-    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_raw_;
-    mutable std::array<wh::sdl::GPUTexture, RADIANCE_CASCADES> rc_merged_;
+    mutable wh::sdl::GPUTexture rc_ping_a_;
+    mutable wh::sdl::GPUTexture rc_ping_b_;
+    mutable wh::sdl::GPUTexture rc_raw_scratch_;
+    mutable std::array<wh::sdl::GPUTexture, 3> rc_mask_;
+    mutable SDL_GPUTextureFormat mask_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::optional<SDL_GPUTextureFormat> mask_format_override_;
+    mutable SDL_GPUTextureFormat sdf_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::optional<SDL_GPUTextureFormat> sdf_format_override_;
     mutable std::int32_t rc_width_ = 0;
     mutable std::int32_t rc_height_ = 0;
 
     mutable std::shared_ptr<Terrain> terrain_;
+    mutable std::shared_ptr<SkyCache> sky_cache_;
     // The resolve pass's light and particle storage buffers, and an empty
     // buffer bound when one has no records.
     mutable wh::sdl::GPUBuffer empty_;

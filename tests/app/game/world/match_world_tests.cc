@@ -993,6 +993,12 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     const std::int32_t start_left = first.effects.sky.left;
     const std::int32_t start_top = first.effects.sky.top;
     const std::uint64_t start_revision = first.effects.sky.revision;
+    REQUIRE(first.effects.sky.dirty.has_value());
+    const auto first_dirty = first.effects.sky.dirty.value();
+    CHECK(first_dirty.left == 0);
+    CHECK(first_dirty.top == 0);
+    CHECK(first_dirty.right == first.effects.sky.width);
+    CHECK(first_dirty.bottom == first.effects.sky.height);
 
     // Panning the camera moves the view's map origin by the same whole
     // pixels, while the terrain mask and its revision stay as they were.
@@ -1052,4 +1058,18 @@ TEST_CASE("a match's world carries the map-anchored terrain mask the sky light r
     CHECK(edited.effects.sky.revision > start_revision);
     CHECK(world.land_shown() < whole);
     CHECK_FALSE(std::ranges::equal(edited.effects.sky.pixels, pending_sky));
+    REQUIRE(edited.effects.sky.dirty.has_value());
+    const auto dirty = edited.effects.sky.dirty.value();
+    for (std::int32_t y = 0; y < edited.effects.sky.height; ++y) {
+        for (std::int32_t x = 0; x < edited.effects.sky.width; ++x) {
+            const std::size_t at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(edited.effects.sky.stride)) +
+                                   static_cast<std::size_t>(x);
+            if (edited.effects.sky.pixels[at] != pending_sky.at(at)) {
+                CHECK(x >= dirty.left);
+                CHECK(x < dirty.right);
+                CHECK(y >= dirty.top);
+                CHECK(y < dirty.bottom);
+            }
+        }
+    }
 }

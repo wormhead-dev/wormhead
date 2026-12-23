@@ -53,6 +53,13 @@ struct Style {
 // shadows; `revision` changes when those bytes change. `left` and `top` are
 // the map coordinates of the picture's (0, 0) pixel, so the sky grid stays
 // anchored to the map as the camera moves.
+struct SkyDirtyRect {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
+};
+
 struct SkyTerrain {
     std::span<const std::uint8_t> pixels{};
     std::int32_t width = 0;
@@ -61,6 +68,10 @@ struct SkyTerrain {
     std::uint64_t revision = 0;
     std::int32_t left = 0;
     std::int32_t top = 0;
+    // Optional producer hint: the map rectangle whose bytes changed in this
+    // revision. Used only when the revision follows the previous one by one;
+    // otherwise the presenter finds changed bytes by scanning the map.
+    std::optional<SkyDirtyRect> dirty{};
 };
 
 // What the effects read besides the pixels: the lights this frame shows

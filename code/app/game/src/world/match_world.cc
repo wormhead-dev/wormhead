@@ -596,13 +596,20 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
                 return static_cast<std::int32_t>(std::clamp<std::int64_t>(
                     value, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
             };
+            std::optional<renderer::gpu::SkyDirtyRect> dirty;
+            if (const auto& changed = land_.terrain_dirty()) {
+                dirty = renderer::gpu::SkyDirtyRect{
+                    .left = changed->left, .top = changed->top, .right = changed->right, .bottom = changed->bottom};
+            }
+
             effects.sky = {.pixels = terrain.pixels,
                            .width = terrain.width,
                            .height = terrain.height,
                            .stride = terrain.stride,
                            .revision = land_.revision(),
                            .left = clamp_coordinate(place.camera_x - place.centre_x),
-                           .top = clamp_coordinate(place.camera_y - place.centre_y)};
+                           .top = clamp_coordinate(place.camera_y - place.centre_y),
+                           .dirty = dirty};
         }
     }
 

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The radiance cascades' sky visibility grid: map-aligned cells of `grid.z`
 // pixels, each cell's centre (clipped to the map's edge) casting sixteen
-// upward rays (slopes -16..16 across per 16 up, mirrored in exact pairs) that
-// step 4 pixels up to 256 while checking every pixel cell the steps cross. A
-// ray that leaves the terrain it started in and meets terrain again sees no
-// sky; leaving the map above its top sees open sky. The cell writes the share
-// of its rays that reach open sky, in 256ths.
+// upward rays (slopes -16..16 across per 16 up, mirrored in exact pairs).
+// A ray is traced by an integer DDA in local half-pixel-scaled coordinates
+// relative to its starting cell, checking every pixel cell it crosses. The
+// terrain's 4x4 and 16x16 tiles are classified EMPTY, MIXED or SOLID; the
+// DDA jumps across homogeneous tiles without touching their pixels, and tests
+// the individual cells of mixed tiles. A ray that leaves the terrain it started
+// in and meets terrain again sees no sky; leaving the map above its top sees
+// open sky. The cell writes the number of its rays that reach open sky, 0..16,
+// in an R8 target.
 //
 // Bindings follow SDL_CreateGPUShader's layout: a fragment shader's storage
 // textures in (t, space2) and its uniforms in (b, space3). The quad is
@@ -18,16 +22,32 @@ struct Placed
 
 cbuffer RcSky : register(b0, space3)
 {
-    int4 grid;   // cells across, cells down, cell side, 0
-    int4 map;    // terrain map width, height, 0, 0
-    int4 anchor; // first map cell's column, row, 0, 0
+    int4 grid;    // cells across, cells down, cell side, 0
+    int4 map;     // terrain map width, height, 0, 0
+    int4 anchor;  // first map cell's column, row, 0, 0
+    int4 tiles;   // 4x4 tiles across, down, 16x16 tiles across, down
+    int4 flags;   // whether the tile hierarchies are usable, 0, 0, 0
 };
 
 [[vk::binding(0, 2)]] Texture2D<uint> terrain : register(t0, space2);
+[[vk::binding(1, 2)]] Texture2D<uint> fine_tiles : register(t1, space2);
+[[vk::binding(2, 2)]] Texture2D<uint> coarse_tiles : register(t2, space2);
 
 static const int SKY_RAYS = 16;
-static const int SKY_STEP = 4;
-static const int SKY_STEPS = 64;
+static const uint EMPTY_TILE = 0u;
+static const uint MIXED_TILE = 1u;
+static const uint SOLID_TILE = 2u;
+static const float EDGE = 1.0e-4;
+// Local coordinates are in 1/32 pixel units, so every cell boundary lies on
+// an integer multiple of 16 and the 256-pixel ray spans 8192 units.
+static const int SCALE = 32;
+static const int BOUNDARY = 16;
+static const int RAY_SCALED = 256 * SCALE;
+
+int floor_div(int value, int divisor)
+{
+    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+}
 
 bool terrain_pixel(int2 pixel, int2 dims)
 {
@@ -39,20 +59,12 @@ bool terrain_pixel(int2 pixel, int2 dims)
     return terrain[uint2(pixel)] != 0u;
 }
 
-// Whether `local` (measured from the integer cell `origin`) lies in the map.
-bool in_map_from(int2 origin, float2 local, int2 dims)
-{
-    return local.x >= -0.5 - float(origin.x) && local.y >= -0.5 - float(origin.y) &&
-           local.x < float(dims.x) - 0.5 - float(origin.x) && local.y < float(dims.y) - 0.5 - float(origin.y);
-}
-
 // Whether the cell the ray centred at `center_cell + center_local` enters in
 // `direction` is terrain. A centre on a pixel boundary enters the column and
 // row its direction heads into; deriving that from the direction's sign keeps
 // wide maps exact, where adding a tiny epsilon rounds away.
 bool entered_terrain(int2 center_cell, float2 center_local, float2 direction, int2 dims)
 {
-    const float EDGE = 1.0e-4;
     const bool on_x = abs(center_local.x + 0.5) <= EDGE;
     const bool on_y = abs(center_local.y + 0.5) <= EDGE;
     int2 pixel = center_cell;
@@ -69,22 +81,16 @@ bool entered_terrain(int2 center_cell, float2 center_local, float2 direction, in
     return terrain_pixel(pixel, dims);
 }
 
-// Checks one traversed cell: 0 when it is clear, 1 when it blocks after the
-// ray has left its starting terrain, and 2 when it lies outside the map.
-int check_sky_cell(int2 origin, int2 offset, int2 dims, bool on_vertical_boundary, inout bool in_start_land)
+// One pixel cell's classification: 0 clear, 1 blocks after the ray has left
+// its starting terrain, 2 outside the map.
+int check_sky_cell(int2 cell, int2 dims, inout bool in_start_land)
 {
-    const int2 cell = origin + offset;
     if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
     {
         return 2;
     }
 
-    bool cast = terrain[uint2(cell)] != 0u;
-    if (on_vertical_boundary && cell.x > 0)
-    {
-        cast = cast || terrain[uint2(cell.x - 1, cell.y)] != 0u;
-    }
-
+    const bool cast = terrain[uint2(cell)] != 0u;
     if (in_start_land)
     {
         if (!cast)
@@ -98,111 +104,87 @@ int check_sky_cell(int2 origin, int2 offset, int2 dims, bool on_vertical_boundar
     return cast ? 1 : 0;
 }
 
-// Whether the segment from `local_from` (relative to `origin`) with offset
-// `span` enters a blocking terrain pixel after leaving the starting terrain.
-// Traversal stays in local coordinates relative to the ray's starting cell,
-// where every coordinate is a half pixel, so corner crossings are exact and
-// independent of the map position.
-bool segment_blocks(int2 origin, float2 local_from, float2 span, int2 dims, inout bool in_start_land)
+// The homogeneous tile containing `cell`, if any: returns 0 for an empty tile
+// and 2 for a solid one, naming the tile in `key` and its side in `side`.
+// Returns 1 (mixed) when the cell must be tested pixel by pixel.
+uint tile_state(int2 cell, out int2 key, out int side)
 {
-    const int2 step = int2(span.x >= 0.0 ? 1 : -1, span.y >= 0.0 ? 1 : -1);
-    int2 start_offset = int2(floor(local_from + float2(0.5, 0.5)));
-    float2 rel_from = local_from - float2(start_offset);
-
-    // A segment starting on a pixel boundary owns the cell its direction
-    // enters, not always the right or lower one.
-    const float EDGE = 1.0e-4;
-    if (step.x < 0 && abs(rel_from.x + 0.5) <= EDGE)
+    key = int2(0, 0);
+    side = 0;
+    if (flags.x == 0)
     {
-        --start_offset.x;
-        rel_from.x += 1.0;
+        return MIXED_TILE;
     }
 
-    if (step.y < 0 && abs(rel_from.y + 0.5) <= EDGE)
+    const int2 coarse_key = int2(cell.x >> 4, cell.y >> 4);
+    if (coarse_key.x >= 0 && coarse_key.y >= 0 && coarse_key.x < tiles.z && coarse_key.y < tiles.w)
     {
-        --start_offset.y;
-        rel_from.y += 1.0;
+        const uint state = coarse_tiles[uint2(coarse_key)];
+        if (state != MIXED_TILE)
+        {
+            key = coarse_key;
+            side = 16;
+            return state;
+        }
     }
 
-    const float2 rel_to = rel_from + span;
-    int2 offset = start_offset;
-    const int2 last_offset = start_offset + int2(floor(rel_to + float2(0.5, 0.5)));
-
-    // A vertical ray on a pixel boundary touches both columns; checking one
-    // would let a roof one pixel to either side light the ground differently.
-    const bool on_vertical_boundary = abs(span.x) <= 1.0e-6 && abs(rel_from.x + 0.5) <= EDGE;
-
-    // The endpoint of the segment before this one belongs to this segment's
-    // direction-owned starting cell; check it before advancing across it.
-    const int start_state = check_sky_cell(origin, offset, dims, on_vertical_boundary, in_start_land);
-    if (start_state != 0)
+    const int2 fine_key = int2(cell.x >> 2, cell.y >> 2);
+    if (fine_key.x >= 0 && fine_key.y >= 0 && fine_key.x < tiles.x && fine_key.y < tiles.y)
     {
-        return start_state == 1;
+        const uint state = fine_tiles[uint2(fine_key)];
+        if (state != MIXED_TILE)
+        {
+            key = fine_key;
+            side = 4;
+            return state;
+        }
     }
 
-    if (offset.x == last_offset.x && offset.y == last_offset.y)
+    return MIXED_TILE;
+}
+
+// Advances the integer DDA to the next cell along the ray, or returns false
+// when the ray has reached its 256-pixel end without crossing another boundary.
+// `delta_x` and `delta_y` are the remaining distances in 1/32 pixel units from
+// the ray's starting point to the next vertical and horizontal cell boundary;
+// the next crossing is whichever gives the smaller vertical-ray parameter.
+bool advance_dda(inout int2 offset, inout int delta_x, inout int delta_y, int dirx, int slope_abs)
+{
+    const int next_x = 16 * delta_x;       // proportional to vertical parameter by slope_abs
+    const int next_y = slope_abs * delta_y;
+    const int end = slope_abs * RAY_SCALED;
+    if (min(next_x, next_y) >= end)
     {
         return false;
     }
 
-    const float x_rate = abs(span.x) > 1.0e-6 ? 1.0 / abs(span.x) : 1.0e30;
-    const float y_rate = abs(span.y) > 1.0e-6 ? 1.0 / abs(span.y) : 1.0e30;
-    const float x_edge = step.x > 0 ? 0.5 : -0.5;
-    const float y_edge = step.y > 0 ? 0.5 : -0.5;
-    float x_next = abs(span.x) > 1.0e-6 ? (x_edge - rel_from.x) / span.x : 1.0e30;
-    float y_next = abs(span.y) > 1.0e-6 ? (y_edge - rel_from.y) / span.y : 1.0e30;
-    x_next = max(x_next, 0.0);
-    y_next = max(y_next, 0.0);
-    for (int guard = 0; guard < 256; ++guard)
+    if (next_x == next_y)
     {
-        const float next = min(x_next, y_next);
-        if (next >= 1.0 - 1.0e-5)
-        {
-            // The segment stops before crossing its far boundary: cells it
-            // only enters at the endpoint belong to the next segment's
-            // direction-owned start, or to no segment at the ray's end.
-            return false;
-        }
-
-        if (abs(x_next - y_next) <= 1.0e-6)
-        {
-            offset.x += step.x;
-            offset.y += step.y;
-            x_next += x_rate;
-            y_next += y_rate;
-        }
-        else if (x_next < y_next)
-        {
-            offset.x += step.x;
-            x_next += x_rate;
-        }
-        else
-        {
-            offset.y += step.y;
-            y_next += y_rate;
-        }
-
-        const int state = check_sky_cell(origin, offset, dims, on_vertical_boundary, in_start_land);
-        if (state != 0)
-        {
-            return state == 1;
-        }
-
-        if (offset.x == last_offset.x && offset.y == last_offset.y)
-        {
-            return false;
-        }
+        offset.x += dirx;
+        offset.y -= 1;
+        delta_x += SCALE;
+        delta_y += SCALE;
+    }
+    else if (next_x < next_y)
+    {
+        offset.x += dirx;
+        delta_x += SCALE;
+    }
+    else
+    {
+        offset.y -= 1;
+        delta_y += SCALE;
     }
 
-    return false;
+    return true;
 }
 
-uint4 rc_sky_ps(Placed placed) : SV_Target0
+uint rc_sky_ps(Placed placed) : SV_Target0
 {
     const int2 cell_index = int2(int(placed.position.x), int(placed.position.y));
     if (cell_index.x >= grid.x || cell_index.y >= grid.y)
     {
-        return uint4(0u, 0u, 0u, 255u);
+        return uint(SKY_RAYS);
     }
 
     const int side = max(grid.z, 1);
@@ -215,7 +197,7 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
     const int bottom = min((row + 1) * side, dims.y);
     if (right <= left || bottom <= top)
     {
-        return uint4(256u, 0u, 0u, 255u);
+        return uint(SKY_RAYS);
     }
 
     const int center2_x = (left * 2) + ((right - left) - 1);
@@ -228,28 +210,122 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
     {
         const int slope = (ray < 8) ? -(16 - (2 * ray)) : (2 * (ray - 8) + 2);
         const float2 direction = float2(float(slope) * 0.0625, -1.0);
-        const float2 step_span = direction * float(SKY_STEP);
         const bool started_in_land = entered_terrain(start_cell, local_centre, direction, dims);
         bool in_start_land = started_in_land;
         bool sees_sky = true;
         bool left_map = false;
-        float2 local_from = local_centre;
-        for (int step = 1; step <= SKY_STEPS; ++step)
-        {
-            const float2 local_to = local_from + step_span;
-            if (segment_blocks(start_cell, local_from, step_span, dims, in_start_land))
-            {
-                sees_sky = false;
-                break;
-            }
 
-            if (!in_map_from(start_cell, local_to, dims))
+        const int dirx = slope > 0 ? 1 : -1;
+        const int slope_abs = abs(slope);
+        int2 offset = int2(floor(local_centre + float2(0.5, 0.5)));
+        float2 rel = local_centre - float2(offset);
+        if (dirx < 0 && abs(rel.x + 0.5) <= EDGE)
+        {
+            --offset.x;
+            rel.x += 1.0;
+        }
+
+        if (abs(rel.y + 0.5) <= EDGE)
+        {
+            --offset.y;
+            rel.y += 1.0;
+        }
+
+        const int x0 = int(rel.x * float(SCALE));
+        const int y0 = int(rel.y * float(SCALE));
+        int delta_x = dirx > 0 ? (BOUNDARY - x0) : (x0 + BOUNDARY);
+        int delta_y = y0 + BOUNDARY;
+        if (delta_x <= 0)
+        {
+            delta_x += SCALE;
+        }
+
+        if (delta_y <= 0)
+        {
+            delta_y += SCALE;
+        }
+
+        while (true)
+        {
+            const int2 cell = start_cell + offset;
+            if (cell.x < 0 || cell.y < 0 || cell.x >= dims.x || cell.y >= dims.y)
             {
                 left_map = true;
                 break;
             }
 
-            local_from = local_to;
+            int2 tile_key = int2(0, 0);
+            int tile_side = 0;
+            const uint state = tile_state(cell, tile_key, tile_side);
+            if (tile_side > 0 && state != MIXED_TILE)
+            {
+                if (state == EMPTY_TILE)
+                {
+                    in_start_land = false;
+                }
+                else if (!in_start_land)
+                {
+                    sees_sky = false;
+                    break;
+                }
+
+                // Jump directly to the first cell outside the homogeneous
+                // tile, advancing exactly the same x/y crossing events as
+                // repeated advance_dda calls (including simultaneous ties).
+                const int shift = tile_side == 16 ? 4 : 2;
+                const int tile_min_x = tile_key.x << shift;
+                const int tile_min_y = tile_key.y << shift;
+                const int steps_x = dirx > 0 ? ((tile_key.x + 1) * tile_side) - cell.x : cell.x - tile_min_x + 1;
+                const int steps_y = cell.y - tile_min_y + 1;
+                const int exit_x = 16 * (delta_x + ((steps_x - 1) * SCALE));
+                const int exit_y = slope_abs * (delta_y + ((steps_y - 1) * SCALE));
+                const int end_time = slope_abs * RAY_SCALED;
+                const int exit_time = min(exit_x, exit_y);
+                const bool reached_end = end_time <= exit_time;
+                const int limit = reached_end ? end_time - 1 : exit_time;
+                const int base_x = 16 * delta_x;
+                const int base_y = slope_abs * delta_y;
+                int x_count = 0;
+                if (base_x <= limit)
+                {
+                    x_count = min(steps_x, ((limit - base_x) / (16 * SCALE)) + 1);
+                }
+
+                int y_count = 0;
+                if (base_y <= limit)
+                {
+                    y_count = min(steps_y, ((limit - base_y) / (slope_abs * SCALE)) + 1);
+                }
+
+                offset.x += dirx * x_count;
+                offset.y -= y_count;
+                delta_x += x_count * SCALE;
+                delta_y += y_count * SCALE;
+                if (reached_end)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            const int cell_blocks = check_sky_cell(cell, dims, in_start_land);
+            if (cell_blocks == 1)
+            {
+                sees_sky = false;
+                break;
+            }
+
+            if (cell_blocks == 2)
+            {
+                left_map = true;
+                break;
+            }
+
+            if (!advance_dda(offset, delta_x, delta_y, dirx, slope_abs))
+            {
+                break;
+            }
         }
 
         if (started_in_land && in_start_land && !left_map)
@@ -263,5 +339,5 @@ uint4 rc_sky_ps(Placed placed) : SV_Target0
         }
     }
 
-    return uint4(open_rays * (256 / SKY_RAYS), 0u, 0u, 255u);
+    return open_rays;
 }

@@ -118,8 +118,70 @@ struct wh::gpu::testing::PresenterAccess {
         presenter.create_texture_ = &PresenterAccess::refuse_terrain_texture;
     }
 
+    // On a scene without map terrain, the sky visibility grid is the only
+    // R8_UINT texture drawn through the presenter's texture factory.
+    static void refuse_sky_textures(Presenter& presenter) { refuse_terrain_textures(presenter); }
+
+    // The two ping-pong atlases after a draw: `index` 0 is the final merged
+    // cascade 0, and 1 is the merged cascade 1 left in the other tile.
     static SDL_GPUTexture* raw_cascade(const Presenter& presenter, std::size_t index) {
-        return index < presenter.rc_raw_.size() ? presenter.rc_raw_.at(index).get() : nullptr;
+        if (index == 0) {
+            return presenter.rc_ping_a_.get();
+        }
+
+        if (index == 1) {
+            return presenter.rc_ping_b_.get();
+        }
+
+        return nullptr;
+    }
+
+    static SDL_GPUTexture* merged_cascade(const Presenter& presenter, std::size_t index) {
+        return raw_cascade(presenter, index);
+    }
+
+    static std::uint64_t sky_builds(const Presenter& presenter) { return presenter.sky_cache_->builds; }
+
+    static std::uint64_t sky_cells_updated(const Presenter& presenter) { return presenter.sky_cache_->cells_updated; }
+
+    static std::uint64_t terrain_uploads(const Presenter& presenter) { return presenter.terrain_->uploads; }
+
+    static std::uint64_t terrain_uploaded_bytes(const Presenter& presenter) {
+        return presenter.terrain_->uploaded_bytes;
+    }
+
+    static std::uint64_t terrain_hierarchy_bytes(const Presenter& presenter) {
+        return presenter.terrain_->hierarchy_bytes;
+    }
+
+    static std::uint64_t terrain_copy_passes(const Presenter& presenter) { return presenter.terrain_->copy_passes; }
+
+    static std::uint64_t terrain_upload_regions(const Presenter& presenter) {
+        return presenter.terrain_->upload_regions;
+    }
+
+    static std::uint32_t terrain_last_row_pitch(const Presenter& presenter) {
+        return presenter.terrain_->last_row_pitch;
+    }
+
+    static std::uint64_t terrain_scan_bytes(const Presenter& presenter) { return presenter.terrain_->scan_bytes; }
+
+    static SDL_GPUTextureFormat sdf_format(const Presenter& presenter) { return presenter.sdf_format_; }
+
+    static void force_sdf_format(Presenter& presenter, SDL_GPUTextureFormat format) {
+        presenter.sdf_format_override_ = format;
+    }
+
+    static SDL_GPUTexture* sky_texture(const Presenter& presenter) { return presenter.sky_cache_->texture.get(); }
+
+    static SDL_GPUTexture* mask_texture(const Presenter& presenter, std::size_t level) {
+        return level < presenter.rc_mask_.size() ? presenter.rc_mask_.at(level).get() : nullptr;
+    }
+
+    static SDL_GPUTextureFormat mask_format(const Presenter& presenter) { return presenter.mask_format_; }
+
+    static void force_mask_format(Presenter& presenter, SDL_GPUTextureFormat format) {
+        presenter.mask_format_override_ = format;
     }
 
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
@@ -161,6 +223,7 @@ using wh::renderer::gpu::Pixel;
 using wh::renderer::gpu::Pixels;
 using wh::renderer::gpu::resolved;
 using wh::renderer::gpu::shadow_falls_on;
+using wh::renderer::gpu::SkyDirtyRect;
 using wh::renderer::gpu::Style;
 using wh::sdl::CommandBuffer;
 using wh::sdl::gpu_available;
@@ -1329,6 +1392,85 @@ TEST_CASE("global illumination with no lights takes the ambient light as lightin
     CHECK_FALSE(presenter.global_illumination_fallback_reason());
 }
 
+TEST_CASE("global illumination skips cascade passes with no active lights and keeps output exact", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_target(renderer, target, planes);
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const Style style{.lighting = lighting, .particles = Particles{}};
+    EffectInputs dark;
+    dark.particles = {Particle{.x = (8 * 16) + 8, .y = (5 * 16) + 8, .radius = 2}};
+    dark.fade.to_black = 0x2000;
+    const RgbaImage expected = resolved(target, planes, palette, style, dark);
+    const auto expected_screen = expected_resolved_screen(expected, WHOLE_SCREEN);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](const EffectInputs& inputs) {
+        const FrameEffects effects{
+            .style = style, .inputs = &inputs, .global_illumination = true, .global_lighting = lighting};
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+
+    const std::vector<std::uint8_t> empty = draw(dark);
+    CHECK(first_difference(empty, expected_screen, RC_SCREEN_FORMAT) == "");
+    EffectInputs inert = dark;
+    inert.lights = {Light{.x = 3, .y = 8, .radius = 0}, Light{.x = 3, .y = 8, .radius = 8, .strength = 0}};
+    CHECK(draw(inert) == empty);
+    EffectInputs far = dark;
+    far.lights = {Light{.x = 1000, .y = 1000, .radius = 8}};
+    CHECK(draw(far) == empty);
+
+    // A no-light frame does not overwrite the cascade atlases: the last
+    // active-light entries stay intact because the passes were skipped.
+    EffectInputs active;
+    active.lights = {Light{.x = 3, .y = 8, .radius = 8}};
+    static_cast<void>(draw(active));
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+    REQUIRE(raw != nullptr);
+    const std::vector<std::uint8_t> before = read_back(gpu, raw, 240, 1, 8);
+    static_cast<void>(draw(dark));
+    CHECK(read_back(gpu, raw, 240, 1, 8) == before);
+    // Off-screen-only lights are not active either: their draw skips the
+    // cascade passes and leaves the atlases untouched.
+    static_cast<void>(draw(far));
+    CHECK(read_back(gpu, raw, 240, 1, 8) == before);
+
+    // One, four and thirty-two active lights draw bit for bit deterministically,
+    // in both the screen and the row-major cascade atlases.
+    for (const std::size_t count : {std::size_t{1}, std::size_t{4}, std::size_t{32}}) {
+        CAPTURE(count);
+        EffectInputs many;
+        for (std::size_t index = 0; index < count; ++index) {
+            many.lights.push_back(Light{.x = static_cast<std::int32_t>((index * 5) % SCREEN_WIDTH),
+                                        .y = static_cast<std::int32_t>((index * 3) % SCREEN_HEIGHT),
+                                        .radius = 8});
+        }
+
+        const std::vector<std::uint8_t> first = draw(many);
+        SDL_GPUTexture* low = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 0);
+        SDL_GPUTexture* high = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
+        REQUIRE(low != nullptr);
+        REQUIRE(high != nullptr);
+        const std::vector<std::uint8_t> low_first = read_back(gpu, low, 1024, 2, 8);
+        const std::vector<std::uint8_t> high_first = read_back(gpu, high, 1024, 2, 8);
+        CHECK(draw(many) == first);
+        CHECK(read_back(gpu, low, 1024, 2, 8) == low_first);
+        CHECK(read_back(gpu, high, 1024, 2, 8) == high_first);
+    }
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination lights the world near a light, falls off and casts shadows behind a caster", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -1464,7 +1606,7 @@ TEST_CASE("a failed global illumination picture allocation keeps the full-colour
     const Style style{.lighting = lighting};
     const RgbaImage expected = resolved(target, planes, palette, style, inputs);
     const FrameEffects effects = rc_effects(inputs, lighting);
-    for (const int allowed : {1, 2}) {
+    for (const int allowed : {1}) {
         INFO("integer textures allowed before failure: " << allowed);
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         wh::gpu::testing::PresenterAccess::refuse_picture_after(presenter, allowed);
@@ -1756,17 +1898,19 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     const auto final_entries = [&] { return read_back(gpu, final_raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
     const std::vector<std::uint8_t> blocked_final = final_entries();
-    // Cascade 0 entries 40, 41 and 47 are rays 0, 1 and 7 of probe (21.5,
-    // 1.5); they cross the wall column and end blocked. Without the wall the
-    // same rays reach the end of the interval with full transmittance.
+    // Row-major cascade 0 (10 by 6 probes, 8 rays): entries 40, 41 and 47 are
+    // rays 0, 1 and 7 of probe (21.5, 1.5); they cross the wall column and end
+    // blocked. Without the wall the same rays reach the end of the merged path
+    // with full transmittance.
     for (const std::int32_t entry : {40, 41, 47}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
         CHECK(blocked_entries.at(at + 6) == 0);
         CHECK(blocked_entries.at(at + 7) == 0);
     }
-    // Cascade 1 entry 1 is probe (3.5, 3.5)'s ray 1 over [4, 20); it first
-    // reaches the wall during its final step, guarding the final-step check.
+    // Cascade 1 (5 by 3 probes, 32 rays) entry 1 is probe (3.5, 3.5)'s ray 1
+    // over [4, 20); it first reaches the wall during its final step, guarding
+    // the final-step check.
     CHECK(blocked_final.at(8 + 6) == 0);
     CHECK(blocked_final.at(8 + 7) == 0);
 
@@ -1860,10 +2004,9 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     REQUIRE(raw != nullptr);
     const auto raw_entries = [&] { return read_back(gpu, raw, 480, 1, 8); };
     const std::vector<std::uint8_t> blocked_entries = raw_entries();
-    // Cascade 0 entries 202, 279 and 284 are rays that cross the single
-    // caster pixel between sample steps, so their transmittance stays zero;
-    // with the caster absent they reach the interval end with full
-    // transmittance.
+    // Row-major cascade 0 entries 202, 279 and 284 cross the single caster
+    // pixel between sample steps, so their transmittance stays zero; with the
+    // caster absent they reach the merged path's end with full transmittance.
     for (const std::int32_t entry : {202, 279, 284}) {
         CAPTURE(entry);
         const std::size_t at = static_cast<std::size_t>(entry) * 8;
@@ -2510,6 +2653,379 @@ TEST_CASE("a cancelled sky terrain upload is sent again on the next draw", "[gpu
     CHECK_FALSE(presenter.fallback_reason());
 }
 
+TEST_CASE("a cancelled terrain resize is reuploaded when the map reverts to its old shape", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t OTHER_WIDTH = 112;
+    constexpr std::int32_t OTHER_HEIGHT = 96;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    SkyMap resized = rc_sky_map(OTHER_WIDTH, OTHER_HEIGHT);
+    rc_map_fill(resized, {.left = 0, .top = 24, .right = OTHER_WIDTH, .bottom = 36}, 1);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const ClipRect whole{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const auto draw = [&](Presenter& shown_by, const SkyMap& terrain_map, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, terrain_map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(terrain_map, VIEW_LEFT, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, whole, renderer,
+                               palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(presenter, map);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+
+    // A cancelled resize recreates the live GPU textures at the new shape;
+    // reverting to the old map must upload it whole rather than trust the old
+    // CPU shadow against the new texture.
+    CHECK(draw(presenter, resized, false).empty());
+    const std::vector<std::uint8_t> reverted = draw(presenter, map);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(reverted == initial);
+    CHECK(reverted == draw(fresh, map));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("a cancelled full terrain upload is reuploaded when the map reverts to its old bytes", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    SkyMap filled = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(filled, {.left = 0, .top = 0, .right = MAP_WIDTH, .bottom = MAP_HEIGHT}, 1);
+    filled.revision = map.revision + 1;
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const ClipRect whole{.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT};
+    const auto draw = [&](Presenter& shown_by, const SkyMap& terrain_map, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, terrain_map, VIEW_LEFT, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(terrain_map, VIEW_LEFT, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, whole, renderer,
+                               palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(presenter, map);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+
+    // A cancelled whole-map upload cycles the same-size texture; reverting to
+    // the old bytes must still upload the whole map.
+    CHECK(draw(presenter, filled, false).empty());
+    const std::vector<std::uint8_t> reverted = draw(presenter, map);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(reverted == initial);
+    CHECK(reverted == draw(fresh, map));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination sky cache reuses panned views and commits edits only when submitted", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 48;
+    constexpr std::int32_t HEIGHT = 32;
+    constexpr std::int32_t MAP_WIDTH = 96;
+    constexpr std::int32_t MAP_HEIGHT = 80;
+    constexpr std::int32_t VIEW_LEFT = 24;
+    constexpr std::int32_t VIEW_TOP = 40;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, VIEW_TOP, WIDTH, HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT},
+                               {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer, palette, effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> first = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    // A one-pixel pan reuses the whole-map cached sky cells.
+    const std::vector<std::uint8_t> panned = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    CHECK(panned == draw(fresh, VIEW_LEFT + 1));
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+
+    // A crater edit changes the terrain revision and rebuilds the cache.
+    rc_map_fill(map, {.left = 40, .top = 16, .right = 56, .bottom = 24}, 0);
+    const std::vector<std::uint8_t> crater = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    CHECK(crater != first);
+    Presenter crater_fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(crater == draw(crater_fresh, VIEW_LEFT));
+
+    // A cancelled command buffer does not commit its terrain upload or sky
+    // rebuild; the next submitted draw sends them again.
+    rc_map_fill(map, {.left = 20, .top = 16, .right = 36, .bottom = 24}, 0);
+    CHECK(draw(presenter, VIEW_LEFT, false).empty());
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    const std::vector<std::uint8_t> edited = draw(presenter, VIEW_LEFT);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 3);
+    Presenter edited_fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(edited == draw(edited_fresh, VIEW_LEFT));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination incremental terrain edits update only affected terrain and sky work", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 96;
+    constexpr std::int32_t VIEW_HEIGHT = 64;
+    constexpr std::int32_t MAP_WIDTH = 1024;
+    constexpr std::int32_t MAP_HEIGHT = 768;
+    constexpr std::int32_t VIEW_LEFT = 320;
+    constexpr std::int32_t VIEW_TOP = 240;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 200, .right = MAP_WIDTH, .bottom = 232}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left, std::int32_t view_top) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, view_top, VIEW_WIDTH, VIEW_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, view_top);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(presenter, VIEW_LEFT, VIEW_TOP);
+    const std::int64_t whole_cells =
+        ((static_cast<std::int64_t>(MAP_WIDTH) + 3) / 4) * ((static_cast<std::int64_t>(MAP_HEIGHT) + 3) / 4);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_cells_updated(presenter) == static_cast<std::uint64_t>(whole_cells));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_upload_regions(presenter) == 3);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_last_row_pitch(presenter) % 256u == 0u);
+    const std::uint64_t initial_hierarchy = wh::gpu::testing::PresenterAccess::terrain_hierarchy_bytes(presenter);
+    CHECK(initial_hierarchy > 0);
+
+    // A revision-only frame with identical bytes touches no GPU upload or sky
+    // build and leaves the picture unchanged.
+    ++map.revision;
+    CHECK(draw(presenter, VIEW_LEFT, VIEW_TOP) == initial);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_cells_updated(presenter) == static_cast<std::uint64_t>(whole_cells));
+
+    // A small crater edit uploads only its rectangle and hierarchy tiles and
+    // updates only the sky cells whose rays can reach it.
+    rc_map_fill(map, {.left = VIEW_LEFT + 40, .top = 200, .right = VIEW_LEFT + 48, .bottom = 232}, 0);
+    const std::vector<std::uint8_t> edited = draw(presenter, VIEW_LEFT, VIEW_TOP);
+    CHECK(edited != initial);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    const std::uint64_t updated_cells = wh::gpu::testing::PresenterAccess::sky_cells_updated(presenter);
+    CAPTURE(updated_cells, whole_cells);
+    CHECK(updated_cells > static_cast<std::uint64_t>(whole_cells));
+    CHECK(updated_cells - static_cast<std::uint64_t>(whole_cells) < static_cast<std::uint64_t>(whole_cells) / 4);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{8} * std::uint64_t{32}));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == 2);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_upload_regions(presenter) == 6);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_last_row_pitch(presenter) == 256u);
+    const std::uint64_t edited_hierarchy = wh::gpu::testing::PresenterAccess::terrain_hierarchy_bytes(presenter);
+    CAPTURE(initial_hierarchy, edited_hierarchy);
+    CHECK(edited_hierarchy > initial_hierarchy);
+    CHECK(edited_hierarchy - initial_hierarchy < initial_hierarchy / 4);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(edited == draw(fresh, VIEW_LEFT, VIEW_TOP));
+    SDL_GPUTexture* cached_sky = wh::gpu::testing::PresenterAccess::sky_texture(presenter);
+    SDL_GPUTexture* fresh_sky = wh::gpu::testing::PresenterAccess::sky_texture(fresh);
+    REQUIRE(cached_sky != nullptr);
+    REQUIRE(fresh_sky != nullptr);
+    constexpr std::int32_t SKY_ACROSS = MAP_WIDTH / 4;
+    constexpr std::int32_t SKY_DOWN = MAP_HEIGHT / 4;
+    CHECK(read_back(gpu, cached_sky, SKY_ACROSS, SKY_DOWN, 1) == read_back(gpu, fresh_sky, SKY_ACROSS, SKY_DOWN, 1));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination dirty terrain after panning matches a fresh presenter", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 160;
+    constexpr std::int32_t VIEW_HEIGHT = 96;
+    constexpr std::int32_t MAP_WIDTH = 1280;
+    constexpr std::int32_t MAP_HEIGHT = 720;
+    constexpr std::int32_t VIEW_LEFT = 400;
+    constexpr std::int32_t VIEW_TOP = 300;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 320, .right = MAP_WIDTH, .bottom = 360}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, VIEW_TOP, VIEW_WIDTH, VIEW_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, VIEW_TOP);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+    static_cast<void>(draw(presenter, VIEW_LEFT));
+    static_cast<void>(draw(presenter, VIEW_LEFT + 17));
+    rc_map_fill(map, {.left = VIEW_LEFT + 80, .top = VIEW_TOP + 40, .right = VIEW_LEFT + 104, .bottom = VIEW_TOP + 64},
+                0);
+    const std::vector<std::uint8_t> cached = draw(presenter, VIEW_LEFT + 17);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const std::vector<std::uint8_t> expected = draw(fresh, VIEW_LEFT + 17);
+    CHECK(cached == expected);
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination sky cache falls back to a viewport grid for a huge map", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW = 16;
+    constexpr std::int32_t MAP_WIDTH = ((2048 + 1) * 4);
+    constexpr std::int32_t MAP_HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 100;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = VIEW_LEFT + 4, .top = 4, .right = VIEW_LEFT + 5, .bottom = 5}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW, MAP_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+    const std::vector<std::uint8_t> first = draw(presenter, VIEW_LEFT);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(first == draw(fresh, VIEW_LEFT));
+    const std::vector<std::uint8_t> panned = draw(presenter, VIEW_LEFT + 1);
+    Presenter fresh_pan = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(panned == draw(fresh_pan, VIEW_LEFT + 1));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("a cancelled full sky cache rebuild is rebuilt when the view returns", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 9;
+    constexpr std::int32_t MAP_WIDTH = ((2048 + 1) * 4);
+    constexpr std::int32_t MAP_HEIGHT = 32;
+    constexpr std::int32_t VIEW_LEFT = 53;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = VIEW_LEFT + 4, .top = 4, .right = VIEW_LEFT + 5, .bottom = 5}, 1);
+    const auto draw = [&](Presenter& shown_by, std::int32_t view_left, bool submit = true) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, view_left, 0, VIEW_WIDTH, MAP_HEIGHT);
+        const EffectInputs inputs = rc_sky_inputs(map, view_left, 0);
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        if (!submit) {
+            const GPUTexture screen = make_screen_of(gpu, RC_SCREEN_FORMAT, VIEW_WIDTH, MAP_HEIGHT);
+            const CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
+            must(shown_by.draw(commands, {.texture = screen.get(), .width = VIEW_WIDTH, .height = MAP_HEIGHT},
+                               {.left = 0, .top = 0, .right = VIEW_WIDTH, .bottom = MAP_HEIGHT}, renderer, palette,
+                               effects));
+            return std::vector<std::uint8_t>{};
+        }
+        return rc_draw_view(gpu, shown_by, renderer, palette, effects);
+    };
+
+    static_cast<void>(draw(presenter, VIEW_LEFT));
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
+    // Moving one pixel changes the cached anchor but keeps the sky grid size.
+    const std::vector<std::uint8_t> moved = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+
+    // A cancelled rebuild back at the old anchor cycles the sky texture;
+    // returning to the previous anchor must rebuild it instead of trusting the
+    // stale cache entry left valid by the cancelled command buffer.
+    CHECK(draw(presenter, VIEW_LEFT, false).empty());
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 2);
+    const std::vector<std::uint8_t> returned = draw(presenter, VIEW_LEFT + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 3);
+    CHECK(returned == moved);
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    CHECK(returned == draw(fresh, VIEW_LEFT + 1));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
 TEST_CASE("global illumination shades readable marks by the sky enclosure without lighting or particles", "[gpu]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
@@ -2938,7 +3454,7 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
 
     constexpr std::int32_t SIDE = 64;
     const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
-    const EffectInputs inputs;
+    const EffectInputs inputs{.lights = {Light{.x = 0, .y = 0, .radius = 1}}};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
@@ -2955,17 +3471,18 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
                                   palette, effects);
         }));
 
-    // Cascade 2 has 4 by 4 probes, 128 rays each, an atlas 1024 by 2 entries.
-    // Probe (39.5, 39.5) is probe index (2, 2); its ray 73 crosses caster
-    // (14, 27), and its stored transmittance must be zero.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    // Row-major cascade 1 (8 by 8 probes, 32 rays, an atlas 1024 by 2 entries)
+    // is in the ping-pong target's second tile. Probe (19.5, 27.5) is index
+    // (2, 3), 26; its ray 16 crosses caster (14, 27) about ten pixels away, and
+    // its transmittance must be zero.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 2;
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = (2 * 4) + 2;
-    constexpr std::int32_t RAY = 73;
-    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    constexpr std::int32_t PROBE_INDEX = (3 * 8) + 2;
+    constexpr std::int32_t RAY = 16;
+    const std::int32_t entry = (PROBE_INDEX * 32) + RAY;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;
@@ -3079,9 +3596,9 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const EffectInputs inputs{
         .lights = {
             Light{
-                .x = 8991, .y = 31, .radius = 1024, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256},
+                .x = 8991, .y = 28, .radius = 1024, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256},
             Light{.x = 8992,
-                  .y = 31,
+                  .y = 28,
                   .radius = 1024,
                   .colour = {.red = 255, .green = 255, .blue = 255},
                   .strength = 256}}};
@@ -3090,46 +3607,345 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
-                                                 {ClipRect{.left = 8652, .top = 32, .right = 8653, .bottom = 33},
-                                                  ClipRect{.left = 9331, .top = 32, .right = 9332, .bottom = 33}});
+                                                 {ClipRect{.left = 8977, .top = 28, .right = 8978, .bottom = 29},
+                                                  ClipRect{.left = 8997, .top = 28, .right = 8998, .bottom = 29}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
-    static_cast<void>(presented_of(
-        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
-            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
-                                  palette, effects);
-        }));
+    const auto draw = [&](const GPURenderer& scene) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, scene,
+                                      palette, effects);
+            });
+    };
+    static_cast<void>(draw(renderer));
 
-    // Cascade 4 has spacing 64, 148 by 1 probes, 2048 rays each, an atlas
-    // 1024 by 296 entries. Probe (8991.5, 31.5) is probe index 140; rays 0 and
-    // 1023 start in the two mirrored casters, while rays 1 and 1022 pass by
-    // them through the symmetric lights.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 4);
+    // Row-major cascade 1 (1184 by 8 probes, 32 rays, an atlas 1024 by 296
+    // entries) is in the ping-pong target's second tile. Probe (8987.5, 27.5)
+    // is index (1123, 3), 4675; rays 0 and 15 head symmetrically down-right
+    // and down-left into the mirrored casters.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 296;
-    const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = 140;
-    constexpr std::int32_t RAYS = 2048;
+    const auto entries = [&] { return read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8); };
+    const std::vector<std::uint8_t> blocked = entries();
+    constexpr std::int32_t PROBE_INDEX = (3 * 1184) + 1123;
     const auto entry_at = [&](std::int32_t ray) {
-        const std::int32_t entry = (PROBE_INDEX * RAYS) + ray;
+        const std::int32_t entry = (PROBE_INDEX * 32) + ray;
         return ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                 static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                8;
     };
-    for (const std::int32_t ray : {0, 1023}) {
+    for (const std::int32_t ray : {0, 15}) {
         CAPTURE(ray);
         const std::size_t at = entry_at(ray);
-        for (std::size_t byte = 0; byte < 8; ++byte) {
-            CHECK(entries.at(at + byte) == 0);
+        CHECK(blocked.at(at + 6) == 0);
+        CHECK(blocked.at(at + 7) == 0);
+    }
+
+    // Without the casters both rays reach the interval with radiance.
+    const GPURenderer open = rc_blocks_scene(gpu, WIDTH, HEIGHT, {});
+    static_cast<void>(draw(open));
+    const std::vector<std::uint8_t> clear = entries();
+    for (const std::int32_t ray : {0, 15}) {
+        CAPTURE(ray);
+        const std::size_t at = entry_at(ray);
+        CHECK(clear.at(at + 7) != 0);
+    }
+}
+
+TEST_CASE("a refused sky visibility texture keeps the full-colour lighting path", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const Lighting lighting{.ambient = {160, 160, 160}, .back_share = 128, .most = 512};
+    const EffectInputs inputs{.lights = {Light{.x = 3, .y = 8, .radius = 8}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
+    IndexedSurface target(SCREEN_WIDTH, SCREEN_HEIGHT);
+    LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
+    rc_target(renderer, target, planes);
+    const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = lighting}, inputs);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    wh::gpu::testing::PresenterAccess::refuse_sky_textures(presenter);
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&] {
+        return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette, effects);
+        });
+    };
+    for (int frame = 0; frame < 2; ++frame) {
+        INFO("frame " << frame);
+        if (frame == 1) {
+            wh::gpu::testing::PresenterAccess::allow_textures(presenter);
+        }
+
+        const std::vector<std::uint8_t> shown = draw();
+        CHECK(first_difference(shown, expected_resolved_screen(expected, WHOLE_SCREEN), RC_SCREEN_FORMAT) == "");
+        CHECK(presenter.global_illumination_fallback_reason() == "radiance cascade allocation failed");
+        CHECK_FALSE(presenter.fallback_reason());
+    }
+}
+
+TEST_CASE("global illumination distance-field formats are bit-exact and fall back cleanly", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 24;
+    constexpr std::int32_t HEIGHT = 17;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 5, .y = 8, .radius = 16, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    for (const bool casterless : {false, true}) {
+        CAPTURE(casterless);
+        const GPURenderer renderer = [&] {
+            if (casterless) {
+                return rc_scene(gpu, WIDTH, HEIGHT);
+            }
+            return rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                   {ClipRect{.left = 10, .top = 0, .right = 11, .bottom = HEIGHT},
+                                    ClipRect{.left = 3, .top = 12, .right = 9, .bottom = 13}});
+        }();
+        const auto draw = [&](Presenter& presenter) {
+            return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
+                                [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                                    return presenter.draw(commands, screen,
+                                                          {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                                          renderer, palette, effects);
+                                });
+        };
+        Presenter baseline = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        const std::vector<std::uint8_t> expected = draw(baseline);
+        const SDL_GPUTextureFormat default_format = wh::gpu::testing::PresenterAccess::sdf_format(baseline);
+        CAPTURE(static_cast<int>(default_format));
+        CHECK(default_format != SDL_GPU_TEXTUREFORMAT_INVALID);
+        for (const SDL_GPUTextureFormat format :
+             {SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}) {
+            CAPTURE(static_cast<int>(format));
+            if (!SDL_GPUTextureSupportsFormat(
+                    gpu.device.get(), format, SDL_GPU_TEXTURETYPE_2D,
+                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ)) {
+                continue;
+            }
+            Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+            wh::gpu::testing::PresenterAccess::force_sdf_format(presenter, format);
+            CHECK(draw(presenter) == expected);
+            CHECK(wh::gpu::testing::PresenterAccess::sdf_format(presenter) == format);
+            CHECK_FALSE(presenter.global_illumination_fallback_reason());
+            CHECK_FALSE(presenter.fallback_reason());
         }
     }
-    for (const std::int32_t ray : {1, 1022}) {
-        CAPTURE(ray);
-        const std::size_t at = entry_at(ray);
-        CHECK(std::ranges::any_of(entries.begin() + static_cast<std::ptrdiff_t>(at),
-                                  entries.begin() + static_cast<std::ptrdiff_t>(at + 6),
-                                  [](std::uint8_t byte) { return byte != 0; }));
+}
+
+TEST_CASE("global illumination uses producer dirty hints and falls back to scanning", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t VIEW_WIDTH = 64;
+    constexpr std::int32_t VIEW_HEIGHT = 48;
+    constexpr std::int32_t MAP_WIDTH = 512;
+    constexpr std::int32_t MAP_HEIGHT = 384;
+    const Lighting lighting{.ambient = {208, 208, 208}, .back_share = 256, .most = 1024};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(map, {.left = 0, .top = 120, .right = MAP_WIDTH, .bottom = 152}, 1);
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const auto draw = [&](std::optional<SkyDirtyRect> dirty) {
+        const GPURenderer renderer = rc_map_scene(gpu, map, 128, 96, VIEW_WIDTH, VIEW_HEIGHT);
+        EffectInputs inputs = rc_sky_inputs(map, 128, 96);
+        inputs.sky.dirty = dirty;
+        const FrameEffects effects = rc_effects(inputs, lighting);
+        return rc_draw_view(gpu, presenter, renderer, palette, effects);
+    };
+
+    const std::vector<std::uint8_t> initial = draw(std::nullopt);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) == 0);
+    const std::uint64_t initial_passes = wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter);
+
+    // One-step revision with a valid producer rectangle skips the full scan.
+    rc_map_fill(map, {.left = 160, .top = 124, .right = 176, .bottom = 140}, 0);
+    const std::vector<std::uint8_t> hinted = draw(SkyDirtyRect{.left = 160, .top = 124, .right = 176, .bottom = 140});
+    CHECK(hinted != initial);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) == 0);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_copy_passes(presenter) == initial_passes + 1);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{16} * std::uint64_t{16}));
+
+    // A skipped/distant producer revision falls back to scanning and ignores
+    // the stale hint.
+    rc_map_fill(map, {.left = 180, .top = 124, .right = 192, .bottom = 140}, 0);
+    ++map.revision;
+    const std::vector<std::uint8_t> scanned = draw(SkyDirtyRect{.left = 0, .top = 0, .right = 1, .bottom = 1});
+    CHECK(scanned != hinted);
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) ==
+          static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{16} * std::uint64_t{16}) + (std::uint64_t{12} * std::uint64_t{16}));
+    Presenter fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const GPURenderer check_renderer = rc_map_scene(gpu, map, 128, 96, VIEW_WIDTH, VIEW_HEIGHT);
+    const EffectInputs check_inputs = rc_sky_inputs(map, 128, 96);
+    CHECK(scanned == rc_draw_view(gpu, fresh, check_renderer, palette, rc_effects(check_inputs, lighting)));
+
+    // A new map buffer reusing the presenter with identical dimensions must
+    // scan even when its revision follows the old one and it carries a
+    // partial hint.
+    SkyMap next = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
+    rc_map_fill(next, {.left = 0, .top = 100, .right = MAP_WIDTH, .bottom = 116}, 1);
+    next.revision = map.revision + 1;
+    const std::uint64_t scans_before_next = wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter);
+    const GPURenderer next_renderer = rc_map_scene(gpu, next, 128, 96, VIEW_WIDTH, VIEW_HEIGHT);
+    EffectInputs next_inputs = rc_sky_inputs(next, 128, 96);
+    next_inputs.sky.dirty = SkyDirtyRect{.left = 180, .top = 101, .right = 184, .bottom = 104};
+    const std::vector<std::uint8_t> reused =
+        rc_draw_view(gpu, presenter, next_renderer, palette, rc_effects(next_inputs, lighting));
+    CHECK(wh::gpu::testing::PresenterAccess::terrain_scan_bytes(presenter) > scans_before_next);
+    Presenter next_fresh = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const EffectInputs next_clean = rc_sky_inputs(next, 128, 96);
+    const std::vector<std::uint8_t> next_expected =
+        rc_draw_view(gpu, next_fresh, next_renderer, palette, rc_effects(next_clean, lighting));
+    CHECK(reused == next_expected);
+}
+
+TEST_CASE("global illumination occupancy pyramid masks match the casters exactly", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 20;
+    constexpr std::int32_t HEIGHT = 18;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 3, .y = 8, .radius = 8, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(
+        gpu, WIDTH, HEIGHT,
+        {ClipRect{.left = 1, .top = 1, .right = 2, .bottom = 2}, ClipRect{.left = 5, .top = 3, .right = 6, .bottom = 4},
+         ClipRect{.left = 17, .top = 15, .right = 18, .bottom = 16}});
+    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    static_cast<void>(presented_of(
+        gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+            return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
+                                  palette, rc_effects(inputs, lighting));
+        }));
+
+    const SDL_GPUTextureFormat format = wh::gpu::testing::PresenterAccess::mask_format(presenter);
+    CAPTURE(static_cast<int>(format));
+    REQUIRE(format != SDL_GPU_TEXTUREFORMAT_INVALID);
+    const int bytes_per_pixel = format == SDL_GPU_TEXTUREFORMAT_R16_UINT   ? 2
+                                : format == SDL_GPU_TEXTUREFORMAT_R32_UINT ? 4
+                                                                           : 8;
+    const auto mask_at = [&](std::size_t level, std::int32_t across, std::int32_t down, std::int32_t x,
+                             std::int32_t y) {
+        SDL_GPUTexture* texture = wh::gpu::testing::PresenterAccess::mask_texture(presenter, level);
+        REQUIRE(texture != nullptr);
+        const std::vector<std::uint8_t> bytes = read_back(gpu, texture, across, down, bytes_per_pixel);
+        const std::size_t at =
+            (static_cast<std::size_t>(y) * static_cast<std::size_t>(across) + static_cast<std::size_t>(x)) *
+            static_cast<std::size_t>(bytes_per_pixel);
+        if (format == SDL_GPU_TEXTUREFORMAT_R16_UINT) {
+            return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8);
+        }
+
+        if (format == SDL_GPU_TEXTUREFORMAT_R32_UINT) {
+            return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8) |
+                   (static_cast<std::uint32_t>(bytes.at(at + 2)) << 16) |
+                   (static_cast<std::uint32_t>(bytes.at(at + 3)) << 24);
+        }
+
+        return static_cast<std::uint32_t>(bytes.at(at)) | (static_cast<std::uint32_t>(bytes.at(at + 1)) << 8);
+    };
+
+    // 4x4 pixel masks: 5 by 5 tiles.
+    CHECK(mask_at(0, 5, 5, 0, 0) == (1u << 5));
+    CHECK(mask_at(0, 5, 5, 1, 0) == (1u << 13));
+    CHECK(mask_at(0, 5, 5, 4, 3) == (1u << 13));
+    for (std::int32_t y = 0; y < 5; ++y) {
+        for (std::int32_t x = 0; x < 5; ++x) {
+            if ((x == 0 && y == 0) || (x == 1 && y == 0) || (x == 4 && y == 3)) {
+                continue;
+            }
+            CHECK(mask_at(0, 5, 5, x, y) == 0u);
+        }
+    }
+
+    // 16x16 masks of 4x4 children: 2 by 2 tiles.
+    CHECK(mask_at(1, 2, 2, 0, 0) == ((1u << 0) | (1u << 1)));
+    CHECK(mask_at(1, 2, 2, 1, 0) == (1u << 12));
+    CHECK(mask_at(1, 2, 2, 0, 1) == 0u);
+    CHECK(mask_at(1, 2, 2, 1, 1) == 0u);
+
+    // 64x64 mask of 16x16 children: 1 by 1 tile.
+    CHECK(mask_at(2, 1, 1, 0, 0) == ((1u << 0) | (1u << 1)));
+    CHECK_FALSE(presenter.global_illumination_fallback_reason());
+    CHECK_FALSE(presenter.fallback_reason());
+}
+
+TEST_CASE("global illumination occupancy pyramid format fallbacks are bit-exact", "[gpu]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::int32_t WIDTH = 24;
+    constexpr std::int32_t HEIGHT = 17;
+    const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
+    const EffectInputs inputs{
+        .lights = {
+            Light{.x = 5, .y = 8, .radius = 16, .colour = {.red = 255, .green = 255, .blue = 255}, .strength = 256}}};
+    const std::string driver = GENERATE(from_range(drivers()));
+    CAPTURE(driver);
+    const GPU gpu = make_gpu(driver);
+    const Palette palette = rc_palette();
+    const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
+                                                 {ClipRect{.left = 10, .top = 0, .right = 11, .bottom = HEIGHT},
+                                                  ClipRect{.left = 3, .top = 12, .right = 9, .bottom = 13}});
+    const FrameEffects effects = rc_effects(inputs, lighting);
+    const auto draw = [&](Presenter& presenter) {
+        return presented_of(
+            gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
+                return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT},
+                                      renderer, palette, effects);
+            });
+    };
+    Presenter baseline = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    const std::vector<std::uint8_t> expected = draw(baseline);
+    const auto expected_format = wh::gpu::testing::PresenterAccess::mask_format(baseline);
+    CAPTURE(static_cast<int>(expected_format));
+    for (const SDL_GPUTextureFormat format :
+         {SDL_GPU_TEXTUREFORMAT_R16_UINT, SDL_GPU_TEXTUREFORMAT_R32_UINT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT}) {
+        CAPTURE(static_cast<int>(format));
+        if (!SDL_GPUTextureSupportsFormat(
+                gpu.device.get(), format, SDL_GPU_TEXTURETYPE_2D,
+                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ)) {
+            continue;
+        }
+        Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        wh::gpu::testing::PresenterAccess::force_mask_format(presenter, format);
+        CHECK(draw(presenter) == expected);
+        CHECK(wh::gpu::testing::PresenterAccess::mask_format(presenter) == format);
+        CHECK_FALSE(presenter.global_illumination_fallback_reason());
+        CHECK_FALSE(presenter.fallback_reason());
     }
 }
 
@@ -3172,16 +3988,16 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
         SKIP("no video driver or GPU device");
     }
 
-    constexpr std::int32_t WIDTH = 35;
-    constexpr std::int32_t HEIGHT = 48;
+    constexpr std::int32_t WIDTH = 34;
+    constexpr std::int32_t HEIGHT = 51;
     const Lighting lighting{.ambient = {128, 128, 128}, .back_share = 256, .most = 1024};
-    const EffectInputs inputs;
+    const EffectInputs inputs{.lights = {Light{.x = 0, .y = 0, .radius = 1}}};
     const std::string driver = GENERATE(from_range(drivers()));
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     const GPURenderer renderer =
-        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 34, .top = 47, .right = 35, .bottom = 48}});
+        rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 33, .top = 50, .right = 34, .bottom = 51}});
     const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
@@ -3190,17 +4006,18 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
                                   palette, effects);
         }));
 
-    // Cascade 2 has 3 by 3 probes, 128 rays each, an atlas 1024 by 2 entries.
-    // Probe (39.5, 23.5) is probe index (2, 1); its ray 36 cuts pixel (34, 47)
-    // while every sampled point of the step is outside the picture.
-    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 2);
+    // Row-major cascade 1 (5 by 7 probes, 32 rays, an atlas 1024 by 2 entries)
+    // is in the ping-pong target's second tile. Probe (35.5, 43.5) is index
+    // (4, 5), 29; its ray 9 begins outside the right edge and cuts corner pixel
+    // (33, 50) between sample points.
+    SDL_GPUTexture* raw = wh::gpu::testing::PresenterAccess::raw_cascade(presenter, 1);
     REQUIRE(raw != nullptr);
     constexpr std::int32_t ATLAS_WIDTH = 1024;
     constexpr std::int32_t ATLAS_HEIGHT = 2;
     const std::vector<std::uint8_t> entries = read_back(gpu, raw, ATLAS_WIDTH, ATLAS_HEIGHT, 8);
-    constexpr std::int32_t PROBE_INDEX = (1 * 3) + 2;
-    constexpr std::int32_t RAY = 36;
-    const std::int32_t entry = (PROBE_INDEX * 128) + RAY;
+    constexpr std::int32_t PROBE_INDEX = (5 * 5) + 4;
+    constexpr std::int32_t RAY = 9;
+    const std::int32_t entry = (PROBE_INDEX * 32) + RAY;
     const std::size_t at = ((static_cast<std::size_t>(entry / ATLAS_WIDTH) * ATLAS_WIDTH) +
                             static_cast<std::size_t>(entry % ATLAS_WIDTH)) *
                            8;
@@ -3270,7 +4087,7 @@ TEST_CASE("global illumination allocation failures during resize keep the full-c
     rc_target(resized, target, planes);
     const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = lighting}, inputs);
     const FrameEffects effects = rc_effects(inputs, lighting);
-    for (const int allowed : {1, 2}) {
+    for (const int allowed : {1}) {
         INFO("integer textures allowed before failure: " << allowed);
         Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         const std::vector<std::uint8_t> first =
