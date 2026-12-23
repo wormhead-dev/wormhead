@@ -265,16 +265,19 @@ private:
     mutable wh::sdl::GPUTexture grid_other_;
     mutable std::int32_t grid_width_ = 0;
     mutable std::int32_t grid_height_ = 0;
-    // The radiance cascades' targets: R16G16B16A16_FLOAT.
-    // `rc_emission_texture_` holds the frame's light field, `rc_sky_texture_`
-    // the integer map-anchored sky visibility grid at 4-pixel cells,
-    // `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance field (ping-ponged),
-    // `rc_probe_` the gathered nearest cascade's probes, and `rc_ping_a_` and
-    // `rc_ping_b_` the cascades' direction-major atlases, run top down with
-    // each fused ray-and-merge pass writing the next lower cascade. The sky's
-    // terrain mask, R8_UINT, is cached here and uploaded only when its
-    // descriptor changes, committing the descriptor once the command buffer
-    // that uploaded it is submitted.
+    // The radiance cascades' floating-point targets: R16G16B16A16_FLOAT,
+    // except the distance-field pair's R16G16_FLOAT (or R16G16B16A16_FLOAT
+    // when the GPU does not support it). `rc_emission_texture_` holds the
+    // frame's light field, `rc_sdf_a_` and `rc_sdf_b_` the occluders' distance
+    // field (ping-ponged), `rc_probe_` the gathered nearest cascade's probes,
+    // `rc_raw_scratch_` the current cascade's raw ray entries, and `rc_ping_a_`
+    // and `rc_ping_b_` the row-major atlases, run top down with separate ray
+    // and merge passes writing the next lower cascade. `rc_mask_` holds the
+    // occupancy pyramid's masks in the chosen unsigned format. The map-anchored
+    // R8_UINT sky visibility grid at 4-pixel cells lives in
+    // `sky_cache_->texture`; the R8_UINT terrain mask is cached in `terrain_`
+    // and uploaded only when its bytes change, committing the upload or
+    // descriptor once the command buffer is submitted.
     mutable wh::sdl::GPUTexture rc_emission_texture_;
     mutable wh::sdl::GPUTexture rc_sdf_a_;
     mutable wh::sdl::GPUTexture rc_sdf_b_;

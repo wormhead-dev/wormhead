@@ -423,8 +423,9 @@ LightBuffer build_light_buffer(std::span<const Light> lights, std::int32_t width
             std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND));
         const auto radius = static_cast<std::int32_t>(std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS));
         const std::uint32_t strength = std::min(light.strength, WHOLE);
-        const bool emits =
-            radius > 0 && strength > 0 && (light.colour.red != 0 || light.colour.green != 0 || light.colour.blue != 0);
+        const bool emits = radius > 0 && strength > 0 &&
+                           (light.colour.red != 0 || light.colour.green != 0 || light.colour.blue != 0) &&
+                           x + radius > 0 && x - radius < width && y + radius > 0 && y - radius < height;
         if (emits) {
             if (!result.emits) {
                 result.left = x - radius;
@@ -1519,7 +1520,10 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                 }
             } else {
                 bool used_hint = false;
-                if (sky.revision == terrain_->revision + 1 && sky.dirty) {
+                // A hint is only valid for the same pixel buffer: a new map
+                // reusing this presenter must scan even when its revision
+                // follows the old one by one.
+                if (terrain_->source == sky.pixels.data() && sky.revision == terrain_->revision + 1 && sky.dirty) {
                     const std::int32_t hint_left = std::clamp(sky.dirty->left, 0, sky.width);
                     const std::int32_t hint_top = std::clamp(sky.dirty->top, 0, sky.height);
                     const std::int32_t hint_right = std::clamp(sky.dirty->right, 0, sky.width);
@@ -1680,6 +1684,98 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
                         }
                     });
                 }
+            }
+        }
+    }
+
+    // The sky grid is aligned to map pixels. The whole map's cells are
+    // preferred, so its result stays cached across camera movement; a map
+    // too large for one texture falls back to the view's interpolated cell
+    // range from one before it to two after it (-1/+2). Moving the camera
+    // leaves the terrain's cells fixed. The grid texture is allocated before
+    // deciding the resolve's lighting so an allocation failure still leaves
+    // the full-colour path with the ordinary lighting.
+    const std::int32_t cell = RC_SKY_CELL;
+    std::int32_t view_left = 0;
+    std::int32_t view_top = 0;
+    std::int32_t map_width = width;
+    std::int32_t map_height = height;
+    std::int64_t last_map_column = 0;
+    std::int64_t last_map_row = 0;
+    std::int32_t anchor_column = 0;
+    std::int32_t anchor_row = 0;
+    std::int32_t sky_columns = 0;
+    std::int32_t sky_rows = 0;
+    RcSkyUniforms sky_uniforms{};
+    std::array<SDL_GPUTexture*, 3> sky_textures{};
+    std::uint64_t current_content_revision = 0;
+    const auto floor_divide = [](std::int64_t value, std::int64_t divisor) {
+        return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+    };
+    if (rc_ready) {
+        view_left = map_terrain ? inputs.sky.left : 0;
+        view_top = map_terrain ? inputs.sky.top : 0;
+        const auto as_int = [](std::int64_t value) {
+            return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
+                                                                      std::numeric_limits<std::int32_t>::max()));
+        };
+        // The interpolated cell nearest a map pixel at `map_pixel`: the same
+        // fixed-point cell coordinate the resolve shader uses.
+        const auto cell_coordinate = [&](std::int64_t map_pixel) {
+            const std::int64_t fixed =
+                floor_divide((map_pixel * 256) - (static_cast<std::int64_t>(cell - 1) * 128), cell);
+            return floor_divide(fixed, 256);
+        };
+        map_width = map_terrain ? terrain_->width : width;
+        map_height = map_terrain ? terrain_->height : height;
+        last_map_column = std::max(map_width - 1, 0) / cell;
+        last_map_row = std::max(map_height - 1, 0) / cell;
+        const std::int64_t whole_columns = last_map_column + 1;
+        const std::int64_t whole_rows = last_map_row + 1;
+        const bool whole_map = whole_columns <= RC_MOST_SKY_SIDE && whole_rows <= RC_MOST_SKY_SIDE;
+        std::int64_t first_column = 0;
+        std::int64_t last_column = last_map_column;
+        std::int64_t first_row = 0;
+        std::int64_t last_row = last_map_row;
+        if (!whole_map) {
+            // Resolve clamps every sampled map cell to the map's own cells, so
+            // the grid holds only those clamped cells; a view outside the map
+            // keeps sampling the map's edge cells instead of an open out-of-map
+            // cell.
+            first_column = std::clamp(cell_coordinate(view_left) - 1, std::int64_t{0}, last_map_column);
+            last_column = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 2,
+                                     std::int64_t{0}, last_map_column);
+            first_row = std::clamp(cell_coordinate(view_top) - 1, std::int64_t{0}, last_map_row);
+            last_row = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 2,
+                                  std::int64_t{0}, last_map_row);
+        }
+        sky_columns = as_int(last_column - first_column + 1);
+        sky_rows = as_int(last_row - first_row + 1);
+        anchor_column = as_int(first_column);
+        anchor_row = as_int(first_row);
+        sky_uniforms = RcSkyUniforms{
+            .grid = {sky_columns, sky_rows, cell, 0},
+            .map = {map_width, map_height, 0, 0},
+            .anchor = {anchor_column, anchor_row, 0, 0},
+            .tiles = {map_terrain ? terrain_->fine_width : 0, map_terrain ? terrain_->fine_height : 0,
+                      map_terrain ? terrain_->coarse_width : 0, map_terrain ? terrain_->coarse_height : 0},
+            .flags = {map_terrain ? 1 : 0, 0, 0, 0}};
+        SDL_GPUTexture* sky_terrain = map_terrain ? terrain_->texture.get() : renderer.casts();
+        sky_textures = {sky_terrain, map_terrain ? terrain_->fine.get() : renderer.casts(),
+                        map_terrain ? terrain_->coarse.get() : renderer.casts()};
+        current_content_revision = map_terrain ? terrain_content_revision : std::uint64_t{0};
+        auto sky_cache = sky_cache_;
+        if (sky_cache->texture == nullptr || sky_cache->columns != sky_columns || sky_cache->rows != sky_rows) {
+            auto made = make_texture(device_, create_texture_, RC_SKY_FORMAT, RC_SKY_USAGE, sky_columns, sky_rows);
+            if (!made) {
+                rc_error_ = std::move(made.error());
+                reset_rc();
+                rc_ready = false;
+            } else {
+                sky_cache->texture = std::move(*made);
+                sky_cache->columns = sky_columns;
+                sky_cache->rows = sky_rows;
+                sky_cache->valid = false;
             }
         }
     }
@@ -1901,67 +1997,7 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             }
         }
 
-        // The sky grid is aligned to map pixels. The whole map's cells are
-        // preferred, so its result stays cached across camera movement; a map
-        // too large for one texture falls back to the view's interpolated cell
-        // range from one before it to two after it (-1/+2). Moving the camera
-        // leaves the terrain's cells fixed.
-        const std::int32_t cell = RC_SKY_CELL;
-        const std::int32_t view_left = map_terrain ? inputs.sky.left : 0;
-        const std::int32_t view_top = map_terrain ? inputs.sky.top : 0;
-        const auto floor_divide = [](std::int64_t value, std::int64_t divisor) {
-            return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
-        };
-        const auto as_int = [](std::int64_t value) {
-            return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, std::numeric_limits<std::int32_t>::min(),
-                                                                      std::numeric_limits<std::int32_t>::max()));
-        };
-        // The interpolated cell nearest a map pixel at `map_pixel`: the same
-        // fixed-point cell coordinate the resolve shader uses.
-        const auto cell_coordinate = [&](std::int64_t map_pixel) {
-            const std::int64_t fixed =
-                floor_divide((map_pixel * 256) - (static_cast<std::int64_t>(cell - 1) * 128), cell);
-            return floor_divide(fixed, 256);
-        };
-        const std::int32_t map_width = map_terrain ? terrain_->width : width;
-        const std::int32_t map_height = map_terrain ? terrain_->height : height;
-        const std::int64_t last_map_column = std::max(map_width - 1, 0) / cell;
-        const std::int64_t last_map_row = std::max(map_height - 1, 0) / cell;
-        const std::int64_t whole_columns = last_map_column + 1;
-        const std::int64_t whole_rows = last_map_row + 1;
-        const bool whole_map = whole_columns <= RC_MOST_SKY_SIDE && whole_rows <= RC_MOST_SKY_SIDE;
-        std::int64_t first_column = 0;
-        std::int64_t last_column = last_map_column;
-        std::int64_t first_row = 0;
-        std::int64_t last_row = last_map_row;
-        if (!whole_map) {
-            // Resolve clamps every sampled map cell to the map's own cells, so
-            // the grid holds only those clamped cells; a view outside the map
-            // keeps sampling the map's edge cells instead of an open out-of-map
-            // cell.
-            first_column = std::clamp(cell_coordinate(view_left) - 1, std::int64_t{0}, last_map_column);
-            last_column = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_left) + width - 1) + 2,
-                                     std::int64_t{0}, last_map_column);
-            first_row = std::clamp(cell_coordinate(view_top) - 1, std::int64_t{0}, last_map_row);
-            last_row = std::clamp(cell_coordinate(static_cast<std::int64_t>(view_top) + height - 1) + 2,
-                                  std::int64_t{0}, last_map_row);
-        }
-        const std::int32_t sky_columns = as_int(last_column - first_column + 1);
-        const std::int32_t sky_rows = as_int(last_row - first_row + 1);
-        const std::int32_t anchor_column = as_int(first_column);
-        const std::int32_t anchor_row = as_int(first_row);
-        const RcSkyUniforms sky_uniforms{
-            .grid = {sky_columns, sky_rows, cell, 0},
-            .map = {map_width, map_height, 0, 0},
-            .anchor = {anchor_column, anchor_row, 0, 0},
-            .tiles = {map_terrain ? terrain_->fine_width : 0, map_terrain ? terrain_->fine_height : 0,
-                      map_terrain ? terrain_->coarse_width : 0, map_terrain ? terrain_->coarse_height : 0},
-            .flags = {map_terrain ? 1 : 0, 0, 0, 0}};
-        SDL_GPUTexture* sky_terrain = map_terrain ? terrain_->texture.get() : renderer.casts();
-        std::array<SDL_GPUTexture*, 3> sky_textures{sky_terrain, map_terrain ? terrain_->fine.get() : renderer.casts(),
-                                                    map_terrain ? terrain_->coarse.get() : renderer.casts()};
         auto sky_cache = sky_cache_;
-        const std::uint64_t current_content_revision = map_terrain ? terrain_content_revision : std::uint64_t{0};
         const bool sky_grid_matches =
             map_terrain && sky_cache->valid && sky_cache->texture != nullptr && sky_cache->columns == sky_columns &&
             sky_cache->rows == sky_rows && sky_cache->map_width == map_width && sky_cache->map_height == map_height &&
@@ -2021,19 +2057,6 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
             }
 
             if (!scheduled) {
-                if (sky_cache->texture == nullptr || sky_cache->columns != sky_columns || sky_cache->rows != sky_rows) {
-                    auto made =
-                        make_texture(device_, create_texture_, RC_SKY_FORMAT, RC_SKY_USAGE, sky_columns, sky_rows);
-                    if (!made) {
-                        return fallback(made.error());
-                    }
-
-                    sky_cache->texture = std::move(*made);
-                    sky_cache->columns = sky_columns;
-                    sky_cache->rows = sky_rows;
-                    sky_cache->valid = false;
-                }
-
                 if (auto done =
                         draw_full(sky_cache->texture.get(), rc_sky_, sky_textures, sky_columns, sky_rows, sky_uniforms);
                     !done) {

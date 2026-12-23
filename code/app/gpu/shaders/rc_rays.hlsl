@@ -27,12 +27,12 @@ cbuffer RcRays : register(b0, space3)
     int4 image;   // the game image's width and height, 0, 0
     int4 cascade; // probe spacing, interval start, interval end, 0 (in pixels)
     int4 grid;    // probes across, probes down, rays each probe, the atlas width
-    int4 layout;  // entries in the atlas, 0, 0, 0
+    int4 layout;  // entries in the atlas, whether this is the outermost cascade, 0, 0
     int4 clip;    // active-light AABB to clip the outermost cascade: left, top, right, bottom
 };
 
 [[vk::binding(0, 2)]] Texture2D<float4> emission : register(t0, space2);
-[[vk::binding(1, 2)]] Texture2D<float4> nearest : register(t1, space2);
+[[vk::binding(1, 2)]] Texture2D<float2> nearest : register(t1, space2);
 [[vk::binding(2, 2)]] Texture2D<uint> mask4 : register(t2, space2);
 [[vk::binding(3, 2)]] Texture2D<uint> mask16 : register(t3, space2);
 [[vk::binding(4, 2)]] Texture2D<uint> mask64 : register(t4, space2);
@@ -41,6 +41,8 @@ static const float PI = 3.14159265358979323846;
 static const int ITERATIONS = 12;
 static const int SAMPLES = 6;
 static const float LEAST_STEP = 0.25;
+// Distance-field entries with x at or above this are the invalid sentinel.
+static const float VALID_LIMIT = 32768.0;
 // Stays well inside half precision even when the merge adds two cascades.
 static const float MAX_RADIANCE = 16384.0;
 
@@ -172,8 +174,8 @@ bool near_origin(int2 offset, float2 local_origin)
 
 float nearest_distance(int2 pixel)
 {
-    const float4 offset = nearest[uint2(pixel)];
-    return offset.w > 0.5 ? length(offset.xy) : 1.0e30;
+    const float2 offset = nearest[uint2(pixel)];
+    return offset.x < VALID_LIMIT ? length(offset) : 1.0e30;
 }
 
 // The nearest caster distance at a probe-adjacent corner pixel, ignoring

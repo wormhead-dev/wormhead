@@ -60,7 +60,7 @@ Two kinds of light:
   changed rectangle and the overlapping hierarchy tiles are uploaded, only
   the sky cells whose rays can reach the changed pixels are recomputed, and a
   submitted command buffer commits all of it; a cancelled buffer leaves them
-  to be sent again, do descriptor-only revisions with identical bytes do no
+  to be sent again, and descriptor-only revisions with identical bytes do no
   upload or sky work, so an update always equals a rebuild.
 - **The bounce.** Before the resolve pass, an 8-pixel grid takes the mean
   colour of its land, objects and water, times the light the lights give
