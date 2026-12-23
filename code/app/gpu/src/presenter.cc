@@ -1960,7 +1960,6 @@ std::expected<void, std::string> Presenter::draw_colour(SDL_GPUCommandBuffer* co
 
                 pass_ran = true;
                 pass_cells = static_cast<std::uint64_t>(sky_columns) * static_cast<std::uint64_t>(sky_rows);
-                scheduled = true;
             }
 
             if (map_terrain) {

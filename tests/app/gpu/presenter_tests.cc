@@ -2716,7 +2716,8 @@ TEST_CASE("global illumination incremental terrain edits update only affected te
     };
 
     const std::vector<std::uint8_t> initial = draw(presenter, VIEW_LEFT, VIEW_TOP);
-    const std::int64_t whole_cells = ((MAP_WIDTH + 3) / 4) * ((MAP_HEIGHT + 3) / 4);
+    const std::int64_t whole_cells =
+        ((static_cast<std::int64_t>(MAP_WIDTH) + 3) / 4) * ((static_cast<std::int64_t>(MAP_HEIGHT) + 3) / 4);
     CHECK(wh::gpu::testing::PresenterAccess::sky_builds(presenter) == 1);
     CHECK(wh::gpu::testing::PresenterAccess::sky_cells_updated(presenter) == static_cast<std::uint64_t>(whole_cells));
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 1);
@@ -2745,7 +2746,8 @@ TEST_CASE("global illumination incremental terrain edits update only affected te
     CHECK(updated_cells - static_cast<std::uint64_t>(whole_cells) < static_cast<std::uint64_t>(whole_cells) / 4);
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploads(presenter) == 2);
     CHECK(wh::gpu::testing::PresenterAccess::terrain_uploaded_bytes(presenter) ==
-          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) + (8u * 32u));
+          (static_cast<std::uint64_t>(MAP_WIDTH) * static_cast<std::uint64_t>(MAP_HEIGHT)) +
+              (std::uint64_t{8} * std::uint64_t{32}));
     const std::uint64_t edited_hierarchy = wh::gpu::testing::PresenterAccess::terrain_hierarchy_bytes(presenter);
     CAPTURE(initial_hierarchy, edited_hierarchy);
     CHECK(edited_hierarchy > initial_hierarchy);
