@@ -366,9 +366,11 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
 
 }  // namespace
 
-std::uint32_t SimultaneousTurnPolicy::state_checksum(const MatchState& match) { return simultaneous_checksum(match); }
+std::uint32_t SimultaneousTurnPolicy::state_checksum(const MatchState& match) const {
+    return simultaneous_checksum(match);
+}
 
-bool SimultaneousTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock& turn) {
+bool SimultaneousTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock& turn) const {
     if (simultaneous_turn(match)) {
         return turn.timer_frozen == 0 && match.simultaneous_turns.value().ending == 0;
     }
@@ -376,11 +378,11 @@ bool SimultaneousTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBloc
     return sequential_policy().timer_runs(match, turn);
 }
 
-void SimultaneousTurnPolicy::start_turn_extension(Manager& manager, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::start_turn_extension(Manager& manager, MatchDelivery& delivery) const {
     start_simultaneous_turns(manager, delivery);
 }
 
-void SimultaneousTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) const {
     if (simultaneous_turn(delivery.context())) {
         end_simultaneous_turns(manager, delivery);
         return;
@@ -389,7 +391,7 @@ void SimultaneousTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery)
     sequential_policy().end_turn(manager, delivery);
 }
 
-void SimultaneousTurnPolicy::advance_turn(Manager& manager, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::advance_turn(Manager& manager, MatchDelivery& delivery) const {
     if (simultaneous_turn(delivery.context())) {
         update_simultaneous_turn(manager, delivery);
         return;
@@ -398,26 +400,26 @@ void SimultaneousTurnPolicy::advance_turn(Manager& manager, MatchDelivery& deliv
     sequential_policy().advance_turn(manager, delivery);
 }
 
-bool SimultaneousTurnPolicy::window_settled(const MatchState& match) { return simultaneous_settled(match); }
+bool SimultaneousTurnPolicy::window_settled(const MatchState& match) const { return simultaneous_settled(match); }
 
-bool SimultaneousTurnPolicy::may_choose_worm(const MatchState& match, std::uint32_t team) {
+bool SimultaneousTurnPolicy::may_choose_worm(const MatchState& match, std::uint32_t team) const {
     return ::wh::sim::may_choose_worm(match, team);
 }
 
-void SimultaneousTurnPolicy::set_worm_choice(MatchState& match, std::uint32_t team, bool allowed) {
+void SimultaneousTurnPolicy::set_worm_choice(MatchState& match, std::uint32_t team, bool allowed) const {
     ::wh::sim::set_worm_choice(match, team, allowed);
 }
 
-void SimultaneousTurnPolicy::clear_worm_choice_on_key(MatchState& match, std::uint32_t team) {
+void SimultaneousTurnPolicy::clear_worm_choice_on_key(MatchState& match, std::uint32_t team) const {
     ::wh::sim::set_worm_choice(match, team, false);
 }
 
-bool SimultaneousTurnPolicy::blocks_action(MatchState& match, std::uint32_t team, MessageId id) {
+bool SimultaneousTurnPolicy::blocks_action(MatchState& match, std::uint32_t team, MessageId id) const {
     return simultaneous_blocks_action(match, team, id);
 }
 
 bool SimultaneousTurnPolicy::blocks_weapon_select(const MatchState& match, const ManagerTurnBlock& turn,
-                                                  std::uint32_t team) {
+                                                  std::uint32_t team) const {
     if (!simultaneous_turn(match)) {
         return sequential_policy().blocks_weapon_select(match, turn, team);
     }
@@ -430,7 +432,7 @@ bool SimultaneousTurnPolicy::blocks_weapon_select(const MatchState& match, const
     return team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0;
 }
 
-void SimultaneousTurnPolicy::weapon_used(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::weapon_used(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -505,7 +507,7 @@ void SimultaneousTurnPolicy::weapon_used(Manager& manager, const Message& messag
     }
 }
 
-void SimultaneousTurnPolicy::weapon_done(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::weapon_done(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -547,7 +549,7 @@ void SimultaneousTurnPolicy::weapon_done(Manager& manager, const Message& messag
     delivery.forward(message);
 }
 
-void SimultaneousTurnPolicy::end_turn_message(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::end_turn_message(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     if (!simultaneous_turn(match)) {
@@ -575,7 +577,7 @@ void SimultaneousTurnPolicy::end_turn_message(Manager& manager, const Message& m
 }
 
 bool SimultaneousTurnPolicy::surrender_has_turn(const MatchState& match, const ManagerTurnBlock& turn,
-                                                std::int32_t team) {
+                                                std::int32_t team) const {
     if (!simultaneous_turn(match)) {
         return sequential_policy().surrender_has_turn(match, turn, team);
     }
@@ -584,7 +586,7 @@ bool SimultaneousTurnPolicy::surrender_has_turn(const MatchState& match, const M
            simultaneous_plays(match, static_cast<std::uint32_t>(team));
 }
 
-void SimultaneousTurnPolicy::finish_surrender(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
+void SimultaneousTurnPolicy::finish_surrender(Manager& manager, MatchDelivery& delivery, std::int32_t team) const {
     if (!simultaneous_turn(delivery.context())) {
         sequential_policy().finish_surrender(manager, delivery, team);
         return;
@@ -594,7 +596,7 @@ void SimultaneousTurnPolicy::finish_surrender(Manager& manager, MatchDelivery& d
     hold_physics(delivery.context(), 12);
 }
 
-void SimultaneousTurnPolicy::next_worm(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SimultaneousTurnPolicy::next_worm(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     if (!simultaneous_turn(match)) {
@@ -652,17 +654,18 @@ void SimultaneousTurnPolicy::next_worm(Manager& manager, const Message& message,
 }
 
 bool SimultaneousTurnPolicy::shot_available(const MatchState& match, std::uint32_t team, ids::Weapon weapon,
-                                            bool repeat_shot) {
+                                            bool repeat_shot) const {
     return simultaneous_shot_available(match, team, weapon, repeat_shot);
 }
 
-bool SimultaneousTurnPolicy::take_reserved_ammo(MatchState& match, std::uint32_t team) {
+bool SimultaneousTurnPolicy::take_reserved_ammo(MatchState& match, std::uint32_t team) const {
     return take_simultaneous_ammo(match, team);
 }
 
-bool SimultaneousTurnPolicy::rope_rethrow_starts_new_shot(const MatchState& /*match*/) { return false; }
+bool SimultaneousTurnPolicy::rope_rethrow_starts_new_shot(const MatchState& /*match*/) const { return false; }
 
-std::uint32_t& SimultaneousTurnPolicy::retreat_time_ms(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) {
+std::uint32_t& SimultaneousTurnPolicy::retreat_time_ms(MatchState& match, ManagerTurnBlock& turn,
+                                                       std::uint32_t team) const {
     if (simultaneous_turn(match)) {
         return match.simultaneous_turns.value().teams[team - 1].retreat_time_ms;
     }
@@ -670,7 +673,7 @@ std::uint32_t& SimultaneousTurnPolicy::retreat_time_ms(MatchState& match, Manage
     return sequential_policy().retreat_time_ms(match, turn, team);
 }
 
-void SimultaneousTurnPolicy::crate_shower_started(MatchState& match, std::uint32_t team) {
+void SimultaneousTurnPolicy::crate_shower_started(MatchState& match, std::uint32_t team) const {
     if (simultaneous_turn(match)) {
         match.simultaneous_turns.value().crate_shower_team = static_cast<std::uint8_t>(team);
     }
@@ -678,7 +681,7 @@ void SimultaneousTurnPolicy::crate_shower_started(MatchState& match, std::uint32
 
 void SimultaneousTurnPolicy::resolve_damage_source(const MatchState& match, const ManagerTurnBlock& turn,
                                                    std::int32_t& shooter_team, std::int32_t& shooter_worm,
-                                                   bool& environmental) {
+                                                   bool& environmental) const {
     if (turn.cursors.placing_worms != 0 || !match.simultaneous_turns.has_value()) {
         environmental = false;
         return;
@@ -698,7 +701,7 @@ void SimultaneousTurnPolicy::resolve_damage_source(const MatchState& match, cons
 
 void SimultaneousTurnPolicy::record_shot_damage(MatchState& match, const ManagerTurnBlock& turn,
                                                 std::uint32_t shooter_team, std::uint32_t shooter_worm,
-                                                std::uint32_t damage, bool kill, bool environmental) {
+                                                std::uint32_t damage, bool kill, bool environmental) const {
     if (environmental || turn.cursors.placing_worms != 0 || !match.simultaneous_turns.has_value()) {
         return;
     }
@@ -712,10 +715,10 @@ void SimultaneousTurnPolicy::record_shot_damage(MatchState& match, const Manager
     }
 }
 
-void SimultaneousTurnPolicy::finish_shot_stats(MatchState& match) { finish_simultaneous_shot_stats(match); }
+void SimultaneousTurnPolicy::finish_shot_stats(MatchState& match) const { finish_simultaneous_shot_stats(match); }
 
 bool SimultaneousTurnPolicy::self_kill_shot_ended(const MatchState& match, const ManagerTurnBlock& turn,
-                                                  std::uint32_t team) {
+                                                  std::uint32_t team) const {
     if (turn.cursors.placing_worms != 0 || !match.simultaneous_turns.has_value()) {
         return turn.shot_ended_turn != 0;
     }
@@ -723,7 +726,7 @@ bool SimultaneousTurnPolicy::self_kill_shot_ended(const MatchState& match, const
     return match.simultaneous_turns.value().teams[team - 1].shot_ended_turn != 0;
 }
 
-bool SimultaneousTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery& delivery) {
+bool SimultaneousTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     const std::uint32_t last_team = manager.turn.last_team;
     const std::uint32_t last_worm = manager.turn.last_worm;
@@ -744,13 +747,13 @@ bool SimultaneousTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery
     return false;
 }
 
-void SimultaneousTurnPolicy::clear_damage_source(MatchState& match) { clear_simultaneous_source(match); }
+void SimultaneousTurnPolicy::clear_damage_source(MatchState& match) const { clear_simultaneous_source(match); }
 
-bool SimultaneousTurnPolicy::opens_strike_scope(const MatchState& match) {
+bool SimultaneousTurnPolicy::opens_strike_scope(const MatchState& match) const {
     return match.simultaneous_turns.has_value() && match.simultaneous_turns.value().source_depth == 0;
 }
 
-std::uint32_t SimultaneousTurnPolicy::mine_shot_worm(const MatchState& match, const MineBlock& mine) {
+std::uint32_t SimultaneousTurnPolicy::mine_shot_worm(const MatchState& match, const MineBlock& mine) const {
     if (mine.launch.worm == 0 || !match.simultaneous_turns.has_value() ||
         mine.registered_frame < match.simultaneous_turns.value().window_start_frame) {
         return 0;
@@ -761,7 +764,7 @@ std::uint32_t SimultaneousTurnPolicy::mine_shot_worm(const MatchState& match, co
 
 void SimultaneousTurnPolicy::begin_attack_binding(MatchState& match, TurnPolicy::AttackBindingState& state,
                                                   std::uint32_t worm, bool environmental, std::int32_t source_team,
-                                                  bool preserve) {
+                                                  bool preserve) const {
     state = {};
     if (!match.simultaneous_turns.has_value()) {
         return;
@@ -782,7 +785,7 @@ void SimultaneousTurnPolicy::begin_attack_binding(MatchState& match, TurnPolicy:
         environmental ? (preserve ? std::uint8_t{2} : std::uint8_t{1}) : std::uint8_t{0};
 }
 
-void SimultaneousTurnPolicy::end_attack_binding(MatchState& match, const TurnPolicy::AttackBindingState& state) {
+void SimultaneousTurnPolicy::end_attack_binding(MatchState& match, const TurnPolicy::AttackBindingState& state) const {
     if (!state.active) {
         return;
     }
@@ -794,7 +797,7 @@ void SimultaneousTurnPolicy::end_attack_binding(MatchState& match, const TurnPol
 }
 
 void SimultaneousTurnPolicy::begin_attack_scope(MatchState& match, TurnPolicy::AttackScopeState& scope,
-                                                std::int32_t team) {
+                                                std::int32_t team) const {
     scope = {};
     if (!match.simultaneous_turns.has_value()) {
         return;
@@ -845,7 +848,7 @@ void SimultaneousTurnPolicy::begin_attack_scope(MatchState& match, TurnPolicy::A
     }
 }
 
-void SimultaneousTurnPolicy::end_attack_scope(MatchState& match, TurnPolicy::AttackScopeState& scope) {
+void SimultaneousTurnPolicy::end_attack_scope(MatchState& match, TurnPolicy::AttackScopeState& scope) const {
     if (!scope.active) {
         return;
     }

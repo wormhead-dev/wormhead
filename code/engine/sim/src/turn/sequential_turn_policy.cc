@@ -248,9 +248,9 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
 
 }  // namespace
 
-std::uint32_t SequentialTurnPolicy::state_checksum(const MatchState& /*match*/) { return 0; }
+std::uint32_t SequentialTurnPolicy::state_checksum(const MatchState& /*match*/) const { return 0; }
 
-bool SequentialTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock& turn) {
+bool SequentialTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock& turn) const {
     if (turn.worm_turn_ended != 0 || turn.retreat_active != 0 || turn.retreat_time_ms != 0) {
         return false;
     }
@@ -262,9 +262,9 @@ bool SequentialTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock&
     return !match.settings.timer_waits_for_worm || worm_record(match, turn.team, turn.worm).turn_running == 0;
 }
 
-void SequentialTurnPolicy::start_turn_extension(Manager& /*manager*/, MatchDelivery& /*delivery*/) {}
+void SequentialTurnPolicy::start_turn_extension(Manager& /*manager*/, MatchDelivery& /*delivery*/) const {}
 
-void SequentialTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) {
+void SequentialTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     // The game log's line is statistics.
@@ -290,7 +290,7 @@ void SequentialTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) {
     match.data.frame.turn_team = 0;
 }
 
-void SequentialTurnPolicy::advance_turn(Manager& manager, MatchDelivery& delivery) {
+void SequentialTurnPolicy::advance_turn(Manager& manager, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -353,30 +353,30 @@ void SequentialTurnPolicy::advance_turn(Manager& manager, MatchDelivery& deliver
     finish_turn_frame(manager, delivery);
 }
 
-bool SequentialTurnPolicy::window_settled(const MatchState& /*match*/) { return true; }
+bool SequentialTurnPolicy::window_settled(const MatchState& /*match*/) const { return true; }
 
-bool SequentialTurnPolicy::may_choose_worm(const MatchState& match, std::uint32_t /*team*/) {
+bool SequentialTurnPolicy::may_choose_worm(const MatchState& match, std::uint32_t /*team*/) const {
     return match.data.frame.worm_select != 0;
 }
 
-void SequentialTurnPolicy::set_worm_choice(MatchState& match, std::uint32_t /*team*/, bool allowed) {
+void SequentialTurnPolicy::set_worm_choice(MatchState& match, std::uint32_t /*team*/, bool allowed) const {
     match.data.frame.worm_select = allowed ? 1 : 0;
 }
 
-void SequentialTurnPolicy::clear_worm_choice_on_key(MatchState& match, std::uint32_t /*team*/) {
+void SequentialTurnPolicy::clear_worm_choice_on_key(MatchState& match, std::uint32_t /*team*/) const {
     match.data.frame.worm_select = 0;
 }
 
-bool SequentialTurnPolicy::blocks_action(MatchState& /*match*/, std::uint32_t /*team*/, MessageId /*id*/) {
+bool SequentialTurnPolicy::blocks_action(MatchState& /*match*/, std::uint32_t /*team*/, MessageId /*id*/) const {
     return false;
 }
 
 bool SequentialTurnPolicy::blocks_weapon_select(const MatchState& match, const ManagerTurnBlock& turn,
-                                                std::uint32_t /*team*/) {
+                                                std::uint32_t /*team*/) const {
     return turn.retreat_active != 0 && match.settings.rules().retreat_blocks_weapon_select();
 }
 
-void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -434,7 +434,7 @@ void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message,
     }
 }
 
-void SequentialTurnPolicy::weapon_done(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SequentialTurnPolicy::weapon_done(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -460,7 +460,8 @@ void SequentialTurnPolicy::weapon_done(Manager& manager, const Message& message,
     delivery.forward(message);
 }
 
-void SequentialTurnPolicy::end_turn_message(Manager& manager, const Message& /*message*/, MatchDelivery& delivery) {
+void SequentialTurnPolicy::end_turn_message(Manager& manager, const Message& /*message*/,
+                                            MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     if (turn.team == 0) {
@@ -480,18 +481,18 @@ void SequentialTurnPolicy::end_turn_message(Manager& manager, const Message& /*m
 }
 
 bool SequentialTurnPolicy::surrender_has_turn(const MatchState& /*match*/, const ManagerTurnBlock& turn,
-                                              std::int32_t team) {
+                                              std::int32_t team) const {
     return team == static_cast<std::int32_t>(turn.team);
 }
 
-void SequentialTurnPolicy::finish_surrender(Manager& manager, MatchDelivery& delivery, std::int32_t /*team*/) {
+void SequentialTurnPolicy::finish_surrender(Manager& manager, MatchDelivery& delivery, std::int32_t /*team*/) const {
     MatchState& match = delivery.context();
     end_turn(manager, delivery);
     manager.turn.turn_end_phase = 1;
     hold_physics(match, 12);
 }
 
-void SequentialTurnPolicy::next_worm(Manager& manager, const Message& message, MatchDelivery& delivery) {
+void SequentialTurnPolicy::next_worm(Manager& manager, const Message& message, MatchDelivery& delivery) const {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -539,39 +540,39 @@ void SequentialTurnPolicy::next_worm(Manager& manager, const Message& message, M
 }
 
 bool SequentialTurnPolicy::shot_available(const MatchState& /*match*/, std::uint32_t /*team*/, ids::Weapon /*weapon*/,
-                                          bool /*repeat_shot*/) {
+                                          bool /*repeat_shot*/) const {
     return true;
 }
 
-bool SequentialTurnPolicy::take_reserved_ammo(MatchState& /*match*/, std::uint32_t /*team*/) { return false; }
+bool SequentialTurnPolicy::take_reserved_ammo(MatchState& /*match*/, std::uint32_t /*team*/) const { return false; }
 
-bool SequentialTurnPolicy::rope_rethrow_starts_new_shot(const MatchState& /*match*/) { return true; }
+bool SequentialTurnPolicy::rope_rethrow_starts_new_shot(const MatchState& /*match*/) const { return true; }
 
 std::uint32_t& SequentialTurnPolicy::retreat_time_ms(MatchState& /*match*/, ManagerTurnBlock& turn,
-                                                     std::uint32_t /*team*/) {
+                                                     std::uint32_t /*team*/) const {
     return turn.retreat_time_ms;
 }
 
-void SequentialTurnPolicy::crate_shower_started(MatchState& /*match*/, std::uint32_t /*team*/) {}
+void SequentialTurnPolicy::crate_shower_started(MatchState& /*match*/, std::uint32_t /*team*/) const {}
 
 void SequentialTurnPolicy::resolve_damage_source(const MatchState& /*match*/, const ManagerTurnBlock& /*turn*/,
                                                  std::int32_t& /*shooter_team*/, std::int32_t& /*shooter_worm*/,
-                                                 bool& environmental) {
+                                                 bool& environmental) const {
     environmental = false;
 }
 
 void SequentialTurnPolicy::record_shot_damage(MatchState& /*match*/, const ManagerTurnBlock& /*turn*/,
                                               std::uint32_t /*shooter_team*/, std::uint32_t /*shooter_worm*/,
-                                              std::uint32_t /*damage*/, bool /*kill*/, bool /*environmental*/) {}
+                                              std::uint32_t /*damage*/, bool /*kill*/, bool /*environmental*/) const {}
 
-void SequentialTurnPolicy::finish_shot_stats(MatchState& /*match*/) {}
+void SequentialTurnPolicy::finish_shot_stats(MatchState& /*match*/) const {}
 
 bool SequentialTurnPolicy::self_kill_shot_ended(const MatchState& /*match*/, const ManagerTurnBlock& turn,
-                                                std::uint32_t /*team*/) {
+                                                std::uint32_t /*team*/) const {
     return turn.shot_ended_turn != 0;
 }
 
-bool SequentialTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery& delivery) {
+bool SequentialTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery& delivery) const {
     const std::uint32_t team = manager.turn.last_team;
     if (team == 0) {
         return false;
@@ -580,25 +581,28 @@ bool SequentialTurnPolicy::say_queued_reaction(Manager& manager, MatchDelivery& 
     return say_queued_reaction_worm(delivery, team, manager.turn.last_worm);
 }
 
-void SequentialTurnPolicy::clear_damage_source(MatchState& /*match*/) {}
+void SequentialTurnPolicy::clear_damage_source(MatchState& /*match*/) const {}
 
-bool SequentialTurnPolicy::opens_strike_scope(const MatchState& /*match*/) { return false; }
+bool SequentialTurnPolicy::opens_strike_scope(const MatchState& /*match*/) const { return false; }
 
-std::uint32_t SequentialTurnPolicy::mine_shot_worm(const MatchState& /*match*/, const MineBlock& /*mine*/) { return 0; }
+std::uint32_t SequentialTurnPolicy::mine_shot_worm(const MatchState& /*match*/, const MineBlock& /*mine*/) const {
+    return 0;
+}
 
 void SequentialTurnPolicy::begin_attack_binding(MatchState& /*match*/, TurnPolicy::AttackBindingState& state,
                                                 std::uint32_t /*worm*/, bool /*environmental*/,
-                                                std::int32_t /*source_team*/, bool /*preserve*/) {
+                                                std::int32_t /*source_team*/, bool /*preserve*/) const {
     state = {};
 }
 
-void SequentialTurnPolicy::end_attack_binding(MatchState& /*match*/, const TurnPolicy::AttackBindingState& /*state*/) {}
+void SequentialTurnPolicy::end_attack_binding(MatchState& /*match*/,
+                                              const TurnPolicy::AttackBindingState& /*state*/) const {}
 
 void SequentialTurnPolicy::begin_attack_scope(MatchState& /*match*/, TurnPolicy::AttackScopeState& state,
-                                              std::int32_t /*team*/) {
+                                              std::int32_t /*team*/) const {
     state = {};
 }
 
-void SequentialTurnPolicy::end_attack_scope(MatchState& /*match*/, TurnPolicy::AttackScopeState& /*state*/) {}
+void SequentialTurnPolicy::end_attack_scope(MatchState& /*match*/, TurnPolicy::AttackScopeState& /*state*/) const {}
 
 }  // namespace wh::sim

@@ -5,15 +5,17 @@ does its own way.
 
 ## 1. The object model
 
-wh-sim is not built of classes with virtual handlers. It is not an entity-component system either: one of those
-updates one system at a time, which changes the order of work, the random
-draws and the collisions, and with them the sync checksum.
+The objects of wh-sim are not built of classes with virtual handlers. It is
+not an entity-component system either: one of those updates one system at a
+time, which changes the order of work, the random draws and the collisions,
+and with them the sync checksum.
 
 What wh-sim keeps from the game is its **order of work**.
 Every kind of object is a plain struct, and its behaviour is free functions
 in its own file. The objects form the tree WA.exe keeps them in, and one
 composition stage hands each message to each object in WA.exe's order. No
-inheritance, no virtual functions.
+inheritance and no virtual functions among the objects; the turn policy
+(section 10) is the one small virtual interface.
 
 ## 2. The objects form WA.exe's tree
 
@@ -189,12 +191,13 @@ WA.exe, with every frame's state and every sync checksum compared.
 ## 10. Turn modes
 
 WA's sequential turn and WORMHEAD's simultaneous turn window are one closed
-set of turn modes. `src/turn/turn_policy.hh` names the operations the shared
-manager, weapon and worm code asks for: the turn start, frame and end, worm
-choices, blocked actions, shot availability and ammo, damage attribution and
-shot statistics. The match's active rules choose the policy through
-`turn_policy(match)`; that is the same WORMHEAD active-rules logic version and
-SETTLE turn-end gate that activates the simultaneous side state.
+set of turn modes. `src/turn/turn_policy.hh` declares the turn policy's virtual
+interface, naming the operations the shared manager, weapon and worm code asks
+for: the turn start, frame and end, worm choices, blocked actions, shot
+availability and ammo, damage attribution and shot statistics. The match's
+active rules choose the implementation through `turn_policy(match)`; that is
+the same WORMHEAD active-rules logic version and SETTLE turn-end gate that
+activates the simultaneous side state.
 
 `SequentialTurnPolicy` (`src/turn/sequential_turn_policy.cc`) holds WA's
 one-team turn, its timeout, retreat and messages. `SimultaneousTurnPolicy`
@@ -202,9 +205,9 @@ one-team turn, its timeout, retreat and messages. `SimultaneousTurnPolicy`
 manager messages and its damage and shot accounting, over the per-team side
 state in `src/turn/simultaneous_turns.cc`. Shared weapon and object code uses
 the policy's attack source binding and scope operations rather than naming
-simultaneous state. Each mode is a plain class of static operations behind
-one operation table, not virtual handlers: a WA match selects the sequential
-policy and steps exactly as before.
+simultaneous state. Each mode is a stateless implementation of `TurnPolicy`,
+held as a static singleton: a WA match selects the sequential policy and
+steps exactly as before.
 
 How a match is set up is in [setup.md](setup.md), and its sound in
 [audio.md](audio.md).
