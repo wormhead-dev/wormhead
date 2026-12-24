@@ -888,3 +888,20 @@ TEST_CASE("a start unless another slot holds a sound waits on that slot", "[clas
     CHECK(rig.sink.log.empty());
     CHECK(rig.director.slots() == 2);
 }
+
+TEST_CASE("a copied ClassicDirector keeps its queued cues and slots on its own sink", "[classic_director]") {
+    RatedBank bank;
+    RecordingSink one;
+    RecordingSink two;
+    ClassicDirector director(bank, one);
+    FakeView view;
+    director.on_event(started(EffectSample::WORM_SELECT, wh::sim::NO_SLOT));
+    director.end_step(view);
+    static_cast<void>(one.take());
+    ClassicDirector copy(director, bank, two, nullptr);
+    CHECK(copy.slots() == director.slots());
+    copy.on_event(started(EffectSample::WORM_SELECT, wh::sim::NO_SLOT));
+    copy.end_step(view);
+    CHECK(one.log.empty());
+    CHECK_FALSE(two.take().empty());
+}

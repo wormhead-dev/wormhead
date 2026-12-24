@@ -649,3 +649,17 @@ TEST_CASE("the match's frames are mixed on the stream's thread while the match p
     stream.join();
     CHECK(heard);
 }
+
+TEST_CASE("a copied MatchSound keeps the match's voices and mixes the same frames", "[sound]") {
+    const Folder folder = explosion_folder();
+    const auto sound = loaded(folder);
+    const MatchState match = stepped();
+    explode(*sound, match);
+    const std::shared_ptr<MatchSound> copy = sound->copy();
+    REQUIRE(copy != sound);
+    CHECK(copy->volume() == sound->volume());
+    CHECK(next_frame(*copy) == next_frame(*sound));
+    // The copy's ending does not end the original.
+    copy->end();
+    CHECK(next_frame(*sound) != std::array<std::int16_t, 2>{0, 0});
+}

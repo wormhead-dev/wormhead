@@ -32,6 +32,15 @@ MusicPlayer::MusicPlayer(FileSource files, std::string folder, MusicSink& sink)
     , folder_(std::move(folder))
     , sink_(&sink) {}
 
+MusicPlayer::MusicPlayer(const MusicPlayer& other, MusicSink& sink)
+    : files_(other.files_)
+    , folder_(other.folder_)
+    , sink_(&sink)
+    , playlist_(other.playlist_)
+    , cursor_(other.cursor_)
+    , pcm_(other.pcm_)
+    , track_(other.track_) {}
+
 MusicPlayer::~MusicPlayer() {
     if (pcm_) {
         sink_->stop();
@@ -113,9 +122,9 @@ void MusicPlayer::open(std::int32_t track, bool loop) {
     }
 
     const std::size_t block = wav->format.block_align;
-    pcm_ = pcm_from_wav(*wav);
+    pcm_ = std::make_shared<const Pcm>(pcm_from_wav(*wav));
     track_ = track;
-    sink_->play({.pcm = &*pcm_,
+    sink_->play({.pcm = pcm_.get(),
                  .end = (wav->data_size - assets::STREAM_UNPLAYED_TAIL) / block,
                  .loop = loop,
                  .loop_start = assets::STREAM_LOOP_START / block,

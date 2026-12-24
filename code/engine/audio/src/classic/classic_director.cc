@@ -39,6 +39,22 @@ ClassicDirector::ClassicDirector(const SoundBank& bank, VoiceSink& sink, MusicPl
     , followed_(pool_)
     , options_(options) {}
 
+ClassicDirector::ClassicDirector(const ClassicDirector& other, const SoundBank& bank, VoiceSink& sink,
+                                 MusicPlayer* music)
+    : bank_(&bank)
+    , music_(music)
+    , pool_(other.pool_, sink)
+    , followed_(other.followed_, pool_)
+    , step_(other.step_)
+    , queue_(other.queue_)
+    , held_(other.held_)
+    , ambience_(other.ambience_)
+    , ambient_(other.ambient_)
+    , listener_(other.listener_)
+    , options_(other.options_)
+    , dropped_(other.dropped_)
+    , hurried_(other.hurried_) {}
+
 void ClassicDirector::on_event(const sim::MatchEvent& event) {
     std::visit(
         [this](const auto& told) {

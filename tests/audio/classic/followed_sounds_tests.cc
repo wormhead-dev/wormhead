@@ -221,3 +221,19 @@ TEST_CASE("an update stops and forgets the sounds whose voice is free", "[follow
     followed.update(MIDDLE, world.locate());
     CHECK(sink.log.empty());
 }
+
+TEST_CASE("a copied FollowedSounds keeps its serials on its own pool", "[followed_sounds]") {
+    RatedBank bank;
+    RecordingSink one;
+    RecordingSink two;
+    VoicePool pool(bank, one);
+    FollowedSounds followed(pool);
+    const std::uint32_t serial = followed.play(sound(4), {}, wh::sim::NO_OBJECT, MIDDLE);
+    VoicePool copy_pool(pool, two);
+    FollowedSounds copy(followed, copy_pool);
+    CHECK(copy.last_serial() == followed.last_serial());
+    CHECK_FALSE(copy.is_free(serial));
+    static_cast<void>(one.take());
+    CHECK(copy.stop(serial));
+    CHECK(two.take() == Log{"stop 1"});
+}

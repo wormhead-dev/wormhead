@@ -48,6 +48,10 @@ public:
     // `bank` gives each sample's recorded rate; both must outlive the pool.
     VoicePool(const SoundBank& bank, VoiceSink& sink);
 
+    // A copy of `other`'s state whose voices go to `sink` (a copy of the
+    // sink the other plays on).
+    VoicePool(const VoicePool& other, VoiceSink& sink);
+
     // Plays without a handle (the loop flag is dropped); whether it plays.
     bool play_untracked(PlayRequest request);
     // Plays and returns its handle, 1-64, or 0 when nothing plays or every

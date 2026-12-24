@@ -3,6 +3,12 @@
 
 namespace wh::sound {
 
+LockedMixer::LockedMixer(const LockedMixer& other)
+    : mixer_([&other] {
+        const std::scoped_lock lock(other.mutex_);
+        return other.mixer_;
+    }()) {}
+
 audio::VoiceId LockedMixer::start(const audio::VoiceStart& voice) {
     const std::scoped_lock lock(mutex_);
     return mixer_.start(voice);
