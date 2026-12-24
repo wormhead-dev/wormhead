@@ -39,10 +39,18 @@ public:
     RecordingStage& operator=(const RecordingStage&) = delete;
     ~RecordingStage();
 
-    // One displayed frame's single private step with `devices`: samples the
-    // held actions, updates the private controls (frame and produce), steps
-    // the private engine and records the frame when a step was taken.
-    void sample(controls::Devices& devices, const controls::EngineFrame& engine_frame);
+    // The first team the match's local player plays, 1..6; none when the
+    // match has no local team.
+    [[nodiscard]] static std::optional<std::int32_t> local_team(const sim::MatchState& match);
+
+    // One displayed frame's input before its due engine steps: samples the
+    // held actions and pointer motion once, updates the private controls
+    // (input.frame) once, and prepares the per-step frames that follow.
+    void begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame);
+
+    // One private engine step of the displayed frame; logs one ActionFrame
+    // (motion and repeated strokes belong to the first step only) when a step
+    // was taken.
     match_engine::EngineFrame step();
 
     [[nodiscard]] sim::MatchState& match() { return engine_->match(); }
@@ -74,8 +82,9 @@ private:
     public:
         Input(const controls::MatchInput& live, std::int32_t team);
 
-        void sample(const sim::MatchState& state, controls::Devices& live_devices,
-                    const controls::EngineFrame& engine_frame);
+        void begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
+                         const controls::EngineFrame& engine_frame);
+        void prepare_step();
         std::vector<sim::Command> produce(const sim::MatchState& state) override;
         sim::LocalInput keys(const sim::MatchState& state) override;
         std::vector<sim::PlacementProbe> probes() override;
@@ -85,16 +94,19 @@ private:
         [[nodiscard]] const controls::ActionFrame& captured() const { return frame_; }
 
         controls::MatchInput input;
-        controls::Devices* devices = nullptr;
+        controls::Devices fallback_devices;
+        controls::Devices* devices = &fallback_devices;
         controls::ActionCapture capture;
 
     private:
+        controls::ActionFrame first_frame_{};
         controls::ActionFrame frame_{};
+        std::size_t step_index_ = 0;
     };
 
     class Observer final : public sim::MatchObserver {
     public:
-        explicit Observer(RecordingStage& stage) : stage(&stage) {}
+        explicit Observer(RecordingStage& owner) : stage(&owner) {}
 
         void on_event(const sim::MatchEvent& event) noexcept override;
 

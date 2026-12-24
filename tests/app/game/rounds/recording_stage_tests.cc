@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <rounds/recording_stage.hh>
 #include <rounds/round_playback.hh>
 #include <world_ops.hh>
 
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/controls/events/key.hh>
 #include <wh/controls/events/key_event.hh>
 #include <wh/controls/profile/default_bindings.hh>
@@ -124,13 +126,11 @@ TEST_CASE("the recording stage runs a private copy and leaves the real match, pi
     CHECK_FALSE(match.start_recording_stage().has_value());
 
     Devices none;
-    for (std::uint64_t now = 0; now < 2000 && !match.end(); now += FRAME_MS) {
+    for (std::uint64_t now = 0; now < 3000 && !match.end(); now += FRAME_MS) {
         match.advance(now, none);
-        if (match.play_out_done() && now >= 1600) {
-            break;
-        }
     }
     CHECK(match.play_out_done());
+    CHECK(match.end() == wh::game::MatchEnd::ROUND_ENDED);
     CHECK(match.steps() >= recorded->frames.size());
     static_cast<void>(match.frame());
 }
@@ -150,7 +150,7 @@ TEST_CASE("a match not shown cannot start or play out a recording stage", "[game
     CHECK_FALSE(match->play_out_done());
 }
 
-TEST_CASE("RoundPlayback merges teams in rotating order and gives the local team's cursor", "[game]") {
+TEST_CASE("RoundPlayback merges teams in one order per round and the local team's cursor", "[game]") {
     using wh::controls::Action;
     using wh::controls::ActionFrame;
     using wh::controls::ActionLog;
@@ -162,32 +162,67 @@ TEST_CASE("RoundPlayback merges teams in rotating order and gives the local team
     match.team(2).block.has_turn = 1;
     ActionFrame held;
     held.held.set(Action::WALK_LEFT);
-    ActionLog log{.frames = {held, held}};
+    ActionLog log{.frames = {held, held, held}};
     const RoundInputs inputs{RoundInput{.team = 1, .frames = log}, RoundInput{.team = 2, .frames = log}};
-    wh::game::RoundPlayback playback(match.state, inputs, 1);
+    wh::game::RoundPlayback playback(match.state, inputs, 1, 0);
     playback.on_event(sim::TurnStarts{.team = 1});
     playback.on_event(sim::CursorReleased{.team = 1});
     playback.on_event(sim::TurnStarts{.team = 2});
     playback.on_event(sim::CursorReleased{.team = 2});
 
-    const std::vector<sim::Command> first = playback.produce(match.state);
-    REQUIRE(first.size() == 2);
-    CHECK(words(first[0]) == std::vector<std::int32_t>{1});
-    CHECK(words(first[1]) == std::vector<std::int32_t>{2});
-    const std::vector<sim::Command> second = playback.produce(match.state);
-    REQUIRE(second.size() == 2);
-    CHECK(words(second[0]) == std::vector<std::int32_t>{2});
-    CHECK(words(second[1]) == std::vector<std::int32_t>{1});
+    for (std::size_t frame = 0; frame < 3; ++frame) {
+        const std::vector<sim::Command> commands = playback.produce(match.state);
+        REQUIRE(commands.size() == 2);
+        CHECK(words(commands[0]) == std::vector<std::int32_t>{1});
+        CHECK(words(commands[1]) == std::vector<std::int32_t>{2});
+    }
     CHECK(playback.keys(match.state).cursor.has_value());
     CHECK(playback.probes().empty());
-    CHECK(playback.frames() == 2);
+    CHECK(playback.frames() == 3);
+    CHECK(playback.round() == 0);
     CHECK(playback.done());
+
+    // The next round turns the starting team, and keeps that order for all
+    // of its frames.
+    wh::game::RoundPlayback next(match.state, inputs, 1, 1);
+    next.on_event(sim::TurnStarts{.team = 1});
+    next.on_event(sim::CursorReleased{.team = 1});
+    next.on_event(sim::TurnStarts{.team = 2});
+    next.on_event(sim::CursorReleased{.team = 2});
+    for (std::size_t frame = 0; frame < 3; ++frame) {
+        const std::vector<sim::Command> commands = next.produce(match.state);
+        REQUIRE(commands.size() == 2);
+        CHECK(words(commands[0]) == std::vector<std::int32_t>{2});
+        CHECK(words(commands[1]) == std::vector<std::int32_t>{1});
+    }
+    CHECK(next.done());
+
+    // A local team that is not team 1 supplies its own cursor.
+    wh::game::RoundPlayback local_two(match.state, inputs, 2, 0);
+    local_two.on_event(sim::TurnStarts{.team = 1});
+    local_two.on_event(sim::TurnStarts{.team = 2});
+    local_two.on_event(sim::CursorTaken{.team = 2, .x = 40 * 0x10000, .y = 50 * 0x10000});
+    const auto local_cursor = local_two.keys(match.state).cursor;
+    REQUIRE(local_cursor.has_value());
+    CHECK(local_cursor.value().x.raw() == 40 * 0x10000);
+    CHECK(local_two.produce(match.state).size() == 2);
 
     // No inputs and no local team: no commands, no cursor.
     wh::game::RoundPlayback empty(match.state, {}, 9);
     CHECK(empty.produce(match.state).empty());
     CHECK_FALSE(empty.keys(match.state).cursor.has_value());
     CHECK(empty.done());
+}
+
+TEST_CASE("RecordingStage finds the local player's team, not team 1 by assumption", "[game]") {
+    using wh::controls::testing::InputMatch;
+    InputMatch match(2);
+    match.state.settings.local_player = 1;
+    const auto local = wh::game::RecordingStage::local_team(match.state);
+    REQUIRE(local.has_value());
+    CHECK(local.value() == 2);
+    match.state.settings.local_player = 9;
+    CHECK_FALSE(wh::game::RecordingStage::local_team(match.state).has_value());
 }
 
 TEST_CASE("the recording stage copies a lit picture's sky shadows", "[game]") {
@@ -201,9 +236,101 @@ TEST_CASE("the recording stage copies a lit picture's sky shadows", "[game]") {
     REQUIRE(match->start_recording_stage());
     Devices devices;
     match->advance(0, devices);
+    auto nothing = match->finish_recording_stage();
+    REQUIRE(nothing.has_value());
+    CHECK(nothing->frames.empty());
+    REQUIRE(match->start_recording_stage());
+    match->advance(0, devices);
+    match->advance(FRAME_MS, devices);
     static_cast<void>(match->frame());
     auto recorded = match->finish_recording_stage();
     REQUIRE(recorded.has_value());
     CHECK(recorded->frames.size() == 1);
     static_cast<void>(match->frame());
+}
+
+TEST_CASE("the stage runs its due engine steps and logs one frame for each", "[game]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    Match match = started(game);
+    REQUIRE(match.start_recording_stage());
+    Devices devices;
+    devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
+    // The same instant makes no frame due, and takes no stage step.
+    match.advance(0, devices);
+    devices.apply(wh::controls::PointerMotion{.dx = 5, .dy = 0});
+    // Three due engine frames (60 ms), all from one displayed frame.
+    match.advance(3 * FRAME_MS, devices);
+    devices.apply(KeyEvent{.key = Key::LEFT, .down = false});
+    const auto recorded = match.finish_recording_stage();
+    REQUIRE(recorded.has_value());
+    REQUIRE(recorded->frames.size() == 3);
+    for (const wh::controls::ActionFrame& frame : recorded->frames.frames) {
+        CHECK(frame.held.test(wh::controls::Action::WALK_LEFT));
+    }
+    // The displayed frame's pointer motion belongs to its first step only.
+    CHECK(recorded->frames.frames[0].motion == wh::controls::PointerMotion{.dx = 5, .dy = 0});
+    CHECK(recorded->frames.frames[1].motion == wh::controls::PointerMotion{});
+    CHECK(recorded->frames.frames[2].motion == wh::controls::PointerMotion{});
+}
+
+TEST_CASE("an idle play-out ends once its inputs are done and the round is settled", "[game]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    Match match = started(game);
+    REQUIRE(match.play_out({}).has_value());
+    Devices devices;
+    for (std::uint64_t now = 0; now < 10 * FRAME_MS && !match.end(); now += FRAME_MS) {
+        match.advance(now, devices);
+    }
+    CHECK(match.play_out_done());
+    CHECK(match.end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(match.steps() <= 1);
+}
+
+TEST_CASE("a simultaneous play-out waits for physics and effects to settle after its inputs end", "[game]") {
+    using wh::controls::Action;
+    using wh::controls::ActionFrame;
+    using wh::controls::ActionLog;
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    const auto rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                         .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
+    REQUIRE(rules.has_value());
+    LocalChoices chosen = choices(2);
+    chosen.wormhead_rules = *rules;
+    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    match->set_backend(wh::game::DrawBackend::CPU);
+    REQUIRE(match->show(WIDTH, HEIGHT, {}));
+
+    // A stage frame holding FIRE, replayed into the simultaneous window.
+    ActionFrame held;
+    held.held.set(Action::FIRE);
+    ActionLog log{.frames = {held, held, held}};
+    const RoundInputs inputs{RoundInput{.team = 1, .frames = log}};
+    REQUIRE(match->play_out(inputs).has_value());
+    Devices devices;
+    bool saw_unsettled_after_inputs = false;
+    for (std::uint64_t now = 0; now < 5000 && !match->end(); now += FRAME_MS) {
+        match->advance(now, devices);
+        if (match->play_out_done() && !match->end()) {
+            saw_unsettled_after_inputs = true;
+        }
+    }
+    CHECK(match->play_out_done());
+    CHECK(saw_unsettled_after_inputs);
+    CHECK(match->end() == wh::game::MatchEnd::ROUND_ENDED);
+
+    // A clock jump after the stage does not make the real match replay a
+    // huge backlog: FrameClock caps the gap.
+    Match resumed = started(game);
+    REQUIRE(resumed.start_recording_stage());
+    Devices idle;
+    resumed.advance(0, idle);
+    resumed.advance(5 * FRAME_MS, idle);
+    REQUIRE(resumed.finish_recording_stage().has_value());
+    resumed.advance(5000, idle);
+    CHECK(resumed.steps() <= 12);
 }

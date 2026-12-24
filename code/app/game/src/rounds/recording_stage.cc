@@ -13,19 +13,6 @@ namespace wh::game {
 
 namespace {
 
-// The first team `local_player` plays, in the match's order.
-std::optional<std::int32_t> local_team(const sim::MatchState& match) {
-    for (const auto& node : match.objects) {
-        const auto* team = std::get_if<sim::Team>(&node.kind);
-        if (!node.removed && team != nullptr && team->block.player == match.settings.local_player &&
-            team->block.team >= 1 && team->block.team <= 6) {
-            return team->block.team;
-        }
-    }
-
-    return std::nullopt;
-}
-
 // The private state: the stream read back, then the fields the stream keeps
 // outside it, copied from `real` without changing it (the reload's list).
 sim::MatchState copied_state(const sim::MatchState& real, const sim::StateImage& image, bool& ok) {
@@ -52,6 +39,18 @@ sim::MatchState copied_state(const sim::MatchState& real, const sim::StateImage&
 
 }  // namespace
 
+std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& match) {
+    for (const auto& node : match.objects) {
+        const auto* team = std::get_if<sim::Team>(&node.kind);
+        if (!node.removed && team != nullptr && team->block.player == match.settings.local_player &&
+            team->block.team >= 1 && team->block.team <= 6) {
+            return team->block.team;
+        }
+    }
+
+    return std::nullopt;
+}
+
 RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team) : input(live), capture(input) {
     // The private copy has no chat host: a typed character is not measured
     // against the real front end's screen, and only this team's commands are
@@ -60,11 +59,27 @@ RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team
     input.set_only_team(team);
 }
 
-void RecordingStage::Input::sample(const sim::MatchState& state, controls::Devices& live_devices,
-                                   const controls::EngineFrame& engine_frame) {
+void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
+                                        const controls::EngineFrame& engine_frame) {
     devices = &live_devices;
-    frame_ = capture.sample(live_devices, engine_frame);
+    first_frame_ = capture.sample(live_devices, engine_frame);
     input.frame(state, live_devices, engine_frame);
+    step_index_ = 0;
+    frame_ = first_frame_;
+}
+
+void RecordingStage::Input::prepare_step() {
+    if (step_index_ == 0) {
+        frame_ = first_frame_;
+    } else {
+        // The pointer's motion and a displayed frame's repeats belong to its
+        // first engine step; later steps hold the same actions.
+        frame_ = first_frame_;
+        frame_.motion = {};
+        frame_.repeated = {};
+    }
+
+    ++step_index_;
 }
 
 std::vector<sim::Command> RecordingStage::Input::produce(const sim::MatchState& state) {
@@ -144,22 +159,22 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     match_engine::EngineOptions options;
     options.clock = std::move(clock);
     options.observer = &stage->observer_;
-    options.after_step = [stage = stage.get()](const sim::MatchState& state, const match_engine::TakenStep& /*step*/) {
-        stage->world_->after_step(state);
-        if (stage->sound_) {
-            stage->sound_->end_step(state);
+    options.after_step = [owner = stage.get()](const sim::MatchState& state, const match_engine::TakenStep& /*step*/) {
+        owner->world_->after_step(state);
+        if (owner->sound_) {
+            owner->sound_->end_step(state);
         }
     };
-    options.after_reload = [stage = stage.get()](const sim::MatchState&) {
-        stage->world_->reloaded();
-        if (stage->sound_) {
-            stage->sound_->reload();
+    options.after_reload = [owner = stage.get()](const sim::MatchState&) {
+        owner->world_->reloaded();
+        if (owner->sound_) {
+            owner->sound_->reload();
         }
     };
-    options.display_tick = [stage = stage.get()](const sim::MatchState& state) {
-        stage->world_->display_tick(state);
-        if (stage->sound_) {
-            stage->sound_->presentation(state);
+    options.display_tick = [owner = stage.get()](const sim::MatchState& state) {
+        owner->world_->display_tick(state);
+        for (const sim::SoundQueued& queued : owner->world_->take_sounds()) {
+            owner->hear_sound_queued(queued);
         }
     };
 
@@ -167,11 +182,12 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     return stage;
 }
 
-void RecordingStage::sample(controls::Devices& devices, const controls::EngineFrame& engine_frame) {
-    input_->sample(engine_->match(), devices, engine_frame);
+void RecordingStage::begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame) {
+    input_->begin_frame(engine_->match(), devices, engine_frame);
 }
 
 match_engine::EngineFrame RecordingStage::step() {
+    input_->prepare_step();
     const std::size_t steps = engine_->frame(*input_);
     if (steps != 0) {
         log_.frames.push_back(input_->captured());

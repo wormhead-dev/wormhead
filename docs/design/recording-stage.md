@@ -23,7 +23,9 @@ pointer motion to a fresh `MatchInput`; the ordinary producers then make
 commands against whatever match state is given. Thus `MatchInput`'s latches,
 focus stacks, cursor and weapon panel still decide the commands; only the
 player's input comes from the log. `MatchInput::set_only_team` keeps every
-other team out of the stage and play-out inputs.
+other team out of the stage and play-out inputs. Its `keys()` reads the
+current frame before or after `produce()`: `produce()` moves the frame only
+when the next input is applied, so keys after a step keep that step's cursor.
 
 ## 2. The private copy
 
@@ -53,13 +55,24 @@ real match, land, view and sound exactly.
 `Match::start_recording_stage` begins the stage, `Match::finish_recording_stage`
 ends it and returns the local team's `RoundInput`, and `RoundInputs` is the
 form a later round exchange carries. `Match::play_out` starts the play-out on
-the real match from that same round-start state.
+the real match from that same round-start state, with a round number for its
+team order.
+
+The stage mirrors a live displayed frame: it samples the local input and
+pointer motion once, ticks the display, then runs the engine frames the stage
+clock makes due up to the same real-time allowance as live play. Every due
+stage step logs an `ActionFrame`; the displayed frame's pointer motion and
+repeated strokes belong to its first step, and no frame is logged when no step
+is due.
 
 `RoundPlayback` owns one `RecordedInput` per team and merges their commands
-frame by frame. Within a frame the starting team rotates with the frame
-number, so no team wins every tie. Its `on_event` forwards each step's events
-to every team's controls; the real world and sound follow the real engine's
-play-out steps as they do for a live match.
+frame by frame. Within a frame the teams go in a fixed order chosen by the
+round number, so the order turns from one round to the next and no team wins
+every tie. Its `on_event` forwards each step's events to every team's
+controls; the real world and sound follow the real engine's play-out steps as
+they do for a live match. The play-out ends once every team's inputs have run
+out and the match has settled (the same physics and pending-effects condition
+a simultaneous turn's end waits for), or the engine stops its round end.
 
 ## 4. Current limits and open choices
 

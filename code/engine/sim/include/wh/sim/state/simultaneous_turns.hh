@@ -120,6 +120,12 @@ void enable_simultaneous_turns(MatchState& match);
 // Whether `team` may still choose its worm in the current window.
 [[nodiscard]] bool may_choose_worm(const MatchState& match, std::uint32_t team);
 
+// Whether a finished simultaneous window has settled: the physics and the
+// losing-control countdown are at rest, and no team has a weapon's effects
+// still running (TeamBlock::busy, walking shots or detonators). True outside
+// simultaneous play.
+[[nodiscard]] bool simultaneous_settled(const MatchState& match);
+
 // The simultaneous side state's part of the match checksum: the bytes of
 // every field, only under the WORMHEAD logic version with active rules and
 // a side state; 0 otherwise, so WA and default games keep their checksum.

@@ -267,9 +267,10 @@ public:
     [[nodiscard]] std::expected<RoundInput, std::string> finish_recording_stage();
 
     // Plays `inputs` on the real match from its round-start state, merging
-    // every team's held actions frame by frame. The real world and sound
-    // follow the play-out; advance() drives it.
-    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs);
+    // every team's held actions frame by frame. `round` picks which team
+    // starts each frame's order, rotating from one round to the next. The
+    // real world and sound follow the play-out; advance() drives it.
+    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs, std::size_t round = 0);
     [[nodiscard]] bool playing_out() const;
     // Every listed team's recorded frames have been supplied to its controls.
     [[nodiscard]] bool play_out_done() const;

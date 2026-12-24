@@ -516,6 +516,26 @@ struct Match::Playing {
         return taken;
     }
 
+    // A displayed frame's stage steps, as many as the stage clock makes due,
+    // each after the sound's fade, until the real time they took passes what
+    // the game allows: the number run.
+    template <typename StageFrame>
+    [[nodiscard]] std::size_t run_stage_frames(StageFrame stage_frame) {
+        const std::uint64_t allowed_ns = stage_timing.allowance_ns(stage_clock.passed_ms());
+        const std::uint64_t started_ns = sdl::ticks_ns();
+        const std::size_t due = stage_timing.frames(stage_clock.passed_ms());
+        std::size_t taken = 0;
+        while (taken < due && stage->engine().phase() != match_engine::EnginePhase::STOPPED) {
+            stage_frame();
+            ++taken;
+            if (sdl::ticks_ns() - started_ns > allowed_ns) {
+                break;
+            }
+        }
+
+        return taken;
+    }
+
     // The chat lines the engine dispatched since the last frame, shown.
     void show_chat_lines();
     // A recording's engine frames of a displayed frame: as run_frames runs
@@ -956,15 +976,14 @@ void Match::Playing::advance_stage(std::uint64_t now, controls::Devices& devices
         return;
     }
 
-    static_cast<void>(stage_timing.frames(stage_clock.passed_ms()));
     controls::MatchInput& input = stage->input();
-    stage->sample(devices, {.elapsed = stage_timing.elapsed(stage_clock.passed_ms()),
-                            .records = false,
-                            .online = false,
-                            .replay_again = stage->engine().reload_due(),
-                            .pan_threshold = pan_threshold(devices),
-                            .camera_rest = stage->world().camera_rest(),
-                            .phase = std::to_underlying(stage->engine().phase())});
+    stage->begin_frame(devices, {.elapsed = stage_timing.elapsed(stage_clock.passed_ms()),
+                                 .records = false,
+                                 .online = false,
+                                 .replay_again = stage->engine().reload_due(),
+                                 .pan_threshold = pan_threshold(devices),
+                                 .camera_rest = stage->world().camera_rest(),
+                                 .phase = std::to_underlying(stage->engine().phase())});
 
     const std::vector<controls::LocalAction> actions = input.take_local_actions();
     hear_keys(actions, stage->sound());
@@ -988,12 +1007,14 @@ void Match::Playing::advance_stage(std::uint64_t now, controls::Devices& devices
     stage->world().follow_chat(input.chat(), input.away());
     stage_tick_display(frames);
 
-    const match_engine::EngineFrame played = stage->step();
-    if (played.steps != 0) {
-        input.settle(stage->match(), devices);
-    }
+    const std::size_t taken = run_stage_frames([this, &devices, &input] {
+        const match_engine::EngineFrame played = stage->step();
+        if (played.steps != 0) {
+            input.settle(stage->match(), devices);
+        }
+    });
 
-    stage->engine().display_frame(static_cast<std::int32_t>(played.steps));
+    stage->engine().display_frame(static_cast<std::int32_t>(taken));
     stage->world().follow_panel(stage->match(), input.panel(), input.focus().pointer);
 }
 
@@ -1008,7 +1029,8 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     const std::size_t taken = run_frames([this] {
         const std::size_t play_steps = engine.frame(*playback);
         steps += play_steps;
-        if (engine.phase() == match_engine::EnginePhase::STOPPED) {
+        if (engine.phase() == match_engine::EnginePhase::STOPPED ||
+            (playback->done() && sim::simultaneous_settled(engine.match()))) {
             end = MatchEnd::ROUND_ENDED;
             spdlog::info("the play-out ended at step {}", steps);
         }
@@ -1594,7 +1616,7 @@ std::expected<RoundInput, std::string> Match::finish_recording_stage() {
     return input;
 }
 
-std::expected<void, std::string> Match::play_out(const RoundInputs& inputs) {
+std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std::size_t round) {
     Playing& playing = *playing_;
     if (playing.stage) {
         return std::unexpected("the recording stage is still running");
@@ -1618,8 +1640,8 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs) {
         }
     }
 
-    playing.playback =
-        std::make_unique<RoundPlayback>(playing.engine.match(), inputs, playing.engine.match().settings.local_player);
+    const std::int32_t local_team = RecordingStage::local_team(playing.engine.match()).value_or(0);
+    playing.playback = std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round);
     playing.heard.extra = playing.playback.get();
     return {};
 }

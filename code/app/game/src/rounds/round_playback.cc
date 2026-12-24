@@ -27,8 +27,10 @@ std::optional<std::int32_t> team_player(const sim::MatchState& match, std::int32
 
 }  // namespace
 
-RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team)
-    : local_team_(local_team) {
+RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
+                             std::size_t round)
+    : local_team_(local_team)
+    , round_(round) {
     for (const RoundInput& entry : inputs) {
         teams_.push_back(Team{
             .number = entry.team,
@@ -43,9 +45,9 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
         return commands;
     }
 
-    // Rotate the starting team each frame, so ties do not always go to the
-    // first team in the list.
-    const std::size_t first = frame_ % teams_.size();
+    // The starting team turns each round, not each frame: the same order
+    // holds for every frame of this round.
+    const std::size_t first = round_ % teams_.size();
     for (std::size_t offset = 0; offset < teams_.size(); ++offset) {
         Team& team = teams_.at((first + offset) % teams_.size());
         std::vector<sim::Command> made = team.input.produce(match);
@@ -57,15 +59,15 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
 }
 
 sim::LocalInput RoundPlayback::keys(const sim::MatchState& match) {
-    static_cast<void>(match);
     sim::LocalInput input;
     for (Team& team : teams_) {
         if (team.number != local_team_) {
             continue;
         }
 
-        const controls::Cursor& cursor = team.input.input().cursor();
-        input.cursor = sim::MatchCursor{.x = math::Fixed::from_raw(cursor.x), .y = math::Fixed::from_raw(cursor.y)};
+        // Ask the recorded input for the current frame so the cursor is
+        // settled whether keys comes before or after produce.
+        input.cursor = team.input.keys(match).cursor;
         break;
     }
 

@@ -23,8 +23,11 @@ namespace wh::game {
 class RoundPlayback final : public match_engine::LiveInput, public sim::MatchObserver {
 public:
     // `inputs` names each team and its recorded frames; `match` gives each
-    // team's player. `local_team` is this machine's team for cursor input.
-    RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team);
+    // team's player. `local_team` is this machine's team for cursor input;
+    // `round` picks the team that goes first, kept for every frame of this
+    // round and advanced by the caller for the next round.
+    RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
+                  std::size_t round = 0);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;
@@ -43,6 +46,8 @@ public:
 
     [[nodiscard]] std::size_t frames() const { return frame_; }
 
+    [[nodiscard]] std::size_t round() const { return round_; }
+
     [[nodiscard]] bool done() const;
 
 private:
@@ -53,6 +58,7 @@ private:
 
     std::vector<Team> teams_;
     std::int32_t local_team_ = 0;
+    std::size_t round_ = 0;
     std::size_t frame_ = 0;
 };
 
