@@ -168,7 +168,7 @@ void Mixer::mix_frame(Voice& voice, std::int32_t& left, std::int32_t& right) {
 
 // A loop that would start at or past its end starts at the first frame.
 void Mixer::play(const MusicStart& music) {
-    Voice& stream = music_.emplace();
+    Voice& stream = music_.emplace(Voice{});
     stream.pcm = music.pcm;
     stream.end = std::min(music.end, music.pcm->frames);
     stream.loop = music.loop;
