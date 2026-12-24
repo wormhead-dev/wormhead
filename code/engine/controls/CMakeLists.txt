@@ -19,6 +19,7 @@ add_library(wh-controls STATIC
     include/wh/controls/actions/trigger.hh
     include/wh/controls/commands/cursor.hh
     include/wh/controls/commands/match_input.hh
+    include/wh/controls/commands/recorded_input.hh
     include/wh/controls/commands/team_input.hh
     include/wh/controls/commands/weapon_keys.hh
     include/wh/controls/devices/devices.hh
@@ -68,6 +69,7 @@ add_library(wh-controls STATIC
     src/commands/automatic_commands.cc
     src/commands/cursor_commands.cc
     src/commands/match_input.cc
+    src/commands/recorded_input.cc
     src/commands/match_view.cc
     src/commands/match_view.hh
     src/commands/panel.hh

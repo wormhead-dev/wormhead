@@ -49,6 +49,30 @@ bool ActionReader::locked(Action action) const {
     return index < ACTION_COUNT && locks_.test(index);
 }
 
+bool ActionReader::physical_held(const Devices& devices, Action action) const {
+    if (std::to_underlying(action) >= ACTION_COUNT) {
+        return false;
+    }
+
+    if (rule_of(action) != ActionRule::FIRST_TRIGGER) {
+        ActionReader copy = *this;
+        Devices copy_devices = devices;
+        return copy.held(copy_devices, action);
+    }
+
+    for (const Trigger& trigger : bindings_.triggers(action)) {
+        if (!usable(devices, action, trigger)) {
+            continue;
+        }
+
+        if (model_ == EdgeModel::WA ? devices.slot_down(trigger.control) : devices.down(trigger.control)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool ActionReader::query(Devices& devices, Action action, Query query) {
     if (std::to_underlying(action) >= ACTION_COUNT) {
         return false;

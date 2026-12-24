@@ -198,7 +198,8 @@ sim::LocalInput MatchInput::local_input(const sim::MatchState& match, const Devi
     for (const auto& node : match.objects) {
         const auto* team = std::get_if<sim::Team>(&node.kind);
         if (node.removed || team == nullptr || team->block.has_turn == 0 || team->block.team < 1 ||
-            team->block.team > static_cast<std::int32_t>(TEAM_SLOTS)) {
+            team->block.team > static_cast<std::int32_t>(TEAM_SLOTS) ||
+            (only_team_ && team->block.team != *only_team_)) {
             continue;
         }
 
@@ -356,7 +357,8 @@ std::vector<sim::Command> MatchInput::produce(const sim::MatchState& match, Devi
     for (const auto& node : match.objects) {
         const auto* team = std::get_if<sim::Team>(&node.kind);
         if (node.removed || team == nullptr || team->block.team < 1 ||
-            team->block.team > static_cast<std::int32_t>(TEAM_SLOTS)) {
+            team->block.team > static_cast<std::int32_t>(TEAM_SLOTS) ||
+            (only_team_ && team->block.team != *only_team_)) {
             continue;
         }
 
@@ -388,7 +390,7 @@ void MatchInput::frame(const sim::MatchState& match, Devices& devices, const Eng
     // 132.
     for (const auto& node : match.objects) {
         const auto* team = std::get_if<sim::Team>(&node.kind);
-        if (!node.removed && team != nullptr) {
+        if (!node.removed && team != nullptr && (!only_team_ || team->block.team == *only_team_)) {
             team_frame(here, *team);
         }
     }
@@ -402,7 +404,8 @@ void MatchInput::frame(const sim::MatchState& match, Devices& devices, const Eng
         for (const auto& node : match.objects) {
             const auto* team = std::get_if<sim::Team>(&node.kind);
             if (node.removed || team == nullptr || team->block.team < 1 ||
-                team->block.team > static_cast<std::int32_t>(TEAM_SLOTS)) {
+                team->block.team > static_cast<std::int32_t>(TEAM_SLOTS) ||
+                (only_team_ && team->block.team != *only_team_)) {
                 continue;
             }
 

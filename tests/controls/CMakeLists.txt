@@ -9,6 +9,7 @@ add_executable(wh-controls-tests
     actions/bindings_text_tests.cc
     actions/context_stack_tests.cc
     actions/context_tests.cc
+    commands/action_recording_tests.cc
     commands/automatic_commands_tests.cc
     commands/cursor_commands_tests.cc
     commands/local_input_tests.cc
