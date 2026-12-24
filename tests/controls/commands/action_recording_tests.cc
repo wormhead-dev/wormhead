@@ -275,3 +275,37 @@ TEST_CASE("physical held actions read the per-action edge model and a held frame
     static_cast<void>(recorded.produce(match.state));
     CHECK(recorded.done());
 }
+
+TEST_CASE("RecordedInput keys read the current frame before or after produce") {
+    InputMatch match;
+    match.input = MatchInput(ActionReader(EdgeModel::WA, default_bindings()));
+    match.input.set_mouse_bound(true);
+    match.input.set_own_panel(true);
+    match.input.set_only_team(1);
+    match.start_turn(1);
+    ActionCapture capture(match.input);
+    constexpr EngineFrame ENGINE{};
+    match.key(Key::LEFT, true);
+    const ActionFrame held = capture.sample(match.devices, ENGINE);
+    match.key(Key::LEFT, false);
+    const ActionFrame released = capture.sample(match.devices, ENGINE);
+
+    RecordedInput recorded(ActionLog{.frames = {held, released}}, 1, 0, true, true);
+    recorded.input().on_event(sim::TurnStarts{.team = 1});
+    recorded.input().on_event(sim::CursorTaken{.team = 1, .x = 40 * PIXEL, .y = 50 * PIXEL});
+    // keys before produce settles the current frame's reaction and sees its
+    // cursor.
+    const sim::LocalInput before = recorded.keys(match.state);
+    REQUIRE(before.cursor.has_value());
+    CHECK(before.cursor.value().x.raw() == 40 * PIXEL);
+    CHECK(recorded.frame_index() == 0);
+    CHECK_FALSE(recorded.produce(match.state).empty());
+    CHECK(recorded.frame_index() == 1);
+    // keys after produce stays on the produced frame's devices.
+    const sim::LocalInput after = recorded.keys(match.state);
+    REQUIRE(after.cursor.has_value());
+    CHECK(after.cursor.value().x.raw() == 40 * PIXEL);
+    CHECK(recorded.frame_index() == 1);
+    CHECK(recorded.produce(match.state).empty());
+    CHECK(recorded.done());
+}

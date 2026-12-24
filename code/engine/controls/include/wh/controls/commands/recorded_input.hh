@@ -128,6 +128,9 @@ public:
     // Produces the current frame's commands and moves to the next frame.
     [[nodiscard]] std::vector<sim::Command> produce(const sim::MatchState& match);
 
+    // The current frame's cursor input, whether asked before or after
+    // produce: keys after produce keep the produced frame's devices rather
+    // than moving on to the next frame.
     [[nodiscard]] sim::LocalInput keys(const sim::MatchState& match);
 
     [[nodiscard]] std::vector<sim::PlacementProbe> take_probes() { return input_.take_probes(); }
@@ -150,6 +153,7 @@ private:
     ActionLog log_;
     std::size_t next_ = 0;
     bool applied_ = false;
+    bool finished_ = false;
     Devices devices_;
     MatchInput input_;
 };

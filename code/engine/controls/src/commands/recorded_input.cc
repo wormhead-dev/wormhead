@@ -112,6 +112,11 @@ void RecordedInput::apply(const sim::MatchState& match) {
         return;
     }
 
+    if (finished_) {
+        finished_ = false;
+        applied_ = false;
+    }
+
     const ActionFrame& frame = current();
     for (std::size_t index = 0; index < ACTION_COUNT; ++index) {
         const auto action = static_cast<Action>(index);
@@ -143,9 +148,16 @@ std::vector<sim::Command> RecordedInput::produce(const sim::MatchState& match) {
     static_cast<void>(input_.take_cues());
     ++next_;
     applied_ = false;
+    finished_ = true;
     return commands;
 }
 
-sim::LocalInput RecordedInput::keys(const sim::MatchState& match) { return input_.local_input(match, devices_); }
+sim::LocalInput RecordedInput::keys(const sim::MatchState& match) {
+    if (!finished_) {
+        apply(match);
+    }
+
+    return input_.local_input(match, devices_);
+}
 
 }  // namespace wh::controls
