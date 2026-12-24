@@ -13,9 +13,8 @@
 #include <match/draws.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
-#include <objects/drop_point.hh>
 #include <teams/team_records.hh>
+#include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
 #include <wh/sim/events/local_request.hh>
@@ -49,33 +48,12 @@ constexpr std::int32_t WARNING_MS = 5000;      // the last seconds tick
 constexpr std::uint32_t URGENCY_STEP = 1638;   // the timer box's pulse, 0.025 a frame
 constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a frame
 
-// The manager's messages to itself and to the teams.
-
-// The turn's timer runs while a team has its turn, its worm
-// has not ended it and no retreat runs; with the scheme's
-// timer_waits_for_worm set, it also waits while the worm's turn is running.
-bool turn_timer_runs(const ManagerTurnBlock& turn, MatchState& match) {
-    if (simultaneous_turn(match)) {
-        return turn.timer_frozen == 0 && match.simultaneous_turns.value().ending == 0;
-    }
-
-    if (turn.worm_turn_ended != 0 || turn.retreat_active != 0 || turn.retreat_time_ms != 0) {
-        return false;
-    }
-
-    if (turn.team == 0 || turn.timer_frozen != 0) {
-        return false;
-    }
-
-    return !match.settings.timer_waits_for_worm || worm_record(match, turn.team, turn.worm).turn_running == 0;
-}
-
 // The turn timer, the turn clock and the round's time. When the round's time
 // runs out, a random team count (a match draw) gives the turns until sudden
 // death.
 void run_turn_clocks(ManagerTurnBlock& turn, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    if (!turn_timer_runs(turn, match)) {
+    if (!turn_policy(match).timer_runs(match, turn)) {
         return;
     }
 
@@ -173,108 +151,13 @@ void update_timer_box(ManagerTurnBlock& turn, MatchDelivery& delivery) {
     }
 }
 
-// A worm still to be placed when the turn's time runs out is placed for its
-// team: where a 9 by 16 box fits clear of the worms, or anywhere, or failing
-// that in the middle above the water on a map with a border, or at random
-// across the top of one without; the team then aims its Teleport there and
-// fires it. Below logic version 2 the box is a crate's, 24 by 29, a bordered
-// map's fallback shows no error, and the target goes with no direction or
-// handle.
-void place_on_timeout(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    const ManagerTurnBlock& turn = manager.turn;
-    const bool by_respawn = match.settings.rules().timeout_places_by_respawn();
-    std::optional<DropPoint> point;
-    if (by_respawn) {
-        point = pick_worm_respawn_position(match, DropRandom::MATCH);
-    } else {
-        point = find_drop_point(match, false, true, CRATE_BOX);
-
-        if (!point) {
-            point = find_drop_point(match, false, false, CRATE_BOX);
-        }
-
-        if (!point) {
-            point = fallback_drop_point(match, DropRandom::MATCH);
-        }
-    }
-
-    if (!point) {
-        return;
-    }
-
-    const auto team = static_cast<std::int32_t>(turn.team);
-    const std::int32_t aimed = by_respawn ? 1 : 0;
-    send_registered(delivery, 0, RegistryKind::MANAGER,
-                    SetTarget{.team = team,
-                              .worm = static_cast<std::int32_t>(turn.worm),
-                              .target_x = static_cast<std::int16_t>(point->x.whole()),
-                              .target_y = static_cast<std::int16_t>(point->y.whole()),
-                              .direction = aimed,
-                              .handle = aimed},
-                    20);
-    send_registered(delivery, 0, RegistryKind::MANAGER, FireKey{.team = team}, 4);
-    send_registered(delivery, 0, RegistryKind::MANAGER, FireReleased{.team = team}, 4);
-
-    // The camera looks at it, unless it is below where a worm may be
-    // placed.
-    if (point->y.whole() < match.data.frame.lowest_spawn_y) {
-        set_focus(match, point->x, point->y);
-    }
-}
-
-// The turn's time has run out with the worm free.
-void time_up(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-    const std::uint32_t team = turn.team;
-    const WormState state = worm_record(match, team, turn.worm).control_state;
-    if (state == WormState::AWAITING_SPAWN) {
-        place_on_timeout(manager, delivery);
-        return;
-    }
-
-    if (!settings.retreat_on_timeout) {
-        // The nearest other team, or the team itself, finds it
-        // boring.
-        queue_team_line(delivery, nearest_other_team_or(match, team, turn.active_worm_x, turn.active_worm_y),
-                        ids::SpeechCategory::BORING);
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        turn.turn_end_phase = 1;
-        return;
-    }
-
-    if (settings.rules().timeout_ends_dead_worms_turn() && state == WormState::DEAD) {
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        turn.turn_end_phase = 1;
-        return;
-    }
-
-    turn.retreat_active = 1;
-    const bool keeps_control = keeps_weapon_control(state);
-    const std::uint8_t seconds =
-        keeps_control || state == WormState::KNOCKED ? settings.min_retreat_seconds : settings.retreat_seconds;
-    turn.retreat_time_total_ms = 1000u * seconds;
-    turn.timer_target = 0;
-
-    if (settings.rules().timeout_told()) {
-        // One message to the team and to its worm (TIMEOUT): the send to
-        // the team tells the observer, the same words to the worm do not again.
-        send_registered(delivery, static_cast<std::int32_t>(team), RegistryKind::TEAM, Timeout{});
-        const Payload none = encode(Timeout{});
-        send_registered(delivery, static_cast<std::int32_t>(16 * turn.team + turn.worm), RegistryKind::WORM,
-                        message(delivery, MessageId::TIMEOUT, none, 0));
-    }
-}
+}  // namespace
 
 // The utilities the team's alliance
 // holds take effect: Damage x2 and the Crate Spy set a bit in the team's
 // flags, Double Time gives more turn time, and the Crate Shower. Stacking
 // utilities count down instead of being used up.
-void use_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
+void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
@@ -337,9 +220,7 @@ void use_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team
             ++turn.turn_time_doublings;
             const std::uint32_t count = turn.turn_time_doublings;
 
-            std::uint32_t& retreat_time_ms = simultaneous_turn(match)
-                                                 ? match.simultaneous_turns.value().teams[team - 1].retreat_time_ms
-                                                 : turn.retreat_time_ms;
+            std::uint32_t& retreat_time_ms = turn_policy(match).retreat_time_ms(match, turn, team);
             if (adjusted >= 0) {
                 if (settings.rules().double_time_lengthens_retreat()) {
                     retreat_time_ms += static_cast<std::uint32_t>(adjusted) * retreat_time_ms / count;
@@ -385,9 +266,7 @@ void use_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team
             turn.crate_shower_timer_ms = 0;
             turn.crate_shower_left = settings.crate_limit;
             turn.crate_shower_started = 1;
-            if (simultaneous_turn(match)) {
-                match.simultaneous_turns.value().crate_shower_team = static_cast<std::uint8_t>(team);
-            }
+            turn_policy(match).crate_shower_started(match, team);
 
             if (settings.utilities_stack) {
                 use_one(CRATE_SHOWER);
@@ -422,112 +301,7 @@ void poll_replay_keys(MatchDelivery& delivery) {
     }
 }
 
-// The team, the worm's move and the retreat. Returns whether the update
-// stops here.
-bool run_turn(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-    TurnSync& sync = match.transient.sync;
-    if (sync.replaying == 0 && sync.snapshot_taken == 0 && sync.ready == 0 && turn.team != 0 &&
-        worm_out_of_control(match, turn.team, turn.worm)) {
-        sync.ready = 1;  // the turn's ready flag, its gates already checked
-    }
-
-    delivery.emit(CratesShownUpdated{.team = static_cast<std::int32_t>(turn.team)});
-    FrameBlock& frame = match.data.frame;
-
-    if (turn.team != 0) {
-        use_utilities(manager, delivery, turn.team);
-        const std::uint32_t flags = team_record(match, turn.team).flags;
-        if ((flags & 0x10) != 0) {
-            frame.movement_speed = 2;
-        }
-
-        if ((flags & 1) != 0) {
-            frame.gravity_percent = 50;
-        } else if (settings.rules().gravity_restored()) {
-            frame.gravity_percent = 100;
-        }
-    }
-
-    match.world.water.gravity = math::wrapping_mul(frame.gravity_percent, settings.gravity) / 100;
-
-    if (turn.team != 0 && turn.worm_turn_ended == 0 && turn.crate_shower_left != 0) {
-        shower_crate(manager, delivery);
-    }
-
-    const std::uint32_t team = turn.team;
-    if (team == 0) {
-        return false;
-    }
-
-    const WormRecord& worm = worm_record(match, team, turn.worm);
-    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, turn.worm)) && !settings.hurt_keeps_turn) {
-        // The worm lost control; once its move is over the turn ends.
-        if (sync.snapshot_taken != 0 || sync.ready != 0) {
-            sync.ready = 1;
-        }
-
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        turn.turn_end_phase = 1;
-        return true;
-    }
-
-    if (worm.control_state == WormState::DEAD) {
-        hold_physics(match, 12);
-        end_turn(manager, delivery);
-        turn.turn_end_phase = 1;
-        return true;
-    }
-
-    if (turn.retreat_active != 0 && worm.turn_running == 0) {
-        const auto total = static_cast<std::int32_t>(turn.retreat_time_total_ms);
-        turn.retreat_active = 0;
-        turn.retreat_expired = 0;
-        turn.retreat_time_ms = static_cast<std::uint32_t>(total <= 0 ? 1 : total);
-        send_registered(delivery, static_cast<std::int32_t>(team), RegistryKind::TEAM, CloseWeaponChoice{});
-        send_manager(delivery, RetreatStarts{.team = static_cast<std::int32_t>(turn.team)});
-        return true;
-    }
-
-    if (turn.retreat_time_ms != 0) {
-        turn.retreat_time_ms -= FRAME_MS;
-
-        if (static_cast<std::int32_t>(turn.retreat_time_ms) <= 0) {
-            send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(turn.team)});
-            turn.retreat_expired = 1;
-            turn.retreat_time_ms = 0;
-            turn.worm_turn_ended = 1;
-            return true;
-        }
-    }
-
-    if (turn.retreat_expired != 0) {
-        bool busy = false;
-        const ObjectId team_object = find_team(delivery.objects(), static_cast<std::int32_t>(turn.team));
-        if (team_object == NO_OBJECT) {
-            match.unported.note("a retreat's end without the team's object");
-            return false;
-        }
-
-        delivery.call(team_object, [&](auto& object, MatchDelivery&) {
-            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Team>) {
-                busy = object.block.busy != 0;
-            }
-        });
-
-        if (!busy) {
-            hold_physics(match, 12);
-            end_turn(manager, delivery);
-            turn.turn_end_phase = 1;
-            return true;
-        }
-    }
-
-    return false;
-}
+namespace {
 
 // The turn's end has been played out; what comes before the next turn.
 bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
@@ -544,7 +318,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         return true;
     }
 
-    clear_simultaneous_source(match);
+    turn_policy(match).clear_damage_source(match);
     turn.last_team = 0;
     turn.last_worm = 0;
     match.data.frame.movement_speed = 1;
@@ -712,403 +486,12 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     return true;
 }
 
-// Shows a worm's lost health at once and consumes its pending damage, so a
-// paused worm is not held for damage that never shows.
-void show_worm_damage(MatchDelivery& delivery, std::uint32_t team, std::uint32_t active);
-
-// Ends one team's turn of a simultaneous window: its turn's own end and
-// checks, with its retreat and turn-end marks kept beside WA's stream.
-void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
-    MatchState& match = delivery.context();
-    const Settings& settings = match.settings;
-    SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-    const auto number = static_cast<std::int32_t>(team);
-    const std::uint32_t active = team_record(match, team).active_worm;
-    if (active < 1 || active > 8) {
-        end_simultaneous_team(manager, delivery, team);
-        return;
-    }
-
-    const WormRecord& worm = worm_record(match, team, active);
-    if ((worm.pending_damage != 0 || worm_out_of_control(match, team, active)) && !settings.hurt_keeps_turn) {
-        hold_physics(match, 12);
-        end_simultaneous_team(manager, delivery, team);
-        return;
-    }
-
-    if (worm.control_state == WormState::DEAD) {
-        hold_physics(match, 12);
-        end_simultaneous_team(manager, delivery, team);
-        return;
-    }
-
-    if (team_turn.retreat_active != 0 && worm.turn_running == 0) {
-        const auto total = static_cast<std::int32_t>(team_turn.retreat_time_total_ms);
-        team_turn.retreat_active = 0;
-        team_turn.retreat_expired = 0;
-        team_turn.retreat_time_ms = static_cast<std::uint32_t>(total <= 0 ? 1 : total);
-        if (worm.pending_damage != 0) {
-            show_worm_damage(delivery, team, active);
-        }
-
-        if (worm.health > 0) {
-            send_manager(delivery, WormFree{.team = number});
-        } else {
-            send_manager(delivery, WormDone{.team = number});
-            team_turn.worm_turn_ended = 1;
-        }
-
-        send_registered(delivery, number, RegistryKind::TEAM, CloseWeaponChoice{});
-        send_registered(delivery, number, RegistryKind::TEAM, RetreatStarts{.team = number});
-        return;
-    }
-
-    if (team_turn.retreat_time_ms != 0) {
-        team_turn.retreat_time_ms -= FRAME_MS;
-
-        if (static_cast<std::int32_t>(team_turn.retreat_time_ms) <= 0) {
-            send_manager(delivery, WormDone{.team = number});
-            team_turn.retreat_expired = 1;
-            team_turn.retreat_time_ms = 0;
-            team_turn.worm_turn_ended = 1;
-        }
-
-        return;
-    }
-
-    if (team_turn.retreat_expired != 0) {
-        const ObjectId team_object = find_team(delivery.objects(), number);
-        if (team_object == NO_OBJECT) {
-            match.unported.note("a retreat's end without the team's object");
-            return;
-        }
-
-        bool busy = false;
-        delivery.call(team_object, [&](auto& object, MatchDelivery&) {
-            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Team>) {
-                busy = object.block.busy != 0;
-            }
-        });
-
-        if (!busy) {
-            hold_physics(match, 12);
-            end_simultaneous_team(manager, delivery, team);
-        }
-    }
-}
-
-// Shows a worm's lost health at once and consumes its pending damage, so a
-// paused worm is not held for damage that never shows.
-void show_worm_damage(MatchDelivery& delivery, std::uint32_t team, std::uint32_t active) {
-    MatchState& match = delivery.context();
-    const ObjectId worm =
-        find_worm(delivery.objects(), static_cast<std::int32_t>(team), static_cast<std::int32_t>(active));
-    delivery.send(worm, Message{.id = MessageId::SHOW_DAMAGE, .sender = delivery.self()});
-    worm_record(match, team, active).pending_damage = 0;
-}
-
-// The turn's time has run out for every team in the window.
-void time_up_simultaneous(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-    SimultaneousTurnState& state = match.simultaneous_turns.value();
-    if (!settings.retreat_on_timeout) {
-        queue_team_line(delivery, nearest_other_team_or(match, turn.team, turn.active_worm_x, turn.active_worm_y),
-                        ids::SpeechCategory::BORING);
-    }
-
-    state.ending = 1;
-    turn.timer_target = 0;
-    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
-    std::array<std::uint32_t, SIMULTANEOUS_TEAM_SLOTS> ended{};
-    std::size_t ended_count = 0;
-
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (!simultaneous_plays(match, team)) {
-            continue;
-        }
-
-        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
-        if (team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0 || team_turn.retreat_expired != 0) {
-            continue;
-        }
-
-        const auto number = static_cast<std::int32_t>(team);
-        const std::uint32_t active = team_record(match, team).active_worm;
-        if (active < 1 || active > 8) {
-            ended[ended_count++] = team;
-            continue;
-        }
-
-        // WORMHEAD logic is past timeout_ends_dead_worms_turn's cut-off.
-        const WormRecord& worm = worm_record(match, team, active);
-        const WormState worm_state = worm.control_state;
-        if (worm_state == WormState::DEAD || worm.health <= 0) {
-            ended[ended_count++] = team;
-            continue;
-        }
-
-        if (!settings.retreat_on_timeout || team_turn.worm_turn_ended != 0) {
-            ended[ended_count++] = team;
-            continue;
-        }
-
-        team_turn.retreat_active = 1;
-        const bool keeps_control = keeps_weapon_control(worm_state);
-        const std::uint8_t seconds =
-            keeps_control || worm_state == WormState::KNOCKED ? settings.min_retreat_seconds : settings.retreat_seconds;
-        team_turn.retreat_time_total_ms = 1000u * seconds;
-        // WORMHEAD logic is past timeout_told's cut-off.
-        send_registered(delivery, number, RegistryKind::TEAM, Timeout{});
-        const Payload none = encode(Timeout{});
-        send_registered(delivery, static_cast<std::int32_t>(16 * team + active), RegistryKind::WORM,
-                        message(delivery, MessageId::TIMEOUT, none, 0));
-    }
-
-    for (std::size_t index = 0; index < ended_count; ++index) {
-        hold_physics(match, 12);
-        end_simultaneous_team(manager, delivery, ended[index]);
-    }
-}
-
-// Each frame of a simultaneous window: every team in play runs its own turn
-// beside the holder's, its clock and physics settle, and the window ends when
-// no team is playing or the round is over.
-void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    const Settings& settings = match.settings;
-    SimultaneousTurnState& state = match.simultaneous_turns.value();
-    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
-
-    if (state.ending == 0 && state.expired == 0 && turn.turn_time_left_ms == 0 && turn.timer_frozen == 0) {
-        state.expired = 1;
-    }
-
-    if (state.ending == 0 && state.expired != 0) {
-        bool running = false;
-        for (std::uint32_t team = 1; team <= teams && !running; ++team) {
-            if (!simultaneous_plays(match, team)) {
-                continue;
-            }
-
-            const std::uint32_t active = team_record(match, team).active_worm;
-            running = active >= 1 && active <= 8 && worm_record(match, team, active).turn_running != 0;
-        }
-
-        if (!running) {
-            time_up_simultaneous(manager, delivery);
-            return;
-        }
-    }
-
-    const auto holder_playing = [&] { return simultaneous_plays(match, turn.team); };
-
-    if (holder_playing()) {
-        TurnSync& sync = match.transient.sync;
-        if (sync.replaying == 0 && sync.snapshot_taken == 0 && sync.ready == 0 && turn.worm >= 1 && turn.worm <= 8 &&
-            worm_out_of_control(match, turn.team, turn.worm)) {
-            sync.ready = 1;
-        }
-    }
-
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (simultaneous_plays(match, team)) {
-            delivery.emit(CratesShownUpdated{.team = static_cast<std::int32_t>(team)});
-        }
-    }
-
-    FrameBlock& frame = match.data.frame;
-    std::uint32_t flags = 0;
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (!simultaneous_plays(match, team)) {
-            continue;
-        }
-
-        use_utilities(manager, delivery, team);
-        flags |= team_record(match, team).flags;
-    }
-
-    if ((flags & 0x10) != 0) {
-        frame.movement_speed = 2;
-    }
-
-    if ((flags & 1) != 0) {
-        frame.gravity_percent = 50;
-    } else {
-        frame.gravity_percent = 100;
-    }
-
-    if (turn.crate_shower_left != 0) {
-        const std::uint32_t owner = state.crate_shower_team != 0 ? state.crate_shower_team : turn.team;
-        if (simultaneous_plays(match, owner) && state.teams[owner - 1].worm_turn_ended == 0) {
-            shower_crate(manager, delivery);
-        }
-    }
-
-    match.world.water.gravity = math::wrapping_mul(frame.gravity_percent, settings.gravity) / 100;
-    const std::uint8_t playing = state.playing;
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if ((playing & static_cast<std::uint8_t>(1U << (team - 1U))) == 0) {
-            continue;
-        }
-
-        run_simultaneous_team_turn(manager, delivery, team);
-    }
-
-    if (!simultaneous_turn(match)) {
-        return;
-    }
-
-    poll_replay_keys(delivery);
-    if (turn.drop_falling != 0 && frame.physics_countdown == 0) {
-        turn.drop_falling = 0;
-    }
-
-    if (frame.physics_countdown != 0) {
-        return;
-    }
-
-    if (round_over(manager, match)) {
-        end_turn(manager, delivery);
-        return;
-    }
-
-    bool told = false;
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (!simultaneous_plays(match, team)) {
-            continue;
-        }
-
-        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
-        const std::uint32_t active = team_record(match, team).active_worm;
-        if (team_turn.worm_turn_ended != 0 || team_turn.retreat_active != 0 || team_turn.retreat_time_ms != 0) {
-            continue;
-        }
-
-        const WormRecord& worm = worm_record(match, team, active);
-        if (worm.pending_damage == 0 || worm.turn_running != 0) {
-            continue;
-        }
-
-        // WORMHEAD logic is past controlled_worm_keeps_turn's cut-off.
-        if (keeps_weapon_control(worm.control_state)) {
-            continue;
-        }
-
-        send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(team)});
-        team_turn.worm_turn_ended = 1;
-        told = true;
-        show_worm_damage(delivery, team, active);
-    }
-
-    if (told) {
-        return;
-    }
-
-    bool freed = false;
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (!simultaneous_plays(match, team)) {
-            continue;
-        }
-
-        SimultaneousTeamTurn& team_turn = state.teams[team - 1];
-        if (team_turn.worm_turn_ended == 0 || team_turn.retreat_active != 0 || team_turn.retreat_expired != 0 ||
-            team_turn.retreat_time_ms != 0) {
-            continue;
-        }
-
-        const std::uint32_t active = team_record(match, team).active_worm;
-        WormRecord& worm = worm_record(match, team, active);
-        if (worm.pending_damage != 0) {
-            show_worm_damage(delivery, team, active);
-        }
-
-        if (worm.health <= 0) {
-            continue;
-        }
-
-        send_manager(delivery, WormFree{.team = static_cast<std::int32_t>(team)});
-        team_turn.worm_turn_ended = 0;
-        freed = true;
-    }
-
-    if (freed && match.transient.sync.snapshot_taken != 0) {
-        match.transient.sync.snapshot_taken = 0;
-    }
-}
-
 }  // namespace
 
-void update_turn(Manager& manager, MatchDelivery& delivery) {
+void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
-    match.data.frame.match_time_ms += FRAME_MS;
-    run_turn_clocks(turn, delivery);
-    update_animated_value(turn, match);
-    update_timer_box(turn, delivery);
-
-    if (simultaneous_turn(match)) {
-        update_simultaneous_turn(manager, delivery);
-        return;
-    }
-
-    // The turn's time has run out.
-    const std::uint32_t team = turn.team;
-    if (team != 0 && turn.turn_time_left_ms == 0 && turn.worm_turn_ended == 0 && turn.retreat_active == 0 &&
-        turn.retreat_time_ms == 0 && turn.timer_frozen == 0 && worm_record(match, team, turn.worm).turn_running == 0) {
-        time_up(manager, delivery);
-        return;
-    }
-
-    if (run_turn(manager, delivery)) {
-        return;
-    }
-
-    poll_replay_keys(delivery);
-
-    if (turn.drop_falling != 0 && match.data.frame.physics_countdown == 0) {
-        turn.drop_falling = 0;
-    }
-
-    if (turn.team != 0 && turn.setup_queue_index < settings.setup_queue_count) {
-        match.unported.note("the scheme's setup queue");
-    }
-
-    if (match.data.frame.physics_countdown != 0) {
-        return;
-    }
-
-    if (turn.team != 0) {
-        if (round_over(manager, match)) {
-            end_turn(manager, delivery);
-            return;
-        }
-
-        if (turn.worm_turn_ended == 0 && turn.retreat_active == 0 && turn.retreat_time_ms == 0 &&
-            damage_to_show(manager, match)) {
-            const WormRecord& worm = worm_record(match, turn.team, turn.worm);
-            if (worm.turn_running == 0) {
-                const WormState state = worm.control_state;
-                const bool keeps_control = keeps_weapon_control(state);
-                if (!settings.rules().controlled_worm_keeps_turn() || !keeps_control) {
-                    send_manager(delivery, WormDone{.team = static_cast<std::int32_t>(turn.team)});
-                    turn.worm_turn_ended = 1;
-                    return;
-                }
-            }
-        }
-
-        if (turn.worm_turn_ended == 0) {
-            return;
-        }
-    }
-
-    if (turn.retreat_time_ms != 0) {
-        return;
-    }
 
     request_replay(manager, match);
 
@@ -1234,11 +617,21 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    if (simultaneous_active(match) && !simultaneous_settled(match)) {
+    if (!turn_policy(match).window_settled(match)) {
         return;
     }
 
     before_next_turn(manager, delivery);
+}
+
+void update_turn(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    ManagerTurnBlock& turn = manager.turn;
+    match.data.frame.match_time_ms += FRAME_MS;
+    run_turn_clocks(turn, delivery);
+    update_animated_value(turn, match);
+    update_timer_box(turn, delivery);
+    turn_policy(match).advance_turn(manager, delivery);
 }
 
 }  // namespace wh::sim

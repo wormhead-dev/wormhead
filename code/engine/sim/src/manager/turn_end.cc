@@ -9,12 +9,13 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/turn_policy.hh>
 
 #include <wh/sim/messages/signal.hh>
 #include <wh/sim/messages/team_header.hh>
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
 #include <array>
@@ -98,34 +99,7 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 }  // namespace
 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
-    if (simultaneous_turn(match)) {
-        end_simultaneous_turns(manager, delivery);
-        return;
-    }
-
-    // The game log's line is statistics.
-    // WA.exe sends the three from one buffer; no handler writes into it, so
-    // each is sent with its own words, the same.
-    const auto team = static_cast<std::int32_t>(turn.team);
-    send_manager(delivery, TurnEnds{.team = team});
-    send_manager(delivery, WormTurnOver{.team = team});
-    send_manager(delivery, RetreatEnds{.team = team});
-    turn.retreat_expired = 0;
-    turn.retreat_active = 0;
-    turn.retreat_time_ms = 0;
-    turn.team = 0;
-    turn.worm = 0;
-    turn.worm_turn_ended = 0;
-    turn.crate_shower_left = 0;
-    turn.timer_target = 0;
-    reset_focus(delivery, ALL_FOCUS_REASONS);
-    if (match.settings.round_ends_with_turn) {
-        match.data.random.game_state = GameState::OVER;
-    }
-
-    match.data.frame.turn_team = 0;
+    turn_policy(delivery.context()).end_turn(manager, delivery);
 }
 
 bool round_over(const Manager& manager, const MatchState& match) {
@@ -353,50 +327,7 @@ void blow_up_dead_worm(Manager& manager, MatchDelivery& delivery) {
 }
 
 bool say_queued_reaction(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
-    const auto say = [&](std::uint32_t team, std::uint32_t worm) {
-        WormRecord& record = worm_record(match, team, worm);
-        const auto reaction = static_cast<std::int32_t>(record.queued_reactions);
-        record.queued_reactions = 0;
-
-        if (reaction == 0) {
-            return false;
-        }
-
-        const std::int32_t table = reaction >= 0x0E ? 0x0D : reaction - 1;
-        say_reaction(delivery, ~(table + 5), team_line_kind(match.settings.roster[team - 1].speech_bank), record.name,
-                     QUEUED_REACTION_LISTS + table, reaction);
-        return true;
-    };
-
-    if (!simultaneous_active(match)) {
-        const std::uint32_t team = manager.turn.last_team;
-        if (team == 0) {
-            return false;
-        }
-
-        return say(team, manager.turn.last_worm);
-    }
-
-    // Every team that killed in the window queued a reaction on its own
-    // shooter; the holder's shown worm is said first, then the rest in order.
-    const std::uint32_t last_team = manager.turn.last_team;
-    const std::uint32_t last_worm = manager.turn.last_worm;
-    if (last_team >= 1 && last_team <= SIMULTANEOUS_TEAM_SLOTS && last_worm >= 1 && last_worm <= 8 &&
-        say(last_team, last_worm)) {
-        return true;
-    }
-
-    const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
-    for (std::uint32_t team = 1; team <= teams; ++team) {
-        for (std::uint32_t worm = 1; worm <= 8; ++worm) {
-            if (say(team, worm)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    return turn_policy(delivery.context()).say_queued_reaction(manager, delivery);
 }
 
 std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
@@ -450,7 +381,7 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
 bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    finish_simultaneous_shot_stats(match);
+    turn_policy(match).finish_shot_stats(match);
     const auto done = [&] {
         turn.kills = 0;
         turn.damage_dealt = 0;
@@ -498,13 +429,9 @@ bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
         // other team, or its own "bummer", by the draw's high half.
         const std::uint32_t team = turn.self_kill_team;
         const bool valid_team = team - 1 < SIMULTANEOUS_TEAM_SLOTS;
-        const bool simultaneous =
-            simultaneous_active(match) && match.simultaneous_turns.has_value() && turn.cursors.placing_worms == 0;
-        const bool shot_ended =
-            simultaneous ? valid_team && match.simultaneous_turns.value().teams[team - 1].shot_ended_turn != 0
-                         : turn.shot_ended_turn != 0;
         if (valid_team) {
             const TeamRecord& record = team_record(match, team);
+            const bool shot_ended = turn_policy(match).self_kill_shot_ended(match, turn, team);
             if (record.eliminated == 0 && team_health(record) != 0 && shot_ended) {
                 const std::uint32_t nearest = nearest_to(team);
 

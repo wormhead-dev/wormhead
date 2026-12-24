@@ -11,6 +11,7 @@
 #include <objects/fire.hh>
 #include <objects/mine.hh>
 #include <objects/oil_drum.hh>
+#include <turn/turn_policy.hh>
 #include <weapons/arrow.hh>
 #include <weapons/dragon_ball.hh>
 #include <weapons/melee.hh>
@@ -5098,4 +5099,69 @@ TEST_CASE("manual placement self-kill reaction speech uses the manager's shot ma
     REQUIRE(speech != nullptr);
     CHECK((speech->line == wh::ids::SpeechCategory::STUPID || speech->line == wh::ids::SpeechCategory::OI_NUTTER ||
            speech->line == wh::ids::SpeechCategory::BUMMER));
+}
+
+TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[simultaneous turns]") {
+    TestMatch sequential({1, 1});
+    const TurnPolicy& wa = turn_policy(sequential.state);
+    wa.set_worm_choice(sequential.state, 1, true);
+    CHECK(sequential.state.data.frame.worm_select == 1u);
+    wa.set_worm_choice(sequential.state, 1, false);
+    CHECK(sequential.state.data.frame.worm_select == 0u);
+    {
+        const SimultaneousAttackBinding binding(sequential.state, 1);
+        const SimultaneousAttackScope scope(sequential.state, 1);
+        CHECK_FALSE(sequential.state.simultaneous_turns.has_value());
+    }
+
+    TestMatch no_side = simultaneous_match({1});
+    no_side.state.simultaneous_turns.reset();
+    {
+        const SimultaneousAttackScope scope(no_side.state, 1);
+    }
+
+    TestMatch quiet = simultaneous_match({1, 1});
+    start(quiet, 1);
+    end_window(quiet);
+    REQUIRE(quiet.state.simultaneous_turns.has_value());
+    CHECK_FALSE(simultaneous_turn(quiet.state));
+    const TurnPolicy& policy = turn_policy(quiet.state);
+    ManagerTurnBlock& turn = quiet.manager().turn;
+
+    CHECK_FALSE(policy.may_choose_worm(quiet.state, 1));
+    policy.set_worm_choice(quiet.state, 1, true);
+    CHECK(quiet.state.data.frame.worm_select == 1u);
+    turn.team = 1;
+    turn.worm = 1;
+    turn.turn_time_left_ms = 10000;
+    turn.retreat_time_ms = 7;
+    CHECK(&policy.retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
+    policy.crate_shower_started(quiet.state, 1);
+    CHECK_FALSE(policy.blocks_weapon_select(quiet.state, turn, 1));
+
+    tell(quiet, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 1, 0, 1});
+    tell(quiet, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
+    team_data(quiet, 1).active_worm = 1;
+    tell(quiet, MessageId::NEXT_WORM, {1});
+
+    turn.team = 1;
+    turn.worm = 1;
+    tell(quiet, MessageId::END_TURN, {1});
+    CHECK(turn.team == 0u);
+
+    turn.team = 1;
+    turn.worm = 1;
+    quiet.call(quiet.root, [](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+            end_turn(object, delivery);
+        }
+    });
+    CHECK(turn.team == 0u);
+
+    turn.team = 1;
+    tell(quiet, MessageId::SURRENDER, {1});
+    CHECK(quiet.state.data.teams.teams[0].eliminated != 0);
+
+    start_window(sequential);
+    CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
 }

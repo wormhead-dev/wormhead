@@ -7,10 +7,12 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
-#include <match/simultaneous_turns.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_binding.hh>
+#include <turn/attack_scope.hh>
+#include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entity_sound.hh>
 #include <world/explosions.hh>
@@ -290,9 +292,8 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
     MatchState& match = delivery.context();
     const Settings& settings = match.settings;
     const auto push = decode<Push>(message);
-    std::optional<SimultaneousAttackScope> attack;
-    if (match.simultaneous_turns.has_value() && match.simultaneous_turns.value().source_depth == 0 &&
-        simultaneous_active(match)) {
+    std::optional<AttackScope> attack;
+    if (turn_policy(match).opens_strike_scope(match)) {
         attack.emplace(match, push.team);
     }
 
@@ -425,9 +426,8 @@ void blow_up(Worm& worm, MatchDelivery& delivery) {
     const WormRecord& record = record_of(match, worm);
     const bool killer = record.killer_team >= 1 && record.killer_team <= SIMULTANEOUS_TEAM_SLOTS &&
                         record.killer_slot >= 1 && record.killer_slot <= 8;
-    const SimultaneousAttackBinding binding(match, killer ? record.killer_slot : std::uint32_t{0}, true,
-                                            killer ? static_cast<std::int32_t>(record.killer_team) : std::int32_t{0},
-                                            !killer);
+    const AttackBinding binding(match, killer ? record.killer_slot : std::uint32_t{0}, true,
+                                killer ? static_cast<std::int32_t>(record.killer_team) : std::int32_t{0}, !killer);
     explode(delivery, x, y + Fixed::from_raw(0xA0000), DEATH_EXPLOSION_PUSH, DEATH_EXPLOSION_STRENGTH, 0, team);
     // Puffs of smoke along the worm's name, 24 pixels apart, 33 above it.
     const auto spread = static_cast<std::int32_t>(name_length(match, worm) / 12 + 1);

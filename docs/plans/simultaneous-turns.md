@@ -114,6 +114,10 @@ and the new state layout.
 - Hook `manager/turn_start.cc` and `turn_end.cc`: in simultaneous turns, start
   every other in-play team's worm and turn (`NextWorm`, `TurnStarts`,
   `TurnStarted`), end all of them (`TurnEnds`, `WormTurnOver`, `RetreatEnds`).
+  Keep the sequential and simultaneous behavior in their own turn-policy
+  implementations under `src/turn/`, as implementations of one virtual
+  turn-policy interface, with shared manager, weapon and worm code calling
+  the policy's operations instead of checking simultaneous state.
 - Under `IMMEDIATE`, the next turn starts after the final input frame while
   physics continues. Under `SETTLE`, the next turn waits for physics and
   pending actions to resolve. Both policies compose with either turn mode.

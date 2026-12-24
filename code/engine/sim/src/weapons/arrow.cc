@@ -11,7 +11,7 @@
 #include <match/handles.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
+#include <turn/attack_binding.hh>
 #include <weapons/weapon_load.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -151,7 +151,7 @@ void strike(Arrow& arrow, ObjectId hit, MatchDelivery& delivery) {
         push.dy = math::wrapping_neg(push.dy);
     }
 
-    const SimultaneousAttackBinding binding(match, static_cast<std::uint32_t>(block.launch.worm));
+    const AttackBinding binding(match, static_cast<std::uint32_t>(block.launch.worm));
     send_to(delivery, hit, push);
 }
 

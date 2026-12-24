@@ -4,6 +4,8 @@
 #pragma once
 
 #include <match/handlers.hh>
+#include <turn/attack_binding.hh>
+#include <turn/attack_scope.hh>
 
 #include <wh/ids/weapon.hh>
 #include <wh/sim/messages/message.hh>
@@ -88,49 +90,10 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
 // damage sent between windows is not credited to the window's last shooter.
 void clear_simultaneous_source(MatchState& match);
 
-// Records which shooter (or environmental blast) the attack being sent
-// belongs to, until the guard goes out of scope. Outside an active
-// simultaneous window it does nothing. `source_team` with `worm` overrides an
-// environmental blast's attribution; `preserve` keeps the enclosing source.
-class SimultaneousAttackBinding {
-public:
-    SimultaneousAttackBinding(MatchState& match, std::uint32_t worm, bool environmental = false,
-                              std::int32_t source_team = 0, bool preserve = false);
-    ~SimultaneousAttackBinding();
-
-    SimultaneousAttackBinding(const SimultaneousAttackBinding&) = delete;
-    SimultaneousAttackBinding& operator=(const SimultaneousAttackBinding&) = delete;
-
-private:
-    MatchState& match_;
-    bool active_ = false;
-    std::uint8_t previous_worm_ = 0;
-    std::uint8_t previous_team_ = 0;
-    std::uint8_t previous_environmental_ = 0;
-};
-
-// The damage-source scope of an attack message: selects its shot (by the
-// binding's worm when there is one), and on exit advances or restores the
-// enclosing source. Outside an active simultaneous window it does nothing.
-class SimultaneousAttackScope {
-public:
-    SimultaneousAttackScope(MatchState& match, std::int32_t team);
-    ~SimultaneousAttackScope();
-
-    SimultaneousAttackScope(const SimultaneousAttackScope&) = delete;
-    SimultaneousAttackScope& operator=(const SimultaneousAttackScope&) = delete;
-
-private:
-    MatchState& match_;
-    bool active_ = false;
-    std::uint8_t previous_team_ = 0;
-    std::uint8_t previous_worm_ = 0;
-    std::uint32_t previous_shot_ = 0;
-    std::uint32_t previous_depth_ = 0;
-    std::uint8_t previous_environmental_ = 0;
-    std::uint8_t selected_team_ = 0;
-    std::uint32_t selected_shot_ = 0;
-};
+// The attack source binding and scope used by shared weapon code and the
+// simultaneous tests: neutral scopes whose policy records the source.
+using SimultaneousAttackBinding = AttackBinding;
+using SimultaneousAttackScope = AttackScope;
 
 // Counts `team`'s resolved or damaged shots into their shooters' statistics
 // and clears the ready marks. Doing nothing outside active simultaneous side

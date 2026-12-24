@@ -11,9 +11,9 @@
 #include <match/handles.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
-#include <match/simultaneous_turns.hh>
 #include <objects/fire.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_binding.hh>
 #include <weapons/projectile.hh>
 #include <weapons/weapon_load.hh>
 #include <world/collision.hh>
@@ -201,7 +201,7 @@ void blow_up(Crate& crate, MatchDelivery& delivery) {
     }
 
     const EntityBlock& entity = crate.entity.block;
-    const SimultaneousAttackBinding binding(match, 0, true);
+    const AttackBinding binding(match, 0, true);
     explode(delivery, entity.x, entity.y + Fixed::from_int(16), 100, 50, 0, block.blown_up_by);
     // Four fires thrown to the corners from where it stood, and their
     // whoosh.

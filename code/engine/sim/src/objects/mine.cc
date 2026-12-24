@@ -10,8 +10,9 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
-#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/attack_binding.hh>
+#include <turn/turn_policy.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -251,11 +252,9 @@ constexpr std::int32_t MINE_SOUND_PRIORITY = 5;
 void blow_up(Mine& mine, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const EntityBlock& entity = mine.entity.block;
-    const bool player_shot = mine.block.launch.worm != 0 && simultaneous_active(match) &&
-                             match.simultaneous_turns.has_value() &&
-                             mine.block.registered_frame >= match.simultaneous_turns.value().window_start_frame;
-    const SimultaneousAttackBinding binding(
-        match, player_shot ? static_cast<std::uint32_t>(mine.block.launch.worm) : std::uint32_t{0}, !player_shot);
+    const std::uint32_t shot_worm = turn_policy(match).mine_shot_worm(match, mine.block);
+    const bool player_shot = shot_worm != 0;
+    const AttackBinding binding(match, shot_worm, !player_shot);
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, mine.block.strength, 0,
             mine.block.launch.team);
     destroy_mine(delivery, delivery.self());
