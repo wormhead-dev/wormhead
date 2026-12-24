@@ -51,6 +51,7 @@ internals and the libraries' designs, section by section:
 | [design/setup.md](design/setup.md) | how a match is set up, from a replay or a lobby to the first frame |
 | [design/audio.md](design/audio.md) | the match's sound, from WA.exe's sound system to wh-audio and the app |
 | [design/audio-emit-sites.md](design/audio-emit-sites.md) | where wh-sim tells each sound cue |
+| [design/recording-stage.md](design/recording-stage.md) | the Battle Royale recording stage: held-action frames, its private picture and the play-out |
 | [design/lobby/hosting.md](design/lobby/hosting.md) | the host's lobby, from the join to the screens between rounds |
 | [design/lobby/after-the-round.md](design/lobby/after-the-round.md) | the client's side of the lobby after an online round |
 | [formats/assets/missions.md](formats/assets/missions.md) | mission and training files (`.wam`) |

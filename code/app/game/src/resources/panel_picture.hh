@@ -46,8 +46,8 @@ struct PanelPictureLook {
 class PanelPicture {
 public:
     explicit PanelPicture(const PanelPictureLook& look);
-    // Its look points into its own colours, labels and icons.
-    PanelPicture(const PanelPicture&) = delete;
+    // A copy keeps its own pictures and points its look at them.
+    PanelPicture(const PanelPicture& other);
     PanelPicture(PanelPicture&&) = delete;
     PanelPicture& operator=(const PanelPicture&) = delete;
     PanelPicture& operator=(PanelPicture&&) = delete;

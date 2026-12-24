@@ -63,12 +63,19 @@ public:
     // again. Kept as they were when they don't make.
     [[nodiscard]] std::expected<void, std::string> start_over();
 
-    [[nodiscard]] const renderer::MatchArt& art() const { return art_; }
+    [[nodiscard]] const renderer::MatchArt& art() const;
 
-    [[nodiscard]] MatchLanguage& language() { return language_; }
+    [[nodiscard]] MatchLanguage& language();
 
     // The sky gradient's left column, which the match view's banded sky reads.
-    [[nodiscard]] std::span<const std::uint8_t> sky_column() const { return sky_column_; }
+    [[nodiscard]] std::span<const std::uint8_t> sky_column() const;
+
+    // A private copy for the recording stage: the immutable art, words and
+    // sky gradient are shared; the text pictures, weapon panel's picture,
+    // Escape menu and chat panel are this copy's own, so running the private
+    // match never changes the real match's picture.
+    [[nodiscard]] std::expected<std::unique_ptr<MatchResources>, std::string> clone_for_stage(
+        const sim::SettingsBlock& settings, const controls::ChatLine& chat, std::int32_t width, std::int32_t height);
 
     // What the match view draws a frame with.
     [[nodiscard]] renderer::match_view::MatchPictures for_frame();
@@ -84,11 +91,11 @@ public:
     [[nodiscard]] std::optional<renderer::match_view::WeaponPanelScene> panel_scene() const;
 
     // The panel's slide target, which the teams' strips slide by.
-    [[nodiscard]] std::int32_t panel_slide_target() const { return panel_.slide_target(); }
+    [[nodiscard]] std::int32_t panel_slide_target() const { return panel_->slide_target(); }
 
     // The Escape menu's pictures and choices, and its words in the match's
     // language.
-    [[nodiscard]] renderer::match_view::PauseMenu& pause_menu() { return pause_menu_; }
+    [[nodiscard]] renderer::match_view::PauseMenu& pause_menu() { return *pause_menu_; }
 
     [[nodiscard]] const renderer::match_view::PauseMenuWords& pause_menu_words() const { return pause_words_; }
 
@@ -106,23 +113,23 @@ public:
     [[nodiscard]] std::optional<renderer::ImageView> find(renderer::ImageId image) const override;
 
 private:
+    struct Shared;
     MatchResources(renderer::MatchArt&& art, const filesystem::GameFolder& folder, std::string_view language,
                    const sim::SettingsBlock& settings);
+    MatchResources(std::shared_ptr<Shared> shared, const sim::SettingsBlock& settings, const MatchResources* other);
 
-    renderer::MatchArt art_;
-    MatchLanguage language_;
+    std::shared_ptr<Shared> shared_;
     std::vector<const assets::Font*> font_list_;
     renderer::match_view::FontTextDriver fonts_;
     std::unique_ptr<renderer::match_view::MatchTextPictures> text_;
     // The width the text pictures are made for.
     std::int32_t text_width_ = 0;
     renderer::IndexedSurface wind_bar_;
-    std::vector<std::uint8_t> sky_column_;
     std::vector<std::optional<renderer::ImageView>> weapon_icons_;
     renderer::match_view::StripIcons strip_icons_;
     std::vector<renderer::match_view::TargetPicture> targets_;
-    PanelPicture panel_;
-    renderer::match_view::PauseMenu pause_menu_;
+    std::unique_ptr<PanelPicture> panel_;
+    std::unique_ptr<renderer::match_view::PauseMenu> pause_menu_;
     renderer::match_view::PauseMenuWords pause_words_;
     std::unique_ptr<ChatPanel> chat_;
 };

@@ -68,13 +68,38 @@ public:
     // The map rectangle changed between the previous revision and this one.
     [[nodiscard]] const std::optional<renderer::ClipRect>& terrain_dirty() const { return terrain_dirty_; }
 
-private:
-    friend struct test::MatchLandAccess;
-
+    // A sky-shadow patch waiting for its frame's end.
     struct SkyPatch {
         renderer::match_view::LandRect area{};
         std::vector<std::uint8_t> pixels{};
     };
+
+    // The whole picture of the land as the view has it now: the full art,
+    // collision and display masks (LandSnapshot), the restores waiting for
+    // the frame's end, and the displayed terrain mask's tracking. The private
+    // recording stage starts its copy of the world from this; putting it back
+    // restores the driver's landscape cells too.
+    struct Saved {
+        renderer::match_view::LandSnapshot land{};
+        std::vector<renderer::match_view::LandRect> waiting{};
+        std::vector<SkyPatch> sky_pending{};
+        std::vector<std::uint8_t> terrain{};
+        std::vector<std::uint8_t> shown_terrain{};
+        std::int32_t map_width = 0;
+        std::int32_t map_height = 0;
+        std::int32_t displayed_width = 0;
+        std::int32_t displayed_height = 0;
+        bool sky_shadows = false;
+        std::uint64_t revision = 0;
+        std::optional<renderer::ClipRect> terrain_dirty{};
+        bool warned = false;
+    };
+
+    [[nodiscard]] Saved keep() const;
+    void put_back(const Saved& saved);
+
+private:
+    friend struct test::MatchLandAccess;
 
     void land_picture(const sim::LandImaged& landed);
     void restore(std::span<const renderer::match_view::LandRect> changes, bool capture_sky = true);

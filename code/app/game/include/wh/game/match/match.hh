@@ -4,6 +4,7 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/load_step.hh>
 #include <wh/controls/actions/binding_set.hh>
+#include <wh/controls/commands/recorded_input.hh>
 #include <wh/controls/devices/devices.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/match/match_look.hh>
@@ -71,6 +72,15 @@ struct LocalChoices {
 // and as a library map's own seed, which WA's offline screen picks anew after
 // each round.
 [[nodiscard]] LocalChoices next_round_choices(const LocalChoices& played, std::uint32_t rolling_seed);
+
+// One team's round input for a recording stage's play-out: the team's number
+// (1-based) and its held-action frames.
+struct RoundInput {
+    std::int32_t team = 0;
+    controls::ActionLog frames{};
+};
+
+using RoundInputs = std::vector<RoundInput>;
 
 // What a match's loading tells as it goes, on the thread that loads it: the
 // steps WA.exe's loading screen counts (match_engine::LoadProgress), as its
@@ -244,6 +254,25 @@ public:
 
     // Empty while the match plays.
     [[nodiscard]] std::optional<MatchEnd> end() const;
+
+    // Starts the private recording stage from the match as it is now (the
+    // round's start): the real match, its land, view and sound stay as they
+    // are while the private copy runs. Fails for a recording, an online
+    // round, or once play-out or the stage is active.
+    [[nodiscard]] std::expected<void, std::string> start_recording_stage();
+    // Whether the private recording stage is active.
+    [[nodiscard]] bool recording_stage() const;
+    // Ends the recording stage and returns this machine's team input; the
+    // real match, land, view and sound are still at the round's start.
+    [[nodiscard]] std::expected<RoundInput, std::string> finish_recording_stage();
+
+    // Plays `inputs` on the real match from its round-start state, merging
+    // every team's held actions frame by frame. The real world and sound
+    // follow the play-out; advance() drives it.
+    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs);
+    [[nodiscard]] bool playing_out() const;
+    // Every listed team's recorded frames have been supplied to its controls.
+    [[nodiscard]] bool play_out_done() const;
 
     // Whether this machine plays the match, rather than a recording.
     [[nodiscard]] bool live() const;

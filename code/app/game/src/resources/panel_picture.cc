@@ -35,6 +35,14 @@ namespace match_view = renderer::match_view;
 // The panel picture's size.
 constexpr std::int32_t PICTURE_WIDTH = 256;
 constexpr std::int32_t PICTURE_HEIGHT = 480;
+
+renderer::IndexedSurface copied_surface(const renderer::IndexedSurface& surface) {
+    renderer::IndexedSurface copy(surface.width(), surface.height());
+    std::ranges::copy(surface.pixels(), copy.bytes().begin());
+    copy.set_clip(surface.clip());
+    return copy;
+}
+
 // The panel's hatch: the bank's colour nearest RGB(32, 32, 32).
 constexpr assets::Rgb HATCH_COLOUR{.red = 32, .green = 32, .blue = 32};
 // The panel's function-key labels, after its first group.
@@ -116,6 +124,25 @@ PanelPicture::PanelPicture(const PanelPictureLook& look)
     look_.group_labels = labels_;
     look_.icons = icons_;
     look_.shades = shades_of(look.sprites);
+}
+
+PanelPicture::PanelPicture(const PanelPicture& other)
+    : ui_(other.ui_)
+    , look_(other.look_)
+    , labels_(other.labels_)
+    , icons_(other.icons_)
+    , weapon_names_(other.weapon_names_)
+    , line_height_(other.line_height_)
+    , alliance_colours_(other.alliance_colours_)
+    , active_colours_(other.active_colours_)
+    , unusable_(other.unusable_)
+    , picture_(copied_surface(other.picture_))
+    , scene_(other.scene_)
+    , holders_(other.holders_)
+    , slide_target_(other.slide_target_) {
+    look_.colours = std::span(ui_).subspan(FIRST_PANEL_COLOUR);
+    look_.group_labels = labels_;
+    look_.icons = icons_;
 }
 
 match_view::WeaponPanelPictureScene PanelPicture::picture_scene(const sim::MatchState& match,
