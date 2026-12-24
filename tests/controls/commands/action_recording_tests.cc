@@ -63,6 +63,14 @@ TEST_CASE("ActionBits keeps one bit per action, with out-of-range actions ignore
     bits.set(static_cast<Action>(255));
     CHECK_FALSE(bits.test(static_cast<Action>(255)));
     CHECK(bits == ActionBits{});
+    bits.words().at(0) = 1;
+    CHECK(bits.test(Action::NEXT_WORM));
+    const ActionBits& const_bits = bits;
+    CHECK(const_bits.words().at(0) == 1);
+    ActionLog log;
+    CHECK(log.empty());
+    log.frames.push_back(ActionFrame{});
+    CHECK(log.size() == 1);
 }
 
 TEST_CASE("ActionCapture records held actions, pointer motion and repeated strokes") {
@@ -290,7 +298,11 @@ TEST_CASE("RecordedInput keys read the current frame before or after produce") {
     match.key(Key::LEFT, false);
     const ActionFrame released = capture.sample(match.devices, ENGINE);
 
-    RecordedInput recorded(ActionLog{.frames = {held, released}}, 1, 0, true, true);
+    ActionLog log{.frames = {held, released}};
+    RecordedInput recorded(log, 1, 0, true, true);
+    const RecordedInput& const_recorded = recorded;
+    CHECK(const_recorded.log() == log);
+    CHECK_FALSE(const_recorded.input().chat().open);
     recorded.input().on_event(sim::TurnStarts{.team = 1});
     recorded.input().on_event(sim::CursorTaken{.team = 1, .x = 40 * PIXEL, .y = 50 * PIXEL});
     // keys before produce settles the current frame's reaction and sees its
