@@ -41,11 +41,14 @@ public:
             return;
         }
 
+        // The modulo keeps the compiler's bounds proof independent of the
+        // value folded into an inlined out-of-range constant.
+        const std::size_t word = (index / 64) % ACTION_WORDS;
         const std::uint64_t mask = std::uint64_t{1} << (index % 64);
         if (value) {
-            words_.at(index / 64) |= mask;
+            words_[word] |= mask;
         } else {
-            words_.at(index / 64) &= ~mask;
+            words_[word] &= ~mask;
         }
     }
 
@@ -55,7 +58,8 @@ public:
             return false;
         }
 
-        return (words_.at(index / 64) & (std::uint64_t{1} << (index % 64))) != 0;
+        const std::size_t word = (index / 64) % ACTION_WORDS;
+        return (words_[word] & (std::uint64_t{1} << (index % 64))) != 0;
     }
 
     [[nodiscard]] constexpr const std::array<std::uint64_t, ACTION_WORDS>& words() const { return words_; }
