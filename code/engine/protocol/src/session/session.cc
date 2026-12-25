@@ -31,6 +31,7 @@ constexpr std::int32_t HOST_LOST_COUNTDOWN = 25;
 constexpr std::int32_t CLIENT_LOST_COUNTDOWN = 5;
 constexpr std::int32_t PROMPT_LEAVE_VERSION = 121;
 constexpr std::int32_t BACKLOG_UNIT = 4096;
+constexpr std::uint8_t NO_EXCLUDED_SLOT = 0xFF;
 
 constexpr std::uint32_t round_up(std::size_t size) { return static_cast<std::uint32_t>((size + 3) & ~std::size_t{3}); }
 
@@ -140,6 +141,10 @@ void Session::service() {
             drain();
             drain_countdown_ = DRAIN_INTERVAL;
         }
+    }
+
+    if (round_channel_ && !round_outbound_.empty()) {
+        drain_round();
     }
 
     poll();
@@ -278,6 +283,42 @@ std::int32_t Session::outbound_fill() const {
     return fill;
 }
 
+std::int32_t Session::round_outbound_fill() const {
+    const std::int32_t fill = round_outbound_.fill();
+    if (fill == 0) {
+        return round_outbound_.empty() ? 0 : 1;
+    }
+
+    return fill;
+}
+
+bool Session::push_round_outbound(std::uint8_t sender, std::uint8_t exclude, std::span<const std::uint8_t> body) {
+    if (!round_channel_ || body.empty() || body.size() > frame_capacity_) {
+        return false;
+    }
+
+    std::vector<std::uint8_t> block(2 + body.size());
+    block[0] = sender;
+    block[1] = exclude;
+    std::ranges::copy(body, block.begin() + 2);
+    return round_outbound_.push(block);
+}
+
+bool Session::queue_round(std::span<const std::uint8_t> body) {
+    const auto sender = static_cast<std::uint8_t>(local_);
+    const std::uint8_t exclude = host() ? sender : NO_EXCLUDED_SLOT;
+    return push_round_outbound(sender, exclude, body);
+}
+
+bool Session::queue_round_from(std::size_t sender, std::span<const std::uint8_t> body) {
+    if (!host() || sender >= peer_count_) {
+        return false;
+    }
+
+    const auto slot = static_cast<std::uint8_t>(sender);
+    return push_round_outbound(slot, slot, body);
+}
+
 bool Session::connecting(std::size_t peer) const { return peer != local_ && link_for(peer).connecting(); }
 
 std::int32_t Session::max_backlog() const {
@@ -298,6 +339,18 @@ std::int32_t Session::max_inbound_fill() const {
     for (std::size_t peer = 0; peer < peer_count_; ++peer) {
         if (present(peer) && peer != local_) {
             highest = std::max(highest, peers_[peer].inbound.fill());
+        }
+    }
+
+    return highest;
+}
+
+std::int32_t Session::max_round_inbound_fill() const {
+    std::int32_t highest = 0;
+
+    for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+        if (present(peer) && peer != local_) {
+            highest = std::max(highest, peers_[peer].round_inbound.fill());
         }
     }
 
@@ -356,6 +409,31 @@ void Session::drain() {
     }
 }
 
+void Session::drain_round() {
+    while (!round_outbound_.empty() && max_backlog() < DRAIN_BACKLOG_LIMIT) {
+        const auto front = round_outbound_.front();
+        send_round_packet(front[0], front[1], front.subspan(2));
+        round_outbound_.pop();
+    }
+}
+
+void Session::send_round_packet(std::uint8_t sender, std::uint8_t exclude, std::span<const std::uint8_t> body) {
+    const PacketHeader header{.slot = sender, .type = PacketType::ROUND, .value = 0};
+    const std::vector<std::uint8_t> bytes = packet(header, body);
+    if (!host()) {
+        send(bytes);
+        return;
+    }
+
+    for (std::size_t index = 0; index < links_.size(); ++index) {
+        const std::size_t slot = index + 1;
+        if (present(slot) && slot != exclude) {
+            const auto sent = links_[index]->send(bytes);
+            report(SocketCall::HOST_SEND, slot, sent.has_value(), sent ? 0 : sent.error());
+        }
+    }
+}
+
 void Session::send_data(std::span<const std::uint8_t> body) {
     const PacketHeader header{
         .slot = static_cast<std::uint8_t>(local_), .type = PacketType::DATA, .value = next_sequence_};
@@ -409,6 +487,18 @@ std::optional<Received> Session::client_receive() {
         return std::nullopt;
     }
 
+    if (header->type == PacketType::ROUND) {
+        if (round_channel_ && header->value == 0 && header->slot < peer_count_ && header->slot != local_) {
+            const auto body = std::span(*message).subspan(HEADER_SIZE);
+            if (!body.empty() && body.size() <= frame_capacity_) {
+                peers_[header->slot].round_inbound.push(body);
+                round_message_taken_ = true;
+            }
+        }
+
+        return std::nullopt;
+    }
+
     // The host's packets carry slot 0; a header naming this machine is taken
     // as the host's too.
     const std::size_t sender = header->slot == local_ ? std::size_t{0} : std::size_t{header->slot};
@@ -449,6 +539,17 @@ std::optional<Received> Session::host_receive() {
         }
 
         // The sender is the connection's slot, whatever the header says.
+        if (header->type == PacketType::ROUND) {
+            if (round_channel_ && header->value == 0) {
+                const auto body = std::span(*message).subspan(HEADER_SIZE);
+                if (!body.empty() && body.size() <= frame_capacity_) {
+                    peers_[slot].round_inbound.push(body);
+                }
+            }
+
+            continue;
+        }
+
         if (!header->data()) {
             control(header->type, header->value, slot);
             continue;
@@ -496,9 +597,18 @@ void Session::leave_missing(std::uint32_t mask) {
 }
 
 void Session::poll() {
-    while (max_inbound_fill() < POLL_FILL_LIMIT) {
+    while (max_inbound_fill() < POLL_FILL_LIMIT && (!round_channel_ || max_round_inbound_fill() < POLL_FILL_LIMIT)) {
+        round_message_taken_ = false;
         const auto received = receive();
-        if (!received || received->body.empty()) {
+        if (!received) {
+            if (round_message_taken_) {
+                continue;
+            }
+
+            return;
+        }
+
+        if (received->body.empty()) {
             return;
         }
 

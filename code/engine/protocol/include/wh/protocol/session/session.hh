@@ -233,6 +233,30 @@ public:
 
     void pop_inbound(std::size_t peer) { peers_[peer].inbound.pop(); }
 
+    // WORMHEAD's opt-in round channel (PacketType::ROUND). Disabled by default
+    // so WA.exe sessions stay byte-identical and ignore type 4.
+    void enable_round_channel() { round_channel_ = true; }
+
+    [[nodiscard]] bool round_channel() const { return round_channel_; }
+
+    // Queues a round message from this machine (host broadcasts to all other
+    // present peers; a client sends to the host). Returns false without
+    // dropping when disabled, invalidly sized, or round_outbound_ is full.
+    [[nodiscard]] bool queue_round(std::span<const std::uint8_t> body);
+
+    // Host-only relay: queues `body` with header slot set to the authenticated
+    // `sender` and skips sending it back to `sender`.
+    [[nodiscard]] bool queue_round_from(std::size_t sender, std::span<const std::uint8_t> body);
+
+    // Sends queued round messages now while peer backlogs stay below 75%.
+    void drain_round_now() { drain_round(); }
+
+    [[nodiscard]] const BlockQueue& round_inbound(std::size_t peer) const { return peers_[peer].round_inbound; }
+
+    void pop_round_inbound(std::size_t peer) { peers_[peer].round_inbound.pop(); }
+
+    [[nodiscard]] std::int32_t round_outbound_fill() const;
+
     // The match engine is attached: from now on socket errors are kept and
     // reported.
     void attach_engine() { engine_attached_ = true; }
@@ -277,6 +301,7 @@ public:
 private:
     struct Peer {
         BlockQueue inbound{INBOUND_CAPACITY};
+        BlockQueue round_inbound{INBOUND_CAPACITY};
         std::int32_t version = 0;
         // The last error kept for each SocketCall 0 to 4.
         std::array<std::int32_t, 5> errors{-1, -1, -1, -1, -1};
@@ -287,6 +312,7 @@ private:
 
     [[nodiscard]] Link& link_for(std::size_t peer) const;
     void send(std::span<const std::uint8_t> packet);
+    void send_round_packet(std::uint8_t sender, std::uint8_t exclude, std::span<const std::uint8_t> body);
     void send_data(std::span<const std::uint8_t> body);
     void send_control(PacketType type, std::uint32_t value);
     [[nodiscard]] std::optional<Received> receive();
@@ -298,6 +324,7 @@ private:
     void drop(std::size_t peer, LeaveReason reason);
     void check_host_links();
     void drain();
+    void drain_round();
     void poll();
     void decode(std::size_t sender, std::span<const std::uint8_t> body);
     void push_inbound(std::size_t peer, commands::Id id, std::span<const std::uint8_t> payload);
@@ -305,6 +332,9 @@ private:
     void report(SocketCall call, std::size_t slot, bool succeeded, std::int32_t error);
     [[nodiscard]] std::int32_t max_backlog() const;
     [[nodiscard]] std::int32_t max_inbound_fill() const;
+    [[nodiscard]] std::int32_t max_round_inbound_fill() const;
+    [[nodiscard]] bool push_round_outbound(std::uint8_t sender, std::uint8_t exclude,
+                                           std::span<const std::uint8_t> body);
 
     std::size_t peer_count_;
     std::size_t local_;
@@ -315,6 +345,9 @@ private:
     std::array<PeerStatus, MAX_PEERS> statuses_{};
     std::array<bool, MAX_PEERS> acknowledgements_{};
     BlockQueue outbound_{OUTBOUND_CAPACITY};
+    BlockQueue round_outbound_{OUTBOUND_CAPACITY};
+    bool round_channel_ = false;
+    bool round_message_taken_ = false;
     std::int32_t drain_countdown_ = 100;
     std::uint32_t next_sequence_ = 1;
     std::uint32_t mask_ = 0xFFFFFFFF;

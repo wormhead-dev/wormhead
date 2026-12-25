@@ -116,6 +116,22 @@ TEST_CASE("round payload round-trips sparse and rich action frames canonically",
     REQUIRE(reencoded.has_value());
     CHECK(*reencoded == *encoded);
 
+    session::RoundActionFrame only_dy = motion_frame(1, 0, 5);
+    session::RoundActionFrame only_flag;
+    only_flag.frame_index = 2;
+    only_flag.online = true;
+    session::RoundActionFrame only_rest;
+    only_rest.frame_index = 3;
+    only_rest.camera_rest = 7;
+    session::RoundActionFrame only_phase;
+    only_phase.frame_index = 4;
+    only_phase.phase = 2;
+    const session::RoundPayload sparse_fields =
+        make_payload(3, {make_team(2, 6, {only_dy, only_flag, only_rest, only_phase})});
+    const auto sparse_bytes = session::encode_round_payload(sparse_fields, rules);
+    REQUIRE(sparse_bytes.has_value());
+    CHECK(session::decode_round_payload(*sparse_bytes, rules).value() == sparse_fields);
+
     const session::RoundPayload empty = make_payload(3);
     const auto empty_bytes = session::encode_round_payload(empty, rules);
     REQUIRE(empty_bytes.has_value());
@@ -144,6 +160,8 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
 
     CHECK(session::encode_round_payload(make_payload(5, {make_team(0, 1)}), rules).error() ==
           session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_payload(make_payload(5, {make_team(7, 1)}), rules).error() ==
+          session::RoundError::OUT_OF_RANGE);
     CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 2000)}), rules).error() ==
           session::RoundError::OUT_OF_RANGE);
     CHECK(session::encode_round_payload(make_payload(5, {make_team(3, 1), make_team(2, 1)}), rules).error() ==
@@ -165,6 +183,10 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
     CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 1, {held_frame(0, std::uint64_t{1} << 60)})}),
                                         rules)
               .error() == session::RoundError::OUT_OF_RANGE);
+    session::RoundActionFrame bad_repeat;
+    bad_repeat.repeated = {std::uint64_t{1} << 60, 0};
+    CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 1, {bad_repeat})}), rules).error() ==
+          session::RoundError::OUT_OF_RANGE);
 
     session::RoundValidation tiny_rules = rules;
     tiny_rules.max_payload_bytes = 5;
@@ -297,6 +319,9 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
     std::vector<std::uint8_t> bad_left = *left_bytes;
     bad_left[7] = 9;
     CHECK(session::decode_round_message(bad_left, 3).error() == session::RoundError::OUT_OF_RANGE);
+    std::vector<std::uint8_t> bad_left_peer = *left_bytes;
+    bad_left_peer[6] = 9;
+    CHECK(session::decode_round_message(bad_left_peer, 3).error() == session::RoundError::OUT_OF_RANGE);
 
     CHECK(session::decode_round_message(std::vector<std::uint8_t>{1}).error() == session::RoundError::BAD_LENGTH);
     CHECK(session::decode_round_message(std::vector<std::uint8_t>(session::FRAME_CAPACITY + 1, 1)).error() ==
@@ -363,6 +388,12 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
     session::RevealChunkMessage bad_total = first_chunk;
     bad_total.total_size = 10;
     CHECK(session::encode_reveal_chunk(bad_total).error() == session::RoundError::BAD_CHUNK);
+    session::RevealChunkMessage huge_total = first_chunk;
+    huge_total.total_size = static_cast<std::uint32_t>(session::ROUND_MAX_ENVELOPE_SIZE + 1);
+    CHECK(session::encode_reveal_chunk(huge_total).error() == session::RoundError::BAD_CHUNK);
+    session::RevealChunkMessage bad_index = first_chunk;
+    bad_index.chunk_index = 2;
+    CHECK(session::encode_reveal_chunk(bad_index).error() == session::RoundError::BAD_CHUNK);
     session::RevealChunkMessage bad_count = first_chunk;
     bad_count.chunk_count = 3;
     CHECK(session::encode_reveal_chunk(bad_count).error() == session::RoundError::BAD_CHUNK);
@@ -383,7 +414,8 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
     CHECK(reassembler.push(first_chunk).error() == session::RoundError::DUPLICATE_CHUNK);
 
     session::RevealChunkMessage conflicting = second_chunk;
-    conflicting.total_size += 1;
+    conflicting.total_size = first_chunk.total_size - 10;
+    conflicting.data.resize(conflicting.data.size() - 10);
     CHECK(reassembler.push(conflicting).error() == session::RoundError::BAD_CHUNK);
 
     reassembler.reset(10);

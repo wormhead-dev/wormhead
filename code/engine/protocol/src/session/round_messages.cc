@@ -775,7 +775,7 @@ std::expected<std::optional<RevealEnvelope>, RoundError> RevealReassembler::push
         chunk_count_ = chunk.chunk_count;
         buffer_.assign(total_size_, 0);
         received_.assign(chunk_count_, false);
-    } else if (chunk.total_size != total_size_ || chunk.chunk_count != chunk_count_) {
+    } else if (chunk.total_size != total_size_) {
         return std::unexpected(RoundError::BAD_CHUNK);
     }
 

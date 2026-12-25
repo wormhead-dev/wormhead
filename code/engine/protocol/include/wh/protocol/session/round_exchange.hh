@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// wh::protocol::session::RoundExchange -- deterministic commit-reveal state
+// machine for WORMHEAD's Battle Royale round exchange over Session's opt-in
+// round channel (PacketType::ROUND).
+//
+// Each round:
+//   1. COMMITTING: every machine submits its nonce and encoded RoundPayload,
+//      sending SHA-256(domain || round || sender || nonce || len || payload)
+//      to the host. The host closes the round once all playing peers commit,
+//      on commit_timeout_ticks, or via close_round(), broadcasting one
+//      CLOSE_LIST. Any peer omitted plays with empty input.
+//   2. REVEALING: listed peers send chunked reveals paced through Session's
+//      0x1000 outbound queue and 75% backlog limit. The host validates each
+//      peer's chunks, payload and SHA-256 digest before relaying; any listed
+//      peer whose reveal is invalid, mismatched, timed out or missing due to
+//      disconnect is marked as having left (and dropped by the host with a
+//      PEER_LEFT broadcast so surviving peers agree).
+//   3. COMPLETE: result() exposes the exact close list, verified payloads and
+//      left peers for RoundPlayback.
+#pragma once
+
+#include <wh/protocol/session/round_messages.hh>
+#include <wh/protocol/session/session.hh>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <expected>
+#include <optional>
+#include <vector>
+
+namespace wh::protocol::session {
+
+enum class RoundPhase : std::uint8_t {
+    IDLE,
+    COMMITTING,
+    REVEALING,
+    COMPLETE,
+};
+
+struct RoundExchangeOptions {
+    std::uint16_t max_frames = static_cast<std::uint16_t>(ROUND_MAX_FRAMES);
+    std::size_t max_payload_bytes = ROUND_MAX_PAYLOAD_SIZE;
+    std::size_t action_count = ROUND_MAX_ACTION_BITS;
+    std::array<std::int8_t, ROUND_MAX_TEAMS> team_owners{-1, -1, -1, -1, -1, -1};
+    bool require_known_team_owner = false;
+    std::uint32_t commit_timeout_ticks = 0;
+    std::uint32_t reveal_timeout_ticks = 0;
+};
+
+struct VerifiedRoundPeer {
+    std::uint8_t peer = 0;
+    RoundPayload payload;
+
+    friend bool operator==(const VerifiedRoundPeer&, const VerifiedRoundPeer&) = default;
+};
+
+struct RoundFault {
+    std::uint8_t peer = 0;
+    RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
+
+    friend bool operator==(const RoundFault&, const RoundFault&) = default;
+};
+
+struct RoundResult {
+    std::uint32_t round = 0;
+    std::vector<CloseEntry> accepted;
+    std::vector<VerifiedRoundPeer> verified;
+    std::vector<RoundFault> left_peers;
+
+    friend bool operator==(const RoundResult&, const RoundResult&) = default;
+};
+
+class RoundExchange {
+public:
+    explicit RoundExchange(Session& session, RoundExchangeOptions options = {});
+
+    void start_round(std::uint32_t round);
+
+    [[nodiscard]] std::expected<void, RoundError> submit_local(const RoundNonce& nonce, const RoundPayload& payload);
+
+    // Host-only: closes COMMITTING with all peers that have committed so far.
+    bool close_round();
+
+    // Advances pacing, inbound dispatch, disconnects and timeouts once.
+    void tick();
+
+    [[nodiscard]] RoundPhase phase() const { return phase_; }
+
+    [[nodiscard]] std::uint32_t round() const { return round_; }
+
+    [[nodiscard]] bool local_submitted() const { return local_submitted_; }
+
+    [[nodiscard]] std::size_t pending_outbound() const { return pending_outbound_.size(); }
+
+    // Available once phase() == COMPLETE.
+    [[nodiscard]] RoundResult result() const;
+
+private:
+    enum class PeerState : std::uint8_t {
+        NONE,
+        COMMITTED,
+        WAITING_REVEAL,
+        VERIFIED,
+        LEFT,
+    };
+
+    struct PeerSlot {
+        PeerState state = PeerState::NONE;
+        sha256::Digest hash{};
+        RevealReassembler reassembler;
+        std::optional<RoundPayload> payload;
+        RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
+    };
+
+    struct PendingMessage {
+        bool relay = false;
+        std::uint8_t sender = 0;
+        std::vector<std::uint8_t> body;
+    };
+
+    [[nodiscard]] RoundValidation rules_for(std::size_t peer) const;
+    void enqueue_own(std::vector<std::uint8_t> body);
+    void enqueue_relay(std::size_t sender, std::span<const std::uint8_t> body);
+    void drain_pending();
+    void consume_inbound();
+    void handle_message(std::size_t sender, const RoundMessage& message, std::span<const std::uint8_t> raw);
+    void handle_reveal_chunk(std::size_t sender, const RevealChunkMessage& chunk, std::span<const std::uint8_t> raw);
+    void enter_revealing(const CloseListMessage& close_list);
+    void mark_peer_left(std::size_t peer, RoundPeerFault fault);
+    void check_progress();
+    void finish_if_ready();
+
+    Session& session_;
+    RoundExchangeOptions options_;
+    RoundPhase phase_ = RoundPhase::IDLE;
+    std::uint32_t round_ = 0;
+    std::uint32_t phase_ticks_ = 0;
+    bool local_submitted_ = false;
+    RoundNonce local_nonce_{};
+    RoundPayload local_payload_;
+    std::vector<std::uint8_t> local_encoded_;
+    sha256::Digest local_hash_{};
+    std::vector<CloseEntry> accepted_;
+    std::vector<PeerSlot> peers_;
+    std::deque<PendingMessage> pending_outbound_;
+};
+
+}  // namespace wh::protocol::session
