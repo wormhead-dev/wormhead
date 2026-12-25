@@ -14,6 +14,7 @@ add_executable(wh-protocol-tests
     sha256_tests.cc
     session/block_queue_tests.cc
     session/packet_tests.cc
+    session/round_messages_tests.cc
     session/session_tests.cc
     session/stream_link_tests.cc
     wagame_header_tests.cc

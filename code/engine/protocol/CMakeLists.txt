@@ -17,6 +17,7 @@ add_library(wh-protocol STATIC
     include/wh/protocol/sha256.hh
     include/wh/protocol/session/block_queue.hh
     include/wh/protocol/session/packet.hh
+    include/wh/protocol/session/round_messages.hh
     include/wh/protocol/session/session.hh
     include/wh/protocol/session/stream_link.hh
     include/wh/protocol/wagame.hh
@@ -40,6 +41,7 @@ add_library(wh-protocol STATIC
     src/sha256.cc
     src/session/block_queue.cc
     src/session/packet.cc
+    src/session/round_messages.cc
     src/session/session.cc
     src/session/stream_link.cc
     src/wagame.cc
