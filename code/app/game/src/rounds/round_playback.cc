@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <rounds/round_playback.hh>
+
+#include <wh/math/fixed.hh>
+
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace wh::game {
+
+namespace {
+
+const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_number) {
+    for (const auto& node : match.objects) {
+        const auto* team = std::get_if<sim::Team>(&node.kind);
+        if (!node.removed && team != nullptr && team->block.team == team_number) {
+            return team;
+        }
+    }
+
+    return nullptr;
+}
+
+}  // namespace
+
+RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
+                             std::size_t round, std::int32_t panel_line_height)
+    : local_team_(local_team)
+    , round_(round) {
+    for (const RoundInput& entry : inputs) {
+        const sim::Team* team = find_team(match, entry.team);
+        const std::optional<std::int32_t> player = team != nullptr ? std::optional(team->block.player) : std::nullopt;
+        Team added{.number = entry.team,
+                   .input = controls::RecordedInput(entry.frames, entry.team, player, true, true)};
+        added.input.input().set_panel_line_height(panel_line_height);
+        if (team != nullptr && team->block.has_turn != 0) {
+            // A play-out started mid-match gets no fresh TurnStarts event for
+            // teams already holding a turn.
+            added.input.input().on_event(sim::TurnStarts{.team = entry.team});
+        }
+
+        teams_.push_back(std::move(added));
+    }
+}
+
+std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
+    std::vector<sim::Command> commands;
+    if (teams_.empty()) {
+        ++frame_;
+        return commands;
+    }
+
+    // The starting team turns each round, not each frame: the same order
+    // holds for every frame of this round.
+    const std::size_t first = round_ % teams_.size();
+    for (std::size_t offset = 0; offset < teams_.size(); ++offset) {
+        Team& team = teams_.at((first + offset) % teams_.size());
+        std::vector<sim::Command> made = team.input.produce(match);
+        std::ranges::move(made, std::back_inserter(commands));
+    }
+
+    ++frame_;
+    return commands;
+}
+
+sim::LocalInput RoundPlayback::keys(const sim::MatchState& match) {
+    sim::LocalInput input;
+    for (Team& team : teams_) {
+        if (team.number != local_team_) {
+            continue;
+        }
+
+        // Ask the recorded input for the current frame so the cursor is
+        // settled whether keys comes before or after produce.
+        input.cursor = team.input.keys(match).cursor;
+        break;
+    }
+
+    return input;
+}
+
+std::vector<sim::PlacementProbe> RoundPlayback::probes() {
+    std::vector<sim::PlacementProbe> all;
+    for (Team& team : teams_) {
+        std::vector<sim::PlacementProbe> made = team.input.take_probes();
+        std::ranges::move(made, std::back_inserter(all));
+    }
+
+    return all;
+}
+
+void RoundPlayback::on_event(const sim::MatchEvent& event) noexcept {
+    for (Team& team : teams_) {
+        team.input.input().on_event(event);
+    }
+}
+
+bool RoundPlayback::done() const {
+    return std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
+}
+
+controls::MatchInput* RoundPlayback::team_input(std::int32_t team) {
+    const auto found = std::ranges::find(teams_, team, &Team::number);
+    return found != teams_.end() ? &found->input.input() : nullptr;
+}
+
+}  // namespace wh::game

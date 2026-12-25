@@ -453,6 +453,78 @@ TEST_CASE("a resized recorder clips to its new size and keeps the textures it kn
     CHECK(std::get<Pixels>(frame.ops[1]).pixels.size() == 1);
 }
 
+TEST_CASE("release_ids returns held and pending retired ids and clears the recorder", "[recorder]") {
+    Recorder recorder(4, 4);
+    CHECK(recorder.release_ids().empty());
+
+    const std::vector<std::uint8_t> first_pixels{1, 2, 3, 4};
+    const std::vector<std::uint8_t> second_pixels{5, 6, 7, 8};
+    const std::vector<std::uint8_t> third_pixels{9, 10, 11, 12};
+    const ImageView first_image{.width = 2, .height = 2, .stride = 2, .pixels = first_pixels};
+    const ImageView second_image{.width = 2, .height = 2, .stride = 2, .pixels = second_pixels};
+    const ImageView third_image{.width = 2, .height = 2, .stride = 2, .pixels = third_pixels};
+
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = first_image}).has_value());
+    REQUIRE(recorder.blit({.x = 2, .y = 2, .width = 2, .height = 2, .source = second_image}).has_value());
+    const FrameOps first_take = recorder.take();
+    REQUIRE(first_take.textures.size() == 2);
+    const TextureId first = first_take.textures[0].id;
+    const TextureId second = first_take.textures[1].id;
+
+    // Retire one picture via forget(), then upload another before releasing.
+    recorder.forget();
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = third_image}).has_value());
+    const FrameOps next_take = recorder.take();
+    REQUIRE(next_take.textures.size() == 1);
+    const TextureId third = next_take.textures[0].id;
+    REQUIRE(next_take.retired.size() == 2);
+
+    // Queue a pending retirement via forget(), then add a live picture so
+    // release_ids returns both pending retired and live held ids.
+    const std::vector<std::uint8_t> fourth_pixels{13, 14, 15, 16};
+    const ImageView fourth_image{.width = 2, .height = 2, .stride = 2, .pixels = fourth_pixels};
+    recorder.forget();
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = fourth_image}).has_value());
+    const std::vector<TextureId> released = recorder.release_ids();
+    REQUIRE(released.size() == 2);
+    CHECK(released[0] == third);
+    const TextureId fourth = released[1];
+    CHECK(fourth != first);
+    CHECK(fourth != second);
+    CHECK(fourth != third);
+    CHECK(recorder.release_ids().empty());
+
+    // After release_ids, nothing remains queued for retirement and the next
+    // blit re-uploads with a new id.
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = first_image}).has_value());
+    const FrameOps after = recorder.take();
+    CHECK(after.retired.empty());
+    REQUIRE(after.textures.size() == 1);
+    CHECK(after.textures[0].id != first);
+    CHECK(after.textures[0].id != second);
+    CHECK(after.textures[0].id != third);
+    CHECK(after.textures[0].id != fourth);
+}
+
+TEST_CASE("retire_ids queues ids for retirement and advances new uploads past them", "[recorder]") {
+    Recorder recorder(4, 4);
+    const std::vector<std::uint8_t> pixels{1, 2, 3, 4};
+    const ImageView image{.width = 2, .height = 2, .stride = 2, .pixels = pixels};
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = image}).has_value());
+    const TextureId existing = recorder.take().textures.at(0).id;
+
+    recorder.forget();
+    const std::vector<TextureId> foreign{TextureId{0}, existing, TextureId{10}};
+    recorder.retire_ids(foreign);
+    REQUIRE(recorder.blit({.x = 0, .y = 0, .width = 2, .height = 2, .source = image}).has_value());
+    const FrameOps frame = recorder.take();
+    REQUIRE(frame.textures.size() == 1);
+    CHECK(std::to_underlying(frame.textures[0].id) > 10);
+    CHECK(std::ranges::find(frame.retired, existing) != frame.retired.end());
+    CHECK(std::ranges::find(frame.retired, TextureId{10}) != frame.retired.end());
+    CHECK(std::ranges::find(frame.retired, frame.textures[0].id) == frame.retired.end());
+}
+
 TEST_CASE("each raster write answers and faults as SurfaceRaster's does", "[recorder]") {
     constexpr std::int32_t SIZE = 12;
     constexpr int RUNS = 20000;

@@ -84,14 +84,31 @@ std::expected<std::shared_ptr<MatchSound>, std::string> MatchSound::load(const a
 
 MatchSound::MatchSound(audio::ClassicBank&& bank, const audio::FileSource& files, std::uint32_t output_rate,
                        std::span<const std::int32_t> playlist)
-    : bank_(std::move(bank))
-    , mixer_(bank_, output_rate)
+    : bank_(std::make_shared<const audio::ClassicBank>(std::move(bank)))
+    , mixer_(*bank_, output_rate)
     , music_(files, std::string(MUSIC_FOLDER), mixer_)
-    , director_(bank_, mixer_, &music_, MATCH_OPTIONS) {
+    , director_(*bank_, mixer_, &music_, MATCH_OPTIONS) {
     music_.start(playlist);
     // The first track is heard at its share from the start, not at the full
     // level a stream opens at.
     hear_master();
+}
+
+MatchSound::MatchSound(const MatchSound& other)
+    : bank_(other.bank_)
+    , mixer_(other.mixer_)
+    , music_(other.music_, mixer_)
+    , director_(other.director_, *bank_, mixer_, &music_)
+    , volume_(other.volume_)
+    , music_volume_(other.music_volume_)
+    , fade_(other.fade_)
+    , in_front_(other.in_front_)
+    , skipped_(other.skipped_)
+    , mark_(other.mark_) {}
+
+std::shared_ptr<MatchSound> MatchSound::copy() const {
+    const std::scoped_lock lock(mutex_);
+    return std::shared_ptr<MatchSound>(new MatchSound(*this));
 }
 
 void MatchSound::on_event(const sim::MatchEvent& event) {

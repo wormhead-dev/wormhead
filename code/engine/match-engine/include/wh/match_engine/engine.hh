@@ -171,6 +171,11 @@ public:
     // steps: `input` must outlive the engine, or the next frame(input).
     std::size_t frame(LiveInput& input);
 
+    // Replaces the live keys pointer held by a live or network source (for
+    // example, to clear or restore a temporary LiveInput before it is
+    // destroyed). Has no effect on replay or recorded sources.
+    void set_live_input(LiveInput* input);
+
     [[nodiscard]] const CommandSource& source() const { return source_; }
 
     // One tick of the display: the replay's fade moves on, and the next step

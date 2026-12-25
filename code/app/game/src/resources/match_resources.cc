@@ -180,29 +180,87 @@ match_view::PauseMenuColours pause_menu_colours(const renderer::UiPalette& ui) {
             .pointed = ui.at(MENU_POINTED)};
 }
 
+renderer::IndexedSurface copied_surface(const renderer::IndexedSurface& surface) {
+    renderer::IndexedSurface copy(surface.width(), surface.height());
+    std::ranges::copy(surface.pixels(), copy.bytes().begin());
+    copy.set_clip(surface.clip());
+    return copy;
+}
+
+PanelPictureLook panel_look(const renderer::MatchArt& art, MatchLanguage& language, std::int32_t line_height) {
+    return {.ui = art.ui,
+            .sprites = &art.banks.sprites,
+            .art = &art.panel,
+            .util_label = language.util_label(),
+            .weapon_names = language.weapon_names(),
+            .line_height = line_height};
+}
+
 }  // namespace
+
+struct MatchResources::Shared {
+    Shared(renderer::MatchArt&& built, const filesystem::GameFolder& folder, std::string_view language_name,
+           std::int32_t logic_version)
+        : art(std::move(built))
+        , language(folder, language_name, logic_version)
+        , sky_column(left_column(art.sky)) {}
+
+    renderer::MatchArt art;
+    MatchLanguage language;
+    std::vector<std::uint8_t> sky_column;
+};
 
 MatchResources::MatchResources(renderer::MatchArt&& art, const filesystem::GameFolder& folder,
                                std::string_view language, const sim::SettingsBlock& settings)
-    : art_(std::move(art))
-    , language_(folder, language, settings.logic_version)
-    , font_list_(font_list(art_.fonts))
+    : shared_(std::make_shared<Shared>(std::move(art), folder, language, settings.logic_version))
+    , font_list_(font_list(shared_->art.fonts))
     , fonts_(font_list_)
-    , wind_bar_(art_.panel.wind_bar.width, art_.panel.wind_bar.height)
-    , sky_column_(left_column(art_.sky))
-    , weapon_icons_(weapon_icons(art_.panel))
-    , strip_icons_(strip_icons(art_.panel))
-    , targets_(target_pictures(art_))
-    , panel_({.ui = art_.ui,
-              .sprites = &art_.banks.sprites,
-              .art = &art_.panel,
-              .util_label = language_.util_label(),
-              .weapon_names = language_.weapon_names(),
-              .line_height = panel_line_height()})
-    , pause_menu_(pause_menu_colours(art_.ui), math::Fixed::ONE_RAW)
-    , pause_words_(language_.pause_menu_words(settings.rounds_to_win)) {}
+    , wind_bar_(shared_->art.panel.wind_bar.width, shared_->art.panel.wind_bar.height)
+    , weapon_icons_(weapon_icons(shared_->art.panel))
+    , strip_icons_(strip_icons(shared_->art.panel))
+    , targets_(target_pictures(shared_->art))
+    , panel_(std::make_unique<PanelPicture>(panel_look(shared_->art, shared_->language, panel_line_height())))
+    , pause_menu_(std::make_unique<match_view::PauseMenu>(pause_menu_colours(shared_->art.ui), math::Fixed::ONE_RAW))
+    , pause_words_(shared_->language.pause_menu_words(settings.rounds_to_win)) {}
+
+MatchResources::MatchResources(std::shared_ptr<Shared> shared, const sim::SettingsBlock& settings,
+                               const MatchResources* other)
+    : shared_(std::move(shared))
+    , font_list_(font_list(shared_->art.fonts))
+    , fonts_(font_list_)
+    , wind_bar_(copied_surface(other->wind_bar_))
+    , weapon_icons_(other->weapon_icons_)
+    , strip_icons_(other->strip_icons_)
+    , targets_(other->targets_)
+    , panel_(std::make_unique<PanelPicture>(*other->panel_))
+    , pause_menu_(
+          std::make_unique<match_view::PauseMenu>(pause_menu_colours(shared_->art.ui), other->pause_menu_->volume()))
+    , pause_words_(shared_->language.pause_menu_words(settings.rounds_to_win)) {}
 
 MatchResources::~MatchResources() = default;
+
+const renderer::MatchArt& MatchResources::art() const { return shared_->art; }
+
+MatchLanguage& MatchResources::language() { return shared_->language; }
+
+std::span<const std::uint8_t> MatchResources::sky_column() const { return shared_->sky_column; }
+
+std::expected<std::unique_ptr<MatchResources>, std::string> MatchResources::clone_for_stage(
+    const sim::SettingsBlock& settings, const controls::ChatLine& chat, std::int32_t width, std::int32_t height) {
+    std::unique_ptr<MatchResources> copy(new MatchResources(shared_, settings, this));
+    auto text = match_view::MatchTextPictures::make(copy->fonts_, width, false);
+    if (!text) {
+        return std::unexpected(text_problem(text.error(), width));
+    }
+
+    copy->text_ = std::move(*text);
+    copy->text_width_ = width;
+    if (chat_.get() != nullptr) {
+        copy->show_chat(chat, settings, width, height);
+    }
+
+    return copy;
+}
 
 std::expected<std::unique_ptr<MatchResources>, std::string> MatchResources::load(
     const filesystem::GameFolder& folder, std::string_view language, std::vector<std::uint8_t>&& land_dat,
@@ -264,20 +322,20 @@ match_view::MatchPictures MatchResources::for_frame() {
                                        .weapon_icons = weapon_icons_,
                                        .strip_icons = strip_icons_,
                                        .target_pictures = targets_};
-    if (art_.panel.wind_left) {
-        pictures.left_arrows = renderer::view_of(*art_.panel.wind_left);
+    if (shared_->art.panel.wind_left) {
+        pictures.left_arrows = renderer::view_of(*shared_->art.panel.wind_left);
     }
 
-    if (art_.panel.wind_right) {
-        pictures.right_arrows = renderer::view_of(*art_.panel.wind_right);
+    if (shared_->art.panel.wind_right) {
+        pictures.right_arrows = renderer::view_of(*shared_->art.panel.wind_right);
     }
 
     for (std::uint32_t team = 0; team < renderer::MAX_TEAMS; ++team) {
-        if (art_.flags.at(team)) {
+        if (shared_->art.flags.at(team)) {
             pictures.flags.at(team) = art_picture_id(ArtPicture::FIRST_FLAG, team);
         }
 
-        if (!art_.graves.at(team)) {
+        if (!shared_->art.graves.at(team)) {
             continue;
         }
 
@@ -300,17 +358,18 @@ std::int32_t MatchResources::panel_line_height() const {
 std::optional<match_view::WeaponPanelError> MatchResources::follow_panel(const sim::MatchState& match,
                                                                          controls::WeaponPanel& panel,
                                                                          const controls::FocusStack& pointer) {
-    return panel_.follow(match, panel, pointer, fonts_);
+    return panel_->follow(match, panel, pointer, fonts_);
 }
 
 std::optional<match_view::WeaponPanelScene> MatchResources::panel_scene() const {
-    return panel_.scene(art_picture_id(ArtPicture::WEAPON_PANEL));
+    return panel_->scene(art_picture_id(ArtPicture::WEAPON_PANEL));
 }
 
 void MatchResources::show_chat(const controls::ChatLine& chat, const sim::SettingsBlock& settings, std::int32_t width,
                                std::int32_t height) {
-    chat_ = std::make_unique<ChatPanel>(ChatPanelLook{.screen_width = width, .screen_height = height, .ui = art_.ui},
-                                        chat, settings, fonts_, language_);
+    chat_ = std::make_unique<ChatPanel>(
+        ChatPanelLook{.screen_width = width, .screen_height = height, .ui = shared_->art.ui}, chat, settings, fonts_,
+        shared_->language);
 }
 
 std::optional<renderer::ImageView> MatchResources::find(renderer::ImageId image) const {
@@ -319,15 +378,15 @@ std::optional<renderer::ImageView> MatchResources::find(renderer::ImageId image)
     }
 
     if (image == art_picture_id(ArtPicture::WEAPON_PANEL)) {
-        return panel_.picture().view();
+        return panel_->picture().view();
     }
 
     if (image == art_picture_id(ArtPicture::PAUSE_MENU)) {
-        return pause_menu_.menu_picture().view();
+        return pause_menu_->menu_picture().view();
     }
 
     if (image == art_picture_id(ArtPicture::PAUSE_CONFIRMATION)) {
-        return pause_menu_.confirmation_picture().view();
+        return pause_menu_->confirmation_picture().view();
     }
 
     if (image == art_picture_id(ArtPicture::CHAT_BAND)) {
@@ -338,7 +397,7 @@ std::optional<renderer::ImageView> MatchResources::find(renderer::ImageId image)
         return text_->find(image);
     }
 
-    return art_picture(art_, image);
+    return art_picture(shared_->art, image);
 }
 
 }  // namespace wh::game

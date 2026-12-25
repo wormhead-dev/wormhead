@@ -164,6 +164,14 @@ std::size_t Engine::frame(LiveInput& input) {
     return live_frame(input).steps;
 }
 
+void Engine::set_live_input(LiveInput* input) {
+    if (auto* live = std::get_if<LiveSource>(&source_)) {
+        live->input = input;
+    } else if (auto* network = std::get_if<NetworkSource>(&source_)) {
+        network->input = input;
+    }
+}
+
 EngineFrame Engine::live_frame(LiveInput& input) {
     if (round_end_.stopped()) {
         return {.steps = 0, .outcome = FrameOutcome::ENDED};

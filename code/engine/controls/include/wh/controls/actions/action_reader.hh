@@ -53,6 +53,11 @@ public:
     // A CONTROL_LOCKS action's lock (WA's Ctrl+Home).
     [[nodiscard]] bool locked(Action action) const;
 
+    // Whether the action is physically held now, whatever latches the live
+    // queries have taken: what recording samples as the player's held action.
+    // A special rule is asked of a copy instead.
+    [[nodiscard]] bool physical_held(const Devices& devices, Action action) const;
+
 private:
     struct Seen {
         std::uint32_t presses = 0;

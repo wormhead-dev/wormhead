@@ -64,6 +64,17 @@ std::int32_t pan_millibels(std::int32_t pan) {
     return pan > 0 ? -value : value;
 }
 
+VoicePool::VoicePool(const VoicePool& other, const SoundBank& bank, VoiceSink& sink)
+    : bank_(&bank)
+    , sink_(&sink)
+    , slots_(other.slots_)
+    , handle_slot_(other.handle_slot_)
+    , free_handles_(other.free_handles_)
+    , used_handles_(other.used_handles_)
+    , master_volume_(other.master_volume_)
+    , rate_divisor_(other.rate_divisor_)
+    , rate_multiplier_(other.rate_multiplier_) {}
+
 VoicePool::VoicePool(const SoundBank& bank, VoiceSink& sink) : bank_(&bank), sink_(&sink) {
     // Handles 0-63 stacked in order, so the first taken is the last.
     handle_slot_.fill(-1);

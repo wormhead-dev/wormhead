@@ -75,6 +75,8 @@ struct EngineFrame {
     // The round's end phase: in its second (2) a network match's chat line
     // waits.
     std::int32_t phase = 0;
+
+    friend bool operator==(const EngineFrame&, const EngineFrame&) = default;
 };
 
 // Options\CameraUnlockMouseSpeed when the registry has none.
@@ -108,10 +110,14 @@ public:
     // set_bindings, which the pointer's buttons follow.
     [[nodiscard]] ActionReader& reader() { return reader_; }
 
+    [[nodiscard]] const ActionReader& reader() const { return reader_; }
+
     // New bindings for the reader, and the pointer's buttons from them.
     void set_bindings(BindingSet bindings);
 
     [[nodiscard]] Pointer& pointer() { return pointer_; }
+
+    [[nodiscard]] const Pointer& pointer() const { return pointer_; }
 
     [[nodiscard]] FocusStacks& focus() { return focus_; }
 
@@ -157,6 +163,8 @@ public:
     // and their F-keys are the front end's.
     [[nodiscard]] ChatLine& chat() { return chat_; }
 
+    [[nodiscard]] const ChatLine& chat() const { return chat_; }
+
     // The front end's font and clipboard for the chat line (none: nothing
     // typed is taken).
     void set_chat_host(const ChatHost* host) { chat_host_ = host; }
@@ -200,6 +208,10 @@ public:
     // does. A player named plays live, even in a match
     // set up to play a recording.
     void set_player(std::optional<std::int32_t> player) { player_ = player; }
+
+    // Only `team` supplies input; every other team gets none (the private
+    // recording copy and a play-out of one team's recorded actions).
+    void set_only_team(std::optional<std::int32_t> team) { only_team_ = team; }
 
     [[nodiscard]] std::int32_t player(const sim::MatchState& match) const {
         return player_.value_or(match.settings.local_player);
@@ -294,6 +306,7 @@ private:
     Cursor cursor_;
     std::array<TeamInput, TEAM_SLOTS> teams_{};
     std::optional<std::int32_t> player_;
+    std::optional<std::int32_t> only_team_;
     bool away_ = false;
     bool settled_ = false;  // settle() ran since the last produce
     bool started_ = false;  // the cursor was put in the map's middle

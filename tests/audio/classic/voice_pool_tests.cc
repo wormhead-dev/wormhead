@@ -316,3 +316,22 @@ TEST_CASE("finished untracked sounds are let go; playing ones only on request", 
     CHECK_FALSE(pool.is_free(handle));
     CHECK(sink.live() == 2);  // the tracked sound and the finished one
 }
+
+TEST_CASE("a copied VoicePool keeps its handles and volume on its own bank and sink", "[voice_pool]") {
+    RatedBank bank(22050);
+    RatedBank copy_bank(44100);
+    RecordingSink one;
+    RecordingSink two;
+    VoicePool pool(bank, one);
+    pool.set_master_volume(0x8000);
+    const std::int32_t handle = pool.play_tracked(request(1));
+    VoicePool copy(pool, copy_bank, two);
+    CHECK(copy.master_volume() == 0x8000);
+    CHECK(copy.stop(handle));
+    static_cast<void>(one.take());
+    CHECK(two.take() == Log{"stop 1"});
+    CHECK(copy.play_untracked(request(2)));
+    const Log played = two.take();
+    REQUIRE(played.size() == 1);
+    CHECK(played[0].contains("rate=44100"));
+}

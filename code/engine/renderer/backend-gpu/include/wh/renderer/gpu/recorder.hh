@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -71,6 +72,15 @@ public:
     // the next frame retires every texture and uploads again each picture it
     // reads.
     void forget();
+
+    // Drops every texture id this recorder holds or has queued for retirement
+    // and returns them, for handing to another recorder on the same GPU cache.
+    [[nodiscard]] std::vector<TextureId> release_ids();
+
+    // Retires `ids` on the GPU at the next take and advances the next texture
+    // id past them, so a picture uploaded in that frame never shares an id
+    // with one being retired.
+    void retire_ids(std::span<const TextureId> ids);
 
 private:
     // Five seconds of frames at the game's 50 a second.

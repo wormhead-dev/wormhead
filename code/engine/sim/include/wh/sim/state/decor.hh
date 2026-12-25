@@ -16,9 +16,9 @@ namespace wh::sim {
 // with the wind.
 struct DecorBlock {
     math::Fixed depth;          // the draw order, 25.0 down by 1 per sprite
-    std::int32_t frame;         // the animation frame, advanced by frame_step
-    std::int32_t frame_step;
-    std::int32_t sprite;
+    std::int32_t frame = 0;         // the animation frame, advanced by frame_step
+    std::int32_t frame_step = 0;
+    std::int32_t sprite = 0;
     math::Fixed x;              // wraps 128 px outside the map's sides
     math::Fixed y;              // never changes
     math::Fixed drift;          // added to x every frame with 10 * wind

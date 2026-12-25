@@ -58,6 +58,20 @@ void WorldRaster::forget() {
     }
 }
 
+std::vector<renderer::gpu::TextureId> WorldRaster::release_ids() {
+    if (auto* recorder = std::get_if<renderer::gpu::Recorder>(&target_)) {
+        return recorder->release_ids();
+    }
+
+    return {};
+}
+
+void WorldRaster::retire_ids(std::span<const renderer::gpu::TextureId> ids) {
+    if (auto* recorder = std::get_if<renderer::gpu::Recorder>(&target_)) {
+        recorder->retire_ids(ids);
+    }
+}
+
 std::optional<std::size_t> WorldRaster::start_op() {
     if (auto* recorder = std::get_if<renderer::gpu::Recorder>(&target_)) {
         return recorder->start_op();

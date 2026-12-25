@@ -1120,6 +1120,10 @@ TEST_CASE("a network engine's frame takes the keys it is given, or none", "[netw
     NoInput keys;
     CHECK(engine.frame(keys) == 0);
     CHECK(std::get<NetworkSource>(engine.source()).input == &keys);
+    engine.set_live_input(nullptr);
+    CHECK(std::get<NetworkSource>(engine.source()).input == nullptr);
+    engine.set_live_input(&keys);
+    CHECK(std::get<NetworkSource>(engine.source()).input == &keys);
     CHECK(engine.replay_fade() == 0x10000);
 
     // A local player past the engine's peers has no start checksum to agree.

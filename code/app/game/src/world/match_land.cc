@@ -259,6 +259,47 @@ void MatchLand::apply_patch_to(std::vector<std::uint8_t>& destination, std::int3
     }
 }
 
+MatchLand::Saved MatchLand::keep() const {
+    return {.land = land_.keep(),
+            .waiting = waiting_,
+            .sky_pending = sky_pending_,
+            .terrain = terrain_,
+            .shown_terrain = shown_terrain_,
+            .map_width = map_width_,
+            .map_height = map_height_,
+            .displayed_width = displayed_width_,
+            .displayed_height = displayed_height_,
+            .sky_shadows = sky_shadows_,
+            .revision = revision_,
+            .terrain_dirty = terrain_dirty_,
+            .warned = warned_};
+}
+
+void MatchLand::put_back(const Saved& saved) {
+    land_.put_back(saved.land);
+    waiting_ = saved.waiting;
+    sky_pending_ = saved.sky_pending;
+    terrain_ = saved.terrain;
+    shown_terrain_ = saved.shown_terrain;
+    map_width_ = saved.map_width;
+    map_height_ = saved.map_height;
+    displayed_width_ = saved.displayed_width;
+    displayed_height_ = saved.displayed_height;
+    sky_shadows_ = saved.sky_shadows;
+    revision_ = saved.revision;
+    terrain_dirty_ = saved.terrain_dirty;
+    warned_ = saved.warned;
+
+    // The driver's landscape cells go back to the snapshot's art and masks.
+    restore(land_.take_changes(), false);
+    if (sky_shadows_) {
+        // The next frame must send the restored terrain mask to a GPU that
+        // last had the private copy's.
+        terrain_dirty_ = renderer::ClipRect{.left = 0, .top = 0, .right = map_width_, .bottom = map_height_};
+        ++revision_;
+    }
+}
+
 void MatchLand::warn_once(const std::expected<void, renderer::RasterError>& done) {
     if (!done && !std::exchange(warned_, true)) {
         spdlog::warn("the display's landscape doesn't take the land (display error {})",

@@ -98,6 +98,10 @@ add_library(wh-app-game STATIC
     src/resources/team_pictures.cc
     src/resources/team_pictures.hh
     src/rounds/online_play.cc
+    src/rounds/recording_stage.cc
+    src/rounds/round_playback.cc
+    src/rounds/round_playback.hh
+    src/rounds/recording_stage.hh
     src/rounds/online_play.hh
     src/rounds/recording_name.cc
     src/rounds/round_log.cc

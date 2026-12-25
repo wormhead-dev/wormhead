@@ -407,3 +407,22 @@ TEST_CASE("an unchanged restore of the displayed sky terrain keeps its revision"
     land.land.begin_frame();
     CHECK(land.land.revision() == before);
 }
+
+TEST_CASE("keeping the land restores its full art and masks after edits", "[game]") {
+    Land land;
+    const MatchLand::Saved saved = land.land.keep();
+    const ImageView art = land.land.view().art();
+    const std::int32_t x = art.width / 2;
+    const std::int32_t y = land.run_top(true, 60) + 20;
+    REQUIRE(land.at(x, y) != EMPTY);
+    land.land.on_event(
+        wh::sim::ExplosionEffects{.blast = {.x = Fixed::from_int(x), .y = Fixed::from_int(y)}, .crater_radius = 30});
+    CHECK(land.at(x, y) == EMPTY);
+    CHECK(land.land.keep().land != saved.land);
+
+    land.land.put_back(saved);
+    CHECK(land.at(x, y) != EMPTY);
+    CHECK(land.land.keep().land == saved.land);
+    // The display driver's cells have the restored art too.
+    CHECK(land.land.terrain().pixels.empty());
+}

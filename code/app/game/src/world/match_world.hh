@@ -34,6 +34,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -95,6 +96,12 @@ public:
     void reloaded();
     // A tick of the display, 50 a second.
     void display_tick(const sim::MatchState& match);
+
+    // A private copy of the whole picture for the recording stage, starting
+    // from `copy_match` and drawing with `resources_copy` (which the caller
+    // owns beside the copy). The real world is left untouched.
+    [[nodiscard]] std::unique_ptr<MatchWorld> clone_for_stage(sim::MatchState& copy_match,
+                                                              MatchResources& resources_copy) const;
 
     // The sounds the view's ticks queued for the next step (an ember's
     // sizzle), each taken once.
@@ -200,6 +207,10 @@ public:
     // frame failed to draw on, so it sends each again.
     void forget();
 
+    // Retires every texture id still held or queued by `stage` on this world's
+    // GPU caches at the next frame, advancing texture ids past them.
+    void retire_from(MatchWorld& stage);
+
     // Drawn by `backend` from the next frame on; another backend's frames
     // are for a GPU that holds none of the pictures.
     void set_backend(DrawBackend backend);
@@ -215,6 +226,10 @@ public:
     [[nodiscard]] audio::Listener listener(const sim::MatchState& match) const;
 
 private:
+    struct CloneTag {};
+
+    MatchWorld(CloneTag, const MatchWorld& other, MatchResources& resources_copy, sim::MatchState& copy_match);
+
     struct ViewSize {
         std::int32_t width = 0;
         std::int32_t height = 0;

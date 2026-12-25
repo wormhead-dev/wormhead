@@ -50,6 +50,10 @@ public:
     ClassicDirector(ClassicDirector&&) = delete;
     ClassicDirector& operator=(ClassicDirector&&) = delete;
 
+    // A copy of `other`'s state playing through `bank`, `sink` and `music`
+    // (copies of what the other played through).
+    ClassicDirector(const ClassicDirector& other, const SoundBank& bank, VoiceSink& sink, MusicPlayer* music);
+
     void on_event(const sim::MatchEvent& event) override;
     void end_step(const MatchView& match) override;
     void frame(const MatchView& match, const Listener& listener, const AudioOptions& options) override;

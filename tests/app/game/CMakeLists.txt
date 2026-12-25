@@ -32,6 +32,7 @@ add_executable(wh-app-game-tests
     resources/panel_picture_tests.cc
     resources/team_pictures_tests.cc
     rounds/online_match_tests.cc
+    rounds/recording_stage_tests.cc
     rounds/recording_name_tests.cc
     schemes/match_scheme_tests.cc
     schemes/user_schemes_tests.cc

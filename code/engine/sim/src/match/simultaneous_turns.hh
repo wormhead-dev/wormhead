@@ -34,12 +34,6 @@ void end_simultaneous_team(Manager& manager, MatchDelivery& delivery, std::uint3
 // frame flag, another playing team's its bit in the side state.
 void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
 
-// Whether a finished simultaneous window has settled: the physics and the
-// losing-control countdown are at rest, and no team has a weapon's effects
-// still running (TeamBlock::busy, walking shots or detonators). True outside
-// simultaneous play.
-[[nodiscard]] bool simultaneous_settled(const MatchState& match);
-
 // Reserves the ammo of `team`'s shot with `weapon` in a simultaneous window:
 // true when the team already holds that shot's reservation, else when its
 // alliance has ammo, takes one and records it; false when none is left. A

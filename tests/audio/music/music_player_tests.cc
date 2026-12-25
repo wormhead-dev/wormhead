@@ -216,3 +216,20 @@ TEST_CASE("an 8-bit mono track plays, its loop starting 4 frames in", "[music]")
     CHECK(sink.plays[0].end == 1000 - 256);
     CHECK(sink.plays[0].loop_start == 4);
 }
+
+TEST_CASE("a copied MusicPlayer keeps its track and plays on its own sink", "[music]") {
+    const Folder files = tracks(1000);
+    FakeSink one;
+    FakeSink two;
+    MusicPlayer player(files.source(), FOLDER, one);
+    player.start(std::vector<std::int32_t>{2, 1});
+    MusicPlayer copy(player, two);
+    CHECK(copy.track() == 2);
+    // Its stop goes to the copy's sink, not the original's.
+    two.sounding = true;
+    const int original_stops = one.stops;
+    copy.stop();
+    CHECK(one.stops == original_stops);
+    CHECK(two.stops == 1);
+    CHECK(copy.track() == 0);
+}

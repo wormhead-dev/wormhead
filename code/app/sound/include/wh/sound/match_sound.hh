@@ -50,11 +50,17 @@ public:
         const assets::SpeechBankPlace& common, std::uint32_t output_rate, std::span<const std::int32_t> playlist = {},
         const assets::LoadStep& step = {});
 
+    // A private copy for the recording stage: the loaded bank is shared, the
+    // voices, the followed sounds, the ambience, the music stream and the
+    // mixer's voices are this copy's own starting where `other` is now. The
+    // original keeps playing as it was; call end() on the copy when the
+    // stage ends.
+    [[nodiscard]] std::shared_ptr<MatchSound> copy() const;
+
     MatchSound(audio::ClassicBank&& bank, const audio::FileSource& files, std::uint32_t output_rate,
                std::span<const std::int32_t> playlist);
 
     // The mixer and the director keep the bank's address.
-    MatchSound(const MatchSound&) = delete;
     MatchSound& operator=(const MatchSound&) = delete;
     MatchSound(MatchSound&&) = delete;
     MatchSound& operator=(MatchSound&&) = delete;
@@ -119,6 +125,8 @@ public:
     void mix_into(std::span<std::int16_t> stereo);
 
 private:
+    MatchSound(const MatchSound& other);
+
     // WA's master volume: the smaller of the volume and 1 - the fade, and 0 in
     // the background.
     [[nodiscard]] std::int32_t master() const;
@@ -130,7 +138,7 @@ private:
     [[nodiscard]] audio::AudioOptions options() const;
 
     mutable std::mutex mutex_;
-    audio::ClassicBank bank_;
+    std::shared_ptr<const audio::ClassicBank> bank_;
     LockedMixer mixer_;
     // Before the director, which plays the music's cues on it.
     audio::MusicPlayer music_;

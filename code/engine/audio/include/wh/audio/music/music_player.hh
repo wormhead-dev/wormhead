@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,6 +38,10 @@ public:
     MusicPlayer& operator=(const MusicPlayer&) = delete;
     MusicPlayer(MusicPlayer&&) = delete;
     MusicPlayer& operator=(MusicPlayer&&) = delete;
+
+    // A copy of `other`'s state playing on `sink`: the private recording
+    // stage's music keeps the track and the same stream frames.
+    MusicPlayer(const MusicPlayer& other, MusicSink& sink);
 
     // The playlist, at most 32 tracks, and its first track at once. An
     // empty list changes nothing.
@@ -63,7 +68,7 @@ private:
     MusicSink* sink_;
     std::vector<std::int32_t> playlist_;
     std::size_t cursor_ = 0;
-    std::optional<Pcm> pcm_;
+    std::shared_ptr<const Pcm> pcm_;
     std::int32_t track_ = 0;
 };
 

@@ -490,3 +490,77 @@ TEST_CASE("a dud mine's ten puffs join the effects", "[match-view]") {
     view.on_event(sim::DudSmoked{.secondary_random = 3}, fixture.texts);
     CHECK(view.effects().puffs() == 10);
 }
+
+TEST_CASE("reset_picture_caches invalidates cached HUD and worm icon box surfaces for a cloned view", "[match-view]") {
+    fakes::MatchFixture fixture;
+    sim::MatchState& match = *fixture.match;
+    auto& manager = std::get<sim::Manager>(match.objects.at(match.objects.root()).kind);
+    manager.turn.last_team = 1;
+    manager.turn.timer_shown = 0x10000;
+    manager.turn.timer_target = 0x10000;
+
+    sim::Team team{};
+    team.block.team = 1;
+    team.block.player = 0;
+    team.block.has_turn = 1;
+    team.block.speech_bank = 2;
+    static_cast<void>(match.objects.add(match.objects.root(), team));
+    match.data.teams.teams[0].flags = 0x04;
+    fixture.settings->team_count = 1;
+    fixture.settings->roster[0].player = 0;
+    fixture.settings->roster[0].name = {'R', 'e', 'd'};
+
+    sim::Worm worm{};
+    worm.entity.block.x = wh::math::Fixed::from_int(40);
+    worm.entity.block.y = wh::math::Fixed::from_int(50);
+    worm.entity.block.state = 101;
+    worm.block.team = 1;
+    worm.block.slot = 1;
+    worm.block.facing = 1;
+    worm.block.active = 1;
+    worm.shown.icon_weapon = wh::ids::Weapon::BAZOOKA;
+    sim::write_target(worm.shown, sim::ShownValue::ICON_POP, worm.shown.icon_pop, wh::math::Fixed::ONE_RAW);
+    static_cast<void>(match.objects.add(match.objects.root(), worm));
+
+    const std::vector<std::uint8_t> icon_pixels(std::size_t{32} * 32, 5);
+    const wh::renderer::ImageView icon{.width = 32, .height = 32, .stride = 32, .pixels = icon_pixels};
+    const std::array<std::optional<wh::renderer::ImageView>, 2> weapon_icons{std::nullopt, icon};
+
+    MatchView original = view_of(fixture);
+    original.after_step(match);
+    original.presentation(match);
+    original.slide(match, {.speed = 0x10000});
+
+    fakes::Pictures first;
+    first.match.strip_icons.at(2) = icon;
+    first.match.weapon_icons = weapon_icons;
+    wh::renderer::DrawList first_list;
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.look.palette[2] = 9;
+    input.look.palette[7] = 11;
+    input.look.palette[8] = 12;
+    input.look.palette[9] = 13;
+    CHECK(fakes::nothing_refused(original.frame(match, input, first.match, first_list)));
+
+    const auto any_nonzero = [](const wh::renderer::IndexedSurface& surface) {
+        return std::ranges::any_of(surface.pixels(), [](std::uint8_t pixel) { return pixel != 0; });
+    };
+    REQUIRE(any_nonzero(first.timer.box()));
+    REQUIRE(any_nonzero(first.panel.bar(1)));
+    REQUIRE(any_nonzero(first.teams.strip()));
+    REQUIRE(any_nonzero(first.store.worm_texts.box));
+
+    // A clone drawn into fresh zeroed surfaces redraws all four caches after
+    // reset_picture_caches().
+    MatchView cloned(original);
+    cloned.reset_picture_caches();
+    fakes::Pictures fresh;
+    fresh.match.strip_icons.at(2) = icon;
+    fresh.match.weapon_icons = weapon_icons;
+    wh::renderer::DrawList fresh_list;
+    CHECK(fakes::nothing_refused(cloned.frame(match, input, fresh.match, fresh_list)));
+    CHECK(any_nonzero(fresh.timer.box()));
+    CHECK(any_nonzero(fresh.panel.bar(1)));
+    CHECK(any_nonzero(fresh.teams.strip()));
+    CHECK(any_nonzero(fresh.store.worm_texts.box));
+}

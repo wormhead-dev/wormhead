@@ -258,6 +258,9 @@ public:
     // each object starts its look again at the next step. wh-sim never reuses
     // a number, so a match that only steps never needs this.
     void renumbered();
+    // Forgets caches of surfaces kept outside the view (for a clone drawn into
+    // fresh MatchTextPictures), so the next frame redraws them.
+    void reset_picture_caches();
     // The camera the frame's queue is drawn through: `input`'s, shaken across
     // (ScreenShake).
     [[nodiscard]] renderer::Camera drain_camera(const FrameInput& input) const;

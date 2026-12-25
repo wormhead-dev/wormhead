@@ -253,6 +253,16 @@ void MatchView::renumbered() {
     worm_looks_.clear();
 }
 
+void MatchView::reset_picture_caches() {
+    timer_ = {};
+    bars_ = {};
+    strip_state_ = {};
+
+    for (auto& [id, look] : worm_looks_) {
+        look.icon_box = {};
+    }
+}
+
 // The step's explosions, as the landscape entity's handler takes them (messages
 // 28 and 118), then the panel's slide after a step.
 void MatchView::after_step(const sim::MatchState& match) {

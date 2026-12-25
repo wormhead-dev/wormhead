@@ -233,6 +233,52 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
     }
 }
 
+MatchWorld::MatchWorld(CloneTag /*tag*/, const MatchWorld& other, MatchResources& resources_copy,
+                       sim::MatchState& copy_match)
+    : resources_(resources_copy)
+    , settings_(other.settings_)
+    , look_(other.look_)
+    , sky_shadows_requested_(other.sky_shadows_requested_)
+    , sky_shadows_(other.sky_shadows_)
+    , tags_left_off_(other.tags_left_off_)
+    , panel_key_(other.panel_key_)
+    , world_(other.world_)
+    , hud_(other.hud_)
+    , hud_apart_(other.hud_apart_)
+    , raster_(other.raster_.backend(), other.world_.width, other.world_.height)
+    , driver_(raster_, *resources_copy.art().sprites, resources_copy)
+    , hud_raster_(other.raster_.backend(), other.hud_.width, other.hud_.height)
+    , hud_driver_(hud_raster_, *resources_copy.art().sprites, resources_copy)
+    , land_(resources_copy.art(), copy_match, driver_, other.sky_shadows_requested_, other.sky_shadows_)
+    , view_(other.view_)
+    , fade_(other.fade_)
+    , camera_view_(other.camera_view_)
+    , camera_(other.camera_)
+    , cursor_(other.cursor_)
+    , free_look_(other.free_look_)
+    , escape_menu_(other.escape_menu_)
+    , phone_(other.phone_)
+    , chat_shown_(other.chat_shown_)
+    , band_rows_(other.band_rows_)
+    , last_view_height_(other.last_view_height_)
+    , frame_toggle_(other.frame_toggle_)
+    , palette_(other.palette_)
+    , layers_(other.layers_)
+    , warned_(other.warned_) {
+    if (const auto& blend = resources_copy.art().blend) {
+        driver_.set_blend_tables(blend->additive, blend->linear_light, blend->mask_row);
+        hud_driver_.set_blend_tables(blend->additive, blend->linear_light, blend->mask_row);
+    }
+
+    land_.put_back(other.land_.keep());
+    view_.reset_picture_caches();
+}
+
+std::unique_ptr<MatchWorld> MatchWorld::clone_for_stage(sim::MatchState& copy_match,
+                                                        MatchResources& resources_copy) const {
+    return std::unique_ptr<MatchWorld>(new MatchWorld(CloneTag{}, *this, resources_copy, copy_match));
+}
+
 void MatchWorld::on_event(const sim::MatchEvent& event) noexcept {
     view_.on_event(event, resources_.language());
     if (const auto* chip = std::get_if<sim::ChipThrown>(&event)) {
@@ -644,6 +690,11 @@ void MatchWorld::resize(const PictureSizes& sizes) {
 void MatchWorld::forget() {
     raster_.forget();
     hud_raster_.forget();
+}
+
+void MatchWorld::retire_from(MatchWorld& stage) {
+    raster_.retire_ids(stage.raster_.release_ids());
+    hud_raster_.retire_ids(stage.hud_raster_.release_ids());
 }
 
 void MatchWorld::set_backend(DrawBackend backend) {

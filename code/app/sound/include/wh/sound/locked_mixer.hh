@@ -21,6 +21,9 @@ public:
     // Plays `bank`'s samples (which must outlive it) at `output_rate`.
     LockedMixer(const audio::SoundBank& bank, std::uint32_t output_rate) : mixer_(bank, output_rate) {}
 
+    // A copy of `other`'s voices and music, taken with its lock held.
+    LockedMixer(const LockedMixer& other);
+
     audio::VoiceId start(const audio::VoiceStart& voice) override;
     void stop(audio::VoiceId voice) override;
     void set_rate(audio::VoiceId voice, std::uint32_t rate) override;

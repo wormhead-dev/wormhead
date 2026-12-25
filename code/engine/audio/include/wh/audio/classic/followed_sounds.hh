@@ -35,6 +35,13 @@ class FollowedSounds {
 public:
     explicit FollowedSounds(VoicePool& pool) : pool_(&pool) {}
 
+    // A copy of `other`'s followed sounds playing through `pool` (a copy of
+    // the pool they played on).
+    FollowedSounds(const FollowedSounds& other, VoicePool& pool)
+        : pool_(&pool)
+        , entries_(other.entries_)
+        , serial_(other.serial_) {}
+
     // A sound at a point: `request`'s volume capped at 1 and scaled by the
     // falloff at `point`, its pan the falloff's, its pitch 1; played tracked
     // and, when it plays, kept in the next free entry with `follow`
