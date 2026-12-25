@@ -229,7 +229,7 @@ TEST_CASE("a copied FollowedSounds keeps its serials on its own pool", "[followe
     VoicePool pool(bank, one);
     FollowedSounds followed(pool);
     const std::uint32_t serial = followed.play(sound(4), {}, wh::sim::NO_OBJECT, MIDDLE);
-    VoicePool copy_pool(pool, two);
+    VoicePool copy_pool(pool, bank, two);
     FollowedSounds copy(followed, copy_pool);
     CHECK(copy.last_serial() == followed.last_serial());
     CHECK_FALSE(copy.is_free(serial));

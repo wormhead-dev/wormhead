@@ -226,8 +226,10 @@ TEST_CASE("a copied MusicPlayer keeps its track and plays on its own sink", "[mu
     MusicPlayer copy(player, two);
     CHECK(copy.track() == 2);
     // Its stop goes to the copy's sink, not the original's.
+    two.sounding = true;
     const int original_stops = one.stops;
     copy.stop();
     CHECK(one.stops == original_stops);
-    CHECK(two.stops == 0);
+    CHECK(two.stops == 1);
+    CHECK(copy.track() == 0);
 }

@@ -64,8 +64,8 @@ std::int32_t pan_millibels(std::int32_t pan) {
     return pan > 0 ? -value : value;
 }
 
-VoicePool::VoicePool(const VoicePool& other, VoiceSink& sink)
-    : bank_(other.bank_)
+VoicePool::VoicePool(const VoicePool& other, const SoundBank& bank, VoiceSink& sink)
+    : bank_(&bank)
     , sink_(&sink)
     , slots_(other.slots_)
     , handle_slot_(other.handle_slot_)

@@ -43,7 +43,7 @@ ClassicDirector::ClassicDirector(const ClassicDirector& other, const SoundBank& 
                                  MusicPlayer* music)
     : bank_(&bank)
     , music_(music)
-    , pool_(other.pool_, sink)
+    , pool_(other.pool_, bank, sink)
     , followed_(other.followed_, pool_)
     , step_(other.step_)
     , queue_(other.queue_)
