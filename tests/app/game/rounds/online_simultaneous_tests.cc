@@ -19,6 +19,7 @@
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/session/stream_link.hh>
+#include <wh/sdl/random.hh>
 
 #include <support/builtin_schemes_program.hh>
 #include <support/installed_schemes.hh>
@@ -240,9 +241,24 @@ TEST_CASE("round codec converts ActionLog entries canonically and checks bounds"
     CHECK(decoded[0].frames == input.frames);
 
     CHECK_FALSE(wh::game::encode_round_input(0, {.team = 7, .frames = {}}).has_value());
+    // Spectators (0-team peers) may submit an empty round commit.
+    const auto spectator = wh::game::encode_round_input(4, {.team = 0, .frames = {}});
+    REQUIRE(spectator.has_value());
+    CHECK(spectator->teams.empty());
+    CHECK_FALSE(wh::game::encode_round_input(4, {.team = 0, .frames = ActionLog{.frames = {idle}}}).has_value());
     ActionLog too_long;
     too_long.frames.resize(session::ROUND_MAX_FRAMES + 1);
     CHECK_FALSE(wh::game::encode_round_input(0, {.team = 1, .frames = too_long}).has_value());
+}
+
+TEST_CASE("system CSPRNG produces distinct non-zero commit nonces", "[game][online][simultaneous]") {
+    session::RoundNonce first{};
+    session::RoundNonce second{};
+    REQUIRE(wh::sdl::fill_random_bytes(first));
+    REQUIRE(wh::sdl::fill_random_bytes(second));
+    CHECK(first != session::RoundNonce{});
+    CHECK(second != session::RoundNonce{});
+    CHECK(first != second);
 }
 
 TEST_CASE("online simultaneous match stays in sync across two rounds over StreamLinks",
@@ -262,12 +278,12 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
         CHECK_FALSE(host_input.frames.empty());
         CHECK_FALSE(guest_input.frames.empty());
 
-        REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + round))));
+        REQUIRE(rig.matches[0]->submit_online_round(host_input));
         REQUIRE(rig.matches[1]->submit_online_round(guest_input, nonce_for(static_cast<std::uint8_t>(20 + round))));
         CHECK_FALSE(rig.matches[0]->start_recording_stage().has_value());
 
         for (int tick = 0;
-             tick < 200 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+             tick < 400 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
              ++tick) {
             rig.advance_all(now_ms);
         }
@@ -302,7 +318,7 @@ TEST_CASE("late peer omitted from host close list plays empty input while stayin
     }
     REQUIRE(rig.matches[0]->close_online_round().has_value());
 
-    for (int tick = 0; tick < 200 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0 ||
+    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0 ||
                                       rig.matches[2]->round_number() == 0);
          ++tick) {
         rig.advance_all(now_ms);
@@ -358,6 +374,101 @@ TEST_CASE("peer disconnecting after close list leaves consistently on surviving 
     CHECK(rig.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
     CHECK(rig.matches[2]->last_round_faults() == rig.matches[0]->last_round_faults());
+}
+
+TEST_CASE("online simultaneous match fades to ROUND_ENDED when last opponent disconnects",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(2);
+    std::uint64_t now_ms = 0;
+
+    const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
+    const RoundInput peer1_input = rig.record(1, Key::RIGHT, now_ms, 4);
+    REQUIRE(rig.matches[0]->submit_online_round(host_input));
+    REQUIRE(rig.matches[1]->submit_online_round(peer1_input));
+
+    now_ms = 5 * FRAME_MS;
+    Devices idle;
+    rig.matches[1]->advance(now_ms, idle);
+    rig.wires[0].pump();
+    rig.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    rig.wires[0].host_end.lost();
+    rig.wires[0].client_end.lost();
+    now_ms += FRAME_MS;
+
+    for (int tick = 0; tick < 500 && !rig.matches[0]->end(); ++tick) {
+        rig.matches[0]->advance(now_ms, idle);
+        now_ms += FRAME_MS;
+    }
+
+    REQUIRE(rig.matches[0]->end().has_value());
+    CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(rig.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
+}
+
+TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving machines",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(3);
+    std::uint64_t now_ms = 0;
+
+    const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
+    const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 4);
+    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+
+    // Drop peer 1 before it commits; surviving peers wait in COMMITTING while
+    // Escape remains responsive, then finish round 0 with peer 1 surrendered.
+    rig.wires[0].host_end.lost();
+    rig.wires[0].client_end.lost();
+    now_ms = 5 * FRAME_MS;
+    Devices escape;
+    escape.apply(KeyEvent{.key = Key::ESCAPE, .down = true});
+    rig.matches[0]->advance(now_ms, escape);
+    escape.apply(KeyEvent{.key = Key::ESCAPE, .down = false});
+    rig.matches[0]->advance(now_ms + FRAME_MS, escape);
+    // Close Escape again before playing out.
+    escape.apply(KeyEvent{.key = Key::ESCAPE, .down = true});
+    rig.matches[0]->advance(now_ms + 2 * FRAME_MS, escape);
+    escape.apply(KeyEvent{.key = Key::ESCAPE, .down = false});
+    now_ms += 3 * FRAME_MS;
+
+    Devices idle;
+    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0);
+         ++tick) {
+        rig.wires[1].pump();
+        rig.matches[0]->advance(now_ms, idle);
+        rig.matches[2]->advance(now_ms, idle);
+        rig.wires[1].pump();
+        now_ms += FRAME_MS;
+    }
+
+    CHECK(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
+    CHECK(rig.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
+    CHECK(rig.matches[2]->last_round_faults() == rig.matches[0]->last_round_faults());
+
+    // Round 1 must not re-announce peer 1.
+    const RoundInput host_input2 = rig.record(0, Key::RIGHT, now_ms, 4);
+    const RoundInput peer2_input2 = rig.record(2, Key::LEFT, now_ms, 4);
+    REQUIRE(rig.matches[0]->submit_online_round(host_input2, nonce_for(11)));
+    REQUIRE(rig.matches[2]->submit_online_round(peer2_input2, nonce_for(13)));
+    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 1 || rig.matches[2]->round_number() == 1);
+         ++tick) {
+        rig.wires[1].pump();
+        rig.matches[0]->advance(now_ms, idle);
+        rig.matches[2]->advance(now_ms, idle);
+        rig.wires[1].pump();
+        now_ms += FRAME_MS;
+    }
+
+    CHECK(rig.matches[0]->round_number() == 2);
+    CHECK(rig.matches[2]->round_number() == 2);
+    CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
+    CHECK(rig.matches[0]->last_round_faults().empty());
+    CHECK(rig.matches[2]->last_round_faults().empty());
 }
 
 TEST_CASE("offline matches reject online simultaneous round exchange operations", "[game][online][simultaneous]") {

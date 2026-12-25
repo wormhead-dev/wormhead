@@ -132,6 +132,7 @@ void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action
     protocol::session::RoundExchangeOptions options;
     options.action_count = action_count;
     options.require_known_team_owner = true;
+    options.reveal_timeout_ticks = DEFAULT_REVEAL_TIMEOUT_TICKS;
     const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());
     for (std::size_t index = 0; index < teams; ++index) {
         options.team_owners.at(index) = settings.roster.at(index).player;
@@ -211,6 +212,15 @@ void OnlinePlay::service(std::uint64_t now_ms) {
 
     for (; next <= due; ++next) {
         session_->service();
+        // Simultaneous matches run LiveSource instead of NetworkSource, so
+        // drain Session::inbound here to let check_host_links() emit MASK.
+        if (round_exchange_) {
+            for (std::size_t peer = 0; peer < session_->peers(); ++peer) {
+                while (!session_->inbound(peer).empty()) {
+                    session_->pop_inbound(peer);
+                }
+            }
+        }
     }
 }
 

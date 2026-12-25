@@ -69,6 +69,7 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
 
 sim::LocalInput RoundPlayback::keys(const sim::MatchState& match) {
     sim::LocalInput input;
+    input.peers = peers_;
     for (Team& team : teams_) {
         if (team.number != local_team_) {
             continue;

@@ -42,6 +42,8 @@ public:
     [[nodiscard]] sim::LocalInput keys(const sim::MatchState& match) override;
     [[nodiscard]] std::vector<sim::PlacementProbe> probes() override;
 
+    [[nodiscard]] sim::SessionPeers peers() const override { return peers_; }
+
     // MatchObserver: every team's controls hear the step's events.
     void on_event(const sim::MatchEvent& event) noexcept override;
 
@@ -55,6 +57,8 @@ public:
 
     void set_initial_commands(std::vector<sim::Command> commands) { initial_commands_ = std::move(commands); }
 
+    void set_peers(sim::SessionPeers peers) { peers_ = peers; }
+
 private:
     struct Team {
         std::int32_t number = 0;
@@ -63,6 +67,7 @@ private:
 
     std::vector<Team> teams_;
     std::vector<sim::Command> initial_commands_;
+    sim::SessionPeers peers_;
     std::int32_t local_team_ = 0;
     std::size_t round_ = 0;
     std::size_t frame_ = 0;

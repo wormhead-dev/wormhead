@@ -77,6 +77,10 @@ controls::ActionFrame default_action_frame() {
 std::expected<protocol::session::RoundPayload, std::string> encode_round_input(std::uint32_t round,
                                                                                const RoundInput& input,
                                                                                std::size_t max_frames) {
+    if (input.team == 0 && input.frames.empty()) {
+        return protocol::session::RoundPayload{.round = round, .teams = {}};
+    }
+
     if (input.team < 1 || input.team > static_cast<std::int32_t>(protocol::session::ROUND_MAX_TEAMS)) {
         return std::unexpected("the round input names a team outside the match's six");
     }

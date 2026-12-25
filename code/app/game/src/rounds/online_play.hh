@@ -55,6 +55,10 @@ public:
 
     [[nodiscard]] protocol::session::Session& session() { return *session_; }
 
+    // Default reveal deadline at 50 Hz (10 seconds) so a silent peer cannot
+    // stall REVEALING indefinitely.
+    static constexpr std::uint32_t DEFAULT_REVEAL_TIMEOUT_TICKS = 500;
+
     // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
     // session (only used for simultaneous matches).
     void enable_rounds(const sim::Settings& settings, std::size_t action_count);

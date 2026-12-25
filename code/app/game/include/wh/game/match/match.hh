@@ -259,8 +259,9 @@ public:
 
     // Starts the private recording stage from the match as it is now (the
     // round's start): the real match, its land, view and sound stay as they
-    // are while the private copy runs. Fails for a recording, an online
-    // round, or once play-out or the stage is active.
+    // are while the private copy runs. Fails for a recording, a non-simultaneous
+    // online round, a simultaneous round not accepting a commit, or once
+    // play-out or the stage is active.
     [[nodiscard]] std::expected<void, std::string> start_recording_stage();
     // Whether the private recording stage is active.
     [[nodiscard]] bool recording_stage() const;
