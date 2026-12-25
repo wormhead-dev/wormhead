@@ -97,6 +97,10 @@ public:
     // producers ask them of it, before the step.
     [[nodiscard]] virtual std::vector<sim::PlacementProbe> probes() { return {}; }
 
+    // The peers still present in a live networked session (all absent for an
+    // offline match).
+    [[nodiscard]] virtual sim::SessionPeers peers() const { return {}; }
+
 protected:
     LiveInput() = default;
     LiveInput(const LiveInput&) = default;
