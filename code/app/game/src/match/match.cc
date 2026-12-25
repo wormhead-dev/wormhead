@@ -578,8 +578,8 @@ struct Match::Playing {
     std::vector<std::uint8_t> land_dat;
     // What the match is heard with, which the app's sound plays too.
     std::shared_ptr<sound::MatchSound> sound;
-    // The private recording stage and the round's play-out, when active.
-    std::unique_ptr<RecordingStage> stage;
+    // The round's play-out, when active (declared before heard and engine so
+    // heard.extra stays valid until the engine is destroyed).
     std::unique_ptr<RoundPlayback> playback;
     // The request an online round's sound is still to be loaded for
     // (load_sound).
@@ -634,6 +634,7 @@ struct Match::Playing {
     // past it, as WA.exe does.
     std::optional<std::size_t> recording_steps;
     std::optional<MatchEnd> end;
+    bool play_out_finished = false;
     // What wh-controls doesn't do yet was warned of.
     bool input_warned = false;
     bool minimized = false;
@@ -656,6 +657,9 @@ struct Match::Playing {
     FrameClock stage_clock;
     std::uint32_t stage_ticks_shown = 0;
     std::uint32_t stage_time_shown = 0;
+    // Declared after resources, world, settings and stage timing so the stage
+    // is always destroyed before anything it borrows.
+    std::unique_ptr<RecordingStage> stage;
 };
 
 // From the first checksum that differs the match is no longer the recorded
@@ -1026,19 +1030,49 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     }
 
     tick_display(frames);
-    const std::size_t taken = run_frames([this] {
+    const std::uint64_t allowed_ns = timing.allowance_ns(clock.passed_ms());
+    const std::uint64_t started_ns = sdl::ticks_ns();
+    const std::size_t due = timing.frames(clock.passed_ms());
+    std::size_t taken = 0;
+    while (taken < due && !end && playback) {
+        hear_fade();
         const std::size_t play_steps = engine.frame(*playback);
-        steps += play_steps;
-        if (engine.phase() == match_engine::EnginePhase::STOPPED ||
-            (playback->done() && sim::simultaneous_settled(engine.match()))) {
-            end = MatchEnd::ROUND_ENDED;
-            spdlog::info("the play-out ended at step {}", steps);
+        if (play_steps > 0) {
+            keys->input.settle(engine.match(), devices);
         }
-    });
+
+        steps += play_steps;
+        ++taken;
+        if (stops_unported()) {
+            heard.extra = nullptr;
+            playback.reset();
+            break;
+        }
+
+        if (engine.phase() == match_engine::EnginePhase::STOPPED) {
+            end = MatchEnd::ROUND_ENDED;
+            heard.extra = nullptr;
+            playback.reset();
+            spdlog::info("the round ended during play-out at step {}", steps);
+            break;
+        }
+
+        if (playback->done() && sim::simultaneous_settled(engine.match())) {
+            play_out_finished = true;
+            heard.extra = nullptr;
+            playback.reset();
+            spdlog::info("the play-out finished at step {}", steps);
+            break;
+        }
+
+        if (sdl::ticks_ns() - started_ns > allowed_ns) {
+            break;
+        }
+    }
+
     engine.display_frame(static_cast<std::int32_t>(taken));
     show_chat_lines();
     follow_end();
-    static_cast<void>(devices);
 }
 
 bool Match::Playing::stops_unported() {
@@ -1419,6 +1453,10 @@ void Match::resize(const PictureSizes& sizes) {
         playing_->sizes = sizes;
     }
 
+    if (playing_->stage) {
+        playing_->stage->world().resize(sizes);
+    }
+
     // The typed line follows the HUD's width.
     if (playing_->chat_host) {
         playing_->chat_host->refit(sizes.hud.value_or(sizes.world).width);
@@ -1430,16 +1468,24 @@ void Match::forget() {
     if (playing_->world) {
         playing_->world->forget();
     }
+
+    if (playing_->stage) {
+        playing_->stage->world().forget();
+    }
 }
 
 void Match::skip_fade_in() {
-    if (playing_->world) {
+    if (playing_->stage) {
+        playing_->stage->world().skip_fade_in();
+    } else if (playing_->world) {
         playing_->world->skip_fade_in();
     }
 }
 
 void Match::pan_camera(std::int32_t dx, std::int32_t dy) {
-    if (playing_->world) {
+    if (playing_->stage) {
+        playing_->stage->world().pan_camera(dx, dy);
+    } else if (playing_->world) {
         playing_->world->pan_camera(dx, dy);
     }
 }
@@ -1448,6 +1494,10 @@ void Match::set_backend(DrawBackend backend) {
     playing_->backend = backend;
     if (playing_->world) {
         playing_->world->set_backend(backend);
+    }
+
+    if (playing_->stage) {
+        playing_->stage->world().set_backend(backend);
     }
 }
 
@@ -1590,11 +1640,21 @@ std::expected<void, std::string> Match::start_recording_stage() {
         return std::unexpected("the match is not shown and playing");
     }
 
+    const PictureSize stage_size = playing.sizes
+                                       ? playing.sizes->hud.value_or(playing.sizes->world)
+                                       : PictureSize{.width = playing.shown->width, .height = playing.shown->height};
+    playing.stage_clock = FrameClock{};
+    playing.stage_timing = EngineTiming(playing.engine.match().frame_time_scale);
+    playing.stage_now_ms = playing.now_ms;
+    playing.stage_ticks_shown = playing.ticks_shown;
+    playing.stage_time_shown = playing.time_shown;
+    playing.play_out_finished = false;
+
     auto stage = RecordingStage::start(
         playing.engine.match(), playing.settings, sim::match_checksum(playing.engine.match()), playing.keys->input,
         *playing.resources, *playing.world, playing.sound,
-        [&playing] { return playing.stage_now_ms * CLOCK_TICKS_A_SECOND / MS_A_SECOND; }, playing.shown->width,
-        playing.shown->height);
+        [&playing] { return playing.stage_now_ms * CLOCK_TICKS_A_SECOND / MS_A_SECOND; }, stage_size.width,
+        stage_size.height);
     if (!stage) {
         return std::unexpected(std::move(stage.error()));
     }
@@ -1613,6 +1673,12 @@ std::expected<RoundInput, std::string> Match::finish_recording_stage() {
 
     RoundInput input{.team = playing.stage->team(), .frames = playing.stage->log()};
     playing.stage.reset();
+    // The stage's Recorder allocated TextureIds from 1 on the same GPU cache,
+    // so the real world re-uploads its textures on its next frame.
+    if (playing.world) {
+        playing.world->forget();
+    }
+
     return input;
 }
 
@@ -1641,6 +1707,7 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
     }
 
     const std::int32_t local_team = RecordingStage::local_team(playing.engine.match()).value_or(0);
+    playing.play_out_finished = false;
     playing.playback = std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round);
     playing.heard.extra = playing.playback.get();
     return {};
@@ -1648,7 +1715,9 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
 
 bool Match::playing_out() const { return playing_->playback != nullptr; }
 
-bool Match::play_out_done() const { return playing_->playback != nullptr && playing_->playback->done(); }
+bool Match::play_out_done() const {
+    return playing_->play_out_finished || (playing_->playback != nullptr && playing_->playback->done());
+}
 
 bool Match::live() const { return playing_->keys != nullptr; }
 

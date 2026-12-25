@@ -46,7 +46,6 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
-#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -234,42 +233,50 @@ MatchWorld::MatchWorld(MatchResources& resources, const sim::SettingsBlock& sett
     }
 }
 
-std::unique_ptr<MatchWorld> MatchWorld::clone_for_stage(sim::MatchState& copy_match,
-                                                        MatchResources& resources_copy) const {
-    auto copy = std::make_unique<MatchWorld>(resources_copy, settings_, copy_match, world_.width, world_.height, look_,
-                                             raster_.backend(), sky_shadows_requested_);
-    if (hud_apart_) {
-        copy->hud_raster_.resize(hud_.width, hud_.height);
+MatchWorld::MatchWorld(CloneTag /*tag*/, const MatchWorld& other, MatchResources& resources_copy,
+                       sim::MatchState& copy_match)
+    : resources_(resources_copy)
+    , settings_(other.settings_)
+    , look_(other.look_)
+    , sky_shadows_requested_(other.sky_shadows_requested_)
+    , sky_shadows_(other.sky_shadows_)
+    , tags_left_off_(other.tags_left_off_)
+    , panel_key_(other.panel_key_)
+    , world_(other.world_)
+    , hud_(other.hud_)
+    , hud_apart_(other.hud_apart_)
+    , raster_(other.raster_.backend(), other.world_.width, other.world_.height)
+    , driver_(raster_, *resources_copy.art().sprites, resources_copy)
+    , hud_raster_(other.raster_.backend(), other.hud_.width, other.hud_.height)
+    , hud_driver_(hud_raster_, *resources_copy.art().sprites, resources_copy)
+    , land_(resources_copy.art(), copy_match, driver_, other.sky_shadows_requested_, other.sky_shadows_)
+    , view_(other.view_)
+    , fade_(other.fade_)
+    , camera_view_(other.camera_view_)
+    , camera_(other.camera_)
+    , cursor_(other.cursor_)
+    , free_look_(other.free_look_)
+    , escape_menu_(other.escape_menu_)
+    , phone_(other.phone_)
+    , chat_shown_(other.chat_shown_)
+    , band_rows_(other.band_rows_)
+    , last_view_height_(other.last_view_height_)
+    , frame_toggle_(other.frame_toggle_)
+    , palette_(other.palette_)
+    , layers_(other.layers_)
+    , warned_(other.warned_) {
+    if (const auto& blend = resources_copy.art().blend) {
+        driver_.set_blend_tables(blend->additive, blend->linear_light, blend->mask_row);
+        hud_driver_.set_blend_tables(blend->additive, blend->linear_light, blend->mask_row);
     }
 
-    // The view has a reference to the settings and spans into the shared
-    // resources, all of which the copy keeps valid.
-    copy->view_.~MatchView();
-    new (&copy->view_) match_view::MatchView(view_);
+    land_.put_back(other.land_.keep());
+    view_.reset_picture_caches();
+}
 
-    copy->look_ = look_;
-    copy->sky_shadows_ = sky_shadows_;
-    copy->tags_left_off_ = tags_left_off_;
-    copy->panel_key_ = panel_key_;
-    copy->world_ = world_;
-    copy->hud_ = hud_;
-    copy->hud_apart_ = hud_apart_;
-    copy->land_.put_back(land_.keep());
-    copy->fade_ = fade_;
-    copy->camera_view_ = camera_view_;
-    copy->camera_ = camera_;
-    copy->cursor_ = cursor_;
-    copy->free_look_ = free_look_;
-    copy->escape_menu_ = escape_menu_;
-    copy->phone_ = phone_;
-    copy->chat_shown_ = chat_shown_;
-    copy->band_rows_ = band_rows_;
-    copy->last_view_height_ = last_view_height_;
-    copy->frame_toggle_ = frame_toggle_;
-    copy->palette_ = palette_;
-    copy->layers_ = layers_;
-    copy->warned_ = warned_;
-    return copy;
+std::unique_ptr<MatchWorld> MatchWorld::clone_for_stage(sim::MatchState& copy_match,
+                                                        MatchResources& resources_copy) const {
+    return std::unique_ptr<MatchWorld>(new MatchWorld(CloneTag{}, *this, resources_copy, copy_match));
 }
 
 void MatchWorld::on_event(const sim::MatchEvent& event) noexcept {

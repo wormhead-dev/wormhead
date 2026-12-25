@@ -14,15 +14,15 @@ namespace wh::game {
 
 namespace {
 
-std::optional<std::int32_t> team_player(const sim::MatchState& match, std::int32_t team_number) {
+const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_number) {
     for (const auto& node : match.objects) {
         const auto* team = std::get_if<sim::Team>(&node.kind);
         if (!node.removed && team != nullptr && team->block.team == team_number) {
-            return team->block.player;
+            return team;
         }
     }
 
-    return std::nullopt;
+    return nullptr;
 }
 
 }  // namespace
@@ -32,9 +32,17 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
     : local_team_(local_team)
     , round_(round) {
     for (const RoundInput& entry : inputs) {
-        teams_.push_back(Team{
-            .number = entry.team,
-            .input = controls::RecordedInput(entry.frames, entry.team, team_player(match, entry.team), true, true)});
+        const sim::Team* team = find_team(match, entry.team);
+        const std::optional<std::int32_t> player = team != nullptr ? std::optional(team->block.player) : std::nullopt;
+        Team added{.number = entry.team,
+                   .input = controls::RecordedInput(entry.frames, entry.team, player, true, true)};
+        if (team != nullptr && team->block.has_turn != 0) {
+            // A play-out started mid-match gets no fresh TurnStarts event for
+            // teams already holding a turn.
+            added.input.input().on_event(sim::TurnStarts{.team = entry.team});
+        }
+
+        teams_.push_back(std::move(added));
     }
 }
 

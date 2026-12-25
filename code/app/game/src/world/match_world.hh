@@ -222,6 +222,10 @@ public:
     [[nodiscard]] audio::Listener listener(const sim::MatchState& match) const;
 
 private:
+    struct CloneTag {};
+
+    MatchWorld(CloneTag, const MatchWorld& other, MatchResources& resources_copy, sim::MatchState& copy_match);
+
     struct ViewSize {
         std::int32_t width = 0;
         std::int32_t height = 0;

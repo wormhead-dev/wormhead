@@ -247,12 +247,12 @@ std::span<const std::uint8_t> MatchResources::sky_column() const { return shared
 
 std::expected<std::unique_ptr<MatchResources>, std::string> MatchResources::clone_for_stage(
     const sim::SettingsBlock& settings, const controls::ChatLine& chat, std::int32_t width, std::int32_t height) {
-    auto text = match_view::MatchTextPictures::make(fonts_, width, false);
+    std::unique_ptr<MatchResources> copy(new MatchResources(shared_, settings, this));
+    auto text = match_view::MatchTextPictures::make(copy->fonts_, width, false);
     if (!text) {
         return std::unexpected(text_problem(text.error(), width));
     }
 
-    std::unique_ptr<MatchResources> copy(new MatchResources(shared_, settings, this));
     copy->text_ = std::move(*text);
     copy->text_width_ = width;
     if (chat_.get() != nullptr) {

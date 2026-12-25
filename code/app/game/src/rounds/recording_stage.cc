@@ -2,42 +2,14 @@
 #include <rounds/recording_stage.hh>
 
 #include <wh/match_engine/engine_options.hh>
+#include <wh/math/wrapping.hh>
 #include <wh/sim/events/sound.hh>
-#include <wh/sim/stage/object_id.hh>
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/state_stream.hh>
 
 #include <utility>
 
 namespace wh::game {
-
-namespace {
-
-// The private state: the stream read back, then the fields the stream keeps
-// outside it, copied from `real` without changing it (the reload's list).
-sim::MatchState copied_state(const sim::MatchState& real, const sim::StateImage& image, bool& ok) {
-    auto read = sim::read_state(image, real.settings);
-    if (!read) {
-        ok = false;
-        return {};
-    }
-
-    sim::MatchState copy = std::move(*read);
-    copy.setup = real.setup;
-    copy.landscape = real.landscape;
-    copy.terrain_undo = real.terrain_undo;
-    copy.spawn_keys = real.spawn_keys;
-    copy.transient = real.transient;
-    copy.local_input = real.local_input;
-    copy.unported = real.unported;
-    copy.deviations = real.deviations;
-    copy.wormhead_rules = real.wormhead_rules;
-    copy.simultaneous_turns = real.simultaneous_turns;
-    ok = true;
-    return copy;
-}
-
-}  // namespace
 
 std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& match) {
     for (const auto& node : match.objects) {
@@ -62,7 +34,18 @@ RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team
 void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
                                         const controls::EngineFrame& engine_frame) {
     devices = &live_devices;
-    first_frame_ = capture.sample(live_devices, engine_frame);
+    const controls::ActionFrame sampled = capture.sample(live_devices, engine_frame);
+    pending_motion_.dx = math::wrapping_add(pending_motion_.dx, sampled.motion.dx);
+    pending_motion_.dy = math::wrapping_add(pending_motion_.dy, sampled.motion.dy);
+    for (std::size_t word = 0; word < controls::ACTION_WORDS; ++word) {
+        pending_repeated_.words().at(word) |= sampled.repeated.words().at(word);
+    }
+
+    pending_elapsed_ = math::wrapping_add(pending_elapsed_, sampled.engine.elapsed);
+    first_frame_ = sampled;
+    first_frame_.motion = pending_motion_;
+    first_frame_.repeated = pending_repeated_;
+    first_frame_.engine.elapsed = pending_elapsed_;
     input.frame(state, live_devices, engine_frame);
     step_index_ = 0;
     frame_ = first_frame_;
@@ -72,14 +55,21 @@ void RecordingStage::Input::prepare_step() {
     if (step_index_ == 0) {
         frame_ = first_frame_;
     } else {
-        // The pointer's motion and a displayed frame's repeats belong to its
-        // first engine step; later steps hold the same actions.
+        // The pointer's motion, repeated strokes and elapsed time belong to
+        // the first logged step; later steps hold the same actions.
         frame_ = first_frame_;
         frame_.motion = {};
         frame_.repeated = {};
+        frame_.engine.elapsed = 0;
     }
 
     ++step_index_;
+}
+
+void RecordingStage::Input::commit_step() {
+    pending_motion_ = {};
+    pending_repeated_ = {};
+    pending_elapsed_ = 0;
 }
 
 std::vector<sim::Command> RecordingStage::Input::produce(const sim::MatchState& state) {
@@ -133,19 +123,17 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         return std::unexpected("the recording stage has no local team");
     }
 
+    // Value-copy directly so ObjectIds stay aligned with MatchTransient,
+    // MatchView and ClassicDirector rather than being renumbered by read_state.
     sim::StateImage image = sim::write_state(real_match);
-    bool ok = false;
-    sim::MatchState copy = copied_state(real_match, image, ok);
-    if (!ok) {
-        return std::unexpected("the private round state doesn't read back");
-    }
+    auto copy = std::make_unique<sim::MatchState>(real_match);
 
     auto resources_copy = resources.clone_for_stage(settings, live_input.chat(), width, height);
     if (!resources_copy) {
         return std::unexpected(std::move(resources_copy.error()));
     }
 
-    auto world_copy = world.clone_for_stage(copy, **resources_copy);
+    auto world_copy = world.clone_for_stage(*copy, **resources_copy);
     std::shared_ptr<sound::MatchSound> sound_copy;
     if (sound) {
         sound_copy = sound->copy();
@@ -178,7 +166,7 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         }
     };
 
-    stage->engine_ = std::make_unique<match_engine::Engine>(std::move(copy), start_checksum, std::move(options));
+    stage->engine_ = std::make_unique<match_engine::Engine>(std::move(*copy), start_checksum, std::move(options));
     return stage;
 }
 
@@ -191,6 +179,7 @@ match_engine::EngineFrame RecordingStage::step() {
     const std::size_t steps = engine_->frame(*input_);
     if (steps != 0) {
         log_.frames.push_back(input_->captured());
+        input_->commit_step();
     }
 
     return {.steps = steps,

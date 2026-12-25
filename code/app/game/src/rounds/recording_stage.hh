@@ -85,6 +85,7 @@ private:
         void begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
                          const controls::EngineFrame& engine_frame);
         void prepare_step();
+        void commit_step();
         std::vector<sim::Command> produce(const sim::MatchState& state) override;
         sim::LocalInput keys(const sim::MatchState& state) override;
         std::vector<sim::PlacementProbe> probes() override;
@@ -101,6 +102,9 @@ private:
     private:
         controls::ActionFrame first_frame_{};
         controls::ActionFrame frame_{};
+        controls::PointerMotion pending_motion_{};
+        controls::ActionBits pending_repeated_{};
+        std::int32_t pending_elapsed_ = 0;
         std::size_t step_index_ = 0;
     };
 

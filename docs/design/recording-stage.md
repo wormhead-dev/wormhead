@@ -32,8 +32,9 @@ when the next input is applied, so keys after a step keep that step's cursor.
 `wh::game::RecordingStage` owns the stage's private picture from the round's
 start:
 
-- the match state is written to a `sim::StateImage` and read back, with the
-  fields outside the stream copied from the real match without moving it;
+- the match state is value-copied directly, so every `ObjectId` stays
+  aligned with `MatchTransient`, `MatchView` and `ClassicDirector` instead of
+  being renumbered by `sim::read_state`;
 - `MatchResources::clone_for_stage` shares the immutable art, language and sky
   gradient, and makes the text pictures, weapon panel picture, Escape menu and
   chat panel its own;
@@ -61,18 +62,20 @@ team order.
 The stage mirrors a live displayed frame: it samples the local input and
 pointer motion once, ticks the display, then runs the engine frames the stage
 clock makes due up to the same real-time allowance as live play. Every due
-stage step logs an `ActionFrame`; the displayed frame's pointer motion and
-repeated strokes belong to its first step, and no frame is logged when no step
-is due.
+stage step logs an `ActionFrame`; pointer motion, repeated strokes and elapsed
+time accumulate across frames with no due step and belong to the next frame's
+first logged step only.
 
 `RoundPlayback` owns one `RecordedInput` per team and merges their commands
 frame by frame. Within a frame the teams go in a fixed order chosen by the
 round number, so the order turns from one round to the next and no team wins
 every tie. Its `on_event` forwards each step's events to every team's
 controls; the real world and sound follow the real engine's play-out steps as
-they do for a live match. The play-out ends once every team's inputs have run
-out and the match has settled (the same physics and pending-effects condition
-a simultaneous turn's end waits for), or the engine stops its round end.
+they do for a live match. The play-out finishes once every team's inputs have
+run out and the match has settled (the same physics and pending-effects
+condition a simultaneous turn's end waits for), leaving the match and its
+sound alive so another round can start; only when the engine stops does the
+match end.
 
 ## 4. Current limits and open choices
 
