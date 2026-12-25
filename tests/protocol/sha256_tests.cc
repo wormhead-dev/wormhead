@@ -41,9 +41,15 @@ TEST_CASE("sha256 matches FIPS 180-4 test vectors", "[sha256]") {
     CHECK(hex_of(sha256::digest(bytes_of(""))) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(hex_of(sha256::digest(bytes_of("abc"))) ==
           "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    // 55 bytes is the largest message whose padding fits in one block.
+    CHECK(hex_of(sha256::digest(bytes_of(std::string(55, 'a')))) ==
+          "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
     // 56 bytes forces the padding length field into a second compression block.
     CHECK(hex_of(sha256::digest(bytes_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) ==
           "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    // 63 bytes leaves only the 0x80 padding byte in the first block.
+    CHECK(hex_of(sha256::digest(bytes_of(std::string(63, 'a')))) ==
+          "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34");
     // 64 bytes hits an exact block boundary before padding.
     CHECK(hex_of(sha256::digest(bytes_of("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmno"))) ==
           "2ff100b36c386c65a1afc462ad53e25479bec9498ed00aa5a04de584bc25301b");

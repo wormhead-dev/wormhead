@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -32,6 +33,12 @@ session::RoundNonce make_nonce(std::uint8_t seed) {
     }
 
     return nonce;
+}
+
+sha256::Digest make_hash(std::uint8_t seed) {
+    sha256::Digest digest{};
+    digest.fill(seed);
+    return digest;
 }
 
 session::RoundPayload make_team_payload(std::uint32_t round, std::uint8_t team, std::uint16_t frame_count,
@@ -676,4 +683,303 @@ TEST_CASE("round outbound queue fills without dropping blocks when backlog stall
     client.drain_round_now();
     CHECK(wire.client_end.sent.size() == 4);
     CHECK(client.round_outbound_fill() == 0);
+}
+
+TEST_CASE("round exchange preserves early next-round messages across IDLE and REVEALING", "[round][exchange]") {
+    Wire wire;
+    session::Session client(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&wire.client_end})
+            .value());
+    session::RoundExchangeOptions options;
+    options.max_payload_bytes = std::numeric_limits<std::size_t>::max();
+    session::RoundExchange client_ex(client, options);
+
+    const session::RoundNonce host_nonce = make_nonce(1);
+    const session::RoundNonce peer2_nonce = make_nonce(2);
+    session::RoundValidation host_rules;
+    host_rules.expected_round = 0;
+    host_rules.sender_slot = 0;
+    session::RoundValidation peer2_rules;
+    peer2_rules.expected_round = 0;
+    peer2_rules.sender_slot = 2;
+    const auto host_bytes = session::encode_round_payload(make_team_payload(0, 1, 2, 1ULL), host_rules).value();
+    const auto peer2_bytes = session::encode_round_payload(make_team_payload(0, 2, 2, 2ULL), peer2_rules).value();
+    const auto host_hash = session::round_commit_hash(0, 0, host_nonce, host_bytes);
+    const auto peer2_hash = session::round_commit_hash(0, 2, peer2_nonce, peer2_bytes);
+    const auto close0 =
+        session::encode_close_list(
+            {.round = 0, .entries = {{.peer = 0, .hash = host_hash}, {.peer = 2, .hash = peer2_hash}}}, 3)
+            .value();
+    const auto host_chunks = session::chunk_round_reveal(0, host_nonce, host_bytes).value();
+    const auto peer2_chunks = session::chunk_round_reveal(0, peer2_nonce, peer2_bytes).value();
+
+    // IDLE keeps round 0 messages queued until start_round(0).
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close0));
+    client.service();
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::IDLE);
+    CHECK_FALSE(client.round_inbound(0).empty());
+
+    client_ex.start_round(0);
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::REVEALING);
+
+    // Host's round 1 CLOSE_LIST arrives before peer 2's final round 0 reveal chunk.
+    const auto close1 =
+        session::encode_close_list({.round = 1, .entries = {{.peer = 0, .hash = host_hash}}}, 3).value();
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, host_chunks[0]));
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close1));
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, peer2_chunks[0]));
+    client.service();
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(client_ex.result().verified.size() == 2);
+    CHECK_FALSE(client.round_inbound(0).empty());
+
+    client_ex.start_round(1);
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::REVEALING);
+    CHECK(client_ex.result().accepted.size() == 1);
+}
+
+TEST_CASE("host owns peer-left decisions, buffers reveals before relay and announces prior disconnects",
+          "[round][exchange]") {
+    Wire first_wire;
+    Wire second_wire;
+    session::Session host(
+        session::Setup::make({.peers = 3,
+                              .local = 0,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&first_wire.host_end, &second_wire.host_end})
+            .value());
+    session::Session client2(
+        session::Setup::make({.peers = 3,
+                              .local = 2,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&second_wire.client_end})
+            .value());
+
+    session::RoundExchange host_ex(host);
+    session::RoundExchange client2_ex(client2);
+    host_ex.start_round(0);
+    client2_ex.start_round(0);
+
+    // Peer 1 sends a multi-chunk reveal whose commit matches, then disconnects
+    // after the host verifies it while MASK overtakes the relayed chunks.
+    const session::RoundNonce peer1_nonce = make_nonce(5);
+    session::RoundValidation peer1_rules;
+    peer1_rules.expected_round = 0;
+    peer1_rules.sender_slot = 1;
+    const auto peer1_payload = make_team_payload(0, 2, 100, 1ULL, 40);
+    const auto peer1_bytes = session::encode_round_payload(peer1_payload, peer1_rules).value();
+    const auto peer1_hash = session::round_commit_hash(0, 1, peer1_nonce, peer1_bytes);
+    const auto peer1_chunks = session::chunk_round_reveal(0, peer1_nonce, peer1_bytes).value();
+    REQUIRE(peer1_chunks.size() >= 2);
+
+    REQUIRE(host_ex.submit_local(make_nonce(1), make_team_payload(0, 1, 2, 1ULL)).has_value());
+    REQUIRE(client2_ex.submit_local(make_nonce(2), make_team_payload(0, 3, 2, 4ULL)).has_value());
+    client2_ex.tick();
+    first_wire.host_end.inbox.push_back(session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                        session::encode_commit({.round = 0, .hash = peer1_hash})));
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+
+    // Deliver CLOSE_LIST and host's reveal to client 2, then send client 2's
+    // reveal back to the host.
+    client2.service();
+    client2_ex.tick();
+    REQUIRE(client2_ex.phase() == session::RoundPhase::REVEALING);
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+
+    // Detach wire peer so the test controls when peer 1's relayed chunks arrive.
+    second_wire.host_end.peer = nullptr;
+
+    // First chunk from peer 1 is buffered on the host (not relayed yet).
+    const std::size_t sent_before_chunk = second_wire.host_end.sent.size();
+    first_wire.host_end.inbox.push_back(
+        session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, peer1_chunks[0]));
+    host.service();
+    host_ex.tick();
+    CHECK(host_ex.phase() == session::RoundPhase::REVEALING);
+    CHECK(second_wire.host_end.sent.size() == sent_before_chunk);
+
+    // Remaining chunks verify on the host and trigger relaying all chunks.
+    for (std::size_t index = 1; index < peer1_chunks.size(); ++index) {
+        first_wire.host_end.inbox.push_back(
+            session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, peer1_chunks[index]));
+    }
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(second_wire.host_end.sent.size() > sent_before_chunk);
+
+    // MASK marking peer 1 gone arrives before peer 1's relayed chunks; client 2
+    // must wait for the host's decision rather than dropping peer 1 itself.
+    std::vector<std::vector<std::uint8_t>> peer1_relayed(
+        second_wire.host_end.sent.begin() + static_cast<std::ptrdiff_t>(sent_before_chunk),
+        second_wire.host_end.sent.end());
+    second_wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::MASK, .value = 0x05U}, {}));
+    client2.service();
+    client2_ex.tick();
+    CHECK(client2_ex.phase() == session::RoundPhase::REVEALING);
+    CHECK(client2_ex.result().left_peers.empty());
+
+    for (const auto& msg : peer1_relayed) {
+        second_wire.client_end.inbox.push_back(msg);
+    }
+    client2.service();
+    client2_ex.tick();
+    REQUIRE(client2_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(client2_ex.result() == host_ex.result());
+
+    // Round 1: host sees peer 1 disconnected and announces PEER_LEFT once
+    // before CLOSE_LIST; round 2 must not repeat it.
+    second_wire.host_end.peer = &second_wire.client_end;
+    REQUIRE(host.set_peer_state(1, session::LeaveReason::LEFT));
+    host_ex.start_round(1);
+    client2_ex.start_round(1);
+    REQUIRE(host_ex.submit_local(make_nonce(11), make_team_payload(1, 1, 2, 1ULL)).has_value());
+    REQUIRE(client2_ex.submit_local(make_nonce(12), make_team_payload(1, 3, 2, 4ULL)).has_value());
+    client2_ex.tick();
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+    client2.service();
+    client2_ex.tick();
+    REQUIRE(client2_ex.phase() == session::RoundPhase::COMPLETE);
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(host_ex.result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
+    CHECK(client2_ex.result() == host_ex.result());
+
+    host_ex.start_round(2);
+    REQUIRE(host_ex.submit_local(make_nonce(21), make_team_payload(2, 1, 2, 1ULL)).has_value());
+    REQUIRE(host_ex.close_round());
+    host_ex.tick();
+    CHECK(host_ex.result().left_peers.empty());
+
+    // Client also reacts when the host itself drops during REVEALING, and
+    // rejects a CLOSE_LIST whose hash for the local peer does not match.
+    Wire solo_wire;
+    session::Session solo_client(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&solo_wire.client_end})
+            .value());
+    session::RoundExchange solo_ex(solo_client);
+    solo_ex.start_round(0);
+    REQUIRE(solo_ex.submit_local(make_nonce(30), make_team_payload(0, 2, 2, 1ULL)).has_value());
+    // Client ignores COMMITTING PEER_LEFT for host, itself, or non-disconnect faults.
+    solo_wire.client_end.inbox.push_back(session::packet(
+        {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+        session::encode_peer_left({.round = 0, .peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}, 3).value()));
+    solo_wire.client_end.inbox.push_back(session::packet(
+        {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+        session::encode_peer_left({.round = 0, .peer = 2, .fault = session::RoundPeerFault::INVALID_REVEAL}, 3)
+            .value()));
+    solo_wire.client_end.inbox.push_back(session::packet(
+        {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+        session::encode_peer_left({.round = 0, .peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}, 3).value()));
+    // Also cover a COMMITTING PEER_LEFT naming a peer that the CLOSE_LIST still lists.
+    const auto bogus_close_with_left = session::encode_close_list({.round = 0,
+                                                                   .entries = {{.peer = 0, .hash = make_hash(9)},
+                                                                               {.peer = 1, .hash = make_hash(8)},
+                                                                               {.peer = 2, .hash = make_hash(7)}}},
+                                                                  3)
+                                           .value();
+    solo_wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, bogus_close_with_left));
+    solo_client.service();
+    solo_ex.tick();
+    REQUIRE(solo_ex.phase() == session::RoundPhase::REVEALING);
+    REQUIRE(solo_client.set_peer_state(0, session::LeaveReason::CONNECTION_LOST));
+    solo_ex.tick();
+    REQUIRE(solo_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(solo_ex.result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 0, .fault = session::RoundPeerFault::DISCONNECTED},
+                                           {.peer = 1, .fault = session::RoundPeerFault::HASH_MISMATCH},
+                                           {.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}});
+    // PEER_LEFT arriving in COMPLETE is ignored.
+    solo_wire.client_end.inbox.push_back(session::packet(
+        {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+        session::encode_peer_left({.round = 0, .peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}, 3).value()));
+    solo_client.service();
+    solo_ex.tick();
+    CHECK(solo_ex.phase() == session::RoundPhase::COMPLETE);
+}
+
+TEST_CASE("host drains multiple round chunks per tick and isolates a flooding peer", "[round][exchange]") {
+    Wire flood_wire;
+    Wire honest_wire;
+    session::Session host(
+        session::Setup::make({.peers = 3,
+                              .local = 0,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&flood_wire.host_end, &honest_wire.host_end})
+            .value());
+    host.enable_round_channel();
+
+    const std::vector<std::uint8_t> big(900, 0x44);
+    for (int i = 0; i < 12; ++i) {
+        flood_wire.host_end.inbox.push_back(
+            session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, big));
+    }
+
+    const auto honest_commit = session::encode_commit({.round = 0, .hash = make_hash(7)});
+    honest_wire.host_end.inbox.push_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, honest_commit));
+
+    // One service() call fills peer 1's inbound to >= 50% without stalling peer 2.
+    host.service();
+    CHECK(host.round_inbound(1).fill() >= 50);
+    CHECK_FALSE(flood_wire.host_end.inbox.empty());
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::ranges::equal(host.round_inbound(2).front(), honest_commit));
+
+    // A second honest message still arrives while peer 1 remains saturated.
+    honest_wire.host_end.inbox.push_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, honest_commit));
+    host.service();
+    CHECK(honest_wire.host_end.inbox.empty());
+    host.pop_round_inbound(2);
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::ranges::equal(host.round_inbound(2).front(), honest_commit));
+    host.pop_round_inbound(2);
+    CHECK(host.round_inbound(2).empty());
+
+    // On a client, polling stops once any peer's round_inbound hits >= 50%.
+    Wire client_wire;
+    session::Session client(session::Setup::make({.peers = 2,
+                                                  .local = 1,
+                                                  .logic_version = WORMHEAD_VERSION,
+                                                  .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                                                 {&client_wire.client_end})
+                                .value());
+    client.enable_round_channel();
+    for (int i = 0; i < 12; ++i) {
+        client_wire.client_end.inbox.push_back(
+            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, big));
+    }
+    client.service();
+    CHECK(client.round_inbound(0).fill() >= 50);
+    CHECK_FALSE(client_wire.client_end.inbox.empty());
 }

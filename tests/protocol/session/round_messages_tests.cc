@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -368,6 +369,13 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
 
     const std::vector<std::uint8_t> too_big(session::ROUND_MAX_PAYLOAD_SIZE + 1, 0);
     CHECK(session::encode_reveal_envelope(nonce, too_big).error() == session::RoundError::PAYLOAD_TOO_LARGE);
+    const std::vector<std::uint8_t> small_payload{1, 2, 3, 4};
+    const auto small_envelope = session::encode_reveal_envelope(nonce, small_payload);
+    REQUIRE(small_envelope.has_value());
+    const auto decoded_small = session::decode_reveal_envelope(*small_envelope);
+    REQUIRE(decoded_small.has_value());
+    CHECK(decoded_small->nonce == nonce);
+    CHECK(decoded_small->payload == small_payload);
     CHECK(session::chunk_round_reveal(9, nonce, too_big).error() == session::RoundError::PAYLOAD_TOO_LARGE);
     CHECK(session::decode_reveal_envelope(std::vector<std::uint8_t>(4, 0)).error() == session::RoundError::BAD_LENGTH);
     CHECK(session::decode_reveal_envelope(std::vector<std::uint8_t>(session::ROUND_MAX_ENVELOPE_SIZE + 1, 0)).error() ==
@@ -421,4 +429,15 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
     reassembler.reset(10);
     CHECK(reassembler.received_chunks() == 0);
     CHECK(reassembler.total_chunks() == 0);
+
+    // Oversized caller limits clamp to ROUND_MAX_PAYLOAD_SIZE without overflow.
+    const std::size_t huge_limit = std::numeric_limits<std::size_t>::max();
+    CHECK(session::chunk_round_reveal(11, nonce, too_big, huge_limit).error() ==
+          session::RoundError::PAYLOAD_TOO_LARGE);
+    CHECK(
+        session::decode_reveal_envelope(std::vector<std::uint8_t>(session::ROUND_MAX_ENVELOPE_SIZE + 1, 0), huge_limit)
+            .error() == session::RoundError::PAYLOAD_TOO_LARGE);
+    CHECK(session::encode_reveal_chunk(huge_total, huge_limit).error() == session::RoundError::BAD_CHUNK);
+    session::RevealReassembler clamped(huge_total.round, huge_limit);
+    CHECK(clamped.push(huge_total).error() == session::RoundError::BAD_CHUNK);
 }

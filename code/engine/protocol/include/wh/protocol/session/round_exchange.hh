@@ -10,11 +10,13 @@
 //      on commit_timeout_ticks, or via close_round(), broadcasting one
 //      CLOSE_LIST. Any peer omitted plays with empty input.
 //   2. REVEALING: listed peers send chunked reveals paced through Session's
-//      0x1000 outbound queue and 75% backlog limit. The host validates each
-//      peer's chunks, payload and SHA-256 digest before relaying; any listed
-//      peer whose reveal is invalid, mismatched, timed out or missing due to
-//      disconnect is marked as having left (and dropped by the host with a
-//      PEER_LEFT broadcast so surviving peers agree).
+//      0x1000 outbound queue and 75% backlog limit. The host buffers and
+//      validates each peer's chunks, payload and SHA-256 digest before
+//      relaying; any listed peer whose reveal is invalid, mismatched, timed
+//      out or missing due to disconnect is marked as having left (and dropped
+//      by the host with a PEER_LEFT broadcast so surviving peers agree). The
+//      host also announces peers that disconnected outside REVEALING once
+//      before the next CLOSE_LIST.
 //   3. COMPLETE: result() exposes the exact close list, verified payloads and
 //      left peers for RoundPlayback.
 #pragma once
@@ -110,6 +112,7 @@ private:
         PeerState state = PeerState::NONE;
         sha256::Digest hash{};
         RevealReassembler reassembler;
+        std::vector<std::vector<std::uint8_t>> buffered_chunks;
         std::optional<RoundPayload> payload;
         RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
     };
@@ -144,6 +147,7 @@ private:
     sha256::Digest local_hash_{};
     std::vector<CloseEntry> accepted_;
     std::vector<PeerSlot> peers_;
+    std::vector<bool> announced_left_;
     std::deque<PendingMessage> pending_outbound_;
 };
 

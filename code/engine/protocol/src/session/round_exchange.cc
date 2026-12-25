@@ -22,7 +22,9 @@ std::uint32_t message_round(const RoundMessage& message) {
 RoundExchange::RoundExchange(Session& session, RoundExchangeOptions options)
     : session_(session)
     , options_(options)
-    , peers_(session.peers()) {
+    , peers_(session.peers())
+    , announced_left_(session.peers(), false) {
+    options_.max_payload_bytes = std::min(options_.max_payload_bytes, ROUND_MAX_PAYLOAD_SIZE);
     session_.enable_round_channel();
 }
 
@@ -53,6 +55,7 @@ void RoundExchange::start_round(std::uint32_t round) {
         slot.state = PeerState::NONE;
         slot.hash = {};
         slot.reassembler.reset(round_, options_.max_payload_bytes);
+        slot.buffered_chunks.clear();
         slot.payload.reset();
         slot.fault = RoundPeerFault::INVALID_REVEAL;
     }
@@ -88,6 +91,12 @@ std::expected<void, RoundError> RoundExchange::submit_local(const RoundNonce& no
 bool RoundExchange::close_round() {
     if (!session_.host() || phase_ != RoundPhase::COMMITTING) {
         return false;
+    }
+
+    for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+        if (peer != session_.local() && !session_.playing(peer) && !announced_left_[peer]) {
+            mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
+        }
     }
 
     CloseListMessage close_list{.round = round_, .entries = {}};
@@ -136,6 +145,10 @@ void RoundExchange::drain_pending() {
 }
 
 void RoundExchange::consume_inbound() {
+    if (phase_ == RoundPhase::IDLE) {
+        return;
+    }
+
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         if (peer == session_.local()) {
             continue;
@@ -155,7 +168,7 @@ void RoundExchange::consume_inbound() {
             }
 
             const std::uint32_t msg_round = message_round(*decoded);
-            if (phase_ == RoundPhase::COMPLETE && msg_round == round_ + 1U) {
+            if ((phase_ == RoundPhase::REVEALING || phase_ == RoundPhase::COMPLETE) && msg_round == round_ + 1U) {
                 // Leave an early message for the next round queued until start_round().
                 break;
             }
@@ -195,9 +208,14 @@ void RoundExchange::handle_message(std::size_t sender, const RoundMessage& messa
     }
 
     const auto& left = std::get<PeerLeftMessage>(message);
-    if (!session_.host() && sender == 0 && phase_ == RoundPhase::REVEALING) {
+    if (!session_.host() && sender == 0) {
         PeerSlot& slot = peers_[left.peer];
-        if (slot.state == PeerState::WAITING_REVEAL || slot.state == PeerState::VERIFIED) {
+        if (phase_ == RoundPhase::COMMITTING) {
+            if (left.fault == RoundPeerFault::DISCONNECTED && left.peer != 0 && left.peer != session_.local()) {
+                mark_peer_left(left.peer, left.fault);
+            }
+        } else if (phase_ == RoundPhase::REVEALING &&
+                   (slot.state == PeerState::WAITING_REVEAL || slot.state == PeerState::VERIFIED)) {
             mark_peer_left(left.peer, left.fault);
         }
     }
@@ -220,11 +238,11 @@ void RoundExchange::handle_reveal_chunk(std::size_t sender, const RevealChunkMes
         return;
     }
 
-    if (!*assembled) {
-        if (session_.host()) {
-            enqueue_relay(sender, raw);
-        }
+    if (session_.host()) {
+        slot.buffered_chunks.emplace_back(raw.begin(), raw.end());
+    }
 
+    if (!*assembled) {
         return;
     }
 
@@ -245,7 +263,11 @@ void RoundExchange::handle_reveal_chunk(std::size_t sender, const RevealChunkMes
     slot.state = PeerState::VERIFIED;
     slot.payload = std::move(*payload);
     if (session_.host()) {
-        enqueue_relay(sender, raw);
+        for (const std::vector<std::uint8_t>& buffered : slot.buffered_chunks) {
+            enqueue_relay(sender, buffered);
+        }
+
+        slot.buffered_chunks.clear();
     }
 }
 
@@ -255,30 +277,40 @@ void RoundExchange::enter_revealing(const CloseListMessage& close_list) {
     accepted_ = close_list.entries;
 
     for (PeerSlot& slot : peers_) {
+        if (slot.state == PeerState::LEFT) {
+            continue;
+        }
+
         slot.state = PeerState::NONE;
         slot.hash = {};
         slot.reassembler.reset(round_, options_.max_payload_bytes);
+        slot.buffered_chunks.clear();
         slot.payload.reset();
         slot.fault = RoundPeerFault::INVALID_REVEAL;
     }
 
     for (const CloseEntry& entry : accepted_) {
-        peers_[entry.peer].state = PeerState::WAITING_REVEAL;
-        peers_[entry.peer].hash = entry.hash;
+        if (peers_[entry.peer].state != PeerState::LEFT) {
+            peers_[entry.peer].state = PeerState::WAITING_REVEAL;
+            peers_[entry.peer].hash = entry.hash;
+        }
     }
 
     const std::size_t local = session_.local();
     if (peers_[local].state == PeerState::WAITING_REVEAL) {
-        if (local_submitted_) {
-            peers_[local].state = PeerState::VERIFIED;
-            peers_[local].payload = local_payload_;
-            auto chunks = chunk_round_reveal(round_, local_nonce_, local_encoded_, options_.max_payload_bytes);
-            for (std::vector<std::uint8_t>& chunk : *chunks) {
-                enqueue_own(std::move(chunk));
-            }
-        } else {
+        if (!local_submitted_) {
             peers_[local].state = PeerState::LEFT;
             peers_[local].fault = RoundPeerFault::INVALID_REVEAL;
+        } else if (!sha256::constant_time_equal(peers_[local].hash, local_hash_)) {
+            peers_[local].state = PeerState::LEFT;
+            peers_[local].fault = RoundPeerFault::HASH_MISMATCH;
+        } else {
+            peers_[local].state = PeerState::VERIFIED;
+            peers_[local].payload = local_payload_;
+            auto chunks = chunk_round_reveal(round_, local_nonce_, local_encoded_, options_.max_payload_bytes).value();
+            for (std::vector<std::uint8_t>& chunk : chunks) {
+                enqueue_own(std::move(chunk));
+            }
         }
     }
 
@@ -291,6 +323,8 @@ void RoundExchange::mark_peer_left(std::size_t peer, RoundPeerFault fault) {
     slot.fault = fault;
     slot.payload.reset();
     slot.reassembler.reset(round_, options_.max_payload_bytes);
+    slot.buffered_chunks.clear();
+    announced_left_[peer] = true;
 
     if (session_.host()) {
         if (session_.playing(peer)) {
@@ -325,6 +359,21 @@ void RoundExchange::check_progress() {
 
     if (phase_ == RoundPhase::REVEALING) {
         ++phase_ticks_;
+        if (!session_.host()) {
+            // Clients only react to host loss; the host owns PEER_LEFT for
+            // every other peer so MASK can never race ahead of relayed chunks.
+            if (!session_.playing(0)) {
+                for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+                    if (peers_[peer].state == PeerState::WAITING_REVEAL) {
+                        mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
+                    }
+                }
+            }
+
+            finish_if_ready();
+            return;
+        }
+
         for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
             if (peers_[peer].state != PeerState::WAITING_REVEAL) {
                 continue;
@@ -332,8 +381,7 @@ void RoundExchange::check_progress() {
 
             if (!session_.playing(peer)) {
                 mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
-            } else if (session_.host() && options_.reveal_timeout_ticks > 0 &&
-                       phase_ticks_ >= options_.reveal_timeout_ticks) {
+            } else if (options_.reveal_timeout_ticks > 0 && phase_ticks_ >= options_.reveal_timeout_ticks) {
                 mark_peer_left(peer, RoundPeerFault::REVEAL_TIMEOUT);
             }
         }

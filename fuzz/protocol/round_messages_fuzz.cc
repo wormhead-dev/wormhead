@@ -115,9 +115,42 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     } else if ((input[0] & 2U) == 0) {
         check_payload(rest);
     } else {
-        const auto envelope = session::decode_reveal_envelope(rest);
-        if (envelope) {
-            require(envelope->payload.size() <= session::ROUND_MAX_PAYLOAD_SIZE);
+        if ((input[0] & 4U) == 0) {
+            const auto envelope = session::decode_reveal_envelope(rest);
+            if (envelope) {
+                require(envelope->payload.size() <= session::ROUND_MAX_PAYLOAD_SIZE);
+                const auto encoded = session::encode_reveal_envelope(envelope->nonce, envelope->payload);
+                require(encoded.has_value());
+                require(encoded->size() == rest.size());
+                require(std::equal(encoded->begin(), encoded->end(), rest.begin()));
+            }
+        } else {
+            // Feed a sequence of length-prefixed reveal chunks into one reassembler.
+            session::RevealReassembler reassembler(0);
+            bool started = false;
+            std::size_t at = 0;
+            while (at + 2 <= rest.size()) {
+                const std::size_t requested = std::size_t{rest[at]} | (std::size_t{rest[at + 1]} << 8);
+                at += 2;
+                const std::size_t len = std::min(requested, rest.size() - at);
+                const auto msg = session::decode_round_message(rest.subspan(at, len));
+                at += len;
+                if (!msg) {
+                    continue;
+                }
+
+                if (const auto* chunk = std::get_if<session::RevealChunkMessage>(&*msg)) {
+                    if (!started) {
+                        reassembler.reset(chunk->round);
+                        started = true;
+                    }
+
+                    const auto step = reassembler.push(*chunk);
+                    if (step && *step) {
+                        require((*step)->payload.size() <= session::ROUND_MAX_PAYLOAD_SIZE);
+                    }
+                }
+            }
         }
     }
 

@@ -183,10 +183,23 @@ std::size_t expected_chunk_len(std::uint32_t total_size, std::uint16_t chunk_ind
     return std::size_t{total_size} - std::size_t{chunk_index} * ROUND_MAX_CHUNK_DATA_SIZE;
 }
 
+std::size_t clamp_max_payload(std::size_t max_payload_bytes) {
+    return std::min(max_payload_bytes, ROUND_MAX_PAYLOAD_SIZE);
+}
+
+std::vector<std::uint8_t> build_reveal_envelope(const RoundNonce& nonce, std::span<const std::uint8_t> payload) {
+    std::vector<std::uint8_t> out;
+    out.reserve(ROUND_ENVELOPE_HEADER_SIZE + payload.size());
+    out.insert(out.end(), nonce.begin(), nonce.end());
+    append_u32(out, static_cast<std::uint32_t>(payload.size()));
+    out.insert(out.end(), payload.begin(), payload.end());
+    return out;
+}
+
 std::optional<RoundError> validate_chunk_header(std::uint32_t total_size, std::uint16_t chunk_index,
                                                 std::uint16_t chunk_count, std::size_t data_len,
                                                 std::size_t max_payload_bytes) {
-    const std::size_t max_envelope = ROUND_ENVELOPE_HEADER_SIZE + max_payload_bytes;
+    const std::size_t max_envelope = ROUND_ENVELOPE_HEADER_SIZE + clamp_max_payload(max_payload_bytes);
     if (total_size < ROUND_ENVELOPE_HEADER_SIZE || total_size > max_envelope) {
         return RoundError::BAD_CHUNK;
     }
@@ -507,12 +520,7 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_reveal_envelope(cons
         return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
     }
 
-    std::vector<std::uint8_t> out;
-    out.reserve(ROUND_ENVELOPE_HEADER_SIZE + payload.size());
-    out.insert(out.end(), nonce.begin(), nonce.end());
-    append_u32(out, static_cast<std::uint32_t>(payload.size()));
-    out.insert(out.end(), payload.begin(), payload.end());
-    return out;
+    return build_reveal_envelope(nonce, payload);
 }
 
 std::expected<RevealEnvelope, RoundError> decode_reveal_envelope(std::span<const std::uint8_t> bytes,
@@ -521,7 +529,7 @@ std::expected<RevealEnvelope, RoundError> decode_reveal_envelope(std::span<const
         return std::unexpected(RoundError::BAD_LENGTH);
     }
 
-    if (bytes.size() > ROUND_ENVELOPE_HEADER_SIZE + max_payload_bytes) {
+    if (bytes.size() > ROUND_ENVELOPE_HEADER_SIZE + clamp_max_payload(max_payload_bytes)) {
         return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
     }
 
@@ -721,12 +729,13 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
 std::expected<std::vector<std::vector<std::uint8_t>>, RoundError> chunk_round_reveal(
     std::uint32_t round, const RoundNonce& nonce, std::span<const std::uint8_t> payload,
     std::size_t max_payload_bytes) {
-    if (payload.size() > max_payload_bytes) {
+    const std::size_t limit = clamp_max_payload(max_payload_bytes);
+    if (payload.size() > limit) {
         return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
     }
 
-    const auto envelope = encode_reveal_envelope(nonce, payload);
-    const auto total_size = static_cast<std::uint32_t>(envelope->size());
+    const std::vector<std::uint8_t> envelope = build_reveal_envelope(nonce, payload);
+    const auto total_size = static_cast<std::uint32_t>(envelope.size());
     const std::uint16_t chunk_count = expected_chunk_count(total_size);
     std::vector<std::vector<std::uint8_t>> chunks;
     chunks.reserve(chunk_count);
@@ -739,10 +748,10 @@ std::expected<std::vector<std::vector<std::uint8_t>>, RoundError> chunk_round_re
             .total_size = total_size,
             .chunk_index = index,
             .chunk_count = chunk_count,
-            .data = {envelope->begin() + static_cast<std::ptrdiff_t>(offset),
-                     envelope->begin() + static_cast<std::ptrdiff_t>(offset + length)},
+            .data = {envelope.begin() + static_cast<std::ptrdiff_t>(offset),
+                     envelope.begin() + static_cast<std::ptrdiff_t>(offset + length)},
         };
-        chunks.push_back(encode_reveal_chunk(message, max_payload_bytes).value());
+        chunks.push_back(encode_reveal_chunk(message, limit).value());
     }
 
     return chunks;
@@ -750,11 +759,11 @@ std::expected<std::vector<std::vector<std::uint8_t>>, RoundError> chunk_round_re
 
 RevealReassembler::RevealReassembler(std::uint32_t round, std::size_t max_payload_bytes)
     : round_(round)
-    , max_payload_bytes_(max_payload_bytes) {}
+    , max_payload_bytes_(clamp_max_payload(max_payload_bytes)) {}
 
 void RevealReassembler::reset(std::uint32_t round, std::size_t max_payload_bytes) {
     round_ = round;
-    max_payload_bytes_ = max_payload_bytes;
+    max_payload_bytes_ = clamp_max_payload(max_payload_bytes);
     total_size_ = 0;
     chunk_count_ = 0;
     received_count_ = 0;

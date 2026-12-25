@@ -526,6 +526,11 @@ std::optional<Received> Session::host_receive() {
             continue;
         }
 
+        // Apply backpressure per link so one flooding peer cannot stall the others.
+        if (round_channel_ && peers_[slot].round_inbound.fill() >= POLL_FILL_LIMIT) {
+            continue;
+        }
+
         auto message = links_[index]->receive(RECEIVE_CAPACITY);
         report(SocketCall::HOST_RECEIVE, slot, message.has_value(), message ? 0 : message.error());
 
@@ -544,6 +549,7 @@ std::optional<Received> Session::host_receive() {
                 const auto body = std::span(*message).subspan(HEADER_SIZE);
                 if (!body.empty() && body.size() <= frame_capacity_) {
                     peers_[slot].round_inbound.push(body);
+                    round_message_taken_ = true;
                 }
             }
 
@@ -597,7 +603,8 @@ void Session::leave_missing(std::uint32_t mask) {
 }
 
 void Session::poll() {
-    while (max_inbound_fill() < POLL_FILL_LIMIT && (!round_channel_ || max_round_inbound_fill() < POLL_FILL_LIMIT)) {
+    while (max_inbound_fill() < POLL_FILL_LIMIT &&
+           (host() || !round_channel_ || max_round_inbound_fill() < POLL_FILL_LIMIT)) {
         round_message_taken_ = false;
         const auto received = receive();
         if (!received) {

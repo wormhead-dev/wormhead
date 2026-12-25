@@ -9,6 +9,7 @@
 #include <support/session_links.hh>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -29,11 +30,56 @@ void require(bool condition) {
     }
 }
 
-void check_session(const session::Session& machine) {
-    for (std::size_t peer = 0; peer < machine.peers(); ++peer) {
-        const auto status = machine.status(peer);
-        require(status >= session::PeerStatus::GONE && status <= session::PeerStatus::PLAYING);
-        require(machine.round_inbound(peer).used() < machine.round_inbound(peer).capacity());
+void check_exchange(const session::RoundExchange& exchange, std::size_t peer_count) {
+    if (exchange.phase() != session::RoundPhase::COMPLETE) {
+        return;
+    }
+
+    const session::RoundResult result = exchange.result();
+    std::array<bool, session::MAX_PEERS> accepted{};
+    std::array<bool, session::MAX_PEERS> verified{};
+    std::array<bool, session::MAX_PEERS> left{};
+
+    bool has_prev = false;
+    std::uint8_t prev = 0;
+    for (const session::CloseEntry& entry : result.accepted) {
+        require(entry.peer < peer_count);
+        require(!has_prev || entry.peer > prev);
+        has_prev = true;
+        prev = entry.peer;
+        accepted.at(entry.peer) = true;
+    }
+
+    has_prev = false;
+    prev = 0;
+    for (const session::VerifiedRoundPeer& entry : result.verified) {
+        require(entry.peer < peer_count);
+        require(accepted.at(entry.peer));
+        require(!has_prev || entry.peer > prev);
+        has_prev = true;
+        prev = entry.peer;
+        verified.at(entry.peer) = true;
+    }
+
+    has_prev = false;
+    prev = 0;
+    for (const session::RoundFault& entry : result.left_peers) {
+        require(entry.peer < peer_count);
+        require(!verified.at(entry.peer));
+        require(!has_prev || entry.peer > prev);
+        if (!accepted.at(entry.peer)) {
+            require(entry.fault == session::RoundPeerFault::DISCONNECTED);
+        }
+
+        has_prev = true;
+        prev = entry.peer;
+        left.at(entry.peer) = true;
+    }
+
+    for (std::size_t peer = 0; peer < peer_count; ++peer) {
+        if (accepted.at(peer)) {
+            require(verified.at(peer) != left.at(peer));
+        }
     }
 }
 
@@ -78,13 +124,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
 
     std::size_t at = 0;
-    while (at < input.size()) {
+    while (at + 3 <= input.size()) {
         const std::uint8_t control = input[at++];
-        if (at >= input.size()) {
-            break;
-        }
-
-        const std::size_t requested = input[at++];
+        const std::size_t requested = std::size_t{input[at]} | (std::size_t{input[at + 1]} << 8);
+        at += 2;
         const std::size_t length = std::min<std::size_t>(requested, input.size() - at);
         const auto body = input.subspan(at, length);
         at += length;
@@ -104,8 +147,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         client.service();
         host_ex.tick();
         client_ex.tick();
-        check_session(host);
-        check_session(client);
+        check_exchange(host_ex, 3);
+        check_exchange(client_ex, 3);
+        for (std::size_t peer = 0; peer < 3; ++peer) {
+            const auto host_status = host.status(peer);
+            require(host_status >= session::PeerStatus::GONE && host_status <= session::PeerStatus::PLAYING);
+            require(host.round_inbound(peer).used() < host.round_inbound(peer).capacity());
+            const auto client_status = client.status(peer);
+            require(client_status >= session::PeerStatus::GONE && client_status <= session::PeerStatus::PLAYING);
+            require(client.round_inbound(peer).used() < client.round_inbound(peer).capacity());
+        }
+
+        if (host_ex.phase() == session::RoundPhase::COMPLETE) {
+            const std::uint32_t next = host_ex.round() + 1;
+            host_ex.start_round(next);
+            require(host_ex.submit_local({}, {.round = next, .teams = {}}).has_value());
+        }
+
+        if (client_ex.phase() == session::RoundPhase::COMPLETE) {
+            const std::uint32_t next = client_ex.round() + 1;
+            client_ex.start_round(next);
+            require(client_ex.submit_local({}, {.round = next, .teams = {}}).has_value());
+        }
     }
 
     return 0;
