@@ -194,11 +194,24 @@ TEST_CASE("an engine frame with no keys given takes the step of a match no one p
     CHECK(live.frame().outcome == FrameOutcome::STEPPED);
     CHECK(run.steps.size() == 1);
 
-    // Keys given once are the source's from then on.
+    // Keys given once are the source's from then on, and set_live_input
+    // replaces or clears that pointer.
     NoInput input;
     CHECK(live.frame(input) == 1U);
+    CHECK(std::get<LiveSource>(live.source()).input == &input);
     CHECK(live.frame().steps == 1U);
-    CHECK(run.steps.size() == 3);
+    live.set_live_input(nullptr);
+    CHECK(std::get<LiveSource>(live.source()).input == nullptr);
+    CHECK(live.frame().outcome == FrameOutcome::STEPPED);
+    live.set_live_input(&input);
+    CHECK(std::get<LiveSource>(live.source()).input == &input);
+    CHECK(run.steps.size() == 4);
+
+    // On a non-live, non-network source, set_live_input leaves it unchanged.
+    Start other = two_teams();
+    Engine replay(std::move(other.state), other.checksum, {}, ReplaySteps({}));
+    replay.set_live_input(&input);
+    CHECK(std::holds_alternative<ReplaySteps>(replay.source()));
 }
 
 TEST_CASE("a sync point's checksum goes out with the next step", "[live]") {
