@@ -14,6 +14,7 @@ add_library(wh-protocol STATIC
     include/wh/protocol/lobby/round_over.hh
     include/wh/protocol/lobby/version_info.hh
     include/wh/protocol/lzss.hh
+    include/wh/protocol/sha256.hh
     include/wh/protocol/session/block_queue.hh
     include/wh/protocol/session/packet.hh
     include/wh/protocol/session/session.hh
@@ -36,6 +37,7 @@ add_library(wh-protocol STATIC
     src/lobby/messages.cc
     src/lobby/version_info.cc
     src/lzss.cc
+    src/sha256.cc
     src/session/block_queue.cc
     src/session/packet.cc
     src/session/session.cc

@@ -11,6 +11,7 @@ add_executable(wh-protocol-tests
     lobby/messages_tests.cc
     lobby/version_info_tests.cc
     lzss_tests.cc
+    sha256_tests.cc
     session/block_queue_tests.cc
     session/packet_tests.cc
     session/session_tests.cc
