@@ -123,3 +123,38 @@ TEST_CASE("the weapon panel's cell under the pointer is framed in its picture", 
 
     CHECK(changed > 0);
 }
+
+TEST_CASE("a copied PanelPicture rebinds its scene's pointer stack to its own holders", "[game]") {
+    OpenPanel open;
+    const wh::controls::FocusHandle low = open.pointer.acquire(10);
+    const wh::controls::FocusHandle high = open.pointer.acquire(20);
+    REQUIRE(low.held());
+    REQUIRE(high.held());
+
+    wh::renderer::UiPalette colours{};
+    std::iota(colours.begin(), colours.end(), 1);
+    const wh::game::PanelPictureLook look{.ui = colours,
+                                          .sprites = &open.resources->art().banks.sprites,
+                                          .art = &open.resources->art().panel,
+                                          .util_label = "Util",
+                                          .weapon_names = open.resources->language().weapon_names(),
+                                          .line_height = open.resources->panel_line_height()};
+    auto original = std::make_unique<PanelPicture>(look);
+    NoText text;
+    REQUIRE_FALSE(original->follow(open.match.built->state, open.panel, open.pointer, text));
+    const auto original_scene = original->scene(wh::renderer::ImageId{});
+    REQUIRE(original_scene.has_value());
+    REQUIRE_FALSE(original_scene.value().pointer_stack.empty());
+    const std::vector<std::int16_t> expected(original_scene.value().pointer_stack.begin(),
+                                             original_scene.value().pointer_stack.end());
+
+    auto copy = std::make_unique<PanelPicture>(*original);
+    const auto before_destroy = copy->scene(wh::renderer::ImageId{});
+    REQUIRE(before_destroy.has_value());
+    CHECK(before_destroy.value().pointer_stack.data() != original_scene.value().pointer_stack.data());
+    original.reset();
+
+    const auto after_destroy = copy->scene(wh::renderer::ImageId{});
+    REQUIRE(after_destroy.has_value());
+    CHECK(std::ranges::equal(after_destroy.value().pointer_stack, expected));
+}

@@ -143,6 +143,9 @@ PanelPicture::PanelPicture(const PanelPicture& other)
     look_.colours = std::span(ui_).subspan(FIRST_PANEL_COLOUR);
     look_.group_labels = labels_;
     look_.icons = icons_;
+    if (scene_) {
+        scene_->pointer_stack = holders_;
+    }
 }
 
 match_view::WeaponPanelPictureScene PanelPicture::picture_scene(const sim::MatchState& match,
