@@ -21,7 +21,6 @@ namespace sha256 = wh::protocol::sha256;
 
 namespace {
 
-using wh::protocol::test::ScriptedLink;
 using wh::protocol::test::Wire;
 
 constexpr std::int32_t WORMHEAD_VERSION = 0x10000;

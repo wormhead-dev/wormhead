@@ -42,7 +42,10 @@ void check_message(std::span<const std::uint8_t> input) {
         reencoded = *encoded;
 
         session::RevealReassembler reassembler(chunk->round);
-        static_cast<void>(reassembler.push(*chunk));
+        const auto pushed = reassembler.push(*chunk);
+        if (pushed && *pushed) {
+            require((*pushed)->payload.size() <= session::ROUND_MAX_PAYLOAD_SIZE);
+        }
     } else if (const auto* left = std::get_if<session::PeerLeftMessage>(&*decoded)) {
         const auto encoded = session::encode_peer_left(*left);
         require(encoded.has_value());
@@ -89,7 +92,10 @@ void check_payload(std::span<const std::uint8_t> input) {
         }
     }
 
-    require(assembled.has_value());
+    if (!assembled) {
+        std::terminate();
+    }
+
     require(assembled->payload == *reencoded);
 }
 
@@ -109,7 +115,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     } else if ((input[0] & 2U) == 0) {
         check_payload(rest);
     } else {
-        static_cast<void>(session::decode_reveal_envelope(rest));
+        const auto envelope = session::decode_reveal_envelope(rest);
+        if (envelope) {
+            require(envelope->payload.size() <= session::ROUND_MAX_PAYLOAD_SIZE);
+        }
     }
 
     return 0;

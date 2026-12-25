@@ -356,13 +356,13 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
             const auto step = reassembler.push(chunk);
             REQUIRE(step.has_value());
             if (*step) {
-                assembled = std::move(*step);
+                assembled = *step;
             }
         }
 
         REQUIRE(assembled.has_value());
-        CHECK(assembled->nonce == nonce);
-        CHECK(assembled->payload == payload);
+        CHECK(assembled.value().nonce == nonce);
+        CHECK(assembled.value().payload == payload);
         CHECK(reassembler.received_chunks() == reassembler.total_chunks());
     }
 

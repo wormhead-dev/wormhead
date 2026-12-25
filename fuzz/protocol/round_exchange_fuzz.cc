@@ -74,8 +74,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     session::RoundExchange client_ex(client, options);
     host_ex.start_round(0);
     client_ex.start_round(0);
-    static_cast<void>(host_ex.submit_local({}, {.round = 0, .teams = {}}));
-    static_cast<void>(client_ex.submit_local({}, {.round = 0, .teams = {}}));
+    require(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    require(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
 
     std::size_t at = 0;
     while (at < input.size()) {
@@ -84,7 +84,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             break;
         }
 
-        const std::size_t length = std::min<std::size_t>(input[at++], input.size() - at);
+        const std::size_t requested = input[at++];
+        const std::size_t length = std::min<std::size_t>(requested, input.size() - at);
         const auto body = input.subspan(at, length);
         at += length;
 

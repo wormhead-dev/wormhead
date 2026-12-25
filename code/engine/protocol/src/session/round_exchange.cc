@@ -354,7 +354,7 @@ RoundResult RoundExchange::result() const {
     RoundResult out{.round = round_, .accepted = accepted_, .verified = {}, .left_peers = {}};
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         const PeerSlot& slot = peers_[peer];
-        if (slot.state == PeerState::VERIFIED) {
+        if (slot.payload) {
             out.verified.push_back({.peer = static_cast<std::uint8_t>(peer), .payload = *slot.payload});
         } else if (slot.state == PeerState::LEFT) {
             out.left_peers.push_back({.peer = static_cast<std::uint8_t>(peer), .fault = slot.fault});
