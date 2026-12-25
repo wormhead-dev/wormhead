@@ -5,7 +5,6 @@
 #include <wh/math/wrapping.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/state/match_state.hh>
-#include <wh/sim/state/state_stream.hh>
 
 #include <utility>
 
@@ -35,8 +34,10 @@ void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::
                                         const controls::EngineFrame& engine_frame) {
     devices = &live_devices;
     const controls::ActionFrame sampled = capture.sample(live_devices, engine_frame);
-    pending_motion_.dx = math::wrapping_add(pending_motion_.dx, sampled.motion.dx);
-    pending_motion_.dy = math::wrapping_add(pending_motion_.dy, sampled.motion.dy);
+    const std::int32_t dx = math::wrapping_sub(sampled.motion.dx, last_uncommitted_motion_.dx);
+    const std::int32_t dy = math::wrapping_sub(sampled.motion.dy, last_uncommitted_motion_.dy);
+    pending_motion_.dx = math::wrapping_add(pending_motion_.dx, dx);
+    pending_motion_.dy = math::wrapping_add(pending_motion_.dy, dy);
     for (std::size_t word = 0; word < controls::ACTION_WORDS; ++word) {
         pending_repeated_.words().at(word) |= sampled.repeated.words().at(word);
     }
@@ -47,6 +48,7 @@ void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::
     first_frame_.repeated = pending_repeated_;
     first_frame_.engine.elapsed = pending_elapsed_;
     input.frame(state, live_devices, engine_frame);
+    last_uncommitted_motion_ = live_devices.motion();
     step_index_ = 0;
     frame_ = first_frame_;
 }
@@ -62,18 +64,20 @@ void RecordingStage::Input::prepare_step() {
         frame_.repeated = {};
         frame_.engine.elapsed = 0;
     }
-
-    ++step_index_;
 }
 
 void RecordingStage::Input::commit_step() {
     pending_motion_ = {};
     pending_repeated_ = {};
     pending_elapsed_ = 0;
+    ++step_index_;
 }
 
 std::vector<sim::Command> RecordingStage::Input::produce(const sim::MatchState& state) {
-    return input.produce(state, *devices);
+    std::vector<sim::Command> commands = input.produce(state, *devices);
+    // produce_cursor may commit motion that input.frame() left uncommitted.
+    last_uncommitted_motion_ = devices->motion();
+    return commands;
 }
 
 sim::LocalInput RecordingStage::Input::keys(const sim::MatchState& state) { return input.local_input(state, *devices); }
@@ -97,9 +101,8 @@ void RecordingStage::Observer::on_event(const sim::MatchEvent& event) noexcept {
 RecordingStage::RecordingStage(std::unique_ptr<MatchResources> resources, std::unique_ptr<MatchWorld> world,
                                std::shared_ptr<sound::MatchSound> sound, std::unique_ptr<Input> input,
                                std::unique_ptr<match_engine::Engine> engine, std::int32_t team,
-                               std::uint32_t start_checksum, sim::StateImage image)
-    : image_(std::move(image))
-    , start_checksum_(start_checksum)
+                               std::uint32_t start_checksum)
+    : start_checksum_(start_checksum)
     , team_(team)
     , resources_(std::move(resources))
     , world_(std::move(world))
@@ -125,7 +128,6 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
 
     // Value-copy directly so ObjectIds stay aligned with MatchTransient,
     // MatchView and ClassicDirector rather than being renumbered by read_state.
-    sim::StateImage image = sim::write_state(real_match);
     auto copy = std::make_unique<sim::MatchState>(real_match);
 
     auto resources_copy = resources.clone_for_stage(settings, live_input.chat(), width, height);
@@ -142,7 +144,7 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     auto input = std::make_unique<Input>(live_input, *team);
     auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
                                                                     std::move(sound_copy), std::move(input), nullptr,
-                                                                    *team, start_checksum, std::move(image)));
+                                                                    *team, start_checksum));
 
     match_engine::EngineOptions options;
     options.clock = std::move(clock);

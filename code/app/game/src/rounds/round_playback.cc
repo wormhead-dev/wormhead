@@ -28,7 +28,7 @@ const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_numbe
 }  // namespace
 
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                             std::size_t round)
+                             std::size_t round, std::int32_t panel_line_height)
     : local_team_(local_team)
     , round_(round) {
     for (const RoundInput& entry : inputs) {
@@ -36,6 +36,7 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
         const std::optional<std::int32_t> player = team != nullptr ? std::optional(team->block.player) : std::nullopt;
         Team added{.number = entry.team,
                    .input = controls::RecordedInput(entry.frames, entry.team, player, true, true)};
+        added.input.input().set_panel_line_height(panel_line_height);
         if (team != nullptr && team->block.has_turn != 0) {
             // A play-out started mid-match gets no fresh TurnStarts event for
             // teams already holding a turn.
@@ -100,6 +101,11 @@ void RoundPlayback::on_event(const sim::MatchEvent& event) noexcept {
 
 bool RoundPlayback::done() const {
     return std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
+}
+
+controls::MatchInput* RoundPlayback::team_input(std::int32_t team) {
+    const auto found = std::ranges::find(teams_, team, &Team::number);
+    return found != teams_.end() ? &found->input.input() : nullptr;
 }
 
 }  // namespace wh::game

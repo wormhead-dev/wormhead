@@ -25,9 +25,10 @@ public:
     // `inputs` names each team and its recorded frames; `match` gives each
     // team's player. `local_team` is this machine's team for cursor input;
     // `round` picks the team that goes first, kept for every frame of this
-    // round and advanced by the caller for the next round.
+    // round and advanced by the caller for the next round. `panel_line_height`
+    // is font 15's line height for each team's weapon panel.
     RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                  std::size_t round = 0);
+                  std::size_t round = 0, std::int32_t panel_line_height = 0);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;
@@ -49,6 +50,8 @@ public:
     [[nodiscard]] std::size_t round() const { return round_; }
 
     [[nodiscard]] bool done() const;
+
+    [[nodiscard]] controls::MatchInput* team_input(std::int32_t team);
 
 private:
     struct Team {

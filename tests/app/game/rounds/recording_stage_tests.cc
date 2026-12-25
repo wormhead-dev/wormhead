@@ -107,6 +107,7 @@ void apply_gpu_frame(std::set<wh::renderer::gpu::TextureId>& held, const wh::ren
     }
 
     for (const wh::renderer::gpu::Texture& texture : frame.textures) {
+        CHECK_FALSE(std::ranges::contains(frame.retired, texture.id));
         held.insert(texture.id);
     }
 
@@ -250,6 +251,43 @@ TEST_CASE("RoundPlayback merges teams in one order per round and the local team'
     CHECK(empty.produce(match.state).empty());
     CHECK_FALSE(empty.keys(match.state).cursor.has_value());
     CHECK(empty.done());
+}
+
+TEST_CASE("RoundPlayback applies panel_line_height to each team's WeaponPanel", "[game]") {
+    using wh::controls::ActionLog;
+    using wh::controls::testing::InputMatch;
+    namespace sim = wh::sim;
+    InputMatch match(2);
+    const RoundInputs inputs{RoundInput{.team = 1, .frames = ActionLog{}},
+                             RoundInput{.team = 2, .frames = ActionLog{}}};
+
+    wh::game::RoundPlayback zero_height(match.state, inputs, 1, 0, 0);
+    wh::game::RoundPlayback with_height(match.state, inputs, 1, 0, 12);
+    zero_height.on_event(sim::TurnStarts{.team = 1});
+    zero_height.on_event(sim::TurnStarts{.team = 2});
+    with_height.on_event(sim::TurnStarts{.team = 1});
+    with_height.on_event(sim::TurnStarts{.team = 2});
+    // First produce settles TurnStarts and starts each WeaponPanel; open both
+    // panels and produce once more so WeaponPanel::update() rebuilds heights.
+    static_cast<void>(zero_height.produce(match.state));
+    static_cast<void>(with_height.produce(match.state));
+
+    REQUIRE(zero_height.team_input(1) != nullptr);
+    REQUIRE(zero_height.team_input(2) != nullptr);
+    REQUIRE(with_height.team_input(1) != nullptr);
+    REQUIRE(with_height.team_input(2) != nullptr);
+    zero_height.team_input(1)->panel().open_panel(zero_height.team_input(1)->focus().pointer);
+    zero_height.team_input(2)->panel().open_panel(zero_height.team_input(2)->focus().pointer);
+    with_height.team_input(1)->panel().open_panel(with_height.team_input(1)->focus().pointer);
+    with_height.team_input(2)->panel().open_panel(with_height.team_input(2)->focus().pointer);
+    static_cast<void>(zero_height.produce(match.state));
+    static_cast<void>(with_height.produce(match.state));
+
+    CHECK(zero_height.team_input(1)->panel().height() > 0);
+    CHECK(zero_height.team_input(2)->panel().height() > 0);
+    CHECK(with_height.team_input(1)->panel().height() == zero_height.team_input(1)->panel().height() + 12);
+    CHECK(with_height.team_input(2)->panel().height() == zero_height.team_input(2)->panel().height() + 12);
+    CHECK(with_height.team_input(9) == nullptr);
 }
 
 TEST_CASE("RecordingStage finds the local player's team, not team 1 by assumption", "[game]") {
@@ -598,4 +636,154 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     CHECK(match.sound() == real_sound);
     CHECK(match.steps() >= after_round0 + 3);
     CHECK(match.checksum() != checksum_after_round0);
+}
+
+TEST_CASE("uncommitted pointer motion is counted once across begin_frame calls and survives held steps", "[game]") {
+    namespace sim = wh::sim;
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    const LocalChoices chosen = choices(2);
+    wh::match_setup::LiveChoices live;
+    std::ranges::copy(chosen.scheme.bytes(), live.scheme.begin());
+    live.builtin_scheme = static_cast<std::int8_t>(chosen.scheme.builtin());
+    live.teams.assign(chosen.teams.teams().begin(), chosen.teams.teams().end());
+    live.rolling_seed = chosen.rolling_seed;
+    live.map_thm = wh::assets::write_generated_thm(wh::game::map_header(chosen.map).value());
+    auto request = wh::match_setup::live_request(live, wh::testing::folder_builtin_schemes(game.folder().root()));
+    REQUIRE(request.has_value());
+    auto set_up =
+        wh::match_setup::set_up_match(request->request, request->land, game.folder(), wh::match_setup::GfxArchive::GFX);
+    REQUIRE(set_up.has_value());
+
+    sim::MatchState& state = set_up->built->state;
+    auto resources = wh::game::MatchResources::load(game.folder(), wh::assets::BASE_LANGUAGE,
+                                                    std::move(set_up->land_dat), set_up->built->settings, WIDTH);
+    REQUIRE(resources.has_value());
+    wh::game::MatchWorld world(**resources, set_up->built->settings, state, WIDTH, HEIGHT, {},
+                               wh::game::DrawBackend::CPU);
+    wh::controls::MatchInput live_input(
+        wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
+    auto stage = wh::game::RecordingStage::start(
+        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
+        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
+    REQUIRE(stage.has_value());
+
+    // Team 1 holds the pointer above the manager while turn_running keeps both
+    // move_cursor_frame() and produce_cursor() from committing devices.motion().
+    Devices devices;
+    sim::MatchState& stage_state = stage->get()->match();
+    stage_state.data.teams.teams[0].worms[0].turn_running = 1;
+    stage->get()->input().on_event(sim::TurnStarts{.team = 1});
+    stage->get()->input().on_event(sim::CursorTaken{.team = 1, .x = 0, .y = 0});
+    stage->get()->input().settle(stage_state, devices);
+    // Keep team 1's worm running across the first three steps.
+    for (auto& node : stage_state.objects) {
+        if (auto* team = std::get_if<sim::Team>(&node.kind);
+            !node.removed && team != nullptr && team->block.team == 1) {
+            team->block.has_turn = 1;
+            team->block.worm = 1;
+            team->block.worm_done = 1;
+        }
+    }
+
+    devices.apply(wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    REQUIRE(stage->get()->step().steps == 1);
+    stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    REQUIRE(stage->get()->step().steps == 1);
+    devices.apply(wh::controls::PointerMotion{.dx = 2, .dy = 1});
+    stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 7, .dy = -2});
+    REQUIRE(stage->get()->step().steps == 1);
+
+    // Held step 0 preserves motion, repeated stroke and elapsed for step 1.
+    devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
+    stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+    static_cast<void>(stage->get()->step());
+    devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
+    devices.apply(wh::controls::PointerMotion{.dx = 4, .dy = 6});
+    stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+    stage->get()->engine().suspend_display(true);
+    const auto held = stage->get()->step();
+    CHECK(held.steps == 0);
+    CHECK(held.outcome == wh::match_engine::FrameOutcome::HELD);
+    stage->get()->engine().suspend_display(false);
+    REQUIRE(stage->get()->step().steps == 1);
+    REQUIRE(stage->get()->step().steps == 1);
+
+    const auto& frames = stage->get()->log().frames;
+    REQUIRE(frames.size() == 6);
+    CHECK(frames[0].motion == wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    CHECK(frames[1].motion == wh::controls::PointerMotion{});
+    CHECK(frames[2].motion == wh::controls::PointerMotion{.dx = 2, .dy = 1});
+    CHECK(frames[4].motion == wh::controls::PointerMotion{.dx = 4, .dy = 6});
+    CHECK(frames[4].repeated.test(wh::controls::Action::WALK_LEFT));
+    CHECK(frames[4].engine.elapsed == wh::math::Fixed::ONE_RAW);
+    CHECK(frames[5].motion == wh::controls::PointerMotion{});
+    CHECK_FALSE(frames[5].repeated.test(wh::controls::Action::WALK_LEFT));
+    CHECK(frames[5].engine.elapsed == 0);
+}
+
+TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "[game]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    auto match =
+        Match::start(choices(2), game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                     wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    match->set_backend(wh::game::DrawBackend::SDL);
+    REQUIRE(match->show(WIDTH, HEIGHT, {}));
+
+    std::set<wh::renderer::gpu::TextureId> held;
+    const auto render = [&]() -> wh::renderer::gpu::FrameOps {
+        const wh::game::MatchFrame frame = match->frame();
+        const wh::renderer::gpu::FrameOps& ops = wh::game::testing::ops_of(frame.drawn);
+        apply_gpu_frame(held, ops);
+        return ops;
+    };
+
+    Devices devices;
+    match->advance(0, devices);
+    static_cast<void>(render());
+
+    for (std::uint64_t round = 0; round < 2; ++round) {
+        const std::uint64_t base_ms = round * 1000;
+        REQUIRE(match->start_recording_stage());
+        std::set<wh::renderer::gpu::TextureId> stage_uploaded;
+        for (std::uint64_t offset = 0; offset < 4 * FRAME_MS; offset += FRAME_MS) {
+            match->advance(base_ms + offset, devices);
+            const wh::renderer::gpu::FrameOps ops = render();
+            for (const auto& texture : ops.textures) {
+                stage_uploaded.insert(texture.id);
+            }
+        }
+        REQUIRE_FALSE(stage_uploaded.empty());
+
+        const auto recorded = match->finish_recording_stage();
+        REQUIRE(recorded.has_value());
+
+        const wh::renderer::gpu::FrameOps post_ops = render();
+        std::set<wh::renderer::gpu::TextureId> post_uploaded;
+        for (const auto& texture : post_ops.textures) {
+            post_uploaded.insert(texture.id);
+        }
+        CHECK(held == post_uploaded);
+        for (const auto id : stage_uploaded) {
+            CHECK_FALSE(held.contains(id));
+        }
+
+        REQUIRE(match->play_out(RoundInputs{*recorded}, static_cast<std::size_t>(round)).has_value());
+        // A multi-second gap before play-out's first advance runs zero catch-up
+        // frames because play_out() resets the clock and timing carry.
+        const std::size_t steps_before = match->steps();
+        match->advance(base_ms + 5000, devices);
+        CHECK(match->steps() == steps_before);
+        for (std::uint64_t offset = FRAME_MS; offset < 500 && match->playing_out(); offset += FRAME_MS) {
+            match->advance(base_ms + 5000 + offset, devices);
+        }
+        CHECK(match->play_out_done());
+        CHECK_FALSE(match->playing_out());
+    }
 }

@@ -12,7 +12,9 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <variant>
+#include <vector>
 
 namespace wh::game {
 
@@ -68,6 +70,14 @@ public:
     // The next frame is for a GPU that holds none of the pictures: after a
     // frame that never reached it. The CPU's surface needs no GPU.
     void forget();
+
+    // Drops every texture id the recorder holds or queued for retirement (empty
+    // on the CPU, which holds none).
+    [[nodiscard]] std::vector<renderer::gpu::TextureId> release_ids();
+
+    // Retires `ids` on the recorder at the next take and advances its next
+    // texture id past them (a no-op on the CPU).
+    void retire_ids(std::span<const renderer::gpu::TextureId> ids);
 
     // Where the next op starts in the frame's ops (Recorder::start_op), for
     // a part of the frame that starts there; none on the CPU, whose pixels

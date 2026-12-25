@@ -207,6 +207,10 @@ public:
     // frame failed to draw on, so it sends each again.
     void forget();
 
+    // Retires every texture id still held or queued by `stage` on this world's
+    // GPU caches at the next frame, advancing texture ids past them.
+    void retire_from(MatchWorld& stage);
+
     // Drawn by `backend` from the next frame on; another backend's frames
     // are for a GPU that holds none of the pictures.
     void set_backend(DrawBackend backend);

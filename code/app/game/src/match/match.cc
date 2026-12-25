@@ -552,6 +552,7 @@ struct Match::Playing {
     // The private recording stage's frame and the play-out's frame.
     void advance_stage(std::uint64_t now, controls::Devices& devices);
     void advance_play_out(std::uint64_t now, controls::Devices& devices);
+    void end_play_out();
     void stage_tick_display(std::size_t ticks);
     // Whether the match ends where the sim did a step it doesn't do yet.
     [[nodiscard]] bool stops_unported();
@@ -1044,23 +1045,20 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
         steps += play_steps;
         ++taken;
         if (stops_unported()) {
-            heard.extra = nullptr;
-            playback.reset();
+            end_play_out();
             break;
         }
 
         if (engine.phase() == match_engine::EnginePhase::STOPPED) {
             end = MatchEnd::ROUND_ENDED;
-            heard.extra = nullptr;
-            playback.reset();
+            end_play_out();
             spdlog::info("the round ended during play-out at step {}", steps);
             break;
         }
 
         if (playback->done() && sim::simultaneous_settled(engine.match())) {
             play_out_finished = true;
-            heard.extra = nullptr;
-            playback.reset();
+            end_play_out();
             spdlog::info("the play-out finished at step {}", steps);
             break;
         }
@@ -1073,6 +1071,12 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     engine.display_frame(static_cast<std::int32_t>(taken));
     show_chat_lines();
     follow_end();
+}
+
+void Match::Playing::end_play_out() {
+    heard.extra = nullptr;
+    engine.set_live_input(keys.get());
+    playback.reset();
 }
 
 bool Match::Playing::stops_unported() {
@@ -1672,13 +1676,16 @@ std::expected<RoundInput, std::string> Match::finish_recording_stage() {
     }
 
     RoundInput input{.team = playing.stage->team(), .frames = playing.stage->log()};
-    playing.stage.reset();
-    // The stage's Recorder allocated TextureIds from 1 on the same GPU cache,
-    // so the real world re-uploads its textures on its next frame.
+    // Both recorders allocated TextureIds from 1 on the same GPU caches, so
+    // retire the real world's ids and every id the stage still holds or queued,
+    // advancing the real world's next id past them so the next upload never
+    // collides with a retired id in the same frame.
     if (playing.world) {
         playing.world->forget();
+        playing.world->retire_from(playing.stage->world());
     }
 
+    playing.stage.reset();
     return input;
 }
 
@@ -1707,8 +1714,12 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
     }
 
     const std::int32_t local_team = RecordingStage::local_team(playing.engine.match()).value_or(0);
+    const std::int32_t panel_line_height = playing.resources ? playing.resources->panel_line_height() : 0;
+    playing.clock = FrameClock{};
+    playing.timing.drop_left();
     playing.play_out_finished = false;
-    playing.playback = std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round);
+    playing.playback =
+        std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round, panel_line_height);
     playing.heard.extra = playing.playback.get();
     return {};
 }

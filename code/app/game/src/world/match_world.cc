@@ -692,6 +692,11 @@ void MatchWorld::forget() {
     hud_raster_.forget();
 }
 
+void MatchWorld::retire_from(MatchWorld& stage) {
+    raster_.retire_ids(stage.raster_.release_ids());
+    hud_raster_.retire_ids(stage.hud_raster_.release_ids());
+}
+
 void MatchWorld::set_backend(DrawBackend backend) {
     if (backend != raster_.backend()) {
         raster_.reset(backend, world_.width, world_.height);

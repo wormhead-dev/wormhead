@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The recording stage's private copy of a round: the match state read from a
-// StateImage, the land and picture through a cloned MatchWorld and the sound
+// The recording stage's private copy of a round: the match state copied from
+// the real match, the land and picture through a cloned MatchWorld and the sound
 // through a copied MatchSound. Only this machine's local team supplies input;
 // every step's held actions are recorded as one ActionFrame. The real match,
 // its world and its sound are never advanced, so ending the stage puts the
@@ -71,8 +71,6 @@ public:
 
     [[nodiscard]] std::int32_t team() const { return team_; }
 
-    [[nodiscard]] const sim::StateImage& start_image() const { return image_; }
-
     [[nodiscard]] std::uint32_t start_checksum() const { return start_checksum_; }
 
     void hear_sound_queued(const sim::SoundQueued& queued);
@@ -102,6 +100,7 @@ private:
     private:
         controls::ActionFrame first_frame_{};
         controls::ActionFrame frame_{};
+        controls::PointerMotion last_uncommitted_motion_{};
         controls::PointerMotion pending_motion_{};
         controls::ActionBits pending_repeated_{};
         std::int32_t pending_elapsed_ = 0;
@@ -133,9 +132,8 @@ private:
     explicit RecordingStage(std::unique_ptr<MatchResources> resources, std::unique_ptr<MatchWorld> world,
                             std::shared_ptr<sound::MatchSound> sound, std::unique_ptr<Input> input,
                             std::unique_ptr<match_engine::Engine> engine, std::int32_t team,
-                            std::uint32_t start_checksum, sim::StateImage image);
+                            std::uint32_t start_checksum);
 
-    sim::StateImage image_;
     std::uint32_t start_checksum_ = 0;
     std::int32_t team_ = 0;
     std::unique_ptr<MatchResources> resources_;
