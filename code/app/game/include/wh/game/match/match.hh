@@ -16,6 +16,8 @@
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
+#include <wh/protocol/session/round_exchange.hh>
+#include <wh/protocol/session/round_messages.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
@@ -283,6 +285,15 @@ public:
     [[nodiscard]] bool live() const;
     // Whether it plays a round of an online match (start_online).
     [[nodiscard]] bool online() const;
+    // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
+    [[nodiscard]] bool simultaneous() const;
+    [[nodiscard]] std::uint32_t round_number() const;
+    [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
+    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
+    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
+                                                                       const protocol::session::RoundNonce& nonce);
+    [[nodiscard]] std::expected<void, std::string> close_online_round();
+    [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
     // Whether this machine's chat line is open: the text typed goes into it.
     [[nodiscard]] bool typing() const;
 

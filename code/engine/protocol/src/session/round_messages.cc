@@ -208,7 +208,9 @@ sha256::Digest round_commit_hash(std::uint32_t round, std::uint8_t sender_slot, 
                                  std::span<const std::uint8_t> payload) {
     std::vector<std::uint8_t> header;
     header.reserve(COMMIT_DOMAIN.size() + 1 + 4 + 1 + ROUND_NONCE_SIZE + 4);
-    header.insert(header.end(), COMMIT_DOMAIN.begin(), COMMIT_DOMAIN.end());
+    for (const char ch : COMMIT_DOMAIN) {
+        append_u8(header, static_cast<std::uint8_t>(ch));
+    }
     append_u8(header, 0);
     append_u32(header, round);
     append_u8(header, sender_slot);

@@ -15,7 +15,15 @@ namespace sha256 = wh::protocol::sha256;
 
 namespace {
 
-std::vector<std::uint8_t> bytes_of(std::string_view text) { return {text.begin(), text.end()}; }
+std::vector<std::uint8_t> bytes_of(std::string_view text) {
+    std::vector<std::uint8_t> out;
+    out.reserve(text.size());
+    for (const char ch : text) {
+        out.push_back(static_cast<std::uint8_t>(ch));
+    }
+
+    return out;
+}
 
 std::string hex_of(const sha256::Digest& digest) {
     std::string out;

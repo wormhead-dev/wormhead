@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <rounds/online_play.hh>
 
+#include <rounds/round_codec.hh>
+
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/match_engine/tell_loading.hh>
 #include <wh/match_setup/live_request.hh>
@@ -126,6 +128,79 @@ OnlinePlay::OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim:
     , launched_(std::move(launched))
     , named_map_(std::move(named_map)) {}
 
+void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action_count) {
+    protocol::session::RoundExchangeOptions options;
+    options.action_count = action_count;
+    options.require_known_team_owner = true;
+    const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());
+    for (std::size_t index = 0; index < teams; ++index) {
+        options.team_owners.at(index) = settings.roster.at(index).player;
+    }
+
+    round_number_ = 0;
+    completed_taken_ = false;
+    round_exchange_ = std::make_unique<protocol::session::RoundExchange>(*session_, options);
+    round_exchange_->start_round(round_number_);
+}
+
+protocol::session::RoundPhase OnlinePlay::round_phase() const {
+    return round_exchange_ ? round_exchange_->phase() : protocol::session::RoundPhase::IDLE;
+}
+
+bool OnlinePlay::round_submitted() const { return round_exchange_ && round_exchange_->local_submitted(); }
+
+std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& input,
+                                                          const protocol::session::RoundNonce& nonce) {
+    if (!round_exchange_) {
+        return std::unexpected("the match does not use simultaneous online rounds");
+    }
+
+    auto payload = encode_round_input(round_number_, input);
+    if (!payload) {
+        return std::unexpected(std::move(payload.error()));
+    }
+
+    if (const auto submitted = round_exchange_->submit_local(nonce, *payload); !submitted) {
+        return std::unexpected(
+            std::format("the round input could not be committed (error {})", std::to_underlying(submitted.error())));
+    }
+
+    return {};
+}
+
+std::expected<void, std::string> OnlinePlay::close_round() {
+    if (!round_exchange_ || !round_exchange_->close_round()) {
+        return std::unexpected("only the host can close an active committing round");
+    }
+
+    return {};
+}
+
+void OnlinePlay::tick_round() {
+    if (round_exchange_) {
+        round_exchange_->tick();
+    }
+}
+
+std::optional<protocol::session::RoundResult> OnlinePlay::take_completed_round() {
+    if (!round_exchange_ || completed_taken_ || round_exchange_->phase() != protocol::session::RoundPhase::COMPLETE) {
+        return std::nullopt;
+    }
+
+    completed_taken_ = true;
+    return round_exchange_->result();
+}
+
+void OnlinePlay::next_round() {
+    if (!round_exchange_) {
+        return;
+    }
+
+    ++round_number_;
+    completed_taken_ = false;
+    round_exchange_->start_round(round_number_);
+}
+
 void OnlinePlay::service(std::uint64_t now_ms) {
     const std::uint64_t due = now_ms * static_cast<std::uint64_t>(protocol::session::SERVICE_RATE) / MS_A_SECOND;
     std::uint64_t& next = next_tick_ ? *next_tick_ : next_tick_.emplace(due);
@@ -146,6 +221,7 @@ void OnlinePlay::tell_loading(std::int32_t percent, std::uint64_t now_ms) {
 
 OnlineRoundEnd OnlinePlay::finish(const std::optional<sim::RoundResults>& results, const filesystem::GameFolder& folder,
                                   std::uint32_t random) {
+    round_exchange_.reset();
     session_.reset();
     // After the match the host's screen picks a library map's next seed; for
     // any other map the rolling seed is what the round's setup rolled it on to.

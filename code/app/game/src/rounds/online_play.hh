@@ -3,9 +3,11 @@
 
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/filesystem/game_folder.hh>
+#include <wh/game/match/match.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/match_setup/match_setup.hh>
 #include <wh/match_setup/online_request.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/session.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/setup/match_request.hh>
@@ -53,6 +55,24 @@ public:
 
     [[nodiscard]] protocol::session::Session& session() { return *session_; }
 
+    // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
+    // session (only used for simultaneous matches).
+    void enable_rounds(const sim::Settings& settings, std::size_t action_count);
+
+    [[nodiscard]] bool simultaneous() const { return round_exchange_ != nullptr; }
+
+    [[nodiscard]] protocol::session::RoundPhase round_phase() const;
+
+    [[nodiscard]] std::uint32_t round_number() const { return round_number_; }
+
+    [[nodiscard]] bool round_submitted() const;
+    [[nodiscard]] std::expected<void, std::string> submit_round(const RoundInput& input,
+                                                                const protocol::session::RoundNonce& nonce);
+    [[nodiscard]] std::expected<void, std::string> close_round();
+    void tick_round();
+    [[nodiscard]] std::optional<protocol::session::RoundResult> take_completed_round();
+    void next_round();
+
     // The session's ticks due by `now_ms`, 50 a second, at most five behind.
     void service(std::uint64_t now_ms);
 
@@ -72,6 +92,10 @@ public:
 
 private:
     std::unique_ptr<protocol::session::Session> session_;
+    // Destroyed before session_ so its reference stays valid.
+    std::unique_ptr<protocol::session::RoundExchange> round_exchange_;
+    std::uint32_t round_number_ = 0;
+    bool completed_taken_ = false;
     sim::setup::MatchRequest request_;
     std::unique_ptr<const sim::setup::PreMatch> launched_;
     std::optional<std::string> named_map_;

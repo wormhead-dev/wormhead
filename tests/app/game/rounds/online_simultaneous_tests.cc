@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// End-to-end tests for online simultaneous Battle Royale rounds over real
+// StreamLinks (full framing byte transport): RecordingStage -> RoundExchange
+// (commit, host close list, chunked reveal, peer-left handling) -> RoundPlayback.
+#include <rounds/round_codec.hh>
+
+#include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
+#include <wh/controls/devices/devices.hh>
+#include <wh/controls/events/key.hh>
+#include <wh/controls/events/key_event.hh>
+#include <wh/controls/profile/default_bindings.hh>
+#include <wh/game/match/frame_clock.hh>
+#include <wh/game/match/match.hh>
+#include <wh/game/rounds/online_round.hh>
+#include <wh/match_setup/online_request.hh>
+#include <wh/protocol/lobby/messages.hh>
+#include <wh/protocol/lobby/version_info.hh>
+#include <wh/protocol/session/round_exchange.hh>
+#include <wh/protocol/session/round_messages.hh>
+#include <wh/protocol/session/stream_link.hh>
+
+#include <support/builtin_schemes_program.hh>
+#include <support/installed_schemes.hh>
+#include <support/synthetic_game.hh>
+#include <support/synthetic_match.hh>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+namespace lobby = wh::protocol::lobby;
+namespace session = wh::protocol::session;
+
+using wh::assets::SchemeOption;
+using wh::controls::Devices;
+using wh::controls::Key;
+using wh::controls::KeyEvent;
+using wh::game::FrameClock;
+using wh::game::Match;
+using wh::game::OnlineRound;
+using wh::game::RoundInput;
+using wh::match_setup::OnlineChoices;
+using wh::match_setup::OnlineTeam;
+using wh::match_setup::test::SyntheticGame;
+
+constexpr std::uint32_t SEED = 0xB4771E;
+constexpr std::int32_t LOGIC_VERSION = 500;
+constexpr std::int32_t WIDTH = 640;
+constexpr std::int32_t HEIGHT = 480;
+constexpr std::uint64_t FRAME_MS = FrameClock::FRAME_MS;
+constexpr std::string_view LIBRARY_MAP = "Arena";
+
+OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view name) {
+    constexpr std::size_t PLAYER = 0x00;
+    constexpr std::size_t ALLIANCE = 0x01;
+    constexpr std::size_t NAME = 0x03;
+    constexpr std::size_t WORMS = 0x98;
+    constexpr std::size_t TAKES_PART = 0x124;
+
+    OnlineTeam selector{};
+    selector[PLAYER] = player;
+    selector[ALLIANCE] = colour;
+    std::ranges::transform(name, std::next(selector.begin(), NAME),
+                           [](char c) { return static_cast<std::uint8_t>(c); });
+    selector[WORMS] = 2;
+    selector[TAKES_PART] = 1;
+    return selector;
+}
+
+OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot) {
+    constexpr std::int32_t INTERMEDIATE = 2;
+
+    OnlineChoices choices;
+    const wh::assets::SchemeBody scheme = wh::assets::test::made_builtin_schemes().load(INTERMEDIATE);
+    std::ranges::copy(scheme.bytes, choices.scheme.begin());
+    choices.scheme.at(std::to_underlying(SchemeOption::HOT_SEAT_DELAY)) = 0;
+    choices.scheme.at(std::to_underlying(SchemeOption::RETREAT_TIME)) = 0;
+    choices.scheme.at(std::to_underlying(SchemeOption::TURN_TIME)) = 10;
+    choices.builtin_scheme = -1;
+
+    const lobby::VersionBlob blob = lobby::encode_version_info({});
+    for (std::size_t row = 0; row < peer_count; ++row) {
+        auto& player = choices.players.at(row);
+        const std::string nick = std::format("Player{}", row);
+        std::ranges::transform(nick, std::next(player.begin(), lobby::row::NICK),
+                               [](char c) { return static_cast<std::uint8_t>(c); });
+        std::ranges::copy(blob, std::next(player.begin(), lobby::row::BLOB));
+        player.at(lobby::row::PRESENT) = 1;
+        choices.teams.at(row) =
+            human_team(static_cast<std::uint8_t>(row), static_cast<std::uint8_t>(row), std::format("Team{}", row));
+    }
+
+    choices.map_name = LIBRARY_MAP;
+    choices.map_flag = wh::assets::named_map_cavern(LIBRARY_MAP);
+    choices.seed = SEED;
+    choices.logic_version = LOGIC_VERSION;
+    choices.from_wormnet = true;
+    choices.local_slot = local_slot;
+    choices.local_name = std::format("Player{}", local_slot);
+    choices.wormhead_rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                               .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE})
+                                 .value();
+    return choices;
+}
+
+struct StreamWire {
+    session::StreamLink host_end;
+    session::StreamLink client_end;
+
+    void pump() {
+        const auto to_client = host_end.take_outgoing();
+        if (!to_client.empty()) {
+            client_end.push(to_client);
+        }
+
+        const auto to_host = client_end.take_outgoing();
+        if (!to_host.empty()) {
+            host_end.push(to_host);
+        }
+    }
+};
+
+struct SimultaneousRig {
+    explicit SimultaneousRig(std::size_t peer_count) : wires(peer_count - 1) {
+        constexpr std::size_t TABLE_SIZE = 1840;
+        constexpr std::uint8_t TABLE_BYTE = 18;
+        wh::testing::install_match_files(game);
+        wh::testing::install_library_map(game, LIBRARY_MAP);
+        game.write(wh::assets::imgholes_path(LIBRARY_MAP), std::vector<std::uint8_t>(TABLE_SIZE, TABLE_BYTE));
+
+        const auto builtins = wh::testing::folder_builtin_schemes(game.folder().root());
+        const auto bindings = wh::controls::default_bindings();
+        for (std::size_t slot = 0; slot < peer_count; ++slot) {
+            std::vector<session::Link*> links;
+            if (slot == 0) {
+                for (StreamWire& wire : wires) {
+                    links.push_back(&wire.host_end);
+                }
+            } else {
+                links.push_back(&wires.at(slot - 1).client_end);
+            }
+
+            auto match = Match::start_online(
+                OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot)),
+                            .links = std::move(links),
+                            .before = std::nullopt,
+                            .rounds_before = 0},
+                game.folder().root(), builtins, bindings);
+            REQUIRE(match.has_value());
+            match->set_backend(wh::game::DrawBackend::CPU);
+            REQUIRE(match->show(WIDTH, HEIGHT, {}));
+            REQUIRE(match->simultaneous());
+            matches.push_back(std::make_unique<Match>(std::move(*match)));
+        }
+    }
+
+    void advance_all(std::uint64_t& now_ms) {
+        Devices idle;
+        for (StreamWire& wire : wires) {
+            wire.pump();
+        }
+
+        for (auto& match : matches) {
+            match->advance(now_ms, idle);
+        }
+
+        for (StreamWire& wire : wires) {
+            wire.pump();
+        }
+
+        now_ms += FRAME_MS;
+    }
+
+    RoundInput record(std::size_t slot, Key key, std::uint64_t start_ms, std::size_t frames) {
+        Match& match = *matches.at(slot);
+        REQUIRE(match.start_recording_stage().has_value());
+        Devices devices;
+        devices.apply(KeyEvent{.key = key, .down = true});
+        match.advance(start_ms, devices);
+        for (std::size_t step = 1; step <= frames; ++step) {
+            match.advance(start_ms + step * FRAME_MS, devices);
+        }
+
+        devices.apply(KeyEvent{.key = key, .down = false});
+        auto recorded = match.finish_recording_stage();
+        REQUIRE(recorded.has_value());
+        return std::move(*recorded);
+    }
+
+    SyntheticGame game;
+    std::vector<StreamWire> wires;
+    std::vector<std::unique_ptr<Match>> matches;
+};
+
+session::RoundNonce nonce_for(std::uint8_t seed) {
+    session::RoundNonce nonce{};
+    for (std::size_t index = 0; index < nonce.size(); ++index) {
+        nonce.at(index) = static_cast<std::uint8_t>(seed + index);
+    }
+
+    return nonce;
+}
+
+}  // namespace
+
+TEST_CASE("round codec converts ActionLog entries canonically and checks bounds", "[game][online][simultaneous]") {
+    using wh::controls::Action;
+    using wh::controls::ActionFrame;
+    using wh::controls::ActionLog;
+
+    ActionFrame idle;
+    idle.engine.elapsed = session::ROUND_DEFAULT_ELAPSED;
+    ActionFrame active;
+    active.engine.elapsed = 0;
+    active.motion = {.dx = 5, .dy = -3};
+    active.held.set(Action::WALK_LEFT);
+    active.repeated.set(Action::WALK_LEFT);
+
+    const RoundInput input{.team = 2, .frames = ActionLog{.frames = {idle, active, idle}}};
+    const auto payload = wh::game::encode_round_input(4, input);
+    REQUIRE(payload.has_value());
+    CHECK(payload->teams.size() == 1);
+    CHECK(payload->teams[0].frames.size() == 1);
+
+    const std::vector<session::VerifiedRoundPeer> verified{{.peer = 1, .payload = *payload}};
+    const auto decoded = wh::game::decode_round_inputs(verified);
+    REQUIRE(decoded.size() == 1);
+    CHECK(decoded[0].team == 2);
+    CHECK(decoded[0].frames == input.frames);
+
+    CHECK_FALSE(wh::game::encode_round_input(0, {.team = 7, .frames = {}}).has_value());
+    ActionLog too_long;
+    too_long.frames.resize(session::ROUND_MAX_FRAMES + 1);
+    CHECK_FALSE(wh::game::encode_round_input(0, {.team = 1, .frames = too_long}).has_value());
+}
+
+TEST_CASE("online simultaneous match stays in sync across two rounds over StreamLinks",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(2);
+    const std::uint32_t start_checksum = rig.matches[0]->checksum();
+    CHECK(rig.matches[1]->checksum() == start_checksum);
+    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    REQUIRE(rig.matches[0]->start_recording_stage().has_value());
+    REQUIRE(rig.matches[0]->finish_recording_stage().has_value());
+
+    std::uint64_t now_ms = 0;
+    for (std::uint32_t round = 0; round < 2; ++round) {
+        const std::uint64_t round_start_ms = now_ms;
+        const RoundInput host_input = rig.record(0, round == 0 ? Key::LEFT : Key::RIGHT, round_start_ms, 6);
+        const RoundInput guest_input = rig.record(1, round == 0 ? Key::RIGHT : Key::LEFT, round_start_ms, 6);
+        CHECK_FALSE(host_input.frames.empty());
+        CHECK_FALSE(guest_input.frames.empty());
+
+        REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + round))));
+        REQUIRE(rig.matches[1]->submit_online_round(guest_input, nonce_for(static_cast<std::uint8_t>(20 + round))));
+        CHECK_FALSE(rig.matches[0]->start_recording_stage().has_value());
+
+        for (int tick = 0;
+             tick < 200 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+             ++tick) {
+            rig.advance_all(now_ms);
+        }
+
+        CHECK(rig.matches[0]->round_number() == round + 1);
+        CHECK(rig.matches[1]->round_number() == round + 1);
+        CHECK(rig.matches[0]->last_round_faults().empty());
+        CHECK(rig.matches[1]->last_round_faults().empty());
+        CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+        CHECK(rig.matches[0]->checksum() != start_checksum);
+    }
+
+    CHECK(rig.matches[0]->steps() > 0);
+    CHECK(rig.matches[0]->finish_online(1).has_value());
+    CHECK(rig.matches[1]->finish_online(1).has_value());
+}
+
+TEST_CASE("late peer omitted from host close list plays empty input while staying in sync",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(3);
+    std::uint64_t now_ms = 0;
+
+    const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 5);
+    const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 5);
+    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+    CHECK_FALSE(rig.matches[1]->close_online_round().has_value());
+
+    // Pump commits to host, then host closes before peer 1 commits.
+    for (int tick = 0; tick < 6; ++tick) {
+        rig.advance_all(now_ms);
+    }
+    REQUIRE(rig.matches[0]->close_online_round().has_value());
+
+    for (int tick = 0; tick < 200 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0 ||
+                                      rig.matches[2]->round_number() == 0);
+         ++tick) {
+        rig.advance_all(now_ms);
+    }
+
+    CHECK(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[1]->round_number() == 1);
+    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+    CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
+    CHECK(rig.matches[0]->last_round_faults().empty());
+}
+
+TEST_CASE("peer disconnecting after close list leaves consistently on surviving machines",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(3);
+    std::uint64_t now_ms = 0;
+
+    const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
+    const RoundInput peer1_input = rig.record(1, Key::LEFT, now_ms, 4);
+    const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 4);
+    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(rig.matches[1]->submit_online_round(peer1_input, nonce_for(2)));
+    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+
+    // record() ran online->service() up to 4 * FRAME_MS; step past it so the
+    // host polls both client commits without letting peer 1's reveal arrive.
+    now_ms = 5 * FRAME_MS;
+    Devices idle;
+    rig.matches[1]->advance(now_ms, idle);
+    rig.matches[2]->advance(now_ms, idle);
+    rig.wires[0].pump();
+    rig.wires[1].pump();
+    rig.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    rig.wires[0].host_end.lost();
+    rig.wires[0].client_end.lost();
+    now_ms += FRAME_MS;
+
+    // Pump host and peer 2 until both finish round 0 with peer 1 dropped.
+    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0);
+         ++tick) {
+        rig.wires[1].pump();
+        rig.matches[0]->advance(now_ms, idle);
+        rig.matches[2]->advance(now_ms, idle);
+        rig.wires[1].pump();
+        now_ms += FRAME_MS;
+    }
+
+    CHECK(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
+    CHECK(rig.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
+    CHECK(rig.matches[2]->last_round_faults() == rig.matches[0]->last_round_faults());
+}
+
+TEST_CASE("offline matches reject online simultaneous round exchange operations", "[game][online][simultaneous]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    wh::game::LocalChoices choices;
+    choices.map = wh::game::seeded_map(1234);
+    for (std::int8_t team = 0; team < 2; ++team) {
+        wh::assets::Team saved;
+        saved.name = wh::assets::make_team_name(std::format("Team {}", team));
+        REQUIRE(choices.teams.add(saved, team));
+    }
+
+    auto match = Match::start(choices, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    CHECK_FALSE(match->simultaneous());
+    CHECK(match->round_number() == 0);
+    CHECK(match->online_round_phase() == session::RoundPhase::IDLE);
+    CHECK_FALSE(match->submit_online_round(RoundInput{}).has_value());
+    CHECK_FALSE(match->close_online_round().has_value());
+    CHECK(match->last_round_faults().empty());
+}

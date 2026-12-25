@@ -53,6 +53,8 @@ public:
 
     [[nodiscard]] controls::MatchInput* team_input(std::int32_t team);
 
+    void set_initial_commands(std::vector<sim::Command> commands) { initial_commands_ = std::move(commands); }
+
 private:
     struct Team {
         std::int32_t number = 0;
@@ -60,6 +62,7 @@ private:
     };
 
     std::vector<Team> teams_;
+    std::vector<sim::Command> initial_commands_;
     std::int32_t local_team_ = 0;
     std::size_t round_ = 0;
     std::size_t frame_ = 0;
