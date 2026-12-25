@@ -48,6 +48,7 @@ add_library(wh-app-sdl STATIC
     src/log.cc
     src/messages.cc
     src/random.cc
+    src/random_platform.hh
     src/screens/screen_ids.hh
     src/screens/screen_names.hh
     src/screens/screens.cc
@@ -64,10 +65,10 @@ target_link_libraries(wh-app-sdl PUBLIC SDL3::SDL3-static PRIVATE SDL3_image::SD
 # Windows provides the user's nation setting and per-monitor ids that persist
 # from one run to the next.
 if(WIN32)
-    target_sources(wh-app-sdl PRIVATE src/country_windows.cc src/screens/screen_ids_windows.cc)
+    target_sources(wh-app-sdl PRIVATE src/country_windows.cc src/random_windows.cc src/screens/screen_ids_windows.cc)
     target_link_libraries(wh-app-sdl PRIVATE wh-app-windows)
 else()
-    target_sources(wh-app-sdl PRIVATE src/country_other.cc src/screens/screen_ids_other.cc)
+    target_sources(wh-app-sdl PRIVATE src/country_other.cc src/random_other.cc src/screens/screen_ids_other.cc)
 endif()
 wh_warnings(wh-app-sdl)
 wh_source_groups(wh-app-sdl)
