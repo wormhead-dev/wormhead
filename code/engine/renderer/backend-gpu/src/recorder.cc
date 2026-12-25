@@ -230,4 +230,26 @@ void Recorder::forget() {
     known_.clear();
 }
 
+std::vector<TextureId> Recorder::release_ids() {
+    FrameOps dropped = std::exchange(frame_, {});
+    std::vector<TextureId> ids = std::move(dropped.retired);
+    for (const auto& [key, known] : known_) {
+        ids.push_back(known.id);
+    }
+
+    known_.clear();
+    op_started_ = false;
+    return ids;
+}
+
+void Recorder::retire_ids(std::span<const TextureId> ids) {
+    for (const TextureId id : ids) {
+        frame_.retired.push_back(id);
+        const std::uint32_t value = std::to_underlying(id);
+        if (value >= next_id_) {
+            next_id_ = value + 1;
+        }
+    }
+}
+
 }  // namespace wh::renderer::gpu
