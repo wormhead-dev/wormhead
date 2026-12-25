@@ -321,3 +321,33 @@ TEST_CASE("RecordedInput keys read the current frame before or after produce") {
     CHECK(recorded.produce(match.state).empty());
     CHECK(recorded.done());
 }
+
+TEST_CASE("RecordedInput keeps SHAPE_PREVIOUS and UNKNOWN_WA_52 on distinct slots") {
+    InputMatch match;
+    match.start_turn(1);
+    match.team(1).block.weapon = sim::Weapon::GIRDER;
+    match.team(1).transient.weapon_traits.uses_cursor = 1;
+    match.team(1).unhashed.target_handle = 3;
+    match.take_cursor(1, 100 * PIXEL, 50 * PIXEL);
+    // Consume the initial cursor-placement command.
+    static_cast<void>(match.produce());
+
+    ActionFrame first;
+    first.held.set(Action::SHAPE_PREVIOUS);
+    first.held.set(Action::UNKNOWN_WA_52);
+    ActionFrame repeat_other;
+    repeat_other.held.set(Action::SHAPE_PREVIOUS);
+    repeat_other.held.set(Action::UNKNOWN_WA_52);
+    repeat_other.repeated.set(Action::UNKNOWN_WA_52);
+
+    RecordedInput recorded(ActionLog{.frames = {first, repeat_other}}, 1, 0, true, true);
+    same_events(recorded.input(), true);
+    const std::vector<sim::Command> first_commands = recorded.produce(match.state);
+    const auto shape_command = std::ranges::find(first_commands, sim::MessageId::SET_TARGET_HANDLE, &sim::Command::id);
+    REQUIRE(shape_command != first_commands.end());
+    CHECK(words(*shape_command) == std::vector<std::int32_t>{1, 2});
+
+    // Repeating UNKNOWN_WA_52 must not free SHAPE_PREVIOUS's latch.
+    CHECK(recorded.produce(match.state).empty());
+    CHECK(recorded.done());
+}

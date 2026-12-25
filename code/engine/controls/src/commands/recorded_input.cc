@@ -10,12 +10,37 @@ namespace wh::controls {
 
 namespace {
 
-static_assert(ACTION_COUNT <= 255, "a recorded action needs its own keyboard control");
+// USB HID usages 0x66..0xDF avoid lock keys, window shortcuts, and every key
+// that shares a slot in Devices::slot() under EdgeModel::WA.
+constexpr std::size_t FIRST_SYNTHETIC_KEY = 0x66;
+constexpr std::size_t LAST_SYNTHETIC_KEY = 0xDF;
+static_assert(FIRST_SYNTHETIC_KEY + ACTION_COUNT - 1 <= LAST_SYNTHETIC_KEY,
+              "every recorded action needs its own unaliased keyboard control");
 
 // Each action gets a control of its own in the synthetic bindings.
 [[nodiscard]] constexpr Key synthetic_key(Action action) {
-    return static_cast<Key>(static_cast<std::size_t>(std::to_underlying(action)) + 1);
+    return static_cast<Key>(FIRST_SYNTHETIC_KEY + static_cast<std::size_t>(std::to_underlying(action)));
 }
+
+[[nodiscard]] consteval bool synthetic_keys_distinct() {
+    for (std::size_t first = 0; first < ACTION_COUNT; ++first) {
+        const Key key = synthetic_key(static_cast<Action>(first));
+        if (key == Key::NONE || key == Key::RIGHT_SHIFT || key == Key::RIGHT_CTRL || key == Key::RIGHT_ALT ||
+            key == Key::KP_ENTER || key == Key::CAPS_LOCK || key == Key::SCROLL_LOCK || key == Key::NUM_LOCK) {
+            return false;
+        }
+
+        for (std::size_t second = first + 1; second < ACTION_COUNT; ++second) {
+            if (synthetic_key(static_cast<Action>(second)) == key) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+static_assert(synthetic_keys_distinct(), "every recorded action needs its own unaliased keyboard control");
 
 [[nodiscard]] BindingSet synthetic_bindings() {
     BindingSet bindings;
