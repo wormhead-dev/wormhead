@@ -585,16 +585,27 @@ std::optional<Received> Session::client_receive() {
 
     const auto header = read_header(*message);
     if (!header) {
+        if (round_channel_) {
+            round_control_taken_ = true;
+            round_non_round_taken_ = true;
+        }
+
         return std::nullopt;
     }
 
     if (header->type == PacketType::ROUND) {
-        if (round_channel_ && header->value == 0 && header->slot < peer_count_ && header->slot != local_) {
-            const auto body = std::span(*message).subspan(HEADER_SIZE);
-            if (!body.empty() && body.size() <= frame_capacity_) {
-                peers_[header->slot].round_inbound.push(body);
-                round_message_taken_ = true;
+        if (round_channel_) {
+            if (header->value == 0 && header->slot < peer_count_ && header->slot != local_) {
+                const auto body = std::span(*message).subspan(HEADER_SIZE);
+                if (!body.empty() && body.size() <= frame_capacity_) {
+                    peers_[header->slot].round_inbound.push(body);
+                    round_message_taken_ = true;
+                    return std::nullopt;
+                }
             }
+
+            round_control_taken_ = true;
+            round_non_round_taken_ = true;
         }
 
         return std::nullopt;
@@ -604,6 +615,11 @@ std::optional<Received> Session::client_receive() {
     // as the host's too.
     const std::size_t sender = header->slot == local_ ? std::size_t{0} : std::size_t{header->slot};
     if (sender >= peer_count_) {
+        if (round_channel_) {
+            round_control_taken_ = true;
+            round_non_round_taken_ = true;
+        }
+
         return std::nullopt;
     }
 
@@ -646,17 +662,28 @@ std::optional<Received> Session::host_receive() {
 
         const auto header = read_header(*message);
         if (!header) {
+            if (round_channel_) {
+                round_control_taken_ = true;
+                round_non_round_taken_ = true;
+            }
+
             continue;
         }
 
         // The sender is the connection's slot, whatever the header says.
         if (header->type == PacketType::ROUND) {
-            if (round_channel_ && header->value == 0) {
-                const auto body = std::span(*message).subspan(HEADER_SIZE);
-                if (!body.empty() && body.size() <= frame_capacity_) {
-                    peers_[slot].round_inbound.push(body);
-                    round_message_taken_ = true;
+            if (round_channel_) {
+                if (header->value == 0) {
+                    const auto body = std::span(*message).subspan(HEADER_SIZE);
+                    if (!body.empty() && body.size() <= frame_capacity_) {
+                        peers_[slot].round_inbound.push(body);
+                        round_message_taken_ = true;
+                        continue;
+                    }
                 }
+
+                round_control_taken_ = true;
+                round_non_round_taken_ = true;
             }
 
             continue;
@@ -676,17 +703,23 @@ std::optional<Received> Session::host_receive() {
         const auto gap = static_cast<std::int32_t>(header->value - from.expected);
         from.expected = header->value + 1;
 
+        if (round_channel_) {
+            // Do not relay legacy DATA on the round channel or return early
+            // before polling later links.
+            round_control_taken_ = true;
+            round_non_round_taken_ = true;
+            if (message->size() > HEADER_SIZE) {
+                process_data({.sender = slot, .gap = gap, .body = {message->begin() + HEADER_SIZE, message->end()}});
+            }
+
+            continue;
+        }
+
         for (std::size_t other = 0; other < links_.size(); ++other) {
             if (other != index && present(other + 1)) {
                 const auto sent = links_[other]->send(*message);
                 report(SocketCall::HOST_RELAY, other + 1, sent.has_value(), sent ? 0 : sent.error());
             }
-        }
-
-        if (round_channel_ && message->size() == HEADER_SIZE) {
-            round_control_taken_ = true;
-            round_non_round_taken_ = true;
-            continue;
         }
 
         return Received{.sender = slot, .gap = gap, .body = {message->begin() + HEADER_SIZE, message->end()}};
@@ -751,6 +784,7 @@ void Session::poll() {
             return;
         }
 
+        process_data(*received);
         if (round_channel_) {
             round_control_taken_ = true;
             if (non_round_left == 0) {
@@ -759,27 +793,29 @@ void Session::poll() {
 
             --non_round_left;
         }
-
-        if (received->gap != 0) {
-            const std::array<std::int32_t, 2> words{static_cast<std::int32_t>(received->sender), received->gap};
-            push_words(received->sender, commands::Id::PACKETS_SKIPPED, words);
-        }
-
-        std::array<std::uint8_t, lzss::MAX_DECODED_SIZE> decoded{};
-        const auto length = lzss::decompress(received->body, decoded);
-        if (length) {
-            decode(received->sender, std::span(decoded).first(*length));
-            continue;
-        }
-
-        // {sender, length, the compressed bytes}
-        std::vector<std::uint8_t> payload(8 + received->body.size());
-        ByteWriter out(payload);
-        out.u32(static_cast<std::uint32_t>(received->sender));
-        out.u32(static_cast<std::uint32_t>(received->body.size()));
-        out.bytes(received->body);
-        push_inbound(received->sender, commands::Id::BAD_PACKET, payload);
     }
+}
+
+void Session::process_data(const Received& received) {
+    if (received.gap != 0) {
+        const std::array<std::int32_t, 2> words{static_cast<std::int32_t>(received.sender), received.gap};
+        push_words(received.sender, commands::Id::PACKETS_SKIPPED, words);
+    }
+
+    std::array<std::uint8_t, lzss::MAX_DECODED_SIZE> decoded{};
+    const auto length = lzss::decompress(received.body, decoded);
+    if (length) {
+        decode(received.sender, std::span(decoded).first(*length));
+        return;
+    }
+
+    // {sender, length, the compressed bytes}
+    std::vector<std::uint8_t> payload(8 + received.body.size());
+    ByteWriter out(payload);
+    out.u32(static_cast<std::uint32_t>(received.sender));
+    out.u32(static_cast<std::uint32_t>(received.body.size()));
+    out.bytes(received.body);
+    push_inbound(received.sender, commands::Id::BAD_PACKET, payload);
 }
 
 void Session::decode(std::size_t sender, std::span<const std::uint8_t> body) {

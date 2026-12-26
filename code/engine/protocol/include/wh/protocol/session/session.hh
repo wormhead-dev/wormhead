@@ -350,6 +350,7 @@ private:
     void drain();
     void drain_round(bool count_stall);
     void poll();
+    void process_data(const Received& received);
     void decode(std::size_t sender, std::span<const std::uint8_t> body);
     void push_inbound(std::size_t peer, commands::Id id, std::span<const std::uint8_t> payload);
     void push_words(std::size_t peer, commands::Id id, std::span<const std::int32_t> words);
