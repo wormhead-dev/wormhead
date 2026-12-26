@@ -34,15 +34,12 @@ bool RoundLink::carry(network::TcpStream& connection) {
     network::StreamState state = connection.update();
     if (link_.round_transport()) {
         // A full 65,531-byte reveal is 67,223 bytes on the wire while one
-        // TcpStream::update() reads at most MAX_READ_PER_UPDATE (65,536) bytes.
+        // TcpStream::update() stops after CHUNKS_PER_UPDATE (16) reads.
         constexpr int MOST_ROUND_READ_PASSES = 2;
-        for (int pass = 1; pass < MOST_ROUND_READ_PASSES && state == network::StreamState::OPEN; ++pass) {
-            const std::vector<std::uint8_t> chunk = connection.take_received();
-            link_.push(chunk);
-            if (chunk.size() < network::TcpStream::MAX_READ_PER_UPDATE) {
-                break;
-            }
-
+        for (int pass = 1;
+             pass < MOST_ROUND_READ_PASSES && state == network::StreamState::OPEN && connection.read_limit_hit();
+             ++pass) {
+            link_.push(connection.take_received());
             state = connection.update();
         }
     }
@@ -62,6 +59,9 @@ bool RoundLink::carry(network::TcpStream& connection) {
         connection.send(bytes);
         // To the system at once, as WA.exe sends.
         connection.update();
+        if (const std::vector<std::uint8_t> arrived = connection.take_received(); !arrived.empty()) {
+            link_.push(arrived);
+        }
     }
 
     return false;

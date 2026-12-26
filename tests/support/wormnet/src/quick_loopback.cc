@@ -18,8 +18,11 @@
 #else
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #endif
+
+#include <cstddef>
 
 struct wh::network::test::StreamSocket {
     [[nodiscard]] static Socket::Handle handle(const TcpStream& stream) { return stream.socket_.handle(); }
@@ -46,6 +49,43 @@ void answer_at_once(const network::TcpStream& stream) {
 #else
     const int on = 1;
     static_cast<void>(setsockopt(static_cast<int>(handle), IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)));
+#endif
+}
+
+void set_receive_buffer(const network::TcpStream& stream, int bytes) {
+    const network::Socket::Handle handle = network::test::StreamSocket::handle(stream);
+    if (handle == network::Socket::NONE) {
+        return;
+    }
+
+#ifdef _WIN32
+    static_cast<void>(setsockopt(static_cast<SOCKET>(handle), SOL_SOCKET, SO_RCVBUF,
+                                 reinterpret_cast<const char*>(&bytes), static_cast<int>(sizeof(bytes))));
+#else
+    static_cast<void>(setsockopt(static_cast<int>(handle), SOL_SOCKET, SO_RCVBUF, &bytes, sizeof(bytes)));
+#endif
+}
+
+std::size_t readable_bytes(const network::TcpStream& stream) {
+    const network::Socket::Handle handle = network::test::StreamSocket::handle(stream);
+    if (handle == network::Socket::NONE) {
+        return 0;
+    }
+
+#ifdef _WIN32
+    u_long available = 0;
+    if (ioctlsocket(static_cast<SOCKET>(handle), FIONREAD, &available) != 0) {
+        return 0;
+    }
+
+    return static_cast<std::size_t>(available);
+#else
+    int available = 0;
+    if (ioctl(static_cast<int>(handle), FIONREAD, &available) != 0 || available <= 0) {
+        return 0;
+    }
+
+    return static_cast<std::size_t>(available);
 #endif
 }
 
