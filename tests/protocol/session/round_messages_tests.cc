@@ -411,23 +411,23 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
           session::RoundError::BAD_LENGTH);
 
     std::vector<std::uint8_t> final_too_many_verified = *final_bytes;
-    final_too_many_verified[6] = 4;
+    final_too_many_verified.at(6) = 4;
     CHECK(session::decode_round_message(final_too_many_verified, 3).error() == session::RoundError::BAD_LENGTH);
     std::vector<std::uint8_t> final_short_verified = *final_bytes;
-    final_short_verified[6] = 3;
+    final_short_verified.at(6) = 3;
     final_short_verified.resize(10);
     CHECK(session::decode_round_message(final_short_verified, 3).error() == session::RoundError::BAD_LENGTH);
     std::vector<std::uint8_t> final_bad_verified = *final_bytes;
-    final_bad_verified[7] = 5;
+    final_bad_verified.at(7) = 5;
     CHECK(session::decode_round_message(final_bad_verified, 3).error() == session::RoundError::OUT_OF_RANGE);
     std::vector<std::uint8_t> final_unsorted_verified = *final_bytes;
-    final_unsorted_verified[7] = 2;
+    final_unsorted_verified.at(7) = 2;
     CHECK(session::decode_round_message(final_unsorted_verified, 3).error() == session::RoundError::NOT_SORTED);
     std::vector<std::uint8_t> final_overlap = *final_bytes;
-    final_overlap[10] = 0;
+    final_overlap.at(10) = 0;
     CHECK(session::decode_round_message(final_overlap, 3).error() == session::RoundError::OUT_OF_RANGE);
     std::vector<std::uint8_t> final_bad_fault = *final_bytes;
-    final_bad_fault[11] = 9;
+    final_bad_fault.at(11) = 9;
     CHECK(session::decode_round_message(final_bad_fault, 3).error() == session::RoundError::OUT_OF_RANGE);
     const auto two_left =
         session::encode_round_final({.round = 12,
@@ -438,13 +438,13 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
             .value();
     CHECK(std::get<session::RoundFinalMessage>(session::decode_round_message(two_left, 3).value()).left.size() == 2);
     std::vector<std::uint8_t> final_bad_left_peer = two_left;
-    final_bad_left_peer[8] = 5;
+    final_bad_left_peer.at(8) = 5;
     CHECK(session::decode_round_message(final_bad_left_peer, 3).error() == session::RoundError::OUT_OF_RANGE);
     std::vector<std::uint8_t> final_unsorted_left = two_left;
-    final_unsorted_left[8] = 2;
+    final_unsorted_left.at(8) = 2;
     CHECK(session::decode_round_message(final_unsorted_left, 3).error() == session::RoundError::NOT_SORTED);
     std::vector<std::uint8_t> final_too_many_left = two_left;
-    final_too_many_left[7] = 4;
+    final_too_many_left.at(7) = 4;
     CHECK(session::decode_round_message(final_too_many_left, 3).error() == session::RoundError::BAD_LENGTH);
     CHECK(session::encode_round_final({.round = 12, .verified = {}, .left = {}}, 0).error() ==
           session::RoundError::OUT_OF_RANGE);
