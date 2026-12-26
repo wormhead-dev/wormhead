@@ -81,6 +81,7 @@ std::size_t readable_bytes(const network::TcpStream& stream) {
     return static_cast<std::size_t>(available);
 #else
     int available = 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): FIONREAD ioctl is POSIX C varargs
     if (ioctl(static_cast<int>(handle), FIONREAD, &available) != 0 || available <= 0) {
         return 0;
     }

@@ -6,8 +6,7 @@ add_executable(wh-app-network-tests
     tcp_tests.cc
     udp_socket_tests.cc
 )
-target_link_libraries(wh-app-network-tests PRIVATE wh-app-network wh-test-support
-                       PRIVATE $<$<PLATFORM_ID:Windows>:ws2_32>)
+target_link_libraries(wh-app-network-tests PRIVATE wh-app-network wh-test-support $<$<PLATFORM_ID:Windows>:ws2_32>)
 wh_warnings(wh-app-network-tests)
 wh_source_groups(wh-app-network-tests)
 # The timeout keeps a connection that never ends from blocking the suite.
