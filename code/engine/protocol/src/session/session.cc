@@ -21,6 +21,10 @@ constexpr std::size_t MAX_KEPT_BLOCK = 0x40C;
 constexpr std::int32_t DRAIN_BACKLOG_LIMIT = 75;
 constexpr std::int32_t DRAIN_FILL_LIMIT = 75;
 constexpr std::int32_t POLL_FILL_LIMIT = 50;
+// When round_channel_ is enabled, the most non-round packets (control or
+// legacy DATA) a single poll() call skips past so a burst cannot starve round
+// input or spin without bound.
+constexpr int MAX_ROUND_NON_ROUND_PACKETS_PER_POLL = 64;
 constexpr std::int32_t DRAIN_INTERVAL = 50;
 // The countdown after a drain the engine asks for, as at construction.
 constexpr std::int32_t DRAIN_RESTART = 100;
@@ -607,6 +611,7 @@ std::optional<Received> Session::client_receive() {
         control(header->type, header->value, sender);
         if (round_channel_) {
             round_control_taken_ = true;
+            round_non_round_taken_ = true;
         }
 
         return std::nullopt;
@@ -661,6 +666,7 @@ std::optional<Received> Session::host_receive() {
             control(header->type, header->value, slot);
             if (round_channel_) {
                 round_control_taken_ = true;
+                round_non_round_taken_ = true;
             }
 
             continue;
@@ -675,6 +681,12 @@ std::optional<Received> Session::host_receive() {
                 const auto sent = links_[other]->send(*message);
                 report(SocketCall::HOST_RELAY, other + 1, sent.has_value(), sent ? 0 : sent.error());
             }
+        }
+
+        if (round_channel_ && message->size() == HEADER_SIZE) {
+            round_control_taken_ = true;
+            round_non_round_taken_ = true;
+            continue;
         }
 
         return Received{.sender = slot, .gap = gap, .body = {message->begin() + HEADER_SIZE, message->end()}};
@@ -708,12 +720,19 @@ void Session::leave_missing(std::uint32_t mask) {
 }
 
 void Session::poll() {
+    int non_round_left = MAX_ROUND_NON_ROUND_PACKETS_PER_POLL;
     while ((round_channel_ || max_inbound_fill() < POLL_FILL_LIMIT) &&
            (host() || !round_channel_ || max_round_inbound_fill() < POLL_FILL_LIMIT)) {
         round_message_taken_ = false;
+        round_non_round_taken_ = false;
         const auto received = receive();
         if (!received) {
             if (round_message_taken_) {
+                continue;
+            }
+
+            if (round_non_round_taken_ && non_round_left > 0) {
+                --non_round_left;
                 continue;
             }
 
@@ -721,7 +740,24 @@ void Session::poll() {
         }
 
         if (received->body.empty()) {
+            if (round_channel_) {
+                round_control_taken_ = true;
+                if (non_round_left > 0) {
+                    --non_round_left;
+                    continue;
+                }
+            }
+
             return;
+        }
+
+        if (round_channel_) {
+            round_control_taken_ = true;
+            if (non_round_left == 0) {
+                return;
+            }
+
+            --non_round_left;
         }
 
         if (received->gap != 0) {

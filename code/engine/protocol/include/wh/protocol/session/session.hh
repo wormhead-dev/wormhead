@@ -372,6 +372,7 @@ private:
     bool round_channel_ = false;
     bool round_message_taken_ = false;
     bool round_control_taken_ = false;
+    bool round_non_round_taken_ = false;
     std::uint32_t round_backlog_timeout_ticks_ = DEFAULT_ROUND_BACKLOG_TIMEOUT_TICKS;
     std::int32_t drain_countdown_ = 100;
     std::uint32_t next_sequence_ = 1;

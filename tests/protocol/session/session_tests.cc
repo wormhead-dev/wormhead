@@ -774,3 +774,61 @@ TEST_CASE("backed-up legacy DATA inbound queue does not block round input when r
     CHECK(std::vector<std::uint8_t>(host.round_inbound(2).front().begin(), host.round_inbound(2).front().end()) ==
           hex("AB"));
 }
+
+TEST_CASE("empty DATA and non-round bursts do not starve round messages or spin without bound", "[session]") {
+    // Host skips past peer 1's empty DATA packets to poll peer 2's ROUND message.
+    ScriptedLink peer1;
+    ScriptedLink peer2;
+    session::Session host(setup(3, 0, {&peer1, &peer2}));
+    host.enable_round_channel();
+    peer1.inbox.emplace_back(session::packet({.slot = 1, .type = session::PacketType::DATA, .value = 1}, {}));
+    peer1.inbox.emplace_back(session::packet({.slot = 1, .type = session::PacketType::DATA, .value = 2}, {}));
+    peer2.inbox.emplace_back(session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("CD")));
+    CHECK(host.poll_round_now());
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host.round_inbound(2).front().begin(), host.round_inbound(2).front().end()) ==
+          hex("CD"));
+
+    // Client skips past empty DATA from host to reach a queued ROUND message.
+    ScriptedLink client_link;
+    session::Session client(setup(2, 1, {&client_link}));
+    client.enable_round_channel();
+    client_link.inbox.emplace_back(session::packet({.slot = 0, .type = session::PacketType::DATA, .value = 1}, {}));
+    client_link.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("EF")));
+    CHECK(client.poll_round_now());
+    REQUIRE_FALSE(client.round_inbound(0).empty());
+    CHECK(std::vector<std::uint8_t>(client.round_inbound(0).front().begin(), client.round_inbound(0).front().end()) ==
+          hex("EF"));
+
+    // Client stops after the per-poll non-round budget on control, empty DATA,
+    // and non-empty legacy DATA bursts.
+    ScriptedLink ctrl_flood;
+    session::Session ctrl_client(setup(2, 1, {&ctrl_flood}));
+    ctrl_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        ctrl_flood.inbox.emplace_back(
+            session::packet({.slot = 0, .type = session::PacketType::BARRIER_ACK, .value = count}, {}));
+    }
+    CHECK(ctrl_client.poll_round_now());
+    CHECK_FALSE(ctrl_flood.inbox.empty());
+
+    ScriptedLink empty_flood;
+    session::Session empty_client(setup(2, 1, {&empty_flood}));
+    empty_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        empty_flood.inbox.emplace_back(
+            session::packet({.slot = 0, .type = session::PacketType::DATA, .value = count + 1}, {}));
+    }
+    CHECK(empty_client.poll_round_now());
+    CHECK_FALSE(empty_flood.inbox.empty());
+
+    ScriptedLink data_flood;
+    session::Session data_client(setup(2, 1, {&data_flood}));
+    data_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        data_flood.inbox.emplace_back(data_packet(0, count + 1, hex("02")));
+    }
+    CHECK(data_client.poll_round_now());
+    CHECK_FALSE(data_flood.inbox.empty());
+}
