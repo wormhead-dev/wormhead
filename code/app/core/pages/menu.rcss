@@ -286,12 +286,28 @@ hint-glyph {
     font-effect: shadow(1dp 2dp #1E1420);
 }
 
+#version-line {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6dp;
+}
+
 #build-version {
     font-family: "JetBrains Mono";
     font-weight: bold;
     font-size: 10dp;
     line-height: 12dp;
     color: #BDB0D6;
+    white-space: nowrap;
+}
+
+#update-notice {
+    font-family: "JetBrains Mono";
+    font-weight: bold;
+    font-size: 10dp;
+    line-height: 12dp;
+    color: #FFC531;
     white-space: nowrap;
 }
 

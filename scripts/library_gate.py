@@ -87,9 +87,9 @@ PARTS = ('format', 'tidy', 'coverage', 'sanitize', 'fuzz')
 class Library:
     """A library: its folder (code/<area>/<path>), its path under
     code/<area>, the folder of its tests (tests/<path> for the engine,
-    tests/app/<path> for the app; the engine's fuzz targets are in
-    fuzz/<path>) and its target's name without the wh- prefix, as its
-    tests' executable (wh-<name>-tests) names it."""
+    tests/app/<path> for the app; its fuzz targets are in fuzz/<tests>
+    likewise) and its target's name without the wh- prefix, as its tests'
+    executable (wh-<name>-tests) names it."""
 
     def __init__(self, folder, area='engine'):
         self.folder = folder
@@ -539,10 +539,10 @@ def fuzz(seconds, kept_dataset):
         return False
     ok = True
     jobs = []
-    for library in libraries():
-        for target in sorted((CODE / 'fuzz' / library.path).glob('*_fuzz.cc')):
+    for library in [*libraries(), *app_libraries()]:
+        for target in sorted((CODE / 'fuzz' / library.tests).glob('*_fuzz.cc')):
             name = target.stem.removesuffix('_fuzz')
-            exe = build_dir('fuzz') / 'fuzz' / library.path / f'wh-{library.name}-{name}-fuzz{EXE}'
+            exe = build_dir('fuzz') / 'fuzz' / library.tests / f'wh-{library.name}-{name}-fuzz{EXE}'
             seeds = target.parent / 'dataset' / target.stem
             if kept_dataset:
                 work = kept_dataset.resolve() / f'{library.name}-{name}'

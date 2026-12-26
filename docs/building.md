@@ -12,7 +12,7 @@ preset yet.
   - GCC 16;
   - Clang 23 with libc++.
 - Git and a network connection for the first configure: the dependencies
-  (Catch2, zlib, SDL3, SDL_image, RmlUi, FreeType, spdlog, toml++, cxxopts) are
+  (Catch2, zlib, SDL3, SDL_image, RmlUi, FreeType, spdlog, toml++, cxxopts, curl, CPR, simdjson) are
   fetched by CPM.cmake at pinned versions. Set the `CPM_SOURCE_CACHE`
   environment variable to a folder to keep them between build folders.
 - Python 3, only for the scripts (the library gate, the shader compiler, the
@@ -87,8 +87,10 @@ configure; on Debian and Ubuntu:
 sudo apt install pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
     libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev \
     libegl-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
-    libudev-dev libdbus-1-dev
+    libudev-dev libdbus-1-dev libssl-dev
 ```
+
+`libssl-dev` is the OpenSSL curl builds its HTTPS support with on Linux.
 
 SDL's `docs/README-linux.md` lists them for other distributions. It is in
 `build/<preset>/_deps/sdl3-src/` after a configure, or under
@@ -149,7 +151,7 @@ Pass these with `-D` at configure time.
 
 | Option | Default | What it does |
 |---|---|---|
-| `WH_APP` | `ON` | Builds the app, its libraries and their tests, and fetches SDL3, SDL_image, RmlUi, spdlog, toml++ and cxxopts. `OFF` builds only the libraries under `code/engine` |
+| `WH_APP` | `ON` | Builds the app, its libraries and their tests, and fetches SDL3, SDL_image, RmlUi, spdlog, toml++, cxxopts, curl, CPR and simdjson. `OFF` builds only the libraries under `code/engine` |
 | `WH_RMLUI` | `ON` | Fetches RmlUi and FreeType and builds their tests |
 | `WH_CCACHE` | `AUTO` | Compiles through ccache: `AUTO` when it is installed, `ON` to require it, `OFF` never |
 | `WH_VERSION` | the newest release tag | The version, MAJOR.MINOR.PATCH ("Versions" below) |

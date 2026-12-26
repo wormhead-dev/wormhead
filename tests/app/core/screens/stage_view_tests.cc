@@ -10,6 +10,7 @@
 #include <pages/sections_page.hh>
 #include <pages/settings_page.hh>
 #include <pages/team_editor_page.hh>
+#include <pages/update_line.hh>
 #include <pages/version_line.hh>
 #include <screens/menu_screen.hh>
 #include <screens/menu_world.hh>
@@ -199,6 +200,7 @@ MenuScreen menu_screen(UI& ui) {
     must(wh::app::add_replays_model(ui));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     must(wh::app::add_match_setup_model(ui, wh::game::MatchScheme{}));
     must(wh::app::add_saved_teams_model(ui));
     must(wh::app::add_map_editor_model(ui));

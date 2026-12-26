@@ -220,12 +220,14 @@ int main(int argc, char* argv[]) {
             wh::network::Endpoint{.address = wh::network::BROADCAST, .port = wh::protocol::lan::DISCOVERY_PORT},
         .game_at = {.address = wh::network::ANY_ADDRESS, .port = wh::protocol::lan::DEFAULT_GAME_PORT},
         .country = wh::sdl::preferred_country()};
-    auto app = wh::app::App::create({.settings = settings,
-                                     .game_folder = game_folder,
-                                     .match = load_match(command_line->replay, game_folder, settings.controls.bindings),
-                                     .first_run = first,
-                                     .wormnet = std::move(wormnet_options),
-                                     .hosting = std::move(hosting)});
+    auto app =
+        wh::app::App::create({.settings = settings,
+                              .game_folder = game_folder,
+                              .match = load_match(command_line->replay, game_folder, settings.controls.bindings),
+                              .first_run = first,
+                              .wormnet = std::move(wormnet_options),
+                              .hosting = std::move(hosting),
+                              .update_url = "https://api.github.com/repos/wormhead-dev/wormhead/releases/latest"});
     if (!app) {
         return fail(app.error());
     }

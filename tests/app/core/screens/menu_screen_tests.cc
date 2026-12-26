@@ -17,6 +17,7 @@
 #include <pages/sections_page.hh>
 #include <pages/settings_page.hh>
 #include <pages/team_editor_page.hh>
+#include <pages/update_line.hh>
 #include <pages/version_line.hh>
 #include <pages/welcome_page.hh>
 #include <pages/welcome_shown.hh>
@@ -244,6 +245,10 @@ std::expected<MenuScreen, std::string> menu_screen(UI& ui, const std::filesystem
         FAIL(added.error());
     }
 
+    if (const auto added = wh::app::add_update_model(ui); !added) {
+        FAIL(added.error());
+    }
+
     if (const auto added =
             wh::app::add_match_setup_model(ui, wh::game::MatchScheme(wh::assets::test::made_builtin_schemes()));
         !added) {
@@ -301,6 +306,10 @@ MenuScreen welcome_screen(UI& ui) {
     }
 
     if (const auto added = wh::app::add_version_model(ui); !added) {
+        FAIL(added.error());
+    }
+
+    if (const auto added = wh::app::add_update_model(ui); !added) {
         FAIL(added.error());
     }
 
@@ -898,6 +907,7 @@ TEST_CASE("the Controls card says what the row asking takes: a key, a button, or
     must(wh::app::add_settings_model(ui, Settings{}));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     CHECK(screen.apply_action("section:controls", ui) == ScreenRequest::NONE);
     // Which of the key's, the button's and the stick's lines show.
@@ -970,6 +980,7 @@ TEST_CASE("each Settings section reads every value it names from the settings", 
     must(wh::app::add_settings_model(ui, settings));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     // For the Game page the menu opens on.
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     for (const std::string_view section : SECTIONS) {
@@ -1013,6 +1024,7 @@ TEST_CASE("the General section shows the WormNET name under the name only where 
     must(wh::app::add_settings_model(ui, settings));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     CHECK(screen.apply_action("section:general", ui) == ScreenRequest::NONE);
     ui.update({.width = WIDE, .height = TALL});
@@ -1041,6 +1053,7 @@ TEST_CASE("every menu page names this build's version under the wordmark", "[app
     must(wh::app::add_settings_model(ui, Settings{}));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     const std::string version = wh::app::version_text(wh::app::build_version());
     ui.update({.width = WIDE, .height = TALL});
@@ -1049,6 +1062,35 @@ TEST_CASE("every menu page names this build's version under the wordmark", "[app
     CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
     ui.update({.width = WIDE, .height = TALL});
     CHECK(shown_words(ui, "menu", "build-version") == version);
+}
+
+TEST_CASE("the menu shows the update notice only when a newer release exists", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    must(wh::app::add_settings_model(ui, Settings{}));
+    must(wh::app::add_sections_model(ui));
+    must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
+    MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(ui.box("menu", "update-notice"));
+
+    wh::app::show_update(ui, "0.3.0");
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(ui.box("menu", "update-notice"));
+    CHECK(shown_words(ui, "menu", "update-notice") == "Update 0.3.0 available");
+
+    // The General section's Updates row shows the same notice.
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(ui.box("menu", "update-notice"));
+    CHECK(ui.box("menu", "settings-update-notice"));
+    CHECK(shown_words(ui, "menu", "settings-update-notice") == "Update 0.3.0 available");
 }
 
 TEST_CASE("in a small window a dev build's long version widens the corner and the tabs give way", "[app]") {
@@ -1064,6 +1106,7 @@ TEST_CASE("in a small window a dev build's long version widens the corner and th
     must(wh::app::add_settings_model(ui, Settings{}));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
 
     const auto shown_box = [&ui](std::string_view id) {
@@ -1080,6 +1123,39 @@ TEST_CASE("in a small window a dev build's long version widens the corner and th
     const wh::rmlui::PageBox dev = version_box("0.1.0 (1a2b3c4d5e6f-modified)");
     CHECK(dev.width > number_only.width);
     CHECK(shown_box("tabs").left >= dev.left + dev.width);
+
+    // With the update notice beside it, the tabs and Quit stay in the window
+    // and Quit takes the focus.
+    wh::app::show_update(ui, "999.999.999");
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const wh::rmlui::PageBox notice = shown_box("update-notice");
+    const wh::rmlui::PageBox tabs = shown_box("tabs");
+    const wh::rmlui::PageBox quit = shown_box("quit-place");
+    CHECK(tabs.left >= notice.left + notice.width);
+    CHECK(tabs.left + tabs.width <= quit.left);
+    CHECK(quit.left + quit.width <= SMALL_WIDE);
+
+    // A long version the parser accepts is shortened in the notice, keeping
+    // the bar inside the window.
+    wh::app::show_update(ui, "123456789012345678901234567890.1.2");
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    const std::string long_notice = shown_words(ui, "menu", "update-notice").value_or("");
+    CHECK(long_notice == "Update 12345678... available");
+    const wh::rmlui::PageBox long_notice_box = shown_box("update-notice");
+    const wh::rmlui::PageBox long_tabs = shown_box("tabs");
+    const wh::rmlui::PageBox long_quit = shown_box("quit-place");
+    CHECK(long_tabs.left >= long_notice_box.left + long_notice_box.width);
+    CHECK(long_tabs.left + long_tabs.width <= long_quit.left);
+    CHECK(long_quit.left + long_quit.width <= SMALL_WIDE);
+
+    // Quit still takes the focus and asks to quit.
+    constexpr float BLANK_X = 6.0F;
+    constexpr float BLANK_Y = 6.0F;
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(UP_DOWN));
+    CHECK(ui.apply(ENTER_DOWN));
+    CHECK(ui.take_actions() == std::vector<std::string>{"quit"});
 }
 
 TEST_CASE("the General section's Reset all settings says when it asks to be pressed again, and when it's done",
@@ -1094,6 +1170,7 @@ TEST_CASE("the General section's Reset all settings says when it asks to be pres
     must(wh::app::add_settings_model(ui, Settings{}));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     CHECK(screen.apply_action("section:general", ui) == ScreenRequest::NONE);
     ui.update({.width = WIDE, .height = TALL});
@@ -2422,6 +2499,7 @@ TEST_CASE("each of the Sound section's sliders is at its volume, and stops at ei
     must(wh::app::add_settings_model(ui, settings));
     must(wh::app::add_sections_model(ui));
     must(wh::app::add_version_model(ui));
+    must(wh::app::add_update_model(ui));
     MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
     CHECK(screen.apply_action("section:sound", ui) == ScreenRequest::NONE);
     ui.update({.width = WIDE, .height = TALL});
@@ -8874,6 +8952,43 @@ TEST_CASE("Weapons page hides RS Value when #weapon-show has focus in gamepad mo
     const std::string show_words = foot_words();
     CHECK(show_words.contains(std::format("{} Value", STEP_CAPS)));
     CHECK_FALSE(show_words.contains("RS Value"));
+}
+
+TEST_CASE("the General section's Open button asks for the releases page from keyboard and gamepad", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto press_key = [&ui](Key key) {
+        CHECK(ui.apply(KeyChanged{.key = key, .down = true}));
+        CHECK(ui.apply(KeyChanged{.key = key, .down = false}));
+    };
+    const auto press_action = [&ui](UIAction action) {
+        CHECK(ui.apply(ActionChanged{.action = action, .down = true}));
+        CHECK(ui.apply(ActionChanged{.action = action, .down = false}));
+    };
+
+    for (int step = 0; step < 3; ++step) {
+        press_key(Key::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_key(Key::RETURN);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
+
+    REQUIRE(MenuScreen::focus(ui, "change-folder"));
+    for (int step = 0; step < 3; ++step) {
+        press_action(UIAction::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_action(UIAction::ACCEPT);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
 }
 
 TEST_CASE("Settings General footer action hint tracks Change, Reset, and hides on name field", "[app]") {

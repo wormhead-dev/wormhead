@@ -32,6 +32,7 @@ using wh::app::in_background_chosen;
 using wh::app::look_chosen;
 using wh::app::modern_loading_chosen;
 using wh::app::name_typed;
+using wh::app::releases_pressed;
 using wh::app::renderer_chosen;
 using wh::app::renderer_values;
 using wh::app::RendererChosen;
@@ -539,6 +540,14 @@ TEST_CASE("the Reset all settings button's press is its action, and no other", "
     CHECK_FALSE(reset_pressed(action));
 }
 
+TEST_CASE("the General section's Open button's press is its action, and no other", "[app]") {
+    CHECK(releases_pressed("settings:releases"));
+    const char* action =
+        GENERATE("settings:releases:", "settings:releases:open", "settings:releasess", "settings:", "releases", "");
+    CAPTURE(action);
+    CHECK_FALSE(releases_pressed(action));
+}
+
 TEST_CASE("the Display section's card shows the scale in use to two decimal places at most", "[app]") {
     CHECK(ui_scale_now(1.0F) == "1x");
     CHECK(ui_scale_now(1.0667F) == "1.07x");
@@ -607,7 +616,7 @@ TEST_CASE(
     const auto [file_name, controls] =
         GENERATE(std::pair("settings-sound.rml", Settings::Sound::VOLUMES.size() + 1),
                  std::pair("settings-display.rml", std::size_t{6}), std::pair("settings-match.rml", std::size_t{8}),
-                 std::pair("settings-general.rml", std::size_t{3}));
+                 std::pair("settings-general.rml", std::size_t{4}));
     CAPTURE(file_name);
     const auto base = wh::sdl::base_folder();
     REQUIRE(base.has_value());
@@ -690,6 +699,9 @@ TEST_CASE("the General section marks the folder and Reset buttons for action hin
     const std::string reset = tag_with_id("reset-settings");
     CHECK(reset.contains("action=\"settings:reset\""));
     CHECK(reset.contains("action-hint=\"Reset\""));
+    const std::string releases = tag_with_id("open-releases");
+    CHECK(releases.contains("action=\"settings:releases\""));
+    CHECK(releases.contains("action-hint=\"Open\""));
     const std::string name = tag_with_id("player-name");
     CHECK(name.contains("action=\"settings:name\""));
     CHECK_FALSE(name.contains("action-hint"));
