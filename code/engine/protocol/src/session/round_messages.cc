@@ -635,7 +635,8 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_peer_left(const Peer
 
 std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(const RoundFinalMessage& message,
                                                                         std::size_t max_peers) {
-    if (message.verified.size() > max_peers || message.left.size() > max_peers) {
+    if (max_peers == 0 || max_peers > MAX_PEERS || message.verified.size() > max_peers ||
+        message.left.size() > max_peers) {
         return std::unexpected(RoundError::OUT_OF_RANGE);
     }
 
@@ -782,6 +783,10 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
         return PeerLeftMessage{.round = round, .peer = peer, .fault = static_cast<RoundPeerFault>(raw_fault)};
     }
     case RoundMessageKind::ROUND_FINAL: {
+        if (max_peers == 0 || max_peers > MAX_PEERS) {
+            return std::unexpected(RoundError::OUT_OF_RANGE);
+        }
+
         if (!reader.has(6)) {
             return std::unexpected(RoundError::BAD_LENGTH);
         }

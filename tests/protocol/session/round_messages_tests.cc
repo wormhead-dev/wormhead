@@ -446,6 +446,16 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
     std::vector<std::uint8_t> final_too_many_left = two_left;
     final_too_many_left[7] = 4;
     CHECK(session::decode_round_message(final_too_many_left, 3).error() == session::RoundError::BAD_LENGTH);
+    CHECK(session::encode_round_final({.round = 12, .verified = {}, .left = {}}, 0).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12, .verified = {}, .left = {}}, session::MAX_PEERS + 1).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12, .verified = {}, .left = {}}, 64).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::decode_round_message(*final_bytes, 0).error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::decode_round_message(*final_bytes, session::MAX_PEERS + 1).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::decode_round_message(*final_bytes, 64).error() == session::RoundError::OUT_OF_RANGE);
 }
 
 TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[round][messages]") {

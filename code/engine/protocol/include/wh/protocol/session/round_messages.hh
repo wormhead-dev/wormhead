@@ -26,10 +26,13 @@ inline constexpr std::size_t ROUND_MAX_FRAMES = 1500;
 inline constexpr std::size_t ROUND_MAX_PAYLOAD_SIZE = 65536;
 inline constexpr std::size_t ROUND_ENVELOPE_HEADER_SIZE = ROUND_NONCE_SIZE + 4;
 inline constexpr std::size_t ROUND_MAX_ENVELOPE_SIZE = ROUND_MAX_PAYLOAD_SIZE + ROUND_ENVELOPE_HEADER_SIZE;
+inline constexpr std::size_t ROUND_CHUNK_HEADER_SIZE = 16;
 // Leaves room for the 16-byte chunk header inside FRAME_CAPACITY (1,017 bytes).
 inline constexpr std::size_t ROUND_MAX_CHUNK_DATA_SIZE = 960;
 inline constexpr std::size_t ROUND_MAX_CHUNKS =
     (ROUND_MAX_ENVELOPE_SIZE + ROUND_MAX_CHUNK_DATA_SIZE - 1) / ROUND_MAX_CHUNK_DATA_SIZE;
+inline constexpr std::size_t ROUND_MAX_REVEAL_WIRE_BYTES =
+    ROUND_MAX_CHUNKS * (ROUND_CHUNK_HEADER_SIZE + ROUND_MAX_CHUNK_DATA_SIZE);
 inline constexpr std::size_t ROUND_ACTION_WORDS = 2;
 inline constexpr std::size_t ROUND_MAX_ACTION_BITS = ROUND_ACTION_WORDS * 64;
 inline constexpr std::int32_t ROUND_DEFAULT_ELAPSED = 0x10000;
