@@ -472,10 +472,11 @@ void WeaponPanel::rebuild(const sim::MatchState& match, std::int32_t player, boo
 }
 
 void WeaponPanel::update(const sim::MatchState& match, std::int32_t player, bool playback, std::int32_t step) {
-    if (std::abs(slide_target_ - slide_) <= step) {
+    const std::int32_t clamped = std::max(0, step);
+    if (std::abs(slide_target_ - slide_) <= clamped) {
         slide_ = slide_target_;
     } else {
-        slide_ += slide_target_ < slide_ ? -step : step;
+        slide_ += slide_target_ < slide_ ? -clamped : clamped;
     }
 
     if (!open_) {
