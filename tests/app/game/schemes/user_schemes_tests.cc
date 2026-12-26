@@ -516,6 +516,16 @@ TEST_CASE("invalid WORMHEAD rules fail before writing .wsc, and a failed new .ws
     CHECK(blocked_over.error().starts_with("User\\Schemes\\Over.wscx "));
     CHECK(game.bytes_of("Over.wsc") == old_scheme);
     CHECK(game.bytes_of("Over.wscx") == *old_rules);
+
+    // An existing .wsc too large to snapshot fails before touching either file.
+    const std::vector<std::uint8_t> huge_scheme(5000, 0x42);
+    game.put("Huge.wsc", huge_scheme);
+    game.put("Huge.wscx", *old_rules);
+    const auto huge_over = wh::game::save_user_scheme(game.folder.root(), "Huge", updated);
+    REQUIRE_FALSE(huge_over.has_value());
+    CHECK(huge_over.error() == "User\\Schemes\\Huge.wsc can't be replaced: the existing file is too large to back up");
+    CHECK(game.bytes_of("Huge.wsc") == huge_scheme);
+    CHECK(game.bytes_of("Huge.wscx") == *old_rules);
 }
 
 TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .wsc when .wscx fails",
@@ -540,6 +550,21 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     CHECK(wh::game::has_user_scheme(game.folder.root(), "Blocked"));
     CHECK(game.bytes_of("Blocked.wsc") == builtin_file(2));
     CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
+
+#if defined(_WIN32)
+    // A failed .wsc delete restores the sibling .wscx that was removed first.
+    game.put("Locked.wsc", builtin_file(2));
+    game.put("Locked.wscx", *encoded_rules);
+    {
+        std::ifstream held(game.schemes / "Locked.wsc", std::ios::binary);
+        REQUIRE(held.is_open());
+        const auto locked = wh::game::delete_user_scheme(game.folder.root(), "Locked");
+        REQUIRE_FALSE(locked.has_value());
+        CHECK(locked.error().starts_with("User\\Schemes\\Locked.wsc "));
+    }
+    CHECK(game.bytes_of("Locked.wsc") == builtin_file(2));
+    CHECK(game.bytes_of("Locked.wscx") == *encoded_rules);
+#endif
 }
 
 TEST_CASE("aliased .wsc and .wscx siblings are refused on read, save and delete", "[user-schemes]") {
@@ -567,6 +592,15 @@ TEST_CASE("aliased .wsc and .wscx siblings are refused on read, save and delete"
     CHECK(deleted.error() == "User\\Schemes\\Alias.wsc and User\\Schemes\\Alias.wscx refer to the same file");
     CHECK(game.bytes_of("Alias.wsc") == original);
     CHECK(game.bytes_of("Alias.wscx") == original);
+
+    // A staging .new path aliased to the scheme or sidecar is also refused.
+    game.put("Staged.wsc", original);
+    std::filesystem::create_hard_link(game.schemes / "Staged.wsc", game.schemes / "Staged.wscx.new", linked);
+    REQUIRE_FALSE(linked);
+    const auto staged = wh::game::save_user_scheme(game.folder.root(), "Staged", updated);
+    REQUIRE_FALSE(staged.has_value());
+    CHECK(staged.error() == "User\\Schemes\\Staged.wsc staging file refers to an existing scheme or rules file");
+    CHECK(game.bytes_of("Staged.wsc") == original);
 }
 
 TEST_CASE("multiple case variants of .wscx are rejected on read, save and delete", "[user-schemes]") {
