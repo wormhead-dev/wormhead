@@ -25,6 +25,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -35,6 +36,7 @@ namespace wh::filesystem {
 namespace {
 
 constexpr char8_t LAST_ASCII = 0x7F;
+constexpr std::size_t READ_CHUNK_SIZE = 4096;
 
 using NameOf = std::optional<std::string> (*)(const std::filesystem::path&);
 
@@ -360,6 +362,48 @@ std::optional<std::vector<std::uint8_t>> GameFolder::read(std::string_view relat
     in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     bytes.resize(static_cast<std::size_t>(in.gcount()));
     return bytes;
+}
+
+std::expected<std::vector<std::uint8_t>, ReadError> GameFolder::read_bounded(std::string_view relative,
+                                                                             std::size_t most_bytes) const {
+    const auto path = find(relative);
+    std::error_code error;
+    if (!path || !std::filesystem::is_regular_file(*path, error)) {
+        return std::unexpected(ReadError::MISSING);
+    }
+
+    std::ifstream in(*path, std::ios::binary);
+    std::vector<std::uint8_t> bytes;
+    std::array<char, READ_CHUNK_SIZE> chunk{};
+    for (;;) {
+        const std::size_t room = most_bytes - bytes.size();
+        const std::size_t wanted = room < chunk.size() ? room + 1 : chunk.size();
+        in.read(chunk.data(), static_cast<std::streamsize>(wanted));
+        const auto got = static_cast<std::size_t>(in.gcount());
+        if (got == 0) {
+            break;
+        }
+
+        if (got > room) {
+            return std::unexpected(ReadError::TOO_LARGE);
+        }
+
+        std::ranges::transform(std::span(chunk).first(got), std::back_inserter(bytes),
+                               [](char unit) { return static_cast<std::uint8_t>(unit); });
+    }
+
+    return bytes;
+}
+
+bool GameFolder::same_file(std::string_view first, std::string_view second) const {
+    const auto first_path = find(first);
+    const auto second_path = find(second);
+    if (!first_path || !second_path) {
+        return false;
+    }
+
+    std::error_code error;
+    return std::filesystem::equivalent(*first_path, *second_path, error);
 }
 
 bool GameFolder::has_folder(std::string_view relative) const {

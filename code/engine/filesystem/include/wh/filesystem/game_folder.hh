@@ -23,6 +23,11 @@ enum class EntryKind : std::uint8_t {
     FOLDERS,
 };
 
+enum class ReadError : std::uint8_t {
+    MISSING,
+    TOO_LARGE,
+};
+
 // A name on disk as WA.exe's narrow names hold it: ASCII only, none for
 // another (a name the system's narrow encoding need not keep).
 [[nodiscard]] std::optional<std::string> ascii_file_name(const std::filesystem::path& path);
@@ -44,6 +49,15 @@ public:
     // The file at `relative` (components split at '\' or '/'), or nothing
     // when no file matches.
     [[nodiscard]] std::optional<std::vector<std::uint8_t>> read(std::string_view relative) const;
+
+    // The file at `relative`, up to `most_bytes` bytes, without reading past
+    // `most_bytes + 1` bytes or allocating from the file's full size.
+    [[nodiscard]] std::expected<std::vector<std::uint8_t>, ReadError> read_bounded(std::string_view relative,
+                                                                                   std::size_t most_bytes) const;
+
+    // Whether `first` and `second` match existing entries that refer to the
+    // same file or folder on disk (including through links or case aliases).
+    [[nodiscard]] bool same_file(std::string_view first, std::string_view second) const;
 
     [[nodiscard]] bool has_folder(std::string_view relative) const;
 

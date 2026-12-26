@@ -9,6 +9,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -452,4 +453,46 @@ TEST_CASE("a remove of a link takes the link away and leaves the file it links t
     REQUIRE(folder.remove("User\\Schemes\\Mine.wsc").has_value());
     CHECK_FALSE(std::filesystem::is_symlink(link));
     CHECK(folder.read("Shared\\Mine.wsc") == BYTES);
+}
+
+TEST_CASE("a bounded read returns files up to its limit and refuses longer or missing ones", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\Empty.wscx", {});
+    write(temp, "User\\Schemes\\Small.wscx", BYTES);
+    const std::vector<std::uint8_t> exact_chunk(4096, 7);
+    std::vector<std::uint8_t> over_chunk = exact_chunk;
+    over_chunk.push_back(8);
+    write(temp, "User\\Schemes\\Exact.wscx", exact_chunk);
+    write(temp, "User\\Schemes\\Over.wscx", over_chunk);
+
+    CHECK(folder.read_bounded("User\\Schemes\\Missing.wscx", 10) ==
+          std::unexpected(wh::filesystem::ReadError::MISSING));
+    CHECK(folder.read_bounded("User\\Schemes", 10) == std::unexpected(wh::filesystem::ReadError::MISSING));
+    CHECK(folder.read_bounded("User\\Schemes\\Empty.wscx", 0) == std::vector<std::uint8_t>{});
+    CHECK(folder.read_bounded("User\\Schemes\\Small.wscx", 0) == std::unexpected(wh::filesystem::ReadError::TOO_LARGE));
+    CHECK(folder.read_bounded("User\\Schemes\\Small.wscx", 3) == BYTES);
+    CHECK(folder.read_bounded("User\\Schemes\\Small.wscx", 10) == BYTES);
+    CHECK(folder.read_bounded("User\\Schemes\\Exact.wscx", 4096) == exact_chunk);
+    CHECK(folder.read_bounded("User\\Schemes\\Over.wscx", 4096) ==
+          std::unexpected(wh::filesystem::ReadError::TOO_LARGE));
+    CHECK(folder.read_bounded("User\\Schemes\\Over.wscx", 5) == std::unexpected(wh::filesystem::ReadError::TOO_LARGE));
+}
+
+TEST_CASE("same_file identifies identical paths, case aliases and links to the same file", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\Mine.wsc", BYTES);
+    write(temp, "User\\Schemes\\Other.wsc", OTHER_BYTES);
+
+    CHECK_FALSE(folder.same_file("User\\Schemes\\Missing.wsc", "User\\Schemes\\Mine.wsc"));
+    CHECK_FALSE(folder.same_file("User\\Schemes\\Mine.wsc", "User\\Schemes\\Missing.wscx"));
+    CHECK(folder.same_file("User\\Schemes\\Mine.wsc", "user\\schemes\\MINE.WSC"));
+    CHECK_FALSE(folder.same_file("User\\Schemes\\Mine.wsc", "User\\Schemes\\Other.wsc"));
+
+    std::error_code linked;
+    std::filesystem::create_hard_link(temp.root() / "User" / "Schemes" / "Mine.wsc",
+                                      temp.root() / "User" / "Schemes" / "Mine.wscx", linked);
+    REQUIRE_FALSE(linked);
+    CHECK(folder.same_file("User\\Schemes\\Mine.wsc", "User\\Schemes\\Mine.wscx"));
 }
