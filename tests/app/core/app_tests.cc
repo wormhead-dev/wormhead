@@ -47,12 +47,14 @@
 #include <wh/ids/sound_ids.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/menu/menu_page.hh>
 #include <wh/network/endpoint.hh>
 #include <wh/protocol/lan/discovery.hh>
 #include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/lobby/host.hh>
 #include <wh/protocol/lobby/messages.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/rmlui/page_layer.hh>
 #include <wh/sdl/audio.hh>
 #include <wh/sdl/gpu/gpu.hh>
@@ -8857,5 +8859,137 @@ TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a 
     REQUIRE(round.hosting.app.draw().has_value());
     CHECK(shown_words(AppAccess::ui(round.hosting.app), "toast", "toast-heading") == "You're out of the game");
     CHECK(shown_words(AppAccess::ui(round.hosting.app), "toast", "toast-reason") ==
-          "The connection to the host was lost before the round finished, so the round wasn't counted.");
+          "The round with the host ended early. It wasn't counted.");
+}
+
+TEST_CASE("a match-ending peer fault in a simultaneous online round shows its toast once for its full duration",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const auto rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                         .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
+    REQUIRE(rules.has_value());
+
+    const GameWithRecordings game;
+    HostingApp hosting{std::nullopt, with_wa_loading_screen(game.settings())};
+    OthersGame garden(hosting, std::nullopt, *rules);
+    save_teams(game, {"1-UP", "2-UP"});
+    install_image_landscapes(game);
+    lobby::Host& host = *garden.hosted.lobby();
+    lobby::SchemeBody scheme = short_round_scheme();
+    scheme.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = 1;
+    REQUIRE(host.set_scheme({.builtin = -1, .modified = true, .body = scheme}));
+    const std::string_view landscape = wh::assets::image_landscapes().front().name;
+    host.set_map({.named = lobby::named_map(landscape, wh::assets::named_map_cavern(landscape)),
+                  .file = {},
+                  .oldest_version = -1,
+                  .fallback = {}});
+
+    // App joins first so it sits in row 1; Ewa stays a spectator host and Bob brings Krety.
+    hosting.wormnet.game_lists["AnythingGoes"] = garden.listed("3410");
+    hosting.light_the_game();
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.run([&] { return logged(hosting.logs, "in the game Garden of Ewa") == 1; }));
+    constexpr int FRAMES = 20;
+    for (int frame = 0; frame < FRAMES; ++frame) {
+        hosting.frame();
+    }
+    hosting.keys(
+        {{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::ADD_TEAM);
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 1; }));
+
+    std::optional<wh::wormnet::JoinedLobby> bob;
+    bob.emplace(
+        wh::wormnet::JoinedLobbyOptions{.address = "127.0.0.1",
+                                        .port = garden.port,
+                                        .join = {.nick = "Bob",
+                                                 .game_id = "3410",
+                                                 .password = std::nullopt,
+                                                 .flag = 1,
+                                                 .version = {},
+                                                 .seed = ROUND_SEED + 1,
+                                                 .plays_wormhead_rules = wh::match_setup::plays_wormhead_rules}},
+        hosting.schemes, static_cast<std::int64_t>(hosting.now_ms));
+    hosting.joined.push_back(&bob.value());
+    REQUIRE(hosting.run([&] { return bob->step() == lobby::Step::LOBBY; }));
+    REQUIRE(bob->bring_team(0, stored_team("Krety")));
+    REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 2 && bob->ready_takes(); }));
+    REQUIRE(bob->press_ready());
+    hosting.keys({{SDL_SCANCODE_F6, SDLK_F6}});
+    REQUIRE(hosting.run([&] {
+        const auto players = garden.hosted.players();
+        return players.size() == 3 && players[1].ready && players[2].ready;
+    }));
+    REQUIRE(garden.hosted.press_ready());
+    REQUIRE(garden.hosted.start(ROUND_SEED));
+    REQUIRE(hosting.play([&] {
+        return garden.hosted.round() != nullptr && bob->round() != nullptr &&
+               std::holds_alternative<MatchScreen>(AppAccess::screen(hosting.app));
+    }));
+
+    wh::game::Match ewa_match = round_match(*garden.hosted.round(), game);
+    std::optional<wh::game::Match> bob_match = round_match(*bob.value().round(), game);
+    REQUIRE(ewa_match.submit_online_round({.team = 0, .frames = {}}).has_value());
+    REQUIRE(bob_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
+
+    wh::controls::Devices ewa_devices;
+    wh::controls::Devices bob_devices;
+    bool dropped_bob = false;
+    bool toast_was_shown = false;
+    std::size_t toast_show_count = 0;
+    std::uint64_t toast_shown_at_ms = 0;
+    std::uint64_t toast_hidden_at_ms = 0;
+    std::optional<std::string> toast_heading;
+    std::optional<std::string> toast_name;
+    std::optional<std::string> toast_reason;
+    const auto pump_peers = [&] {
+        ewa_match.advance(hosting.now_ms, ewa_devices);
+        if (bob_match.has_value()) {
+            bob_match.value().advance(hosting.now_ms, bob_devices);
+        }
+        if (!dropped_bob && ewa_match.online_round_phase() == wh::protocol::session::RoundPhase::REVEALING) {
+            // Drop Bob's link mid-reveal so Ewa marks Bob disconnected and play-out surrenders Krety.
+            bob_match.reset();
+            hosting.joined.clear();
+            bob.reset();
+            dropped_bob = true;
+        }
+        const bool toast_now = AppAccess::toast(hosting.app).shown();
+        if (toast_now && !toast_was_shown) {
+            ++toast_show_count;
+            toast_shown_at_ms = hosting.now_ms;
+            CHECK_FALSE(AppAccess::simultaneous_hud(hosting.app).shown());
+            REQUIRE(hosting.app.draw().has_value());
+            toast_heading = shown_words(AppAccess::ui(hosting.app), "toast", "toast-heading");
+            toast_name = shown_words(AppAccess::ui(hosting.app), "toast", "toast-name");
+            toast_reason = shown_words(AppAccess::ui(hosting.app), "toast", "toast-reason");
+        } else if (!toast_now && toast_was_shown) {
+            toast_hidden_at_ms = hosting.now_ms;
+        }
+        toast_was_shown = toast_now;
+    };
+
+    REQUIRE(hosting.play([&] {
+        pump_peers();
+        return std::holds_alternative<MenuScreen>(AppAccess::screen(hosting.app));
+    }));
+    REQUIRE(dropped_bob);
+    CHECK(toast_show_count == 1);
+    CHECK_FALSE(AppAccess::simultaneous_hud(hosting.app).shown());
+    CHECK(toast_heading == "Player left the round");
+    CHECK(toast_name == "Bob");
+    CHECK(toast_reason == "Disconnected before the round finished.");
+    // The match-end fade lasts longer than Toast::SHOWN_MS (4 s), so the toast
+    // runs its full duration during play-out and does not re-fire on return to
+    // the menu.
+    CHECK(toast_hidden_at_ms >= toast_shown_at_ms + wh::app::Toast::SHOWN_MS);
+    CHECK_FALSE(AppAccess::toast(hosting.app).shown());
+    for (int frame = 0; frame < 5; ++frame) {
+        hosting.frame();
+    }
+    CHECK_FALSE(AppAccess::toast(hosting.app).shown());
 }

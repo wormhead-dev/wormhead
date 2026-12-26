@@ -124,8 +124,7 @@ constexpr const char* LOADING_SPINNER_PAGE = "pages/loading-spinner.rml";
 constexpr std::size_t MATCH_LEAST_TEAMS = 2;
 // Why a match stopped where the sim did a step it doesn't do yet.
 constexpr std::string_view UNPORTED_REASON = "Something happened in it that WORMHEAD doesn't play yet.";
-constexpr std::string_view HOST_LOST_REASON =
-    "The connection to the host was lost before the round finished, so the round wasn't counted.";
+constexpr std::string_view HOST_LOST_REASON = "The round with the host ended early. It wasn't counted.";
 
 // `reason` as a sentence, from a capital letter.
 std::string sentence(std::string_view reason) {
