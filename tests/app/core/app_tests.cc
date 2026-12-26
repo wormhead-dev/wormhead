@@ -6789,17 +6789,17 @@ TEST_CASE(
     HostingApp hosting;
     hosting.host_a_game();
     std::ignore = hosting.app.take_settings_changed();
-    // Up from HOST GAME is the switch, on as a first run has it; Left turns
-    // it off, and the settings keep it.
+    // Up from HOST GAME skips over Rules to the WormNAT2 switch, on as a first
+    // run has it; Left turns it off, and the settings keep it.
     CHECK(hosting.app.settings().hosting.wormnat2);
-    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_LEFT, SDLK_LEFT}});
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_LEFT, SDLK_LEFT}});
     CHECK_FALSE(hosting.app.settings().hosting.wormnat2);
     CHECK(hosting.app.take_settings_changed());
     CHECK(logged(hosting.logs, "games in WormNET rooms hosted directly") == 1);
 
-    // Down and Enter host the game with no proxy, listed at this machine's
-    // address and the game's own port, where a player comes straight.
-    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    // Down past Rules and Enter host the game with no proxy, listed at this
+    // machine's address and the game's own port, where a player comes straight.
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
     REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
     REQUIRE(hosting.run([&] { return !hosting.wormnet.game_asked.empty(); }));
     CHECK(hosting.wormnet.game_asked.front().contains(std::format("&HostIP=192.0.2.7:{}&", hosting.game_port)));
@@ -8392,15 +8392,17 @@ TEST_CASE("the name and the password typed on Host a game are the game's", "[app
 
     HostingApp hosting;
     hosting.host_a_game();
-    // Up from HOST GAME is the WormNAT2 switch, over it the password's
-    // field, and over that the name's, which has the name offered in it.
-    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}});
+    // Up from HOST GAME is Rules, over it the WormNAT2 switch, over that the
+    // password's field, and over that the name's, which has the name offered
+    // in it.
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}});
     push_text("secret");
     hosting.frame();
     hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}});
     push_text("!");
     hosting.frame();
     hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN},
+                  {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_DOWN, SDLK_DOWN},
                   {SDL_SCANCODE_RETURN, SDLK_RETURN}});

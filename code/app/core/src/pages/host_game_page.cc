@@ -21,6 +21,12 @@ constexpr std::string_view PASSWORD_ACTION = "host:password:";
 // The WormNAT2 switch's.
 constexpr std::string_view WORMNAT2_ON = "host:wormnat2:on";
 constexpr std::string_view WORMNAT2_OFF = "host:wormnat2:off";
+// The Rules switch's.
+constexpr std::string_view RULES_WA = "host:rules:wa";
+constexpr std::string_view RULES_WORMHEAD = "host:rules:wormhead";
+// The Turn mode switch's, shown under WORMHEAD rules.
+constexpr std::string_view TURN_MODE_SEQUENTIAL = "host:turn-mode:sequential";
+constexpr std::string_view TURN_MODE_SIMULTANEOUS = "host:turn-mode:simultaneous";
 constexpr std::string_view ABOUT = "about";
 
 std::string opening_status(const HostGameShown& shown) {
@@ -46,6 +52,8 @@ rmlui::PageValues host_game_values(const HostGameShown& shown) {
         {"password", std::string(shown.password)},
         {"wormnat2", shown.wormnat2},
         {"port", std::to_string(shown.port)},
+        {"wormhead_rules", shown.wormhead_rules},
+        {"turn_mode_simultaneous", shown.turn_mode == assets::WormheadTurnMode::SIMULTANEOUS},
         {"opening", opening},
         {"opening_name", std::string(opening ? shown.opening->name : std::string_view{})},
         {"opening_status", opening_status(shown)},
@@ -67,6 +75,7 @@ void show_host_game(rmlui::UI& ui, const HostGameShown& shown) {
     }
 
     ui.set_page_class(HOST_LOCAL_CLASS, !shown.room);
+    ui.set_page_class(HOST_WORMHEAD_RULES_CLASS, shown.wormhead_rules);
     ui.set_page_class(HOST_OPENING_CLASS, std::get<bool>(values.at("opening")));
 }
 
@@ -77,6 +86,26 @@ std::optional<std::string> password_typed(std::string_view action) { return fiel
 std::optional<bool> wormnat2_chosen(std::string_view action) {
     if (action == WORMNAT2_ON || action == WORMNAT2_OFF) {
         return action == WORMNAT2_ON;
+    }
+
+    return std::nullopt;
+}
+
+std::optional<bool> host_rules_chosen(std::string_view action) {
+    if (action == RULES_WA || action == RULES_WORMHEAD) {
+        return action == RULES_WORMHEAD;
+    }
+
+    return std::nullopt;
+}
+
+std::optional<assets::WormheadTurnMode> turn_mode_chosen(std::string_view action) {
+    if (action == TURN_MODE_SEQUENTIAL) {
+        return assets::WormheadTurnMode::SEQUENTIAL;
+    }
+
+    if (action == TURN_MODE_SIMULTANEOUS) {
+        return assets::WormheadTurnMode::SIMULTANEOUS;
     }
 
     return std::nullopt;
