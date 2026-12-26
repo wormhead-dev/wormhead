@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <iterator>
 #include <memory>
@@ -130,16 +131,37 @@ OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_sl
 struct StreamWire {
     session::StreamLink host_end;
     session::StreamLink client_end;
+    std::uint64_t delay_ms = 0;
+    std::deque<std::pair<std::uint64_t, std::vector<std::uint8_t>>> to_client_queue;
+    std::deque<std::pair<std::uint64_t, std::vector<std::uint8_t>>> to_host_queue;
 
-    void pump() {
-        const auto to_client = host_end.take_outgoing();
+    void pump(std::uint64_t now_ms = 0) {
+        auto to_client = host_end.take_outgoing();
         if (!to_client.empty()) {
-            client_end.push(to_client);
+            if (delay_ms == 0) {
+                client_end.push(to_client);
+            } else {
+                to_client_queue.emplace_back(now_ms + delay_ms, std::move(to_client));
+            }
         }
 
-        const auto to_host = client_end.take_outgoing();
+        auto to_host = client_end.take_outgoing();
         if (!to_host.empty()) {
-            host_end.push(to_host);
+            if (delay_ms == 0) {
+                host_end.push(to_host);
+            } else {
+                to_host_queue.emplace_back(now_ms + delay_ms, std::move(to_host));
+            }
+        }
+
+        while (!to_client_queue.empty() && to_client_queue.front().first <= now_ms) {
+            client_end.push(to_client_queue.front().second);
+            to_client_queue.pop_front();
+        }
+
+        while (!to_host_queue.empty() && to_host_queue.front().first <= now_ms) {
+            host_end.push(to_host_queue.front().second);
+            to_host_queue.pop_front();
         }
     }
 };
@@ -184,9 +206,9 @@ struct LoopRig {
         }
     }
 
-    void pump() {
+    void pump(std::uint64_t now_ms = 0) {
         for (StreamWire& wire : wires) {
-            wire.pump();
+            wire.pump(now_ms);
         }
     }
 
@@ -197,11 +219,11 @@ struct LoopRig {
     }
 
     void step_all(std::uint64_t& now_ms, std::vector<Devices>& devices) {
-        pump();
+        pump(now_ms);
         for (std::size_t slot = 0; slot < matches.size(); ++slot) {
             step(slot, now_ms, devices.at(slot));
         }
-        pump();
+        pump(now_ms);
         now_ms += FRAME_MS;
     }
 
@@ -263,21 +285,112 @@ TEST_CASE("SimultaneousRoundLoop drives two rounds and expires commits at the sc
     }
 
     CHECK(rig.matches[0]->checksum() != start_checksum);
+
+    // Confirm the client's recorded movement changed the play-out outcome
+    // relative to an identical baseline where only the host holds keys.
+    LoopRig host_only(2, 1);
+    std::vector<Devices> host_only_devices(2);
+    std::uint64_t baseline_ms = 100;
+    for (std::uint32_t round = 0; round < 2; ++round) {
+        host_only_devices[0].apply(KeyEvent{.key = round == 0 ? Key::LEFT : Key::RIGHT, .down = true});
+        host_only.step_all(baseline_ms, host_only_devices);
+        for (int tick = 0; tick < 500 && (host_only.matches[0]->round_number() == round ||
+                                          host_only.matches[1]->round_number() == round);
+             ++tick) {
+            if (tick == 20) {
+                host_only_devices[0].apply(KeyEvent{.key = round == 0 ? Key::LEFT : Key::RIGHT, .down = false});
+            }
+            host_only.step_all(baseline_ms, host_only_devices);
+        }
+        REQUIRE(host_only.matches[0]->round_number() == round + 1);
+        REQUIRE(host_only.matches[1]->round_number() == round + 1);
+    }
+    CHECK(rig.matches[0]->checksum() != host_only.matches[0]->checksum());
 }
 
-TEST_CASE("SimultaneousRoundLoop closes omitted client on host clock expiry", "[app]") {
+TEST_CASE("SimultaneousRoundLoop keeps COMMITTING open during host grace so delayed client input plays out", "[app]") {
+    constexpr std::uint64_t ONE_WAY_DELAY_MS = 120;
+    constexpr std::uint64_t CLIENT_START_LAG_MS = 120;
+
+    const auto run_delayed = [&](bool client_moves) -> std::uint32_t {
+        LoopRig rig(2, 1);
+        std::vector<Devices> devices(2);
+        std::uint64_t now_ms = 0;
+
+        // Play round 0 first so the opening settle finishes and both teams
+        // hold active turns going into round 1.
+        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+             ++tick) {
+            rig.step_all(now_ms, devices);
+        }
+        REQUIRE(rig.matches[0]->round_number() == 1);
+        REQUIRE(rig.matches[1]->round_number() == 1);
+
+        // Enable network latency and start the client late for round 1.
+        rig.wires[0].delay_ms = ONE_WAY_DELAY_MS;
+        const std::uint64_t round1_host_start_ms = now_ms;
+        if (client_moves) {
+            devices[1].apply(KeyEvent{.key = Key::LEFT, .down = true});
+        }
+
+        bool saw_open_past_host_deadline = false;
+        bool saw_revealing = false;
+        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == 1 || rig.matches[1]->round_number() == 1);
+             ++tick) {
+            rig.pump(now_ms);
+            rig.step(0, now_ms, devices[0]);
+            if (now_ms >= round1_host_start_ms + CLIENT_START_LAG_MS) {
+                rig.step(1, now_ms, devices[1]);
+            }
+            rig.pump(now_ms);
+            if (now_ms >= round1_host_start_ms + 1000 &&
+                now_ms < round1_host_start_ms + 1000 + SimultaneousRoundLoop::HOST_CLOSE_GRACE_MS &&
+                rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING) {
+                saw_open_past_host_deadline = true;
+            }
+            if (rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING) {
+                saw_revealing = true;
+            }
+            now_ms += FRAME_MS;
+        }
+
+        REQUIRE(saw_open_past_host_deadline);
+        REQUIRE(saw_revealing);
+        REQUIRE(rig.matches[0]->round_number() == 2);
+        REQUIRE(rig.matches[1]->round_number() == 2);
+        CHECK(rig.matches[0]->last_round_faults().empty());
+        CHECK(rig.matches[1]->last_round_faults().empty());
+        CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+        return rig.matches[0]->checksum();
+    };
+
+    const std::uint32_t idle_checksum = run_delayed(false);
+    const std::uint32_t moved_checksum = run_delayed(true);
+    CHECK(moved_checksum != idle_checksum);
+}
+
+TEST_CASE("SimultaneousRoundLoop closes omitted client after host deadline and grace expire", "[app]") {
     LoopRig rig(2, 1);
     std::vector<Devices> devices(2);
     std::uint64_t now_ms = 0;
 
-    // Client starts recording once, then stops advancing while the host clock runs out.
+    // Client starts recording once, then stops advancing while the host clock and grace run out.
     rig.step(0, now_ms, devices[0]);
     rig.step(1, now_ms, devices[1]);
     REQUIRE(rig.matches[1]->recording_stage());
     rig.pump();
     now_ms += FRAME_MS;
 
-    for (int tick = 0; tick < 60 && rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING; ++tick) {
+    const std::uint64_t host_deadline_ms = 1000;
+    const std::uint64_t host_close_ms = host_deadline_ms + SimultaneousRoundLoop::HOST_CLOSE_GRACE_MS;
+    while (now_ms < host_close_ms) {
+        rig.step(0, now_ms, devices[0]);
+        rig.pump();
+        CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+        now_ms += FRAME_MS;
+    }
+
+    for (int tick = 0; tick < 10 && rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING; ++tick) {
         rig.step(0, now_ms, devices[0]);
         rig.pump();
         now_ms += FRAME_MS;
@@ -384,12 +497,17 @@ TEST_CASE("SimultaneousRoundLoop clamps a full recording stage and waits for the
     rig.loops[0].after_advance(*rig.matches[0], now_ms);
     CHECK_FALSE(rig.matches[0]->recording_stage());
     CHECK(rig.matches[0]->online_round_submitted());
-    // Host has not reached its 1000 ms wall-clock deadline yet, so it keeps COMMITTING open.
+    // Host has not reached its deadline plus grace window yet, so it keeps COMMITTING open.
     CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
     CHECK(rig.loops[0].waiting_for_others());
 
-    // Once the wall-clock deadline passes, the host closes COMMITTING.
+    // Still open right at the round deadline before grace expires.
     now_ms += 1000;
+    rig.step(0, now_ms, devices);
+    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+
+    // Once the grace window expires, the host closes COMMITTING.
+    now_ms += SimultaneousRoundLoop::HOST_CLOSE_GRACE_MS;
     rig.step(0, now_ms, devices);
     CHECK(rig.matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
 }

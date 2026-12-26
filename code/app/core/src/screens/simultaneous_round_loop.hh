@@ -16,6 +16,12 @@ namespace wh::app {
 
 class SimultaneousRoundLoop {
 public:
+    // Grace window added after the host's own round deadline before calling
+    // close_online_round(), covering client start lag and commit round-trip
+    // latency. When all peers commit earlier, RoundExchange still auto-closes
+    // immediately without waiting.
+    static constexpr std::uint64_t HOST_CLOSE_GRACE_MS = 2000;
+
     // Prepares a newly entered COMMITTING round before Match::advance() so the
     // first frame's input is captured in RecordingStage (or submits an empty
     // spectator commit right away).
@@ -45,6 +51,7 @@ private:
     std::uint64_t round_duration_ms_ = 0;
     bool clock_active_ = false;
     bool submitted_ = false;
+    bool discarded_ = false;
     bool failed_submit_ = false;
     bool close_called_ = false;
     bool waiting_ = false;

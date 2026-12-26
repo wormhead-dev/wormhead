@@ -50,7 +50,7 @@ void SimultaneousRoundLoop::before_advance(game::Match& match, std::uint64_t now
         return;
     }
 
-    if (submitted_ || failed_submit_ || match.recording_stage()) {
+    if (submitted_ || discarded_ || failed_submit_ || match.recording_stage()) {
         refresh_waiting(match);
         return;
     }
@@ -91,7 +91,7 @@ void SimultaneousRoundLoop::after_advance(game::Match& match, std::uint64_t now_
                              discarded.error());
             }
 
-            submitted_ = true;
+            discarded_ = true;
         }
 
         clock_active_ = false;
@@ -112,13 +112,19 @@ void SimultaneousRoundLoop::after_advance(game::Match& match, std::uint64_t now_
         clock_active_ = false;
     }
 
-    const bool time_up = elapsed_ms(now_ms, round_start_ms_) >= round_duration_ms_;
-    const bool frames_full = match.recording_stage() && match.recording_stage_frames() >= match.max_round_frames();
+    const std::uint64_t elapsed = elapsed_ms(now_ms, round_start_ms_);
+    const bool time_up = elapsed >= round_duration_ms_;
+    const bool close_due = elapsed >= round_duration_ms_ + HOST_CLOSE_GRACE_MS;
+    const bool frames_full =
+        match.recording_stage() && match.recording_stage_frames() >= std::size_t{match.max_round_frames()};
     if (match.recording_stage() && (time_up || frames_full)) {
         submit_recorded(match);
     }
 
-    if (match.online_host() && time_up && !close_called_ && match.online_round_phase() == RoundPhase::COMMITTING &&
+    // Set close_called_ before invoking close_online_round() so a deferred
+    // close (poll budget hit while draining) is not re-submitted every frame
+    // while OnlinePlay::service() finishes draining it.
+    if (match.online_host() && close_due && !close_called_ && match.online_round_phase() == RoundPhase::COMMITTING &&
         (submitted_ || failed_submit_)) {
         close_called_ = true;
         if (const auto closed = match.close_online_round(now_ms); !closed) {
@@ -144,6 +150,7 @@ void SimultaneousRoundLoop::clear() {
     round_duration_ms_ = 0;
     clock_active_ = false;
     submitted_ = false;
+    discarded_ = false;
     failed_submit_ = false;
     close_called_ = false;
     waiting_ = false;
@@ -155,6 +162,7 @@ void SimultaneousRoundLoop::reset_for_round(const game::Match& match, std::uint6
     round_duration_ms_ = round_duration_ms(match);
     submitted_ = match.online_round_submitted();
     clock_active_ = !submitted_;
+    discarded_ = false;
     failed_submit_ = false;
     close_called_ = false;
     waiting_ = false;
