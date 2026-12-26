@@ -1125,7 +1125,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     REQUIRE(rig_close_ctrl24.matches[1]->submit_online_round(guest_move, nonce_for(14)));
     rig_close_ctrl24.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_close_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
-    for (std::uint32_t count = 0; count < 24; ++count) {
+    for (std::uint32_t count = 0; count < 1100; ++count) {
         rig_close_ctrl24.wires[0].host_end.push(wh::protocol::framing::frame(
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = count}, {})));
@@ -1145,6 +1145,74 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     CHECK(rig_close_ctrl24.matches[0]->last_round_faults().empty());
     CHECK(rig_close_ctrl24.matches[0]->checksum() == rig_close_ctrl24.matches[1]->checksum());
     CHECK(rig_close_ctrl24.matches[0]->checksum() != close_start_checksum);
+
+    // A 12-second stall before close_online_round(12000) with a commit followed
+    // by trailing control packets still anchors REVEALING to 12,000 ms.
+    SimultaneousRig rig_close_anchor(2, 30);
+    now_ms = 0;
+    REQUIRE(rig_close_anchor.matches[0]->submit_online_round(empty_host, nonce_for(15)));
+    rig_close_anchor.matches[0]->advance(now_ms, idle);
+    rig_close_anchor.wires[0].host_end.push(
+        wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
+                                     session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                     session::encode_commit({.round = 0, .hash = large_hash}))));
+    for (std::uint32_t count = 0; count < 2000; ++count) {
+        rig_close_anchor.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = count}, {})));
+    }
+    now_ms = 12000;
+    REQUIRE(rig_close_anchor.matches[0]->close_online_round(now_ms).has_value());
+    CHECK(rig_close_anchor.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    rig_close_anchor.matches[0]->advance(now_ms, idle);
+    CHECK(rig_close_anchor.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(rig_close_anchor.matches[0]->last_round_faults().empty());
+
+    // Sustained BARRIER_ACK spam across frames cannot stall close_online_round()
+    // or prevent REVEAL_TIMEOUT from firing.
+    SimultaneousRig rig_spam(2, 30);
+    now_ms = 0;
+    REQUIRE(rig_spam.matches[0]->submit_online_round(empty_host, nonce_for(16)));
+    rig_spam.matches[0]->advance(now_ms, idle);
+    const auto spam_control = [&](std::uint32_t count) {
+        for (std::uint32_t index = 0; index < count; ++index) {
+            rig_spam.wires[0].host_end.push(wh::protocol::framing::frame(
+                wh::protocol::framing::Channel::GAME,
+                session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = index}, {})));
+        }
+    };
+    spam_control(2000);
+    REQUIRE(rig_spam.matches[0]->close_online_round(now_ms).has_value());
+    for (int step = 0; step < 10 && rig_spam.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING;
+         ++step) {
+        spam_control(2000);
+        now_ms += FRAME_MS;
+        rig_spam.matches[0]->advance(now_ms, idle);
+    }
+    CHECK(rig_spam.matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
+
+    SimultaneousRig rig_reveal_spam(2, 30);
+    now_ms = 0;
+    REQUIRE(rig_reveal_spam.matches[0]->submit_online_round(empty_host, nonce_for(17)));
+    rig_reveal_spam.wires[0].host_end.push(
+        wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
+                                     session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                     session::encode_commit({.round = 0, .hash = large_hash}))));
+    rig_reveal_spam.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    for (int step = 0; step < 20 && rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING;
+         ++step) {
+        for (std::uint32_t index = 0; index < 2000; ++index) {
+            rig_reveal_spam.wires[0].host_end.push(wh::protocol::framing::frame(
+                wh::protocol::framing::Channel::GAME,
+                session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = index}, {})));
+        }
+        now_ms += 1000;
+        rig_reveal_spam.matches[0]->advance(now_ms, idle);
+    }
+    CHECK(rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig_reveal_spam.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
 TEST_CASE("omitted client exits RecordingStage automatically when the online round completes",
