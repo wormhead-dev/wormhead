@@ -11,7 +11,8 @@ namespace wh::sdl {
 [[nodiscard]] std::uint32_t random_bits();
 
 // Fills `out` from the operating system's cryptographic random generator
-// (BCryptGenRandom on Windows, getrandom/arc4random_buf//dev/urandom elsewhere).
+// (BCryptGenRandom on Windows, arc4random_buf on Apple/BSD, getrandom on Linux;
+// returns false where none is available).
 [[nodiscard]] bool fill_random_bytes(std::span<std::uint8_t> out);
 
 }  // namespace wh::sdl

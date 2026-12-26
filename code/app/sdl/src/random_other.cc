@@ -7,10 +7,6 @@
 #include <cerrno>
 #include <sys/random.h>
 #include <sys/types.h>
-#else
-#include <algorithm>
-#include <cstring>
-#include <random>
 #endif
 
 #include <cstddef>
@@ -48,20 +44,8 @@ bool fill_system_random_bytes(std::span<std::uint8_t> out) {
 
     return true;
 #else
-    try {
-        std::random_device device;
-        std::size_t offset = 0;
-        while (offset < out.size()) {
-            const unsigned int value = device();
-            const std::size_t chunk = std::min(out.size() - offset, sizeof(value));
-            std::memcpy(out.data() + offset, &value, chunk);
-            offset += chunk;
-        }
-
-        return true;
-    } catch (...) {
-        return false;
-    }
+    // No verified OS CSPRNG provider is configured for this target.
+    return false;
 #endif
 }
 
