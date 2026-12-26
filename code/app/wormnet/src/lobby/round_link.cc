@@ -36,8 +36,16 @@ bool RoundLink::carry(network::TcpStream& connection, network::StreamState state
     // What the socket still holds counts in the session's backlog, which
     // holds its sending back (StreamLink's own tests check the count).
     link_.set_unsent(static_cast<std::int32_t>(std::min(connection.unsent(), MOST_UNSENT)));
-    if (const std::vector<std::uint8_t> bytes = link_.take_outgoing(); !bytes.empty()) {
+    const std::vector<std::uint8_t> bytes = link_.take_outgoing();
+    if (!bytes.empty()) {
         connection.send(bytes);
+    }
+
+    if (link_.closed()) {
+        connection.close();
+    }
+
+    if (!bytes.empty()) {
         // To the system at once, as WA.exe sends.
         connection.update();
     }

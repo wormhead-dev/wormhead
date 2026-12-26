@@ -9,6 +9,7 @@
 #include <wh/protocol/lobby/host.hh>
 #include <wh/protocol/lobby/messages.hh>
 #include <wh/protocol/lobby/version_info.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/session.hh>
 #include <wh/protocol/session/stream_link.hh>
 #include <wh/wormnet/lobby/hosted_lobby.hh>
@@ -744,4 +745,52 @@ TEST_CASE("a player's row shows its lost connection, that it left, and whether i
     CHECK_FALSE(in_lobby[1].lost);
     CHECK_FALSE(in_lobby[1].back);
     CHECK_FALSE(in_lobby[2].left);
+}
+
+TEST_CASE("a timed-out peer is disconnected through RoundLink so the client enters HOST_LOST", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+
+    session::Session host(
+        session::Setup::make({.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             game.hosted.round()->links)
+            .value());
+    session::Session client(
+        session::Setup::make({.peers = 2, .local = 1, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             game.joined.round()->links)
+            .value());
+
+    session::RoundExchangeOptions options;
+    options.reveal_timeout_ticks = 3;
+    session::RoundExchange host_ex(host, options);
+    session::RoundExchange client_ex(client, options);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+    REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+
+    // Send the client's commit so the host lists peer 1 in CLOSE_LIST and
+    // enters REVEALING.
+    client_ex.tick();
+    REQUIRE(game.run([&] {
+        host.service();
+        client.service();
+        host_ex.tick();
+        return host_ex.phase() == session::RoundPhase::REVEALING;
+    }));
+    // Withhold the client's reveal (do not tick client_ex) until timeout closes
+    // the host link and TCP close reaches the client via RoundLink::carry().
+    REQUIRE(game.run([&] {
+        host.service();
+        client.service();
+        host_ex.tick();
+        return !client.playing(0);
+    }));
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::HOST_LOST);
+    CHECK(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(host_ex.result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+    CHECK_FALSE(game.hosted.round()->links.front()->connected());
+    CHECK_FALSE(game.joined.round()->links.front()->connected());
 }
