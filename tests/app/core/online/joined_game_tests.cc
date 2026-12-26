@@ -328,8 +328,7 @@ TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player aw
     CHECK(joining.toasts.size() == 1);
 }
 
-TEST_CASE("a game advertising simultaneous turns is turned away until MatchScreen drives simultaneous rounds",
-          "[app]") {
+TEST_CASE("a game advertising simultaneous turns with settle is joined", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -343,12 +342,9 @@ TEST_CASE("a game advertising simultaneous turns is turned away until MatchScree
     HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
     JoinedGame joined;
     REQUIRE_FALSE(joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
-    REQUIRE(joining.run({&hosted}, joined, [&] { return !joining.toasts.empty(); }));
-    CHECK(joining.toasts ==
-          std::vector<Toast::Words>{{.heading = "You couldn't join",
-                                     .name = "Royale",
-                                     .reason = "This version of WORMHEAD can't play the game's rules."}});
-    CHECK(hosted.players().size() == 1);
+    REQUIRE(joining.run({&hosted}, joined, [&] { return hosted.players().size() == 2; }));
+    CHECK(joined.joined());
+    CHECK(joining.toasts.empty());
 }
 
 TEST_CASE("a game its host closes puts the player out of it, on a toast", "[app]") {

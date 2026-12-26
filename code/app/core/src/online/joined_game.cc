@@ -11,7 +11,6 @@
 #include <wh/protocol/lan/discovery.hh>
 #include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/wormnet/irc.hh>
-#include <wh/sim/state/wormhead_rules.hh>
 
 #include <spdlog/spdlog.h>
 
@@ -84,16 +83,7 @@ std::optional<Toast::Words> JoinedGame::join(const wormnet::ListedGame& game, st
                                              .flag = 1,
                                              .version = {},
                                              .seed = seed,
-                                             .plays_wormhead_rules =
-                                                 [](std::span<const std::uint8_t> rules) {
-                                                     // MatchScreen does not yet drive simultaneous
-                                                     // recording and round exchange, so reject them
-                                                     // at lobby admission for now.
-                                                     const auto parsed = match_setup::wormhead_rules_for_match(rules);
-                                                     return parsed.has_value() &&
-                                                            (!*parsed || (*parsed)->turn_mode !=
-                                                                             sim::WormheadTurnMode::SIMULTANEOUS);
-                                                 }}},
+                                             .plays_wormhead_rules = match_setup::plays_wormhead_rules}},
         *schemes_, static_cast<std::int64_t>(now_ms_));
     show(ui);
     return std::nullopt;
