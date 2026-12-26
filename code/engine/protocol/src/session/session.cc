@@ -708,7 +708,7 @@ void Session::leave_missing(std::uint32_t mask) {
 }
 
 void Session::poll() {
-    while (max_inbound_fill() < POLL_FILL_LIMIT &&
+    while ((round_channel_ || max_inbound_fill() < POLL_FILL_LIMIT) &&
            (host() || !round_channel_ || max_round_inbound_fill() < POLL_FILL_LIMIT)) {
         round_message_taken_ = false;
         const auto received = receive();

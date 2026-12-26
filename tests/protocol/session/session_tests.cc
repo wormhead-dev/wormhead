@@ -752,3 +752,25 @@ TEST_CASE("poll_round_now polls only when the round channel is enabled", "[sessi
         session::packet({.slot = 0, .type = session::PacketType::BARRIER_ACK, .value = 0}, {}));
     CHECK(second_client.poll_round_now());
 }
+
+TEST_CASE("backed-up legacy DATA inbound queue does not block round input when round channel is enabled", "[session]") {
+    ScriptedLink peer1;
+    ScriptedLink peer2;
+    session::Session host(setup(3, 0, {&peer1, &peer2}));
+    host.enable_round_channel();
+
+    // Fill peer 1's legacy DATA inbound queue past the 50% poll fill limit.
+    for (int count = 0; count < 10; ++count) {
+        peer1.inbox.emplace_back(
+            data_packet(1, static_cast<std::uint32_t>(count + 1), Bytes(session::FRAME_CAPACITY, 0x02)));
+    }
+    host.service();
+    REQUIRE(host.inbound(1).fill() >= 50);
+
+    // Peer 2's round message must still be polled and queued immediately.
+    peer2.inbox.emplace_back(session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("AB")));
+    CHECK(host.poll_round_now());
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host.round_inbound(2).front().begin(), host.round_inbound(2).front().end()) ==
+          hex("AB"));
+}
