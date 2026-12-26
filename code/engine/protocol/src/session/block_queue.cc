@@ -3,26 +3,37 @@
 // do.
 #include <wh/protocol/session/block_queue.hh>
 
+#include <optional>
+
 namespace wh::protocol::session {
+
+namespace {
+
+std::optional<std::size_t> fit_offset(std::size_t write, std::size_t read, std::size_t capacity, std::size_t taken) {
+    if (write >= read) {
+        if (write + taken < capacity) {
+            return write;
+        }
+
+        return taken < read ? std::optional<std::size_t>{std::size_t{0}} : std::nullopt;
+    }
+
+    return write + taken < read ? std::optional<std::size_t>{write} : std::nullopt;
+}
+
+}  // namespace
+
+bool BlockQueue::fits(std::size_t size) const { return fit_offset(write_, read_, capacity_, stride(size)).has_value(); }
 
 bool BlockQueue::push(std::span<const std::uint8_t> bytes) {
     const std::size_t taken = stride(bytes.size());
-    std::size_t offset = write_;
-
-    if (write_ >= read_) {
-        if (write_ + taken >= capacity_) {
-            offset = 0;
-
-            if (taken >= read_) {
-                return false;
-            }
-        }
-    } else if (write_ + taken >= read_) {
+    const std::optional<std::size_t> offset = fit_offset(write_, read_, capacity_, taken);
+    if (!offset) {
         return false;
     }
 
-    blocks_.push_back({.offset = offset, .bytes = {bytes.begin(), bytes.end()}});
-    write_ = offset + taken;
+    blocks_.push_back({.offset = *offset, .bytes = {bytes.begin(), bytes.end()}});
+    write_ = *offset + taken;
     return true;
 }
 

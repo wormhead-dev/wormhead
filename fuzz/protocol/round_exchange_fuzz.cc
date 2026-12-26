@@ -31,6 +31,7 @@ void require(bool condition) {
 }
 
 void check_exchange(const session::RoundExchange& exchange, std::size_t peer_count) {
+    // Only COMPLETE exposes a round result partition; HOST_LOST is terminal.
     if (exchange.phase() != session::RoundPhase::COMPLETE) {
         return;
     }

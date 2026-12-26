@@ -24,8 +24,18 @@ RoundExchange::RoundExchange(Session& session, RoundExchangeOptions options)
     , options_(options)
     , peers_(session.peers())
     , announced_left_(session.peers(), false) {
+    options_.max_frames = std::min<std::uint16_t>(options_.max_frames, static_cast<std::uint16_t>(ROUND_MAX_FRAMES));
     options_.max_payload_bytes = std::min(options_.max_payload_bytes, ROUND_MAX_PAYLOAD_SIZE);
     session_.enable_round_channel();
+}
+
+std::size_t RoundExchange::pending_outbound() const {
+    std::size_t total = 0;
+    for (const PeerSlot& slot : peers_) {
+        total += slot.pending_outbound.size();
+    }
+
+    return total;
 }
 
 RoundValidation RoundExchange::rules_for(std::size_t peer) const {
@@ -41,6 +51,11 @@ RoundValidation RoundExchange::rules_for(std::size_t peer) const {
 }
 
 void RoundExchange::start_round(std::uint32_t round) {
+    if (phase_ == RoundPhase::HOST_LOST || (!session_.host() && !session_.playing(0))) {
+        enter_host_lost();
+        return;
+    }
+
     round_ = round;
     phase_ = RoundPhase::COMMITTING;
     phase_ticks_ = 0;
@@ -113,32 +128,59 @@ bool RoundExchange::close_round() {
 }
 
 void RoundExchange::tick() {
+    if (phase_ == RoundPhase::HOST_LOST) {
+        return;
+    }
+
     drain_pending();
     consume_inbound();
     check_progress();
     drain_pending();
 }
 
-void RoundExchange::enqueue_own(std::vector<std::uint8_t> body) {
-    pending_outbound_.push_back(
-        {.relay = false, .sender = static_cast<std::uint8_t>(session_.local()), .body = std::move(body)});
+void RoundExchange::enqueue_own(const std::vector<std::uint8_t>& body) {
+    const auto sender = static_cast<std::uint8_t>(session_.local());
+    if (!session_.host()) {
+        peers_[0].pending_outbound.push_back({.sender = sender, .body = body});
+        return;
+    }
+
+    for (std::size_t target = 1; target < peers_.size(); ++target) {
+        if (session_.present(target)) {
+            peers_[target].pending_outbound.push_back({.sender = sender, .body = body});
+        }
+    }
 }
 
 void RoundExchange::enqueue_relay(std::size_t sender, std::span<const std::uint8_t> body) {
-    pending_outbound_.push_back(
-        {.relay = true, .sender = static_cast<std::uint8_t>(sender), .body = {body.begin(), body.end()}});
+    const auto slot = static_cast<std::uint8_t>(sender);
+    for (std::size_t target = 1; target < peers_.size(); ++target) {
+        if (target != sender && session_.present(target)) {
+            peers_[target].pending_outbound.push_back({.sender = slot, .body = {body.begin(), body.end()}});
+        }
+    }
 }
 
 void RoundExchange::drain_pending() {
-    while (!pending_outbound_.empty()) {
-        const PendingMessage& next = pending_outbound_.front();
-        const bool queued =
-            next.relay ? session_.queue_round_from(next.sender, next.body) : session_.queue_round(next.body);
-        if (!queued) {
-            break;
+    for (std::size_t target = 0; target < peers_.size(); ++target) {
+        if (target == session_.local()) {
+            continue;
         }
 
-        pending_outbound_.pop_front();
+        auto& queue = peers_[target].pending_outbound;
+        if (!session_.present(target)) {
+            queue.clear();
+            continue;
+        }
+
+        while (!queue.empty()) {
+            const PendingMessage& next = queue.front();
+            if (!session_.queue_round_to(target, next.sender, next.body)) {
+                break;
+            }
+
+            queue.pop_front();
+        }
     }
 
     session_.drain_round_now();
@@ -168,9 +210,20 @@ void RoundExchange::consume_inbound() {
             }
 
             const std::uint32_t msg_round = message_round(*decoded);
-            if ((phase_ == RoundPhase::REVEALING || phase_ == RoundPhase::COMPLETE) && msg_round == round_ + 1U) {
-                // Leave an early message for the next round queued until start_round().
-                break;
+            if (msg_round > round_) {
+                if (msg_round - round_ <= ROUND_FUTURE_WINDOW) {
+                    // Keep future-round messages queued across active phases so
+                    // reveals for a retained close list are never discarded.
+                    break;
+                }
+
+                if (!session_.host() && peer == 0) {
+                    enter_host_lost();
+                    return;
+                }
+
+                session_.pop_round_inbound(peer);
+                continue;
             }
 
             session_.pop_round_inbound(peer);
@@ -309,12 +362,24 @@ void RoundExchange::enter_revealing(const CloseListMessage& close_list) {
             peers_[local].payload = local_payload_;
             auto chunks = chunk_round_reveal(round_, local_nonce_, local_encoded_, options_.max_payload_bytes).value();
             for (std::vector<std::uint8_t>& chunk : chunks) {
-                enqueue_own(std::move(chunk));
+                enqueue_own(chunk);
             }
         }
     }
 
     finish_if_ready();
+}
+
+void RoundExchange::enter_host_lost() {
+    phase_ = RoundPhase::HOST_LOST;
+    accepted_.clear();
+    for (PeerSlot& slot : peers_) {
+        slot.state = PeerState::NONE;
+        slot.reassembler.reset(round_, options_.max_payload_bytes);
+        slot.buffered_chunks.clear();
+        slot.payload.reset();
+        slot.pending_outbound.clear();
+    }
 }
 
 void RoundExchange::mark_peer_left(std::size_t peer, RoundPeerFault fault) {
@@ -339,18 +404,14 @@ void RoundExchange::mark_peer_left(std::size_t peer, RoundPeerFault fault) {
 }
 
 void RoundExchange::check_progress() {
+    if (!session_.host() && !session_.playing(0)) {
+        // Host loss terminates the session without fabricating peer surrenders.
+        enter_host_lost();
+        return;
+    }
+
     if (phase_ == RoundPhase::COMMITTING) {
         if (!session_.host()) {
-            if (!session_.playing(0)) {
-                for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
-                    if (peer != session_.local() && !announced_left_[peer]) {
-                        mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
-                    }
-                }
-
-                phase_ = RoundPhase::COMPLETE;
-            }
-
             return;
         }
 
@@ -374,16 +435,8 @@ void RoundExchange::check_progress() {
     if (phase_ == RoundPhase::REVEALING) {
         ++phase_ticks_;
         if (!session_.host()) {
-            // Clients only react to host loss; the host owns PEER_LEFT for
-            // every other peer so MASK can never race ahead of relayed chunks.
-            if (!session_.playing(0)) {
-                for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
-                    if (peers_[peer].state == PeerState::WAITING_REVEAL) {
-                        mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
-                    }
-                }
-            }
-
+            // The host owns PEER_LEFT for every other peer so MASK can never
+            // race ahead of relayed chunks.
             finish_if_ready();
             return;
         }

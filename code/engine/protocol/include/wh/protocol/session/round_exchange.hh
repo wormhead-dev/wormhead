@@ -19,6 +19,8 @@
 //      before the next CLOSE_LIST.
 //   3. COMPLETE: result() exposes the exact close list, verified payloads and
 //      left peers for RoundPlayback.
+//   4. HOST_LOST: terminal uncounted disconnect on a client when the host is
+//      lost or advances past ROUND_FUTURE_WINDOW.
 #pragma once
 
 #include <wh/protocol/session/round_messages.hh>
@@ -34,11 +36,14 @@
 
 namespace wh::protocol::session {
 
+inline constexpr std::uint32_t ROUND_FUTURE_WINDOW = 8;
+
 enum class RoundPhase : std::uint8_t {
     IDLE,
     COMMITTING,
     REVEALING,
     COMPLETE,
+    HOST_LOST,
 };
 
 struct RoundExchangeOptions {
@@ -94,7 +99,7 @@ public:
 
     [[nodiscard]] bool local_submitted() const { return local_submitted_; }
 
-    [[nodiscard]] std::size_t pending_outbound() const { return pending_outbound_.size(); }
+    [[nodiscard]] std::size_t pending_outbound() const;
 
     // Available once phase() == COMPLETE.
     [[nodiscard]] RoundResult result() const;
@@ -108,6 +113,11 @@ private:
         LEFT,
     };
 
+    struct PendingMessage {
+        std::uint8_t sender = 0;
+        std::vector<std::uint8_t> body;
+    };
+
     struct PeerSlot {
         PeerState state = PeerState::NONE;
         sha256::Digest hash{};
@@ -115,22 +125,18 @@ private:
         std::vector<std::vector<std::uint8_t>> buffered_chunks;
         std::optional<RoundPayload> payload;
         RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
-    };
-
-    struct PendingMessage {
-        bool relay = false;
-        std::uint8_t sender = 0;
-        std::vector<std::uint8_t> body;
+        std::deque<PendingMessage> pending_outbound;
     };
 
     [[nodiscard]] RoundValidation rules_for(std::size_t peer) const;
-    void enqueue_own(std::vector<std::uint8_t> body);
+    void enqueue_own(const std::vector<std::uint8_t>& body);
     void enqueue_relay(std::size_t sender, std::span<const std::uint8_t> body);
     void drain_pending();
     void consume_inbound();
     void handle_message(std::size_t sender, const RoundMessage& message, std::span<const std::uint8_t> raw);
     void handle_reveal_chunk(std::size_t sender, const RevealChunkMessage& chunk, std::span<const std::uint8_t> raw);
     void enter_revealing(const CloseListMessage& close_list);
+    void enter_host_lost();
     void mark_peer_left(std::size_t peer, RoundPeerFault fault);
     void check_progress();
     void finish_if_ready();
@@ -148,7 +154,6 @@ private:
     std::vector<CloseEntry> accepted_;
     std::vector<PeerSlot> peers_;
     std::vector<bool> announced_left_;
-    std::deque<PendingMessage> pending_outbound_;
 };
 
 }  // namespace wh::protocol::session

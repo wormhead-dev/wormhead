@@ -31,7 +31,6 @@ constexpr std::int32_t HOST_LOST_COUNTDOWN = 25;
 constexpr std::int32_t CLIENT_LOST_COUNTDOWN = 5;
 constexpr std::int32_t PROMPT_LEAVE_VERSION = 121;
 constexpr std::int32_t BACKLOG_UNIT = 4096;
-constexpr std::uint8_t NO_EXCLUDED_SLOT = 0xFF;
 
 constexpr std::uint32_t round_up(std::size_t size) { return static_cast<std::uint32_t>((size + 3) & ~std::size_t{3}); }
 
@@ -143,8 +142,8 @@ void Session::service() {
         }
     }
 
-    if (round_channel_ && !round_outbound_.empty()) {
-        drain_round();
+    if (round_channel_) {
+        drain_round(true);
     }
 
     poll();
@@ -284,30 +283,63 @@ std::int32_t Session::outbound_fill() const {
 }
 
 std::int32_t Session::round_outbound_fill() const {
-    const std::int32_t fill = round_outbound_.fill();
-    if (fill == 0) {
-        return round_outbound_.empty() ? 0 : 1;
+    std::int32_t highest = 0;
+    for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+        if (peer == local_ || !present(peer)) {
+            continue;
+        }
+
+        const BlockQueue& queue = peers_[peer].round_outbound;
+        const std::int32_t fill = queue.fill();
+        highest = std::max(highest, fill == 0 && !queue.empty() ? 1 : fill);
     }
 
-    return fill;
+    return highest;
 }
 
-bool Session::push_round_outbound(std::uint8_t sender, std::uint8_t exclude, std::span<const std::uint8_t> body) {
+bool Session::push_round_to(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body) {
+    std::vector<std::uint8_t> block(1 + body.size());
+    block[0] = sender;
+    std::ranges::copy(body, block.begin() + 1);
+    return peers_[target].round_outbound.push(block);
+}
+
+bool Session::queue_round_to(std::size_t target, std::size_t sender, std::span<const std::uint8_t> body) {
+    if (!round_channel_ || target >= peer_count_ || target == local_ || (!host() && target != 0) || !present(target) ||
+        sender >= peer_count_ || body.empty() || body.size() > frame_capacity_) {
+        return false;
+    }
+
+    return push_round_to(target, static_cast<std::uint8_t>(sender), body);
+}
+
+bool Session::queue_round_except(std::size_t sender, std::size_t exclude, std::span<const std::uint8_t> body) {
     if (!round_channel_ || body.empty() || body.size() > frame_capacity_) {
         return false;
     }
 
-    std::vector<std::uint8_t> block(2 + body.size());
-    block[0] = sender;
-    block[1] = exclude;
-    std::ranges::copy(body, block.begin() + 2);
-    return round_outbound_.push(block);
+    const std::size_t needed = 1 + body.size();
+    for (std::size_t slot = 1; slot < peer_count_; ++slot) {
+        if (slot != exclude && present(slot) && !peers_[slot].round_outbound.fits(needed)) {
+            return false;
+        }
+    }
+
+    for (std::size_t slot = 1; slot < peer_count_; ++slot) {
+        if (slot != exclude && present(slot)) {
+            static_cast<void>(push_round_to(slot, static_cast<std::uint8_t>(sender), body));
+        }
+    }
+
+    return true;
 }
 
 bool Session::queue_round(std::span<const std::uint8_t> body) {
-    const auto sender = static_cast<std::uint8_t>(local_);
-    const std::uint8_t exclude = host() ? sender : NO_EXCLUDED_SLOT;
-    return push_round_outbound(sender, exclude, body);
+    if (!host()) {
+        return queue_round_to(0, local_, body);
+    }
+
+    return queue_round_except(local_, local_, body);
 }
 
 bool Session::queue_round_from(std::size_t sender, std::span<const std::uint8_t> body) {
@@ -315,8 +347,7 @@ bool Session::queue_round_from(std::size_t sender, std::span<const std::uint8_t>
         return false;
     }
 
-    const auto slot = static_cast<std::uint8_t>(sender);
-    return push_round_outbound(slot, slot, body);
+    return queue_round_except(sender, sender, body);
 }
 
 bool Session::connecting(std::size_t peer) const { return peer != local_ && link_for(peer).connecting(); }
@@ -411,27 +442,53 @@ void Session::drain() {
     }
 }
 
-void Session::drain_round() {
-    while (!round_outbound_.empty() && max_backlog() < DRAIN_BACKLOG_LIMIT) {
-        const auto front = round_outbound_.front();
-        send_round_packet(front[0], front[1], front.subspan(2));
-        round_outbound_.pop();
-    }
-}
+void Session::drain_round(bool count_stall) {
+    for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+        if (peer == local_) {
+            continue;
+        }
 
-void Session::send_round_packet(std::uint8_t sender, std::uint8_t exclude, std::span<const std::uint8_t> body) {
-    const PacketHeader header{.slot = sender, .type = PacketType::ROUND, .value = 0};
-    const std::vector<std::uint8_t> bytes = packet(header, body);
-    if (!host()) {
-        send(bytes);
-        return;
-    }
+        Peer& state = peers_[peer];
+        if (!present(peer)) {
+            state.round_outbound = BlockQueue(OUTBOUND_CAPACITY);
+            state.round_stall_ticks = 0;
+            continue;
+        }
 
-    for (std::size_t index = 0; index < links_.size(); ++index) {
-        const std::size_t slot = index + 1;
-        if (present(slot) && slot != exclude) {
-            const auto sent = links_[index]->send(bytes);
-            report(SocketCall::HOST_SEND, slot, sent.has_value(), sent ? 0 : sent.error());
+        if (state.round_outbound.empty()) {
+            state.round_stall_ticks = 0;
+            continue;
+        }
+
+        bool stalled = false;
+        while (!state.round_outbound.empty()) {
+            if (send_backlog(peer) >= DRAIN_BACKLOG_LIMIT) {
+                stalled = true;
+                break;
+            }
+
+            const auto front = state.round_outbound.front();
+            const PacketHeader header{.slot = front[0], .type = PacketType::ROUND, .value = 0};
+            const std::vector<std::uint8_t> bytes = packet(header, front.subspan(1));
+            const auto sent = link_for(peer).send(bytes);
+            report(host() ? SocketCall::HOST_SEND : SocketCall::CLIENT_SEND, peer, sent.has_value(),
+                   sent ? 0 : sent.error());
+            if (!sent) {
+                stalled = true;
+                break;
+            }
+
+            state.round_outbound.pop();
+            state.round_stall_ticks = 0;
+        }
+
+        if (host() && stalled && count_stall && round_backlog_timeout_ticks_ > 0) {
+            ++state.round_stall_ticks;
+            if (state.round_stall_ticks >= round_backlog_timeout_ticks_) {
+                state.round_stall_ticks = 0;
+                state.round_outbound = BlockQueue(OUTBOUND_CAPACITY);
+                static_cast<void>(set_peer_state(peer, LeaveReason::BACKLOG_RAN_OUT));
+            }
         }
     }
 }

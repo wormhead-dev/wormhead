@@ -914,20 +914,47 @@ TEST_CASE("host owns peer-left decisions, buffers reveals before relay and annou
     solo_client.service();
     solo_ex.tick();
     REQUIRE(solo_ex.phase() == session::RoundPhase::REVEALING);
+    // Host also marks peer 1 left in COMPLETE; client ignores PEER_LEFT there.
     REQUIRE(solo_client.set_peer_state(0, session::LeaveReason::CONNECTION_LOST));
     solo_ex.tick();
-    REQUIRE(solo_ex.phase() == session::RoundPhase::COMPLETE);
-    CHECK(solo_ex.result().left_peers ==
-          std::vector<session::RoundFault>{{.peer = 0, .fault = session::RoundPeerFault::DISCONNECTED},
-                                           {.peer = 1, .fault = session::RoundPeerFault::HASH_MISMATCH},
-                                           {.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}});
-    // PEER_LEFT arriving in COMPLETE is ignored.
+    CHECK(solo_ex.phase() == session::RoundPhase::HOST_LOST);
+    CHECK(solo_ex.result().accepted.empty());
+    CHECK(solo_ex.result().verified.empty());
+    CHECK(solo_ex.result().left_peers.empty());
+    // Calling tick() or start_round() after HOST_LOST stays HOST_LOST.
     solo_wire.client_end.inbox.push_back(session::packet(
         {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
         session::encode_peer_left({.round = 0, .peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}, 3).value()));
     solo_client.service();
     solo_ex.tick();
-    CHECK(solo_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(solo_ex.phase() == session::RoundPhase::HOST_LOST);
+    solo_ex.start_round(1);
+    CHECK(solo_ex.phase() == session::RoundPhase::HOST_LOST);
+
+    // Client also ignores PEER_LEFT while in COMPLETE.
+    Wire done_wire;
+    session::Session done_client(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&done_wire.client_end})
+            .value());
+    session::RoundExchange done_ex(done_client);
+    done_ex.start_round(0);
+    done_wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+                        session::encode_close_list({.round = 0, .entries = {}}, 3).value()));
+    done_wire.client_end.inbox.push_back(session::packet(
+        {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+        session::encode_peer_left({.round = 0, .peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}, 3).value()));
+    done_client.service();
+    done_ex.tick();
+    CHECK(done_ex.phase() == session::RoundPhase::COMPLETE);
+    // Losing host while COMPLETE also enters HOST_LOST.
+    REQUIRE(done_client.set_peer_state(0, session::LeaveReason::CONNECTION_LOST));
+    done_ex.tick();
+    CHECK(done_ex.phase() == session::RoundPhase::HOST_LOST);
 }
 
 TEST_CASE("host drains multiple round chunks per tick and isolates a flooding peer", "[round][exchange]") {
@@ -988,7 +1015,7 @@ TEST_CASE("host drains multiple round chunks per tick and isolates a flooding pe
     CHECK_FALSE(client_wire.client_end.inbox.empty());
 }
 
-TEST_CASE("client completes round cleanly when host disconnects in COMMITTING or between rounds", "[round][exchange]") {
+TEST_CASE("client enters HOST_LOST without fake surrenders when host disconnects in COMMITTING", "[round][exchange]") {
     Wire wire;
     session::Session client(
         session::Setup::make({.peers = 3,
@@ -1009,17 +1036,15 @@ TEST_CASE("client completes round cleanly when host disconnects in COMMITTING or
     REQUIRE(client_ex.phase() == session::RoundPhase::COMMITTING);
     REQUIRE(client.set_peer_state(0, session::LeaveReason::CONNECTION_LOST));
     client_ex.tick();
-    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+    REQUIRE(client_ex.phase() == session::RoundPhase::HOST_LOST);
     CHECK(client_ex.result().accepted.empty());
     CHECK(client_ex.result().verified.empty());
-    CHECK(client_ex.result().left_peers ==
-          std::vector<session::RoundFault>{{.peer = 0, .fault = session::RoundPeerFault::DISCONNECTED},
-                                           {.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}});
+    CHECK(client_ex.result().left_peers.empty());
 
-    // Moving to the next round after host loss also completes immediately.
+    // Moving to the next round after host loss stays HOST_LOST.
     client_ex.start_round(1);
     client_ex.tick();
-    CHECK(client_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(client_ex.phase() == session::RoundPhase::HOST_LOST);
 }
 
 TEST_CASE("client applies round inbound backpressure after MASK clears a peer with a >16 KB reveal",
@@ -1112,4 +1137,236 @@ TEST_CASE("client applies round inbound backpressure after MASK clears a peer wi
 
     REQUIRE(client2_ex.phase() == session::RoundPhase::COMPLETE);
     CHECK(client2_ex.result() == host_ex.result());
+}
+
+TEST_CASE("blocked outbound link does not stall healthy peers and times out cleanly", "[round][exchange]") {
+    Wire healthy_wire;
+    Wire stalled_wire;
+    session::Session host(
+        session::Setup::make({.peers = 3,
+                              .local = 0,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&healthy_wire.host_end, &stalled_wire.host_end})
+            .value());
+    session::Session healthy(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&healthy_wire.client_end})
+            .value());
+    host.set_round_backlog_timeout(4);
+
+    session::RoundExchange host_ex(host);
+    session::RoundExchange healthy_ex(healthy);
+    stalled_wire.host_end.backlog = 4096;
+
+    // Peer 1 and host complete round 0 immediately while peer 2 is blocked.
+    host_ex.start_round(0);
+    healthy_ex.start_round(0);
+    REQUIRE(host_ex.submit_local(make_nonce(1), make_team_payload(0, 1, 2, 1ULL)).has_value());
+    REQUIRE(healthy_ex.submit_local(make_nonce(2), make_team_payload(0, 2, 2, 2ULL)).has_value());
+    healthy_ex.tick();
+    host.service();
+    REQUIRE(host_ex.close_round());
+    for (int step = 0; step < 3; ++step) {
+        host_ex.tick();
+        healthy.service();
+        healthy_ex.tick();
+    }
+    REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
+    REQUIRE(healthy_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(healthy_ex.result() == host_ex.result());
+    CHECK(stalled_wire.host_end.sent.empty());
+    CHECK(host.present(2));
+
+    // After enough stalled service ticks, the host removes peer 2 cleanly.
+    for (int tick = 0; tick < 4; ++tick) {
+        host.service();
+    }
+    CHECK_FALSE(host.present(2));
+    CHECK(host.round_outbound_fill() == 0);
+    host_ex.tick();
+    CHECK(host_ex.pending_outbound() == 0);
+
+    // Per-peer queue validation and atomic broadcast failure on full queue.
+    Wire first_wire;
+    Wire second_wire;
+    session::Session atomic_host(
+        session::Setup::make({.peers = 3,
+                              .local = 0,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&first_wire.host_end, &second_wire.host_end})
+            .value());
+    session::Session solo_client(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&first_wire.client_end})
+            .value());
+    CHECK_FALSE(atomic_host.queue_round_to(1, 0, std::vector<std::uint8_t>{1}));
+    atomic_host.enable_round_channel();
+    solo_client.enable_round_channel();
+    CHECK_FALSE(atomic_host.queue_round_to(3, 0, std::vector<std::uint8_t>{1}));
+    CHECK_FALSE(atomic_host.queue_round_to(0, 0, std::vector<std::uint8_t>{1}));
+    CHECK_FALSE(solo_client.queue_round_to(2, 1, std::vector<std::uint8_t>{1}));
+    CHECK_FALSE(atomic_host.queue_round_to(1, 3, std::vector<std::uint8_t>{1}));
+    CHECK_FALSE(atomic_host.queue_round_to(1, 0, {}));
+    CHECK_FALSE(atomic_host.queue_round_to(1, 0, std::vector<std::uint8_t>(session::FRAME_CAPACITY + 1, 0)));
+
+    // Transient send failure on peer 2 keeps its block for retry without
+    // duplicating delivery to healthy peer 1.
+    const std::vector<std::uint8_t> small{7, 8, 9};
+    second_wire.host_end.send_error = 10035;
+    atomic_host.set_round_backlog_timeout(0);
+    REQUIRE(atomic_host.queue_round(small));
+    atomic_host.drain_round_now();
+    atomic_host.service();
+    CHECK(first_wire.host_end.sent.size() == 1);
+    CHECK(second_wire.client_end.inbox.empty());
+    second_wire.host_end.send_error = 0;
+    atomic_host.service();
+    CHECK(first_wire.host_end.sent.size() == 1);
+    CHECK(second_wire.client_end.inbox.size() == 1);
+    REQUIRE(atomic_host.queue_round_from(1, small));
+    atomic_host.drain_round_now();
+    CHECK(first_wire.host_end.sent.size() == 1);
+    CHECK(second_wire.client_end.inbox.size() == 2);
+
+    // Fill peer 2 alone so atomic broadcast queue_round() returns false without
+    // pushing a partial copy to peer 1.
+    const std::vector<std::uint8_t> chunk(976, 0x2AU);
+    std::size_t pushed = 0;
+    while (atomic_host.queue_round_to(2, 0, chunk)) {
+        ++pushed;
+    }
+    REQUIRE(pushed == 4);
+    CHECK_FALSE(atomic_host.queue_round(chunk));
+    CHECK(first_wire.host_end.sent.size() == 1);
+    REQUIRE(atomic_host.set_peer_state(2, session::LeaveReason::LEFT));
+    CHECK_FALSE(atomic_host.queue_round_to(2, 0, small));
+    atomic_host.service();
+    CHECK(atomic_host.queue_round(small));
+    atomic_host.drain_round_now();
+    CHECK(first_wire.host_end.sent.size() == 2);
+
+    // Test BlockQueue::fits wraparound directly.
+    session::BlockQueue ring(64);
+    const std::vector<std::uint8_t> block20(20, 1);  // stride 28
+    CHECK(ring.fits(block20.size()));
+    REQUIRE(ring.push(block20));
+    REQUIRE(ring.push(block20));  // write = 56, read = 0
+    CHECK_FALSE(ring.fits(block20.size()));
+    ring.pop();                   // read = 28, write = 56
+    CHECK_FALSE(ring.fits(block20.size()));
+    const std::vector<std::uint8_t> block12(12, 2);  // stride 20
+    CHECK(ring.fits(block12.size()));
+    REQUIRE(ring.push(block12));  // wrapped to 0: write = 20, read = 28
+    CHECK_FALSE(ring.fits(block12.size()));
+    CHECK_FALSE(ring.fits(1));  // stride 12: 20 + 12 >= 28
+    ring.pop();                   // read = 0, write = 20
+    CHECK(ring.fits(block20.size()));
+}
+
+TEST_CASE("client two rounds behind preserves future reveals and guards window overflow", "[round][exchange]") {
+    Wire wire;
+    session::Session client(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&wire.client_end})
+            .value());
+    session::RoundExchange client_ex(client);
+    client_ex.start_round(0);
+
+    // Round 0 finishes cleanly.
+    const auto close0 = session::encode_close_list({.round = 0, .entries = {}}, 3).value();
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close0));
+    client.service();
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+
+    // While client A is still in round 0 COMPLETE, host closes round 1 omitting
+    // A and B, then closes round 2 including B, and B's round 2 reveal arrives.
+    const session::RoundNonce peer2_nonce = make_nonce(44);
+    session::RoundValidation peer2_rules;
+    peer2_rules.expected_round = 2;
+    peer2_rules.sender_slot = 2;
+    const auto peer2_payload = make_team_payload(2, 3, 2, 1ULL);
+    const auto peer2_bytes = session::encode_round_payload(peer2_payload, peer2_rules).value();
+    const auto peer2_hash = session::round_commit_hash(2, 2, peer2_nonce, peer2_bytes);
+    const auto peer2_chunks = session::chunk_round_reveal(2, peer2_nonce, peer2_bytes).value();
+
+    const auto close1 = session::encode_close_list({.round = 1, .entries = {}}, 3).value();
+    const auto close2 =
+        session::encode_close_list({.round = 2, .entries = {{.peer = 2, .hash = peer2_hash}}}, 3).value();
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close1));
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close2));
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, peer2_chunks[0]));
+    client.service();
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK_FALSE(client.round_inbound(0).empty());
+    CHECK_FALSE(client.round_inbound(2).empty());
+
+    // Advance to round 1: consumes close1 while retaining close2 and B's round 2 reveal.
+    client_ex.start_round(1);
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(client_ex.result().accepted.empty());
+    CHECK_FALSE(client.round_inbound(2).empty());
+
+    // Advance to round 2: consumes close2 and B's retained reveal cleanly.
+    client_ex.start_round(2);
+    client_ex.tick();
+    REQUIRE(client_ex.phase() == session::RoundPhase::COMPLETE);
+    REQUIRE(client_ex.result().verified.size() == 1);
+    CHECK(client_ex.result().verified[0].peer == 2);
+    CHECK(client_ex.result().verified[0].payload == peer2_payload);
+
+    // A stale past-round message is dropped without disturbing round 2.
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, close0));
+    client.service();
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::COMPLETE);
+
+    // A non-host peer sending beyond ROUND_FUTURE_WINDOW is ignored safely,
+    // while the host advancing beyond the window enters HOST_LOST.
+    const auto far_peer = session::encode_commit({.round = 2 + session::ROUND_FUTURE_WINDOW + 1, .hash = make_hash(1)});
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, far_peer));
+    client.service();
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(client.round_inbound(2).empty());
+
+    const auto far_host =
+        session::encode_close_list({.round = 2 + session::ROUND_FUTURE_WINDOW + 1, .entries = {}}, 3).value();
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, far_host));
+    client.service();
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::HOST_LOST);
+
+    // Starting a round on a client whose host already left enters HOST_LOST.
+    Wire dead_wire;
+    session::Session dead_client(session::Setup::make({.peers = 2,
+                                                       .local = 1,
+                                                       .logic_version = WORMHEAD_VERSION,
+                                                       .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                                                      {&dead_wire.client_end})
+                                     .value());
+    REQUIRE(dead_client.set_peer_state(0, session::LeaveReason::CONNECTION_LOST));
+    session::RoundExchange dead_ex(dead_client);
+    dead_ex.start_round(0);
+    CHECK(dead_ex.phase() == session::RoundPhase::HOST_LOST);
 }
