@@ -260,6 +260,20 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     const std::uint32_t round_before = round_number_;
     std::uint64_t service_ticks = 0;
     bool phase_changed = false;
+    // Drain reveals already buffered in the links (up to 69 chunks at ~9
+    // chunks per 50% fill pass) before charging deadline ticks, including
+    // ordinary 20 ms ticks with one tick remaining.
+    int pre_deadline_polls_left = 16;
+    const auto drain_buffered = [&] {
+        while (pre_deadline_polls_left > 0 && round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
+            --pre_deadline_polls_left;
+            const bool had_inbound = session_->poll_round_now();
+            round_exchange_->tick(0);
+            if (!had_inbound) {
+                break;
+            }
+        }
+    };
     for (; next <= due; ++next) {
         session_->service();
         ++service_ticks;
@@ -277,8 +291,13 @@ void OnlinePlay::service(std::uint64_t now_ms) {
             if (phase_changed) {
                 round_exchange_->tick(0);
             } else {
-                round_exchange_->tick(1);
+                drain_buffered();
                 phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
+                if (!phase_changed) {
+                    round_exchange_->tick(1);
+                    phase_changed =
+                        round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
+                }
             }
 
             if (draining_final_) {
@@ -289,19 +308,7 @@ void OnlinePlay::service(std::uint64_t now_ms) {
 
     if (round_exchange_ && elapsed_ticks > service_ticks) {
         if (!phase_changed) {
-            // Drain reveals already buffered in the links (up to 69 chunks at
-            // ~9 chunks per 50% fill pass) before charging extra deadline ticks.
-            constexpr int MOST_PRE_DEADLINE_POLLS = 16;
-            for (int pass = 0;
-                 pass < MOST_PRE_DEADLINE_POLLS && round_exchange_->phase() == protocol::session::RoundPhase::REVEALING;
-                 ++pass) {
-                const bool had_inbound = session_->poll_round_now();
-                round_exchange_->tick(0);
-                if (!had_inbound) {
-                    break;
-                }
-            }
-
+            drain_buffered();
             phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
         }
 
