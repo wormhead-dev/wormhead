@@ -22,7 +22,10 @@ std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& ma
     return std::nullopt;
 }
 
-RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team) : input(live), capture(input) {
+RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team, sim::SessionPeers peers)
+    : input(live)
+    , capture(input)
+    , peers_(peers) {
     // The private copy has no chat host: a typed character is not measured
     // against the real front end's screen, and only this team's commands are
     // made.
@@ -80,7 +83,11 @@ std::vector<sim::Command> RecordingStage::Input::produce(const sim::MatchState& 
     return commands;
 }
 
-sim::LocalInput RecordingStage::Input::keys(const sim::MatchState& state) { return input.local_input(state, *devices); }
+sim::LocalInput RecordingStage::Input::keys(const sim::MatchState& state) {
+    sim::LocalInput local = input.local_input(state, *devices);
+    local.peers = peers_;
+    return local;
+}
 
 std::vector<sim::PlacementProbe> RecordingStage::Input::probes() { return input.take_probes(); }
 
@@ -119,8 +126,8 @@ RecordingStage::~RecordingStage() {
 std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::start(
     const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
     const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
-    const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width,
-    std::int32_t height) {
+    const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width, std::int32_t height,
+    sim::SessionPeers peers) {
     const std::optional<std::int32_t> team = local_team(real_match);
     if (!team) {
         return std::unexpected("the recording stage has no local team");
@@ -141,7 +148,7 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         sound_copy = sound->copy();
     }
 
-    auto input = std::make_unique<Input>(live_input, *team);
+    auto input = std::make_unique<Input>(live_input, *team, peers);
     auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
                                                                     std::move(sound_copy), std::move(input), nullptr,
                                                                     *team, start_checksum));

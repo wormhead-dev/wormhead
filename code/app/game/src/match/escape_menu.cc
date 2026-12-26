@@ -150,10 +150,14 @@ void EscapeMenu::open_pictures(const match_engine::Engine& engine, MatchResource
                   resources.pause_menu_words(), resources.fonts());
 }
 
+void EscapeMenu::release_focus(controls::FocusStacks& focus) {
+    focus.pointer.release(pointer_);
+    focus.keyboard.release(keyboard_);
+}
+
 void EscapeMenu::follow_focus(const match_engine::Engine& engine, controls::FocusStacks& focus) {
     if (engine.menu() == EngineMenu::CLOSED) {
-        focus.pointer.release(pointer_);
-        focus.keyboard.release(keyboard_);
+        release_focus(focus);
         return;
     }
 

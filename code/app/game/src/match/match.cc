@@ -550,6 +550,7 @@ struct Match::Playing {
     // A frame of the Escape menu: what it asks of the engine is done, and
     // what it asks of the app is kept until the app takes it.
     void follow_escape_menu(controls::Devices& devices);
+    void close_escape_menu();
     void frame();
     void live_frame(controls::Devices& devices);
     // The private recording stage's frame and the play-out's frame.
@@ -1087,13 +1088,27 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     follow_end();
 }
 
+void Match::Playing::close_escape_menu() {
+    while (engine.menu() != match_engine::EngineMenu::CLOSED) {
+        engine.close_menu();
+    }
+
+    if (keys) {
+        escape_menu.release_focus(keys->input.focus());
+    }
+}
+
 void Match::Playing::start_online_play_out(const protocol::session::RoundResult& result) {
+    close_escape_menu();
     last_round_faults = result.left_peers;
     const RoundInputs inputs = decode_round_inputs(result.verified);
 
     // Every surviving machine applies the exact same leave and surrender set
     // before frame 0 of the play-out so failed or dropped peers leave instead
-    // of standing still.
+    // of standing still. Keep the pre-leave playing mask on frame 0 until
+    // produce() flushes `initial`, preventing quit_gone_teams() from emitting
+    // a duplicate SURRENDER only on active local players.
+    const sim::SessionPeers peers_before_leave = online_peers;
     std::vector<sim::Command> initial;
     const sim::Settings& match_settings = engine.match().settings;
     const std::size_t team_count = std::min<std::size_t>(match_settings.team_count, match_settings.roster.size());
@@ -1120,7 +1135,7 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     play_out_finished = false;
     playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height);
     playback->set_initial_commands(std::move(initial));
-    playback->set_peers(online_peers);
+    playback->set_peers(online_peers, peers_before_leave);
     heard.extra = playback.get();
 }
 
@@ -1326,6 +1341,12 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     auto play = std::make_unique<OnlinePlay>(std::move(*session), launch->live.request, std::move(trace.launched),
                                              named ? std::optional(named->name) : std::nullopt);
     if (sim::simultaneous_active(set_up->built->state)) {
+        // Draw and Sudden Death act locally without a network command source;
+        // simultaneous online rounds only offer Quit and resume in Escape.
+        set_up->built->settings.menu_without_draw = 1;
+        set_up->built->settings.menu_without_sudden_death = 1;
+        set_up->built->state.settings.menu_without_draw = true;
+        set_up->built->state.settings.menu_without_sudden_death = true;
         play->enable_rounds(set_up->built->state.settings, controls::ACTION_COUNT);
     }
     spdlog::info("{} of an online match starts, for player {} of {}",
@@ -1604,6 +1625,28 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
 
     if (playing.online && playing.online->simultaneous()) {
         playing.now_ms = now_ms;
+        // After a local Quit while waiting, step the fade frames to STOPPED so
+        // the match ends cleanly instead of freezing in FADING.
+        if (playing.engine.phase() == match_engine::EnginePhase::FADING) {
+            const std::size_t frames = playing.clock.advance(now_ms);
+            if (!playing.minimized) {
+                playing.tick_display(frames);
+                const std::size_t taken = playing.run_frames([&playing, &devices] {
+                    playing.keys->devices = &devices;
+                    static_cast<void>(playing.engine.frame(*playing.keys));
+                    playing.keys->devices = nullptr;
+                    if (playing.engine.phase() == match_engine::EnginePhase::STOPPED) {
+                        playing.end = MatchEnd::ROUND_ENDED;
+                        spdlog::info("the round ended while waiting at step {}", playing.steps);
+                    }
+                });
+                playing.engine.display_frame(static_cast<std::int32_t>(taken));
+                playing.follow_end();
+            }
+
+            return;
+        }
+
         if (!playing.end) {
             if (const auto completed = playing.online->take_completed_round()) {
                 playing.start_online_play_out(*completed);
@@ -1748,11 +1791,12 @@ std::expected<void, std::string> Match::start_recording_stage() {
     playing.stage_time_shown = playing.time_shown;
     playing.play_out_finished = false;
 
+    playing.close_escape_menu();
     auto stage = RecordingStage::start(
         playing.engine.match(), playing.settings, sim::match_checksum(playing.engine.match()), playing.keys->input,
         *playing.resources, *playing.world, playing.sound,
         [&playing] { return playing.stage_now_ms * CLOCK_TICKS_A_SECOND / MS_A_SECOND; }, stage_size.width,
-        stage_size.height);
+        stage_size.height, playing.online_peers);
     if (!stage) {
         return std::unexpected(std::move(stage.error()));
     }

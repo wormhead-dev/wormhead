@@ -33,7 +33,7 @@ public:
         const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
         const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
         const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width,
-        std::int32_t height);
+        std::int32_t height, sim::SessionPeers peers = {});
 
     RecordingStage(const RecordingStage&) = delete;
     RecordingStage& operator=(const RecordingStage&) = delete;
@@ -78,7 +78,7 @@ public:
 private:
     class Input final : public match_engine::LiveInput {
     public:
-        Input(const controls::MatchInput& live, std::int32_t team);
+        Input(const controls::MatchInput& live, std::int32_t team, sim::SessionPeers peers);
 
         void begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
                          const controls::EngineFrame& engine_frame);
@@ -87,6 +87,8 @@ private:
         std::vector<sim::Command> produce(const sim::MatchState& state) override;
         sim::LocalInput keys(const sim::MatchState& state) override;
         std::vector<sim::PlacementProbe> probes() override;
+
+        [[nodiscard]] sim::SessionPeers peers() const override { return peers_; }
 
         void hear(const sim::MatchEvent& event) { input.on_event(event); }
 
@@ -98,6 +100,7 @@ private:
         controls::ActionCapture capture;
 
     private:
+        sim::SessionPeers peers_{};
         controls::ActionFrame first_frame_{};
         controls::ActionFrame frame_{};
         controls::PointerMotion last_uncommitted_motion_{};

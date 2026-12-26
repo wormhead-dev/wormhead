@@ -2,13 +2,22 @@
 // End-to-end tests for online simultaneous Battle Royale rounds over real
 // StreamLinks (full framing byte transport): RecordingStage -> RoundExchange
 // (commit, host close list, chunked reveal, peer-left handling) -> RoundPlayback.
+#include <resources/match_resources.hh>
+#include <rounds/online_play.hh>
+#include <rounds/recording_stage.hh>
 #include <rounds/round_codec.hh>
+#include <rounds/round_playback.hh>
+#include <world/match_world.hh>
 
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
+#include <wh/assets/text/language.hh>
 #include <wh/controls/devices/devices.hh>
 #include <wh/controls/events/key.hh>
 #include <wh/controls/events/key_event.hh>
+#include <wh/controls/events/mouse_button.hh>
+#include <wh/controls/events/pointer_button_event.hh>
+#include <wh/controls/events/pointer_motion.hh>
 #include <wh/controls/profile/default_bindings.hh>
 #include <wh/game/match/frame_clock.hh>
 #include <wh/game/match/match.hh>
@@ -22,6 +31,7 @@
 #include <wh/sdl/random.hh>
 
 #include <support/builtin_schemes_program.hh>
+#include <support/input_match.hh>
 #include <support/installed_schemes.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
@@ -491,4 +501,181 @@ TEST_CASE("offline matches reject online simultaneous round exchange operations"
     CHECK_FALSE(match->submit_online_round(RoundInput{}).has_value());
     CHECK_FALSE(match->close_online_round().has_value());
     CHECK(match->last_round_faults().empty());
+}
+
+TEST_CASE("RecordingStage keeps surviving online peers present across active turns", "[game][online][simultaneous]") {
+    constexpr std::size_t TABLE_SIZE = 1840;
+    constexpr std::uint8_t TABLE_BYTE = 18;
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    wh::testing::install_library_map(game, LIBRARY_MAP);
+    game.write(wh::assets::imgholes_path(LIBRARY_MAP), std::vector<std::uint8_t>(TABLE_SIZE, TABLE_BYTE));
+
+    const auto builtins = wh::testing::folder_builtin_schemes(game.folder().root());
+    const OnlineRound round{
+        .choices = simultaneous_choices(2, 0), .links = {}, .before = std::nullopt, .rounds_before = 0};
+    auto launch = wh::game::online_launch(round, builtins);
+    REQUIRE(launch.has_value());
+    wh::match_setup::SetupTrace trace;
+    auto set_up = wh::game::set_up_online(*launch, game.folder(), trace);
+    REQUIRE(set_up.has_value());
+
+    wh::sim::MatchState& state = set_up->built->state;
+    REQUIRE(state.setup.network);
+    wh::sim::SessionPeers peers;
+    peers.present.at(0) = true;
+    peers.present.at(1) = true;
+    peers.playing.at(0) = true;
+    peers.playing.at(1) = true;
+
+    auto resources = wh::game::MatchResources::load(game.folder(), wh::assets::BASE_LANGUAGE,
+                                                    std::move(set_up->land_dat), set_up->built->settings, WIDTH);
+    REQUIRE(resources.has_value());
+    wh::game::MatchWorld world(**resources, set_up->built->settings, state, WIDTH, HEIGHT, {},
+                               wh::game::DrawBackend::CPU);
+    wh::controls::MatchInput live_input(
+        wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
+
+    auto stage = wh::game::RecordingStage::start(
+        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
+        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT, peers);
+    REQUIRE(stage.has_value());
+
+    Devices devices;
+    devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
+    for (int step = 0; step < 60; ++step) {
+        stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
+        REQUIRE(stage->get()->step().steps == 1);
+    }
+
+    CHECK(stage->get()->match().data.teams.teams[0].eliminated == 0);
+    CHECK(stage->get()->match().data.teams.teams[1].eliminated == 0);
+}
+
+TEST_CASE("RoundPlayback keeps pre-leave peers for frame 0 initial surrenders and switches after",
+          "[game][online][simultaneous]") {
+    using wh::controls::testing::InputMatch;
+    namespace sim = wh::sim;
+
+    InputMatch match(2);
+    sim::SessionPeers before;
+    before.present.at(0) = true;
+    before.present.at(1) = true;
+    before.playing.at(0) = true;
+    before.playing.at(1) = true;
+
+    sim::SessionPeers after = before;
+    after.present.at(1) = false;
+    after.playing.at(1) = false;
+
+    wh::game::RoundPlayback playback(match.state, {}, 0, 0);
+    playback.set_initial_commands({sim::Command{.id = sim::MessageId::SURRENDER, .payload = {2}, .size = 4}});
+    playback.set_peers(after, before);
+
+    CHECK(playback.peers().playing.at(1));
+    CHECK(playback.keys(match.state).peers.playing.at(1));
+
+    const auto commands = playback.produce(match.state);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].id == sim::MessageId::SURRENDER);
+
+    CHECK_FALSE(playback.peers().playing.at(1));
+    CHECK_FALSE(playback.peers().present.at(1));
+    CHECK_FALSE(playback.keys(match.state).peers.playing.at(1));
+    CHECK_FALSE(playback.keys(match.state).peers.present.at(1));
+}
+
+TEST_CASE("Escape menu during simultaneous wait offers only Quit, closes on transitions and finishes Quit fade",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(2);
+    std::uint64_t now_ms = 0;
+
+    auto press_escape = [&](Match& match, Devices& devices) {
+        devices.apply(KeyEvent{.key = Key::ESCAPE, .down = true});
+        match.advance(now_ms, devices);
+        now_ms += FRAME_MS;
+        devices.apply(KeyEvent{.key = Key::ESCAPE, .down = false});
+        match.advance(now_ms, devices);
+        now_ms += FRAME_MS;
+    };
+
+    auto click = [&](Match& match, Devices& devices, std::int32_t dy) {
+        devices.apply(wh::controls::PointerMotion{.dx = 0, .dy = dy});
+        devices.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
+        match.advance(now_ms, devices);
+        now_ms += FRAME_MS;
+        devices.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
+        match.advance(now_ms, devices);
+        now_ms += FRAME_MS;
+    };
+
+    // Open Escape while waiting in COMMITTING: only Quit opens a confirmation.
+    Devices host_devices;
+    press_escape(*rig.matches[0], host_devices);
+    REQUIRE(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::MENU);
+
+    click(*rig.matches[0], host_devices, -1000);
+    int confirm_bands = 0;
+    bool in_band = false;
+    bool volume_set = false;
+    for (int step = 0; step < 500 && !volume_set; ++step) {
+        click(*rig.matches[0], host_devices, 2);
+        if (rig.matches[0]->take_minimise()) {
+            // Online Minimise closes the Escape menu; reopen to keep scanning.
+            press_escape(*rig.matches[0], host_devices);
+        }
+
+        volume_set = rig.matches[0]->take_volume().has_value();
+        if (rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::CONFIRMATION) {
+            if (!in_band) {
+                ++confirm_bands;
+                in_band = true;
+            }
+            press_escape(*rig.matches[0], host_devices);
+        } else {
+            in_band = false;
+        }
+    }
+    REQUIRE(volume_set);
+    CHECK(confirm_bands == 1);
+
+    // Starting RecordingStage closes an open Escape menu automatically.
+    REQUIRE(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::MENU);
+    REQUIRE(rig.matches[0]->start_recording_stage().has_value());
+    CHECK(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::NONE);
+    auto host_input = rig.matches[0]->finish_recording_stage();
+    REQUIRE(host_input.has_value());
+
+    // Starting play-out closes an open Escape menu on the client automatically.
+    const RoundInput guest_input = rig.record(1, Key::RIGHT, now_ms, 4);
+    now_ms += 5 * FRAME_MS;
+    Devices guest_devices;
+    press_escape(*rig.matches[1], guest_devices);
+    REQUIRE(rig.matches[1]->escape_menu() == wh::game::EscapeMenuShown::MENU);
+    REQUIRE(rig.matches[0]->submit_online_round(*host_input));
+    REQUIRE(rig.matches[1]->submit_online_round(guest_input));
+    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+         ++tick) {
+        rig.advance_all(now_ms);
+    }
+    REQUIRE(rig.matches[1]->round_number() == 1);
+    CHECK(rig.matches[1]->escape_menu() == wh::game::EscapeMenuShown::NONE);
+
+    // Confirming Quit during simultaneous wait fades cleanly to ROUND_ENDED.
+    press_escape(*rig.matches[0], host_devices);
+    REQUIRE(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::MENU);
+    click(*rig.matches[0], host_devices, 1000);
+    static_cast<void>(rig.matches[0]->take_volume());
+    for (int step = 0; step < 500 && rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::MENU; ++step) {
+        click(*rig.matches[0], host_devices, -2);
+    }
+    REQUIRE(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::CONFIRMATION);
+    click(*rig.matches[0], host_devices, 0);
+    CHECK(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::NONE);
+    for (int tick = 0; tick < 200 && !rig.matches[0]->end(); ++tick) {
+        rig.matches[0]->advance(now_ms, host_devices);
+        now_ms += FRAME_MS;
+    }
+    REQUIRE(rig.matches[0]->end().has_value());
+    CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
 }
