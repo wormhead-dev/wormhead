@@ -15,9 +15,9 @@ time is up (Toast::SHOWN_MS).
 <div class="toast">
 <div class="toast-mark">!</div>
 <div class="toast-words">
-<div class="toast-heading">{{ heading }}</div>
-<div class="toast-name">{{ name }}</div>
-<div class="toast-reason">{{ reason }}</div>
+<div id="toast-heading" class="toast-heading">{{ heading }}</div>
+<div id="toast-name" class="toast-name">{{ name }}</div>
+<div id="toast-reason" class="toast-reason">{{ reason }}</div>
 </div>
 </div>
 </div>

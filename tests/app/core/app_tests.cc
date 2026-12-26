@@ -13,6 +13,7 @@
 #include <wh/app/settings.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/rgb.hh>
@@ -6622,17 +6623,20 @@ struct HostingApp {
 // id the server gave it, or another.
 struct OthersGame {
     // `password`: the one the game asks for, when it asks for one.
-    explicit OthersGame(HostingApp& hosting, std::optional<std::string> password = std::nullopt)
+    explicit OthersGame(HostingApp& hosting, std::optional<std::string> password = std::nullopt,
+                        std::vector<std::uint8_t> wormhead_rules = {})
         : locked(password.has_value())
-        , hosted(options(hosting, port, std::move(password)), hosting.schemes, 0) {
+        , hosted(options(hosting, port, std::move(password), std::move(wormhead_rules)), hosting.schemes, 0) {
         hosting.games.push_back(&hosted);
         REQUIRE(hosting.run([&] { return hosted.game().status() == wh::wormnet::HostedStatus::OPEN; }));
     }
 
     [[nodiscard]] static wh::wormnet::HostedLobbyOptions options(const HostingApp& hosting, std::uint16_t port,
-                                                                 std::optional<std::string> password) {
+                                                                 std::optional<std::string> password,
+                                                                 std::vector<std::uint8_t> wormhead_rules = {}) {
         wh::wormnet::HostedLobbyOptions options;
         options.lobby.password = std::move(password);
+        options.lobby.wormhead_rules = std::move(wormhead_rules);
         options.game.name = "Garden";
         options.game.player = "Ewa";
         options.game.game_at = {.address = wh::network::LOOPBACK, .port = port};
@@ -7616,6 +7620,8 @@ struct JoinedRoundOptions {
     // Whether the app's rounds come in the modern way, or on WA's loading
     // screen.
     bool modern_loading = true;
+    // WORMHEAD rules block advertised by the host; empty for standard WA rules.
+    std::vector<std::uint8_t> wormhead_rules{};
 };
 
 // The app in Ewa's game Garden, which plays short rounds on one of the map
@@ -7623,7 +7629,8 @@ struct JoinedRoundOptions {
 // Ewa's team Robaki and the app's 2-UP, both players ready.
 struct JoinedRound {
     explicit JoinedRound(const JoinedRoundOptions& options = {})
-        : hosting{std::nullopt, options.modern_loading ? game.settings() : with_wa_loading_screen(game.settings())} {
+        : hosting{std::nullopt, options.modern_loading ? game.settings() : with_wa_loading_screen(game.settings())}
+        , garden(hosting, std::nullopt, options.wormhead_rules) {
         save_teams(game, {"1-UP", "2-UP"});
         install_image_landscapes(game);
         REQUIRE(garden.hosted.bring_team(0, stored_team("Robaki")));
@@ -7720,7 +7727,7 @@ struct JoinedRound {
 
     const GameWithRecordings game;
     HostingApp hosting;
-    OthersGame garden{hosting};
+    OthersGame garden;
     std::optional<wh::game::Match> match;
     // How Ewa's round ended, and what it left, once it did.
     std::optional<wh::game::MatchEnd> ewa_end;
@@ -8822,4 +8829,33 @@ TEST_CASE("the Please wait box gives the keys back to the menu as it goes", "[ap
     press(SDL_SCANCODE_RETURN, SDLK_RETURN);
     app.handle_events();
     CHECK(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a toast when the host disconnects",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const auto rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                         .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
+    REQUIRE(rules.has_value());
+    JoinedRound round({.modern_loading = false, .wormhead_rules = *rules});
+    round.start();
+    round.hosting.app.advance(round.hosting.now_ms);
+    CHECK(AppAccess::simultaneous_hud(round.hosting.app).shown());
+    CHECK(AppAccess::ui(round.hosting.app).shows(wh::rmlui::PageLayer::OVERLAY));
+
+    // Close the host's side of the session so the client hits HOST_LOST.
+    round.match.reset();
+    round.hosting.games.clear();
+    round.garden.hosted.close();
+    REQUIRE(
+        round.hosting.play([&] { return std::holds_alternative<MenuScreen>(AppAccess::screen(round.hosting.app)); }));
+    CHECK_FALSE(AppAccess::simultaneous_hud(round.hosting.app).shown());
+    REQUIRE(round.hosting.run([&] { return AppAccess::toast(round.hosting.app).shown(); }));
+    REQUIRE(round.hosting.app.draw().has_value());
+    CHECK(shown_words(AppAccess::ui(round.hosting.app), "toast", "toast-heading") == "You're out of the game");
+    CHECK(shown_words(AppAccess::ui(round.hosting.app), "toast", "toast-reason") ==
+          "The connection to the host was lost before the round finished, so the round wasn't counted.");
 }

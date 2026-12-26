@@ -17,6 +17,7 @@
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
 #include <wh/gpu/zoom_canvas.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/rmlui/ui.hh>
@@ -123,6 +124,12 @@ public:
     // Whether this machine is waiting on other peers' commits or reveals in a
     // simultaneous online round.
     [[nodiscard]] bool waiting_for_others() const { return round_loop_.waiting_for_others(); }
+
+    // Newly reported peer faults for the most recently started simultaneous
+    // play-out round, returned once per round.
+    [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults() {
+        return round_loop_.take_new_round_faults(match_);
+    }
 
     // An online round's end, its session gone (game::Match::finish_online).
     [[nodiscard]] std::optional<game::OnlineRoundEnd> finish_online(std::uint32_t random) {

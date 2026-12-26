@@ -8,9 +8,11 @@
 #pragma once
 
 #include <wh/game/match/match.hh>
+#include <wh/protocol/session/round_exchange.hh>
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace wh::app {
 
@@ -39,6 +41,11 @@ public:
     // True while waiting on other peers' commits or reveals before play-out.
     [[nodiscard]] bool waiting_for_others() const { return waiting_; }
 
+    // Returns peer faults reported for the most recently started play-out
+    // round at most once per round; empty before the first play-out, when a
+    // round has no faults, or on repeated calls for the same round.
+    [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults(const game::Match& match);
+
 private:
     void clear();
     void reset_for_round(const game::Match& match, std::uint64_t now_ms);
@@ -47,6 +54,7 @@ private:
     void refresh_waiting(const game::Match& match);
 
     std::optional<std::uint32_t> active_round_;
+    std::optional<std::uint32_t> announced_fault_round_;
     std::uint64_t round_start_ms_ = 0;
     std::uint64_t round_duration_ms_ = 0;
     bool clock_active_ = false;
