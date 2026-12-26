@@ -726,3 +726,14 @@ TEST_CASE("the control commands", "[session]") {
     CHECK_FALSE(session::control_command(2));
     CHECK_FALSE(session::control_command(103));
 }
+
+TEST_CASE("poll_round_now polls only when the round channel is enabled", "[session]") {
+    ScriptedLink link;
+    session::Session client(setup(2, 1, {&link}));
+    CHECK_FALSE(client.poll_round_now());
+    client.enable_round_channel();
+    CHECK_FALSE(client.poll_round_now());
+    link.inbox.emplace_back(session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("01")));
+    CHECK(client.poll_round_now());
+    CHECK_FALSE(client.round_inbound(0).empty());
+}

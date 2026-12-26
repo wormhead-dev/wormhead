@@ -315,6 +315,21 @@ bool Session::has_pending_round_delivery() const {
     return false;
 }
 
+bool Session::poll_round_now() {
+    if (!round_channel_) {
+        return false;
+    }
+
+    poll();
+    for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+        if (!peers_[peer].round_inbound.empty()) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool Session::push_round_to(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body) {
     std::array<std::uint8_t, FRAME_CAPACITY + 1> block{};
     block[0] = sender;

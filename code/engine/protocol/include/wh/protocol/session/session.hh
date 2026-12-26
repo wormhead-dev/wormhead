@@ -266,6 +266,10 @@ public:
     // Sends queued round messages now while each peer's backlog stays below 75%.
     void drain_round_now() { drain_round(false); }
 
+    // Polls inbound round messages up to the fill limit without advancing
+    // service ticks or stall counters. True when round messages wait to read.
+    [[nodiscard]] bool poll_round_now();
+
     [[nodiscard]] const BlockQueue& round_inbound(std::size_t peer) const { return peers_[peer].round_inbound; }
 
     void pop_round_inbound(std::size_t peer) { peers_[peer].round_inbound.pop(); }
