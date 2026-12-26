@@ -420,6 +420,32 @@ TEST_CASE("a port a listener holds takes no second listener", "[network]") {
     CHECK(second.error() == wh::network::OpenError::NOT_BOUND);
 }
 
+TEST_CASE("read_limit_hit reports when update exhausts its read budget and clears once drained", "[network]") {
+    Listening listening = listen();
+    Connection connection = connect(listening);
+    CHECK_FALSE(connection.server.read_limit_hit());
+
+    const std::vector<std::uint8_t> burst(TcpStream::MAX_READ_PER_UPDATE + 4096, 0x42);
+    connection.client.send(burst);
+    REQUIRE(until([&] {
+        connection.client.update();
+        return connection.client.unsent() == 0;
+    }));
+    REQUIRE(until([&] {
+        connection.server.update();
+        return connection.server.read_limit_hit();
+    }));
+    std::vector<std::uint8_t> received = connection.server.take_received();
+    CHECK(received.size() <= TcpStream::MAX_READ_PER_UPDATE);
+    REQUIRE(until([&] {
+        connection.server.update();
+        const std::vector<std::uint8_t> more = connection.server.take_received();
+        received.insert(received.end(), more.begin(), more.end());
+        return received.size() == burst.size();
+    }));
+    CHECK_FALSE(connection.server.read_limit_hit());
+}
+
 TEST_CASE("a port takes a new listener as soon as the old one is gone", "[network]") {
     std::uint16_t port = 0;
     {

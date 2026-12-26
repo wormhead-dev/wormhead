@@ -41,6 +41,7 @@ TcpStream::TcpStream(TcpStream&&) noexcept = default;
 TcpStream& TcpStream::operator=(TcpStream&&) noexcept = default;
 
 StreamState TcpStream::update() {
+    read_limit_hit_ = false;
     if (state_ == StreamState::RESOLVING) {
         take_lookup();
     }
@@ -186,6 +187,8 @@ void TcpStream::receive_arrived() {
         }
         received_.insert(received_.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(transfer.bytes));
     }
+
+    read_limit_hit_ = true;
 }
 
 void TcpStream::end(StreamState state) {

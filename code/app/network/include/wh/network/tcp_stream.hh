@@ -66,6 +66,10 @@ public:
     [[nodiscard]] std::optional<Endpoint> local_endpoint() const;
     [[nodiscard]] std::optional<Endpoint> remote_endpoint() const;
 
+    // True when the last update() exhausted its per-update socket read limit
+    // and more bytes may still be readable.
+    [[nodiscard]] bool read_limit_hit() const { return read_limit_hit_; }
+
     // The bytes queued that the system has not taken yet; none once the
     // stream has ended.
     [[nodiscard]] std::size_t unsent() const { return outgoing_.size() - sent_; }
@@ -108,6 +112,7 @@ private:
     std::size_t sent_ = 0;
     std::vector<std::uint8_t> received_;
     bool closing_ = false;
+    bool read_limit_hit_ = false;
     StreamState state_ = StreamState::RESOLVING;
     std::optional<Endpoint> local_;
 };
