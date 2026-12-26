@@ -288,6 +288,23 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     }
 
     if (round_exchange_ && elapsed_ticks > service_ticks) {
+        if (!phase_changed) {
+            // Drain reveals already buffered in the links (up to 69 chunks at
+            // ~9 chunks per 50% fill pass) before charging extra deadline ticks.
+            constexpr int MOST_PRE_DEADLINE_POLLS = 16;
+            for (int pass = 0;
+                 pass < MOST_PRE_DEADLINE_POLLS && round_exchange_->phase() == protocol::session::RoundPhase::REVEALING;
+                 ++pass) {
+                const bool had_inbound = session_->poll_round_now();
+                round_exchange_->tick(0);
+                if (!had_inbound) {
+                    break;
+                }
+            }
+
+            phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
+        }
+
         const auto extra = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(elapsed_ticks - service_ticks, std::numeric_limits<std::uint32_t>::max()));
         if (!phase_changed) {

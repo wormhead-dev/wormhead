@@ -989,6 +989,7 @@ void Match::Playing::stage_tick_display(std::size_t ticks) {
 void Match::Playing::advance_stage(std::uint64_t now, controls::Devices& devices) {
     const std::size_t frames = stage_clock.advance(now);
     stage_now_ms = now;
+    now_ms = now;
     if (minimized) {
         return;
     }
@@ -1362,13 +1363,18 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     spdlog::info("{} of an online match starts, for player {} of {}",
                  round.before ? "a later round" : "the first round", round.choices.local_slot,
                  set_up->built->state.settings.participant_count);
-    // Every machine records its own copy of the round: the host's as it
-    // launches the match, a guest's as it joins it, and both in later rounds.
-    RoundLog log({.request = launch->live.request,
-                  .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                  .started = sdl::utc_seconds().value_or(0),
-                  .kind = RecordingKind::ONLINE,
-                  .before = round.rounds_before});
+    const bool is_simultaneous = play->simultaneous();
+    // Every machine records its own copy of a standard online round. Omit the
+    // automatic .WAgame log for simultaneous rounds because WAgame headers do
+    // not store wormhead_rules and would reload under standard turn rules.
+    std::optional<RoundLog> log =
+        is_simultaneous ? std::nullopt
+                        : std::optional<RoundLog>(RoundLog(
+                              {.request = launch->live.request,
+                               .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
+                               .started = sdl::utc_seconds().value_or(0),
+                               .kind = RecordingKind::ONLINE,
+                               .before = round.rounds_before}));
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat), nullptr,
                                              bindings, std::move(log), std::move(play));
@@ -1951,18 +1957,14 @@ std::expected<void, std::string> Match::submit_online_round(const RoundInput& in
     return playing.online->submit_round(input, nonce);
 }
 
-std::expected<void, std::string> Match::close_online_round(std::optional<std::uint64_t> now_ms) {
+std::expected<void, std::string> Match::close_online_round(std::uint64_t now_ms) {
     Playing& playing = *playing_;
     if (!playing.online || !playing.online->simultaneous()) {
         return std::unexpected("the match does not use simultaneous online rounds");
     }
 
-    const std::uint64_t closed_at = now_ms.value_or(playing.now_ms);
-    if (now_ms) {
-        playing.now_ms = *now_ms;
-    }
-
-    return playing.online->close_round(closed_at);
+    playing.now_ms = now_ms;
+    return playing.online->close_round(now_ms);
 }
 
 const std::vector<protocol::session::RoundFault>& Match::last_round_faults() const {

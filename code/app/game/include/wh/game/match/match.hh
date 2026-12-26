@@ -297,8 +297,7 @@ public:
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
                                                                        const protocol::session::RoundNonce& nonce);
-    [[nodiscard]] std::expected<void, std::string> close_online_round(
-        std::optional<std::uint64_t> now_ms = std::nullopt);
+    [[nodiscard]] std::expected<void, std::string> close_online_round(std::uint64_t now_ms);
     [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
     // Whether this machine's chat line is open: the text typed goes into it.
     [[nodiscard]] bool typing() const;
