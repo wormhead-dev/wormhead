@@ -55,9 +55,9 @@ public:
 
     [[nodiscard]] protocol::session::Session& session() { return *session_; }
 
-    // Default reveal deadline at 50 Hz (10 seconds) so a silent peer cannot
-    // stall REVEALING indefinitely.
+    // Default reveal and final-drain deadlines at 50 Hz (10 seconds).
     static constexpr std::uint32_t DEFAULT_REVEAL_TIMEOUT_TICKS = 500;
+    static constexpr std::uint32_t DEFAULT_FINAL_DRAIN_TICKS = 500;
 
     // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
     // session (only used for simultaneous matches). When `max_frames` is unset,
@@ -78,7 +78,13 @@ public:
     [[nodiscard]] std::expected<void, std::string> submit_round(const RoundInput& input,
                                                                 const protocol::session::RoundNonce& nonce);
     [[nodiscard]] std::expected<void, std::string> close_round();
-    void tick_round();
+    [[nodiscard]] bool has_pending_round_delivery() const;
+    void begin_final_drain();
+
+    [[nodiscard]] bool final_drain_active() const { return draining_final_; }
+
+    void set_final_drain_ticks(std::uint32_t ticks) { final_drain_limit_ = ticks; }
+
     [[nodiscard]] std::optional<protocol::session::RoundResult> take_completed_round();
     void next_round();
 
@@ -106,12 +112,17 @@ private:
     std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
     std::uint32_t round_number_ = 0;
     bool completed_taken_ = false;
+    bool draining_final_ = false;
+    std::uint32_t final_drain_ticks_ = 0;
+    std::uint32_t final_drain_limit_ = DEFAULT_FINAL_DRAIN_TICKS;
     sim::setup::MatchRequest request_;
     std::unique_ptr<const sim::setup::PreMatch> launched_;
     std::optional<std::string> named_map_;
     // The next of the session's ticks, from the app's time; none before the
     // first.
     std::optional<std::uint64_t> next_tick_;
+
+    void advance_final_drain(std::uint32_t ticks);
 };
 
 }  // namespace wh::game

@@ -1062,9 +1062,14 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
         }
 
         if (engine.phase() == match_engine::EnginePhase::STOPPED) {
-            end = MatchEnd::ROUND_ENDED;
             end_play_out();
-            spdlog::info("the round ended during play-out at step {}", steps);
+            if (online && online->simultaneous() && online->session().host() && online->has_pending_round_delivery()) {
+                online->begin_final_drain();
+                spdlog::info("draining final online round messages before ending at step {}", steps);
+            } else {
+                end = MatchEnd::ROUND_ENDED;
+                spdlog::info("the round ended during play-out at step {}", steps);
+            }
             break;
         }
 
@@ -1653,12 +1658,26 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
                     static_cast<void>(playing.engine.frame(*playing.keys));
                     playing.keys->devices = nullptr;
                     if (playing.engine.phase() == match_engine::EnginePhase::STOPPED) {
-                        playing.end = MatchEnd::ROUND_ENDED;
-                        spdlog::info("the round ended while waiting at step {}", playing.steps);
+                        if (playing.online->session().host() && playing.online->has_pending_round_delivery()) {
+                            playing.online->begin_final_drain();
+                        } else {
+                            playing.end = MatchEnd::ROUND_ENDED;
+                            spdlog::info("the round ended while waiting at step {}", playing.steps);
+                        }
                     }
                 });
                 playing.engine.display_frame(static_cast<std::int32_t>(taken));
                 playing.follow_end();
+            }
+
+            return;
+        }
+
+        if (!playing.end && playing.engine.phase() == match_engine::EnginePhase::STOPPED) {
+            if (!playing.online->final_drain_active()) {
+                playing.end = MatchEnd::ROUND_ENDED;
+                playing.follow_end();
+                spdlog::info("the final online round drain completed at step {}", playing.steps);
             }
 
             return;

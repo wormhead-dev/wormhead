@@ -20,6 +20,7 @@
 #include <expected>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -195,9 +196,29 @@ std::expected<void, std::string> OnlinePlay::close_round() {
     return {};
 }
 
-void OnlinePlay::tick_round() {
-    if (round_exchange_) {
-        round_exchange_->tick();
+bool OnlinePlay::has_pending_round_delivery() const { return round_exchange_ && round_exchange_->delivery_pending(); }
+
+void OnlinePlay::begin_final_drain() {
+    if (!round_exchange_ || !session_->host() || !round_exchange_->delivery_pending()) {
+        return;
+    }
+
+    draining_final_ = true;
+    final_drain_ticks_ = 0;
+}
+
+void OnlinePlay::advance_final_drain(std::uint32_t ticks) {
+    if (!round_exchange_->delivery_pending()) {
+        draining_final_ = false;
+        return;
+    }
+
+    final_drain_ticks_ = std::numeric_limits<std::uint32_t>::max() - final_drain_ticks_ < ticks
+                             ? std::numeric_limits<std::uint32_t>::max()
+                             : final_drain_ticks_ + ticks;
+    if (final_drain_ticks_ >= final_drain_limit_) {
+        round_exchange_->drop_undelivered_peers();
+        draining_final_ = false;
     }
 }
 
@@ -223,13 +244,17 @@ void OnlinePlay::next_round() {
 void OnlinePlay::service(std::uint64_t now_ms) {
     const std::uint64_t due = now_ms * static_cast<std::uint64_t>(protocol::session::SERVICE_RATE) / MS_A_SECOND;
     std::uint64_t& next = next_tick_ ? *next_tick_ : next_tick_.emplace(due);
-    // A frame that comes late catches up a few ticks, not all it missed.
+    const std::uint64_t elapsed_ticks = due >= next ? (due + 1 - next) : 0;
+    // A frame that comes late catches up a few network service ticks, not all
+    // it missed; round deadlines still advance by the true elapsed time.
     if (due + 1 > MOST_SERVICE_TICKS) {
         next = std::max(next, due + 1 - MOST_SERVICE_TICKS);
     }
 
+    std::uint64_t service_ticks = 0;
     for (; next <= due; ++next) {
         session_->service();
+        ++service_ticks;
         // Simultaneous matches run LiveSource instead of NetworkSource, so
         // drain Session::inbound here to let check_host_links() emit MASK.
         if (round_exchange_) {
@@ -240,7 +265,19 @@ void OnlinePlay::service(std::uint64_t now_ms) {
             }
 
             // Advance round deadlines strictly on the 50 Hz service ticks.
-            round_exchange_->tick();
+            round_exchange_->tick(1);
+            if (draining_final_) {
+                advance_final_drain(1);
+            }
+        }
+    }
+
+    if (round_exchange_ && elapsed_ticks > service_ticks) {
+        const auto extra = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(elapsed_ticks - service_ticks, std::numeric_limits<std::uint32_t>::max()));
+        round_exchange_->tick(extra);
+        if (draining_final_) {
+            advance_final_drain(extra);
         }
     }
 }
@@ -252,6 +289,14 @@ void OnlinePlay::tell_loading(std::int32_t percent, std::uint64_t now_ms) {
 
 OnlineRoundEnd OnlinePlay::finish(const std::optional<sim::RoundResults>& results, const filesystem::GameFolder& folder,
                                   std::uint32_t random) {
+    if (round_exchange_ && session_->host()) {
+        round_exchange_->flush_outbound();
+        if (round_exchange_->delivery_pending()) {
+            round_exchange_->drop_undelivered_peers();
+        }
+    }
+
+    draining_final_ = false;
     round_exchange_.reset();
     session_.reset();
     // After the match the host's screen picks a library map's next seed; for

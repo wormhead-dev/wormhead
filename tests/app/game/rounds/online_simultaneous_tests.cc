@@ -818,14 +818,21 @@ TEST_CASE("host loss ends online simultaneous clients as HOST_LOST without count
     CHECK_FALSE(ended1.value().over.counted);
     CHECK_FALSE(ended1.value().played.has_value());
 
-    // Client 2 loses host while REVEALING.
+    // Client 2 loses host while REVEALING (withhold client 2's reveal so
+    // neither host nor client can finalize round 0 before disconnect).
     REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
     REQUIRE(rig.matches[2]->submit_online_round({.team = 3, .frames = {}}, nonce_for(3)));
     rig.matches[2]->advance(now_ms, idle);
     rig.wires[1].pump();
     rig.matches[0]->advance(now_ms, idle);
-    rig.wires[1].pump();
+    // Only pump host -> client 2 (CLOSE_LIST); hold client 2 -> host (reveal).
+    const auto to_client2 = rig.wires[1].host_end.take_outgoing();
+    if (!to_client2.empty()) {
+        rig.wires[1].client_end.push(to_client2);
+    }
+    now_ms += FRAME_MS;
     rig.matches[2]->advance(now_ms, idle);
+    REQUIRE(rig.matches[2]->online_round_phase() == session::RoundPhase::REVEALING);
     rig.wires[1].host_end.lost();
     rig.wires[1].client_end.lost();
     for (int tick = 0; tick < 60 && !rig.matches[2]->end(); ++tick) {
@@ -838,6 +845,133 @@ TEST_CASE("host loss ends online simultaneous clients as HOST_LOST without count
     CHECK(ended2.value().over.end == lobby::RoundEnd::UNFINISHED);
     CHECK_FALSE(ended2.value().over.counted);
     CHECK_FALSE(ended2.value().played.has_value());
+}
+
+TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FPS and after long stalls",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig5(2);
+    std::uint64_t now_ms = 0;
+    const RoundInput empty_host{.team = 1, .frames = {}};
+    const RoundInput empty_peer{.team = 2, .frames = {}};
+    REQUIRE(rig5.matches[0]->submit_online_round(empty_host, nonce_for(1)));
+    REQUIRE(rig5.matches[1]->submit_online_round(empty_peer, nonce_for(2)));
+    Devices idle;
+    rig5.matches[1]->advance(now_ms, idle);
+    rig5.wires[0].pump();
+    rig5.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig5.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+
+    // At 5 FPS (200 ms steps), the 10-second deadline fires near 10 s, not 20 s.
+    while (now_ms < 9800) {
+        now_ms += 200;
+        rig5.matches[0]->advance(now_ms, idle);
+    }
+    CHECK(rig5.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms += 400;
+    rig5.matches[0]->advance(now_ms, idle);
+    CHECK(rig5.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig5.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+
+    // After a single 12-second stall, the deadline fires immediately.
+    SimultaneousRig rig_stall(2);
+    now_ms = 0;
+    REQUIRE(rig_stall.matches[0]->submit_online_round(empty_host, nonce_for(3)));
+    REQUIRE(rig_stall.matches[1]->submit_online_round(empty_peer, nonce_for(4)));
+    rig_stall.matches[1]->advance(now_ms, idle);
+    rig_stall.wires[0].pump();
+    rig_stall.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms += 12000;
+    rig_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig_stall.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+}
+
+TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled recipients after limit",
+          "[game][online][simultaneous]") {
+    auto confirm_quit = [](Match& match, Devices& devices, std::uint64_t& now_ms) {
+        auto press_escape = [&] {
+            devices.apply(KeyEvent{.key = Key::ESCAPE, .down = true});
+            match.advance(now_ms, devices);
+            now_ms += FRAME_MS;
+            devices.apply(KeyEvent{.key = Key::ESCAPE, .down = false});
+            match.advance(now_ms, devices);
+            now_ms += FRAME_MS;
+        };
+        auto click = [&](std::int32_t dy) {
+            devices.apply(wh::controls::PointerMotion{.dx = 0, .dy = dy});
+            devices.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
+            match.advance(now_ms, devices);
+            now_ms += FRAME_MS;
+            devices.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
+            match.advance(now_ms, devices);
+            now_ms += FRAME_MS;
+        };
+        press_escape();
+        REQUIRE(match.escape_menu() == wh::game::EscapeMenuShown::MENU);
+        click(1000);
+        static_cast<void>(match.take_volume());
+        for (int step = 0; step < 500 && match.escape_menu() == wh::game::EscapeMenuShown::MENU; ++step) {
+            click(-2);
+        }
+        REQUIRE(match.escape_menu() == wh::game::EscapeMenuShown::CONFIRMATION);
+        click(0);
+    };
+
+    // Case 1: throttled peer clears backlog during final drain; ROUND_FINAL arrives before ROUND_ENDED.
+    SimultaneousRig rig(2);
+    std::uint64_t now_ms = 0;
+    Devices host_devices;
+    rig.wires[0].host_end.set_unsent(4096);
+    REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
+    REQUIRE(rig.matches[0]->close_online_round().has_value());
+    for (int tick = 0; tick < 400 && rig.matches[0]->round_number() == 0; ++tick) {
+        now_ms += FRAME_MS;
+        rig.matches[0]->advance(now_ms, host_devices);
+    }
+    REQUIRE(rig.matches[0]->round_number() == 1);
+    confirm_quit(*rig.matches[0], host_devices, now_ms);
+    for (int tick = 0; tick < 80; ++tick) {
+        now_ms += FRAME_MS;
+        rig.matches[0]->advance(now_ms, host_devices);
+    }
+    // Fade finished (50 frames), yet ROUND_ENDED waits while ROUND_FINAL is blocked.
+    CHECK_FALSE(rig.matches[0]->end().has_value());
+    rig.wires[0].host_end.set_unsent(0);
+    for (int tick = 0; tick < 10 && !rig.matches[0]->end(); ++tick) {
+        now_ms += FRAME_MS;
+        rig.matches[0]->advance(now_ms, host_devices);
+        rig.wires[0].pump();
+    }
+    CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(rig.wires[0].host_end.connected());
+    CHECK(rig.matches[0]->finish_online(1).has_value());
+
+    // Case 2: permanently stalled peer is disconnected once the 10-second final drain expires.
+    SimultaneousRig stalled(2);
+    std::uint64_t now2 = 0;
+    Devices host_devices2;
+    stalled.wires[0].host_end.set_unsent(4096);
+    REQUIRE(stalled.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(2)));
+    REQUIRE(stalled.matches[0]->close_online_round().has_value());
+    for (int tick = 0; tick < 400 && stalled.matches[0]->round_number() == 0; ++tick) {
+        now2 += FRAME_MS;
+        stalled.matches[0]->advance(now2, host_devices2);
+    }
+    REQUIRE(stalled.matches[0]->round_number() == 1);
+    confirm_quit(*stalled.matches[0], host_devices2, now2);
+    for (int tick = 0; tick < 80; ++tick) {
+        now2 += FRAME_MS;
+        stalled.matches[0]->advance(now2, host_devices2);
+    }
+    CHECK_FALSE(stalled.matches[0]->end().has_value());
+    now2 += 12000;
+    stalled.matches[0]->advance(now2, host_devices2);
+    CHECK_FALSE(stalled.wires[0].host_end.connected());
+    CHECK(stalled.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(stalled.matches[0]->finish_online(1).has_value());
 }
 
 TEST_CASE("online simultaneous rounds enforce the scheme's turn duration symmetrically",
