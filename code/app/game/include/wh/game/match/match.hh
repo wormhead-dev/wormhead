@@ -307,6 +307,11 @@ public:
                                                                        const protocol::session::RoundNonce& nonce);
     [[nodiscard]] std::expected<void, std::string> close_online_round(std::uint64_t now_ms);
     [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
+    // The round number that last_round_faults() belongs to, or none before
+    // the first simultaneous play-out starts.
+    [[nodiscard]] std::optional<std::uint32_t> last_round_faults_round() const;
+    // The UTF-8 display name of online participant `peer`, or empty if absent.
+    [[nodiscard]] std::string online_peer_name(std::uint8_t peer) const;
     // Whether this machine's chat line is open: the text typed goes into it.
     [[nodiscard]] bool typing() const;
 

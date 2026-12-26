@@ -74,6 +74,7 @@
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sound/match_sound.hh>
 #include <wh/sound/volume.hh>
+#include <wh/utils/windows_1252.hh>
 
 #include <spdlog/spdlog.h>
 
@@ -648,6 +649,7 @@ struct Match::Playing {
     bool play_out_finished = false;
     sim::SessionPeers online_peers;
     std::vector<protocol::session::RoundFault> last_round_faults;
+    std::optional<std::uint32_t> last_round_faults_round;
     // What wh-controls doesn't do yet was warned of.
     bool input_warned = false;
     bool minimized = false;
@@ -1112,6 +1114,7 @@ void Match::Playing::close_escape_menu() {
 void Match::Playing::start_online_play_out(const protocol::session::RoundResult& result) {
     close_escape_menu();
     last_round_faults = result.left_peers;
+    last_round_faults_round = result.round;
     const RoundInputs inputs = decode_round_inputs(result.verified);
 
     // Every surviving machine applies the exact same leave and surrender set
@@ -1986,6 +1989,23 @@ std::expected<void, std::string> Match::close_online_round(std::uint64_t now_ms)
 
 const std::vector<protocol::session::RoundFault>& Match::last_round_faults() const {
     return playing_->last_round_faults;
+}
+
+std::optional<std::uint32_t> Match::last_round_faults_round() const { return playing_->last_round_faults_round; }
+
+std::string Match::online_peer_name(std::uint8_t peer) const {
+    const Playing& playing = *playing_;
+    if (!playing.online) {
+        return {};
+    }
+
+    const std::size_t count =
+        std::min<std::size_t>(playing.settings.participant_count, playing.settings.participants.size());
+    if (std::size_t{peer} >= count) {
+        return {};
+    }
+
+    return utils::utf8_from_windows_1252(playing.settings.participants.at(std::size_t{peer}).name);
 }
 
 bool Match::typing() const {
