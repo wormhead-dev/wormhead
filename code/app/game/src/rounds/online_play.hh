@@ -60,10 +60,15 @@ public:
     static constexpr std::uint32_t DEFAULT_REVEAL_TIMEOUT_TICKS = 500;
 
     // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
-    // session (only used for simultaneous matches).
-    void enable_rounds(const sim::Settings& settings, std::size_t action_count);
+    // session (only used for simultaneous matches). When `max_frames` is unset,
+    // derives the limit from `settings.turn_seconds * FRAMES_A_SECOND`, capped
+    // at ROUND_MAX_FRAMES.
+    void enable_rounds(const sim::Settings& settings, std::size_t action_count,
+                       std::optional<std::uint16_t> max_frames = std::nullopt);
 
     [[nodiscard]] bool simultaneous() const { return round_exchange_ != nullptr; }
+
+    [[nodiscard]] std::uint16_t max_round_frames() const { return max_frames_; }
 
     [[nodiscard]] protocol::session::RoundPhase round_phase() const;
 
@@ -98,6 +103,7 @@ private:
     std::unique_ptr<protocol::session::Session> session_;
     // Destroyed before session_ so its reference stays valid.
     std::unique_ptr<protocol::session::RoundExchange> round_exchange_;
+    std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
     std::uint32_t round_number_ = 0;
     bool completed_taken_ = false;
     sim::setup::MatchRequest request_;

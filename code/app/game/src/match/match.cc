@@ -472,6 +472,11 @@ struct Match::Playing {
 
         // A round saved once over records its commands as it plays.
         options.records = log.has_value();
+        // Simultaneous online play-out feeds one presentation tick per
+        // simulation step so checksums never depend on display cadence.
+        if (online && online->simultaneous()) {
+            options.fixed_display_ticks = 1;
+        }
         tell_sound(options, heard.sound);
         return options;
     }
@@ -1608,8 +1613,20 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
     // own timer does.
     if (playing.online) {
         playing.online->service(now_ms);
-        if (playing.online->simultaneous()) {
-            playing.online->tick_round();
+        if (!playing.end && playing.online->simultaneous() &&
+            playing.online->round_phase() == protocol::session::RoundPhase::HOST_LOST) {
+            if (playing.stage) {
+                if (const auto discarded = finish_recording_stage(); !discarded) {
+                    spdlog::warn("could not end the recording stage after losing the host: {}", discarded.error());
+                }
+            }
+
+            playing.end_play_out();
+            playing.close_escape_menu();
+            playing.end = MatchEnd::HOST_LOST;
+            playing.follow_end();
+            spdlog::info("the host was lost during a simultaneous round at step {}", playing.steps);
+            return;
         }
     }
 
@@ -1875,6 +1892,10 @@ bool Match::online() const { return playing_->online != nullptr; }
 bool Match::simultaneous() const { return playing_->online != nullptr && playing_->online->simultaneous(); }
 
 std::uint32_t Match::round_number() const { return playing_->online ? playing_->online->round_number() : 0; }
+
+std::uint16_t Match::max_round_frames() const {
+    return playing_->online ? playing_->online->max_round_frames() : std::uint16_t{0};
+}
 
 protocol::session::RoundPhase Match::online_round_phase() const {
     return playing_->online ? playing_->online->round_phase() : protocol::session::RoundPhase::IDLE;

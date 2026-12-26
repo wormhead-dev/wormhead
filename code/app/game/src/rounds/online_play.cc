@@ -7,6 +7,7 @@
 #include <wh/match_engine/tell_loading.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/match_setup.hh>
+#include <wh/sim/frame_rate.hh>
 #include <wh/sim/setup/built_match.hh>
 #include <wh/sim/setup/next_round.hh>
 #include <wh/sim/state/match_state.hh>
@@ -64,6 +65,20 @@ protocol::lobby::RoundOver round_over(const sim::setup::MatchRequest& played, co
     }
 
     return over;
+}
+
+std::uint16_t round_frame_limit(const sim::Settings& settings, std::optional<std::uint16_t> override_limit) {
+    constexpr auto HARD_MAX = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
+    if (override_limit) {
+        return std::min(*override_limit, HARD_MAX);
+    }
+
+    if (settings.turn_seconds == 0) {
+        return HARD_MAX;
+    }
+
+    const std::size_t scaled = std::size_t{settings.turn_seconds} * static_cast<std::size_t>(sim::FRAMES_A_SECOND);
+    return static_cast<std::uint16_t>(std::min<std::size_t>(scaled, HARD_MAX));
 }
 
 void set_menu(sim::setup::BuiltMatch& built, const match_setup::OnlineMenu& menu) {
@@ -128,8 +143,11 @@ OnlinePlay::OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim:
     , launched_(std::move(launched))
     , named_map_(std::move(named_map)) {}
 
-void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action_count) {
+void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action_count,
+                               std::optional<std::uint16_t> max_frames) {
+    max_frames_ = round_frame_limit(settings, max_frames);
     protocol::session::RoundExchangeOptions options;
+    options.max_frames = max_frames_;
     options.action_count = action_count;
     options.require_known_team_owner = true;
     options.reveal_timeout_ticks = DEFAULT_REVEAL_TIMEOUT_TICKS;
@@ -156,7 +174,7 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
         return std::unexpected("the match does not use simultaneous online rounds");
     }
 
-    auto payload = encode_round_input(round_number_, input);
+    auto payload = encode_round_input(round_number_, input, max_frames_);
     if (!payload) {
         return std::unexpected(std::move(payload.error()));
     }
@@ -220,6 +238,9 @@ void OnlinePlay::service(std::uint64_t now_ms) {
                     session_->pop_inbound(peer);
                 }
             }
+
+            // Advance round deadlines strictly on the 50 Hz service ticks.
+            round_exchange_->tick();
         }
     }
 }

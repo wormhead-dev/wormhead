@@ -3,9 +3,12 @@
 
 #include <wh/match_engine/engine_options.hh>
 #include <wh/math/wrapping.hh>
+#include <wh/protocol/session/round_messages.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/state/match_state.hh>
 
+#include <algorithm>
+#include <cstdint>
 #include <utility>
 
 namespace wh::game {
@@ -45,7 +48,9 @@ void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::
         pending_repeated_.words().at(word) |= sampled.repeated.words().at(word);
     }
 
-    pending_elapsed_ = math::wrapping_add(pending_elapsed_, sampled.engine.elapsed);
+    const std::int64_t next_elapsed = std::int64_t{pending_elapsed_} + std::int64_t{sampled.engine.elapsed};
+    pending_elapsed_ = static_cast<std::int32_t>(
+        std::clamp<std::int64_t>(next_elapsed, 0, protocol::session::ROUND_MAX_FRAME_ELAPSED));
     first_frame_ = sampled;
     first_frame_.motion = pending_motion_;
     first_frame_.repeated = pending_repeated_;

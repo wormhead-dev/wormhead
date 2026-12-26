@@ -54,6 +54,9 @@ enum class MatchEnd : std::uint8_t {
     RECORDING_ENDED,
     // A step the sim doesn't do yet: what follows wouldn't be WA's.
     UNPORTED_STEP,
+    // The host disconnected or outran the client's round window during an
+    // online simultaneous match (uncounted, no winner).
+    HOST_LOST,
 };
 
 // What Match setup chose for a match this machine plays.
@@ -289,6 +292,7 @@ public:
     // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
     [[nodiscard]] bool simultaneous() const;
     [[nodiscard]] std::uint32_t round_number() const;
+    [[nodiscard]] std::uint16_t max_round_frames() const;
     [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
