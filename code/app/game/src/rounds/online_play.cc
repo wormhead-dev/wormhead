@@ -36,6 +36,7 @@ constexpr std::uint64_t MS_A_SECOND = 1000;
 // The session's ticks a frame catches up at most, once the app fell behind:
 // ours, as WA's network timer runs beside its frames and misses none.
 constexpr std::uint64_t MOST_SERVICE_TICKS = 5;
+constexpr int MOST_PRE_DEADLINE_POLLS = 16;
 
 // After a match (the first round or another): a round that did not end leaves
 // the game; the round's standings give the winner the screens report, the
@@ -188,6 +189,24 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
     return {};
 }
 
+bool OnlinePlay::drain_buffered_round(int& polls_left) {
+    while (polls_left > 0) {
+        --polls_left;
+        const bool had_inbound = session_->poll_round_now();
+        round_exchange_->tick(0);
+        if (!had_inbound) {
+            return true;
+        }
+
+        if (round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING &&
+            round_exchange_->phase() != protocol::session::RoundPhase::REVEALING) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 std::expected<void, std::string> OnlinePlay::close_round(std::uint64_t now_ms) {
     if (!round_exchange_ || !session_->host() ||
         round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
@@ -195,15 +214,15 @@ std::expected<void, std::string> OnlinePlay::close_round(std::uint64_t now_ms) {
     }
 
     // Drain any commits (including ones behind control packets) before
-    // building CLOSE_LIST so already-received peers are not omitted.
-    constexpr int MOST_CLOSE_POLLS = 16;
-    for (int pass = 0; pass < MOST_CLOSE_POLLS && session_->poll_round_now(); ++pass) {
-        round_exchange_->tick(0);
-        if (round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
-            break;
-        }
+    // building CLOSE_LIST. If the per-call budget runs out while packets are
+    // still arriving, finish draining and close in service().
+    int polls_left = MOST_PRE_DEADLINE_POLLS;
+    if (!drain_buffered_round(polls_left)) {
+        pending_close_ms_ = pending_close_ms_ ? std::min(*pending_close_ms_, now_ms) : now_ms;
+        return {};
     }
 
+    pending_close_ms_.reset();
     if (round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING && !round_exchange_->close_round()) {
         return std::unexpected("only the host can close an active committing round");
     }
@@ -258,6 +277,8 @@ void OnlinePlay::next_round() {
 
     ++round_number_;
     completed_taken_ = false;
+    pending_close_ms_.reset();
+    pending_reveal_drain_ = false;
     round_exchange_->start_round(round_number_);
 }
 
@@ -275,20 +296,44 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     const std::uint32_t round_before = round_number_;
     std::uint64_t service_ticks = 0;
     bool phase_changed = false;
-    // Drain reveals already buffered in the links (up to 69 chunks at ~9
-    // chunks per 50% fill pass) before charging deadline ticks, including
-    // ordinary 20 ms ticks with one tick remaining.
-    int pre_deadline_polls_left = 16;
-    const auto drain_buffered = [&] {
-        while (pre_deadline_polls_left > 0 && round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
-            --pre_deadline_polls_left;
-            const bool had_inbound = session_->poll_round_now();
-            round_exchange_->tick(0);
-            if (!had_inbound) {
-                break;
+    // Drain reveals and deferred closes before charging deadline ticks,
+    // including ordinary 20 ms ticks with one tick remaining. If the budget
+    // runs out while input is still arriving, defer charging ticks so
+    // buffered commits/reveals finish draining on the next service() call.
+    int pre_deadline_polls_left = MOST_PRE_DEADLINE_POLLS;
+    bool drain_complete = true;
+    if (round_exchange_ && pending_close_ms_) {
+        const std::uint64_t close_ms = *pending_close_ms_;
+        if (round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
+            pending_close_ms_.reset();
+        } else if (!drain_buffered_round(pre_deadline_polls_left)) {
+            drain_complete = false;
+        } else {
+            pending_close_ms_.reset();
+            if (round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING) {
+                static_cast<void>(round_exchange_->close_round());
             }
+
+            if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
+                const std::uint64_t close_due =
+                    close_ms * static_cast<std::uint64_t>(protocol::session::SERVICE_RATE) / MS_A_SECOND;
+                next = std::max(next, close_due);
+            }
+
+            phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
         }
-    };
+    }
+    if (round_exchange_ && pending_reveal_drain_) {
+        if (round_exchange_->phase() != protocol::session::RoundPhase::REVEALING) {
+            pending_reveal_drain_ = false;
+        } else if (drain_buffered_round(pre_deadline_polls_left)) {
+            pending_reveal_drain_ = false;
+            phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
+        } else {
+            drain_complete = false;
+        }
+    }
+
     for (; next <= due; ++next) {
         session_->service();
         ++service_ticks;
@@ -303,13 +348,17 @@ void OnlinePlay::service(std::uint64_t now_ms) {
 
             // Advance round deadlines strictly on the 50 Hz service ticks; do
             // not charge pre-transition stall ticks to a newly entered phase.
-            if (phase_changed) {
+            if (!drain_complete || phase_changed) {
                 round_exchange_->tick(0);
             } else {
-                drain_buffered();
+                if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
+                    drain_complete = drain_buffered_round(pre_deadline_polls_left);
+                    pending_reveal_drain_ = !drain_complete;
+                }
+
                 phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
                 if (!phase_changed) {
-                    round_exchange_->tick(1);
+                    round_exchange_->tick(drain_complete ? 1 : 0);
                     phase_changed =
                         round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
                 }
@@ -322,14 +371,15 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     }
 
     if (round_exchange_ && elapsed_ticks > service_ticks) {
-        if (!phase_changed) {
-            drain_buffered();
+        if (!phase_changed && drain_complete && round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
+            drain_complete = drain_buffered_round(pre_deadline_polls_left);
+            pending_reveal_drain_ = !drain_complete;
             phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
         }
 
         const auto extra = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(elapsed_ticks - service_ticks, std::numeric_limits<std::uint32_t>::max()));
-        if (!phase_changed) {
+        if (!phase_changed && drain_complete) {
             round_exchange_->tick(extra);
         }
 

@@ -121,7 +121,14 @@ private:
     // The next of the session's ticks, from the app's time; none before the
     // first.
     std::optional<std::uint64_t> next_tick_;
+    // Set when close_round() hit the per-call poll budget while input was
+    // still arriving; service() completes the close once drained.
+    std::optional<std::uint64_t> pending_close_ms_;
+    // Set when a REVEALING pre-deadline drain hit its per-call poll budget;
+    // the next service() resumes draining even before the next 20 ms tick.
+    bool pending_reveal_drain_ = false;
 
+    [[nodiscard]] bool drain_buffered_round(int& polls_left);
     void advance_final_drain(std::uint32_t ticks);
 };
 

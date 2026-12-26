@@ -1083,6 +1083,68 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
     CHECK(rig_last_tick_ctrl.matches[0]->last_round_faults().empty());
     CHECK(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+
+    // More than 16 control packets ahead of a 69-chunk reveal defer the final
+    // deadline tick until the buffered input finishes draining.
+    SimultaneousRig rig_last_tick_ctrl24(2, 30);
+    now_ms = 0;
+    REQUIRE(rig_last_tick_ctrl24.matches[0]->submit_online_round(empty_host, nonce_for(12)));
+    rig_last_tick_ctrl24.wires[0].host_end.push(
+        wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
+                                     session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                     session::encode_commit({.round = 0, .hash = large_hash}))));
+    rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms = 9980;
+    rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    for (std::uint32_t count = 0; count < 24; ++count) {
+        rig_last_tick_ctrl24.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = count}, {})));
+    }
+    for (const auto& chunk : large_chunks) {
+        rig_last_tick_ctrl24.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
+    }
+    now_ms = 10000;
+    rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
+    CHECK(rig_last_tick_ctrl24.matches[0]->last_round_faults().empty());
+    rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
+    CHECK(rig_last_tick_ctrl24.matches[0]->last_round_faults().empty());
+    CHECK(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+
+    // More than 16 control packets ahead of a client commit defer explicit
+    // close_online_round() until the buffered commit is drained into CLOSE_LIST.
+    SimultaneousRig rig_close_ctrl24(2, 30);
+    now_ms = 0;
+    const std::uint32_t close_start_checksum = rig_close_ctrl24.matches[0]->checksum();
+    const RoundInput guest_move = rig_close_ctrl24.record(1, Key::RIGHT, 0, 6);
+    REQUIRE(rig_close_ctrl24.matches[0]->submit_online_round(empty_host, nonce_for(13)));
+    REQUIRE(rig_close_ctrl24.matches[1]->submit_online_round(guest_move, nonce_for(14)));
+    rig_close_ctrl24.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_close_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    for (std::uint32_t count = 0; count < 24; ++count) {
+        rig_close_ctrl24.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = count}, {})));
+    }
+    rig_close_ctrl24.matches[1]->advance(now_ms + 7 * FRAME_MS, idle);
+    rig_close_ctrl24.wires[0].pump();
+    REQUIRE(rig_close_ctrl24.matches[0]->close_online_round(now_ms).has_value());
+    CHECK(rig_close_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    rig_close_ctrl24.matches[0]->advance(now_ms, idle);
+    CHECK(rig_close_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    std::uint64_t play_ms = now_ms + 8 * FRAME_MS;
+    for (int tick = 0; tick < 400 && (rig_close_ctrl24.matches[0]->round_number() == 0 ||
+                                      rig_close_ctrl24.matches[1]->round_number() == 0);
+         ++tick) {
+        rig_close_ctrl24.advance_all(play_ms);
+    }
+    CHECK(rig_close_ctrl24.matches[0]->last_round_faults().empty());
+    CHECK(rig_close_ctrl24.matches[0]->checksum() == rig_close_ctrl24.matches[1]->checksum());
+    CHECK(rig_close_ctrl24.matches[0]->checksum() != close_start_checksum);
 }
 
 TEST_CASE("omitted client exits RecordingStage automatically when the online round completes",
