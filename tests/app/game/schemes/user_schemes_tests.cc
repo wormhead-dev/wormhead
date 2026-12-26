@@ -2,6 +2,7 @@
 // The player's scheme files in the game's User\Schemes: listed, read, saved
 // and deleted as WA's scheme box does.
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/game/schemes/user_schemes.hh>
@@ -88,7 +89,7 @@ TEST_CASE("the player's schemes are the .wsc files, in order ignoring case, less
     const SchemesFolder game;
     for (const char* name :
          {"{{01}} Beginner.wsc", "{{13}} Full Wormage.wsc", "{{00}} Zero.wsc", "{{14}} Past.wsc", "{{1}} Short.wsc",
-          "{{0x}} Letters.wsc", "zebra.WSC", "Apple.wsc", "notes.txt", "Apple.wscx"}) {
+          "{{0x}} Letters.wsc", "zebra.WSC", "Apple.wsc", "notes.txt", "orphan.wscx"}) {
         game.put(name, builtin_file(1));
     }
 
@@ -329,4 +330,191 @@ TEST_CASE("a scheme file deleted is gone, by its name in any case", "[user-schem
               .error()
               .starts_with("User\\Schemes\\Folder.wsc can't be deleted: "));
     CHECK(std::filesystem::is_directory(game.schemes / "Folder.wsc"));
+}
+
+TEST_CASE("a scheme with WORMHEAD rules writes a WA-identical .wsc and a .wscx sidecar, and reads both back",
+          "[user-schemes]") {
+    const SchemesFolder game;
+    const wh::assets::WormheadRules rules{
+        .turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+        .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE,
+        .fog_of_war = wh::assets::WormheadFogOfWarRule{.radius = 640, .cell_size = 8, .line_of_sight = false},
+    };
+    MatchScheme scheme(wh::assets::test::made_builtin_schemes());
+    scheme.set_wormhead_rules(rules);
+
+    REQUIRE(wh::game::save_user_scheme(game.folder.root(), "Sim", scheme));
+    CHECK(game.files() == std::vector<std::string>{"Sim.wsc", "Sim.wscx"});
+
+    // The .wsc file stays byte-identical to WA 3.8.1's format.
+    wh::assets::SchemeBody body;
+    std::ranges::copy(scheme.bytes(), body.bytes.begin());
+    CHECK(game.bytes_of("Sim.wsc") == wh::assets::write_scheme(body));
+
+    const auto expected_rules = wh::assets::write_wormhead_rules(rules);
+    REQUIRE(expected_rules.has_value());
+    CHECK(game.bytes_of("Sim.wscx") == *expected_rules);
+
+    const std::vector<UserScheme> schemes = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(schemes.size() == 1);
+    REQUIRE(schemes[0].scheme.has_value());
+    CHECK(schemes[0].scheme->has_wormhead_rules());
+    CHECK(schemes[0].scheme->wormhead_rules() == rules);
+    CHECK(*schemes[0].scheme == MatchScheme::from_file("Sim", scheme.bytes(), rules));
+}
+
+TEST_CASE("a WA-only scheme writes no .wscx and removes any stale one in any case", "[user-schemes]") {
+    const SchemesFolder game;
+    const wh::assets::WormheadRules rules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS};
+    const auto encoded_rules = wh::assets::write_wormhead_rules(rules);
+    REQUIRE(encoded_rules.has_value());
+    game.put("Mine.wsc", builtin_file(2));
+    game.put("mine.WSCX", *encoded_rules);
+
+    const MatchScheme wa_scheme(wh::assets::test::made_builtin_schemes());
+    REQUIRE(wh::game::save_user_scheme(game.folder.root(), "Mine", wa_scheme));
+    CHECK(game.files() == std::vector<std::string>{"Mine.wsc"});
+
+    const std::vector<UserScheme> schemes = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(schemes.size() == 1);
+    REQUIRE(schemes[0].scheme.has_value());
+    CHECK_FALSE(schemes[0].scheme->has_wormhead_rules());
+}
+
+TEST_CASE("a scheme reads a matching .wscx in any case, and an empty valid rules block means none", "[user-schemes]") {
+    const SchemesFolder game;
+    const wh::assets::WormheadRules rules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS};
+    const auto encoded_rules = wh::assets::write_wormhead_rules(rules);
+    REQUIRE(encoded_rules.has_value());
+    game.put("Upper.wsc", builtin_file(2));
+    game.put("UPPER.WSCX", *encoded_rules);
+    game.put("Empty.wsc", builtin_file(2));
+    game.put("Empty.wscx", std::vector<std::uint8_t>{wh::assets::WORMHEAD_RULES_VERSION});
+
+    const std::vector<UserScheme> schemes = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(schemes.size() == 2);
+    CHECK(schemes[0].file == "Empty");
+    REQUIRE(schemes[0].scheme.has_value());
+    CHECK_FALSE(schemes[0].scheme->has_wormhead_rules());
+    CHECK(schemes[1].file == "Upper");
+    REQUIRE(schemes[1].scheme.has_value());
+    CHECK(schemes[1].scheme->wormhead_rules() == rules);
+}
+
+TEST_CASE("an orphan .wscx is never listed and does not count as a user scheme", "[user-schemes]") {
+    const SchemesFolder game;
+    const auto encoded_rules = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(encoded_rules.has_value());
+    game.put("Ghost.wscx", *encoded_rules);
+
+    CHECK(wh::game::read_user_schemes(game.folder.root()).empty());
+    CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), "Ghost"));
+}
+
+TEST_CASE("a corrupt or oversized .wscx reports an error instead of dropping the rules", "[user-schemes]") {
+    const SchemesFolder game;
+    const auto valid = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(valid.has_value());
+    std::vector<std::uint8_t> duplicate = *valid;
+    duplicate.insert(duplicate.end(), valid->begin() + 1, valid->end());
+    std::vector<std::uint8_t> truncated = *valid;
+    truncated.pop_back();
+    std::vector<std::uint8_t> bad_range = *valid;
+    bad_range[4] = 9;
+    std::vector<std::uint8_t> wrong_length = *valid;
+    wrong_length[2] = 3;
+    wrong_length.pop_back();
+
+    game.put("a.wsc", builtin_file(2));
+    game.put("a.wscx", std::vector<std::uint8_t>{});
+    game.put("b.wsc", builtin_file(2));
+    game.put("b.wscx", std::vector<std::uint8_t>{99});
+    game.put("c.wsc", builtin_file(2));
+    game.put("c.wscx", std::vector<std::uint8_t>{wh::assets::WORMHEAD_RULES_VERSION, 99, 0});
+    game.put("d.wsc", builtin_file(2));
+    game.put("d.wscx", duplicate);
+    game.put("e.wsc", builtin_file(2));
+    game.put("e.wscx", truncated);
+    game.put("f.wsc", builtin_file(2));
+    game.put("f.wscx", wrong_length);
+    game.put("g.wsc", builtin_file(2));
+    game.put("g.wscx", bad_range);
+    game.put("h.wsc", builtin_file(2));
+    game.put("h.wscx", std::vector<std::uint8_t>(5000, wh::assets::WORMHEAD_RULES_VERSION));
+
+    const std::vector<UserScheme> schemes = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(schemes.size() == 8);
+    CHECK(schemes[0].scheme.error() == "User\\Schemes\\a.wscx can't be read: it is empty");
+    CHECK(schemes[1].scheme.error() == "User\\Schemes\\b.wscx can't be read: it uses an unsupported rules version");
+    CHECK(schemes[2].scheme.error() ==
+          "User\\Schemes\\c.wscx can't be read: it holds a rule this version doesn't know");
+    CHECK(schemes[3].scheme.error() == "User\\Schemes\\d.wscx can't be read: a rule appears in it twice");
+    CHECK(schemes[4].scheme.error() == "User\\Schemes\\e.wscx can't be read: it is cut short");
+    CHECK(schemes[5].scheme.error() == "User\\Schemes\\f.wscx can't be read: a rule in it has the wrong length");
+    CHECK(schemes[6].scheme.error() == "User\\Schemes\\g.wscx can't be read: a rule in it is out of its range");
+    CHECK(schemes[7].scheme.error() == "User\\Schemes\\h.wscx can't be read: it is too large");
+}
+
+TEST_CASE("invalid WORMHEAD rules fail before writing .wsc, and a failed new .wscx cleans up .wsc", "[user-schemes]") {
+    const SchemesFolder game;
+    MatchScheme invalid(wh::assets::test::made_builtin_schemes());
+    invalid.set_wormhead_rules(wh::assets::WormheadRules{
+        .fog_of_war = wh::assets::WormheadFogOfWarRule{.radius = 0, .cell_size = 8, .line_of_sight = true},
+    });
+    const auto bad = wh::game::save_user_scheme(game.folder.root(), "Bad", invalid);
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error() == "User\\Schemes\\Bad.wscx can't be written: a rule in it is out of its range");
+    CHECK(game.files().empty());
+
+    // Invalid rules also leave an existing scheme and its sidecar untouched.
+    const auto existing_rules = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(existing_rules.has_value());
+    game.put("Keep.wsc", builtin_file(2));
+    game.put("Keep.wscx", *existing_rules);
+    const auto bad_over = wh::game::save_user_scheme(game.folder.root(), "Keep", invalid);
+    REQUIRE_FALSE(bad_over.has_value());
+    CHECK(bad_over.error() == "User\\Schemes\\Keep.wscx can't be written: a rule in it is out of its range");
+    CHECK(game.bytes_of("Keep.wsc") == builtin_file(2));
+    CHECK(game.bytes_of("Keep.wscx") == *existing_rules);
+
+    MatchScheme valid(wh::assets::test::made_builtin_schemes());
+    valid.set_wormhead_rules(wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    std::filesystem::create_directories(game.schemes / "Blocked.wscx.new" / "in the way");
+    const auto blocked = wh::game::save_user_scheme(game.folder.root(), "Blocked", valid);
+    REQUIRE_FALSE(blocked.has_value());
+    CHECK(blocked.error().starts_with("User\\Schemes\\Blocked.wscx "));
+    CHECK(game.files() == std::vector<std::string>{"Blocked.wscx.new", "Keep.wsc", "Keep.wscx"});
+
+    // A stale .wscx directory fails deletion cleanly when saving WA-only rules.
+    std::filesystem::create_directories(game.schemes / "DirSidecar.wscx");
+    const auto stale_dir = wh::game::save_user_scheme(game.folder.root(), "DirSidecar",
+                                                      MatchScheme(wh::assets::test::made_builtin_schemes()));
+    REQUIRE_FALSE(stale_dir.has_value());
+    CHECK(stale_dir.error().starts_with("User\\Schemes\\DirSidecar.wscx can't be deleted: "));
+    CHECK(std::filesystem::is_directory(game.schemes / "DirSidecar.wscx"));
+}
+
+TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and reports a blocked .wscx", "[user-schemes]") {
+    const SchemesFolder game;
+    const auto encoded_rules = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(encoded_rules.has_value());
+    game.put("Sim.wsc", builtin_file(2));
+    game.put("SIM.WSCX", *encoded_rules);
+    game.put("Other.wsc", builtin_file(2));
+    game.put("Other.wscx", *encoded_rules);
+
+    REQUIRE(wh::game::delete_user_scheme(game.folder.root(), "sim"));
+    CHECK(game.files() == std::vector<std::string>{"Other.wsc", "Other.wscx"});
+
+    game.put("Blocked.wsc", builtin_file(2));
+    std::filesystem::create_directories(game.schemes / "Blocked.wscx");
+    const auto blocked = wh::game::delete_user_scheme(game.folder.root(), "Blocked");
+    REQUIRE_FALSE(blocked.has_value());
+    CHECK(blocked.error().starts_with("User\\Schemes\\Blocked.wscx can't be deleted: "));
+    CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), "Blocked"));
+    CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
 }

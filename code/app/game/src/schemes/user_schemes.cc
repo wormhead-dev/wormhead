@@ -4,6 +4,7 @@
 #include <files/write_failure.hh>
 
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/game/files/file_name.hh>
 #include <wh/game/schemes/match_scheme.hh>
@@ -15,9 +16,11 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -26,6 +29,10 @@ namespace wh::game {
 namespace {
 
 constexpr std::string_view EXTENSION = ".wsc";
+constexpr std::string_view RULES_EXTENSION = ".wscx";
+// Well above the largest valid version 1 rules block (72 bytes), so an
+// oversized .wscx file is rejected rather than parsed.
+constexpr std::size_t MOST_RULES_BYTES = 4096;
 
 // "{{NN}} " WA's export of its built-in number NN starts with, the numbers
 // its box takes for built-ins.
@@ -59,12 +66,21 @@ bool builtin_export(std::string_view name) {
     return number >= FIRST_EXPORT && number <= LAST_EXPORT;
 }
 
-std::string relative_path(std::string_view name) { return std::format("{}\\{}{}", USER_SCHEMES, name, EXTENSION); }
+std::string relative_path(std::string_view name, std::string_view extension) {
+    return std::format("{}\\{}{}", USER_SCHEMES, name, extension);
+}
 
 // The file's path to tell the player, in UTF-8.
-std::string shown_path(std::string_view name) {
-    const std::string relative = relative_path(name);
+std::string shown_path(std::string_view name, std::string_view extension) {
+    const std::string relative = relative_path(name, extension);
     return filesystem::utf8_file_name(relative).value_or(relative);
+}
+
+bool has_entry(std::span<const std::string> entries, std::string_view name, std::string_view extension) {
+    std::string target(name);
+    target += extension;
+    return std::ranges::any_of(entries,
+                               [&target](const std::string& entry) { return ids::equal_ignoring_case(entry, target); });
 }
 
 std::string_view error_text(assets::SchemeError error) {
@@ -85,32 +101,95 @@ std::string_view error_text(assets::SchemeError error) {
     return "it holds more than a scheme";
 }
 
-std::expected<MatchScheme, std::string> read_scheme_file(const filesystem::GameFolder& folder, std::string_view name) {
-    const auto bytes = folder.read(relative_path(name));
+std::string_view rules_error_text(assets::RulesProblem error) {
+    switch (error) {
+    case assets::RulesProblem::EMPTY:
+        return "it is empty";
+    case assets::RulesProblem::OTHER_VERSION:
+        return "it uses an unsupported rules version";
+    case assets::RulesProblem::UNKNOWN_RULE:
+        return "it holds a rule this version doesn't know";
+    case assets::RulesProblem::TWICE:
+        return "a rule appears in it twice";
+    case assets::RulesProblem::CUT_SHORT:
+        return "it is cut short";
+    case assets::RulesProblem::WRONG_LENGTH:
+        return "a rule in it has the wrong length";
+    case assets::RulesProblem::OUT_OF_RANGE:
+        break;
+    }
+
+    return "a rule in it is out of its range";
+}
+
+std::expected<assets::WormheadRules, std::string> read_rules_file(const filesystem::GameFolder& folder,
+                                                                  std::string_view name) {
+    const auto bytes = folder.read(relative_path(name, RULES_EXTENSION));
     if (!bytes) {
-        return std::unexpected(std::format("{} can't be read", shown_path(name)));
+        return std::unexpected(std::format("{} can't be read", shown_path(name, RULES_EXTENSION)));
+    }
+
+    if (bytes->size() > MOST_RULES_BYTES) {
+        return std::unexpected(std::format("{} can't be read: it is too large", shown_path(name, RULES_EXTENSION)));
+    }
+
+    const auto rules = assets::read_wormhead_rules(*bytes);
+    if (!rules) {
+        return std::unexpected(
+            std::format("{} can't be read: {}", shown_path(name, RULES_EXTENSION), rules_error_text(rules.error())));
+    }
+
+    return *rules;
+}
+
+std::expected<MatchScheme, std::string> read_scheme_file(const filesystem::GameFolder& folder, std::string_view name,
+                                                         bool has_rules_file) {
+    const auto bytes = folder.read(relative_path(name, EXTENSION));
+    if (!bytes) {
+        return std::unexpected(std::format("{} can't be read", shown_path(name, EXTENSION)));
     }
 
     const auto read = assets::read_scheme(*bytes);
     if (!read) {
-        return std::unexpected(std::format("{} can't be read: {}", shown_path(name), error_text(read.error().error)));
+        return std::unexpected(
+            std::format("{} can't be read: {}", shown_path(name, EXTENSION), error_text(read.error().error)));
     }
 
-    return MatchScheme::from_file(std::string(name), read->body.bytes);
+    assets::WormheadRules rules;
+    if (has_rules_file) {
+        const auto read_rules = read_rules_file(folder, name);
+        if (!read_rules) {
+            return std::unexpected(read_rules.error());
+        }
+
+        rules = *read_rules;
+    }
+
+    return MatchScheme::from_file(std::string(name), read->body.bytes, rules);
+}
+
+std::expected<void, std::string> remove_rules_file(const filesystem::GameFolder& folder, std::string_view name) {
+    const auto removed = folder.remove(relative_path(name, RULES_EXTENSION));
+    if (!removed && removed.error() != std::errc::no_such_file_or_directory) {
+        return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", removed.error()));
+    }
+
+    return {};
 }
 
 }  // namespace
 
 std::vector<UserScheme> read_user_schemes(const std::filesystem::path& game_folder) {
     const filesystem::GameFolder folder(game_folder);
+    const std::vector<std::string> entries = folder.entries(USER_SCHEMES, filesystem::EntryKind::FILES);
     std::vector<UserScheme> schemes;
-    for (const std::string& entry : folder.entries(USER_SCHEMES, filesystem::EntryKind::FILES)) {
+    for (const std::string& entry : entries) {
         if (!ids::ends_with_ignoring_case(entry, EXTENSION) || !listed_name(entry) || builtin_export(entry)) {
             continue;
         }
 
         std::string name = entry.substr(0, entry.size() - EXTENSION.size());
-        auto scheme = read_scheme_file(folder, name);
+        auto scheme = read_scheme_file(folder, name, has_entry(entries, name, RULES_EXTENSION));
         schemes.push_back(UserScheme{.file = std::move(name), .scheme = std::move(scheme)});
     }
 
@@ -144,29 +223,58 @@ std::expected<std::string, SchemeNameError> user_scheme_name(std::string_view ty
 }
 
 bool has_user_scheme(const std::filesystem::path& game_folder, std::string_view name) {
-    return filesystem::GameFolder(game_folder).read(relative_path(name)).has_value();
+    return filesystem::GameFolder(game_folder).read(relative_path(name, EXTENSION)).has_value();
 }
 
 std::expected<void, std::string> save_user_scheme(const std::filesystem::path& game_folder, std::string_view name,
                                                   const MatchScheme& scheme) {
+    std::optional<std::vector<std::uint8_t>> rules_file;
+    if (scheme.has_wormhead_rules()) {
+        auto encoded = assets::write_wormhead_rules(scheme.wormhead_rules());
+        if (!encoded) {
+            return std::unexpected(std::format("{} can't be written: {}", shown_path(name, RULES_EXTENSION),
+                                               rules_error_text(encoded.error())));
+        }
+
+        rules_file = std::move(*encoded);
+    }
+
     assets::SchemeBody body;
     std::ranges::copy(scheme.bytes(), body.bytes.begin());
     const std::vector<std::uint8_t> file = assets::write_scheme(body);
 
-    const auto saved = filesystem::GameFolder(game_folder).save(relative_path(name), file);
+    const filesystem::GameFolder folder(game_folder);
+    const std::string scheme_path = relative_path(name, EXTENSION);
+    const bool existed = has_entry(folder.entries(USER_SCHEMES, filesystem::EntryKind::FILES), name, EXTENSION);
+    const auto saved = folder.save(scheme_path, file);
     if (!saved) {
-        return std::unexpected(write_failure(shown_path(name), "written", saved.error()));
+        return std::unexpected(write_failure(shown_path(name, EXTENSION), "written", saved.error()));
+    }
+
+    if (!rules_file) {
+        return remove_rules_file(folder, name);
+    }
+
+    const auto saved_rules = folder.save(relative_path(name, RULES_EXTENSION), *rules_file);
+    if (!saved_rules) {
+        if (!existed) {
+            const auto cleaned = folder.remove(scheme_path);
+            (void)cleaned;
+        }
+
+        return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "written", saved_rules.error()));
     }
 
     return {};
 }
 
 std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder, std::string_view name) {
-    if (const auto removed = filesystem::GameFolder(game_folder).remove(relative_path(name)); !removed) {
-        return std::unexpected(write_failure(shown_path(name), "deleted", removed.error()));
+    const filesystem::GameFolder folder(game_folder);
+    if (const auto removed = folder.remove(relative_path(name, EXTENSION)); !removed) {
+        return std::unexpected(write_failure(shown_path(name, EXTENSION), "deleted", removed.error()));
     }
 
-    return {};
+    return remove_rules_file(folder, name);
 }
 
 }  // namespace wh::game
