@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // wh::filesystem::GameFolder: the game's folder read, written and listed by
 // WA.exe's relative paths, in any case, never outside itself.
+#include <read_stream.hh>
+
 #include <wh/filesystem/game_folder.hh>
 
 #include <support/temp_folder.hh>
@@ -13,6 +15,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <istream>
+#include <streambuf>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -495,4 +499,62 @@ TEST_CASE("same_file identifies identical paths, case aliases and links to the s
                                       temp.root() / "User" / "Schemes" / "Mine.wscx", linked);
     REQUIRE_FALSE(linked);
     CHECK(folder.same_file("User\\Schemes\\Mine.wsc", "User\\Schemes\\Mine.wscx"));
+}
+
+namespace {
+
+// A buffer that emits one byte before either raising a read failure or
+// clearing eof without delivering more bytes.
+struct FailingBuffer final : std::streambuf {
+    bool delivered = false;
+    bool throw_on_second = false;
+    char current = 0;
+
+protected:
+    int_type underflow() override {
+        if (!delivered) {
+            delivered = true;
+            current = 'x';
+            setg(&current, &current, &current + 1);
+            return traits_type::to_int_type(current);
+        }
+
+        if (throw_on_second) {
+            throw std::ios_base::failure("read error");
+        }
+
+        return traits_type::eof();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("a bounded stream read reports open and I/O failures instead of partial bytes", "[game folder]") {
+    FailingBuffer bad_buffer;
+    bad_buffer.throw_on_second = true;
+    std::istream bad_stream(&bad_buffer);
+    CHECK(wh::filesystem::read_bounded_stream(bad_stream, 10) ==
+          std::unexpected(wh::filesystem::ReadError::UNREADABLE));
+
+    FailingBuffer unopened_buffer;
+    std::istream unopened(&unopened_buffer);
+    unopened.setstate(std::ios::failbit);
+    CHECK(wh::filesystem::read_bounded_stream(unopened, 10) == std::unexpected(wh::filesystem::ReadError::UNREADABLE));
+}
+
+TEST_CASE("matching_entries returns files and folders matching a name ignoring case", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    CHECK(folder.matching_entries("User\\Missing", "Mine.wscx").empty());
+    write(temp, "User\\Schemes\\Mine.wsc", BYTES);
+    CHECK(folder.matching_entries("User\\Schemes\\Mine.wsc", "Mine.wscx").empty());
+    std::filesystem::create_directories(temp.root() / "User" / "Schemes" / "Mine.wscx");
+#if defined(_WIN32)
+    const std::wstring lone{L'S', L'k', wchar_t{0xD800}, L'.', L'w', L's', L'c', L'x'};
+    std::ofstream(temp.root() / "User" / "Schemes" / std::filesystem::path(lone)) << "skip";
+#else
+    std::ofstream(temp.root() / "User" / "Schemes" / "Sk\xFCll.wscx") << "skip";
+#endif
+    CHECK(folder.matching_entries("user\\schemes", "MINE.WSCX") == std::vector<std::string>{"Mine.wscx"});
+    CHECK(folder.matching_entries("user\\schemes", "Other.wscx").empty());
 }

@@ -25,6 +25,7 @@ enum class EntryKind : std::uint8_t {
 
 enum class ReadError : std::uint8_t {
     MISSING,
+    UNREADABLE,
     TOO_LARGE,
 };
 
@@ -58,6 +59,12 @@ public:
     // Whether `first` and `second` match existing entries that refer to the
     // same file or folder on disk (including through links or case aliases).
     [[nodiscard]] bool same_file(std::string_view first, std::string_view second) const;
+
+    // Every entry name in `relative` (files, folders and links, including
+    // dangling links) matching `name` ignoring case, in the system's narrow
+    // encoding and in order ignoring case; empty when `relative` is not a
+    // folder.
+    [[nodiscard]] std::vector<std::string> matching_entries(std::string_view relative, std::string_view name) const;
 
     [[nodiscard]] bool has_folder(std::string_view relative) const;
 

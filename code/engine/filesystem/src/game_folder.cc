@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/filesystem/game_folder.hh>
 
+#include <read_stream.hh>
+
 #include <wh/ids/ascii.hh>
 
 #if defined(_WIN32)
@@ -364,15 +366,11 @@ std::optional<std::vector<std::uint8_t>> GameFolder::read(std::string_view relat
     return bytes;
 }
 
-std::expected<std::vector<std::uint8_t>, ReadError> GameFolder::read_bounded(std::string_view relative,
-                                                                             std::size_t most_bytes) const {
-    const auto path = find(relative);
-    std::error_code error;
-    if (!path || !std::filesystem::is_regular_file(*path, error)) {
-        return std::unexpected(ReadError::MISSING);
+std::expected<std::vector<std::uint8_t>, ReadError> read_bounded_stream(std::istream& in, std::size_t most_bytes) {
+    if (!in) {
+        return std::unexpected(ReadError::UNREADABLE);
     }
 
-    std::ifstream in(*path, std::ios::binary);
     std::vector<std::uint8_t> bytes;
     std::array<char, READ_CHUNK_SIZE> chunk{};
     for (;;) {
@@ -392,7 +390,23 @@ std::expected<std::vector<std::uint8_t>, ReadError> GameFolder::read_bounded(std
                                [](char unit) { return static_cast<std::uint8_t>(unit); });
     }
 
+    if (in.bad()) {
+        return std::unexpected(ReadError::UNREADABLE);
+    }
+
     return bytes;
+}
+
+std::expected<std::vector<std::uint8_t>, ReadError> GameFolder::read_bounded(std::string_view relative,
+                                                                             std::size_t most_bytes) const {
+    const auto path = find(relative);
+    std::error_code error;
+    if (!path || !std::filesystem::is_regular_file(*path, error)) {
+        return std::unexpected(ReadError::MISSING);
+    }
+
+    std::ifstream in(*path, std::ios::binary);
+    return read_bounded_stream(in, most_bytes);
 }
 
 bool GameFolder::same_file(std::string_view first, std::string_view second) const {
@@ -404,6 +418,27 @@ bool GameFolder::same_file(std::string_view first, std::string_view second) cons
 
     std::error_code error;
     return std::filesystem::equivalent(*first_path, *second_path, error);
+}
+
+std::vector<std::string> GameFolder::matching_entries(std::string_view relative, std::string_view name) const {
+    std::vector<std::string> matches;
+    const auto folder = find(relative);
+    std::error_code error;
+    if (!folder || !std::filesystem::is_directory(*folder, error)) {
+        return matches;
+    }
+
+    walk(*folder, [&](const std::filesystem::directory_entry& entry) {
+        const auto entry_name = narrow_entry_name(entry.path());
+        if (entry_name && ids::equal_ignoring_case(*entry_name, name)) {
+            matches.push_back(*entry_name);
+        }
+
+        return false;
+    });
+
+    std::ranges::sort(matches, ids::less_ignoring_case);
+    return matches;
 }
 
 bool GameFolder::has_folder(std::string_view relative) const {
