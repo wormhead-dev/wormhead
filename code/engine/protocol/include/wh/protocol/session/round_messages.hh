@@ -33,6 +33,8 @@ inline constexpr std::size_t ROUND_MAX_CHUNKS =
 inline constexpr std::size_t ROUND_ACTION_WORDS = 2;
 inline constexpr std::size_t ROUND_MAX_ACTION_BITS = ROUND_ACTION_WORDS * 64;
 inline constexpr std::int32_t ROUND_DEFAULT_ELAPSED = 0x10000;
+// 16.16 frames: 1,000 ms at 50 Hz (four times EngineTiming's 250 ms cap).
+inline constexpr std::int32_t ROUND_MAX_FRAME_ELAPSED = 50 * ROUND_DEFAULT_ELAPSED;
 inline constexpr std::int32_t ROUND_DEFAULT_STEP_STATE = -1;
 
 using RoundNonce = std::array<std::uint8_t, ROUND_NONCE_SIZE>;

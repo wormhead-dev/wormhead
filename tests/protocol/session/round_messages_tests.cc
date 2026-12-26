@@ -269,6 +269,38 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
         CHECK(session::decode_round_payload(std::span(*bytes).first(len), full_rules).error() ==
               session::RoundError::BAD_LENGTH);
     }
+
+    // Frame elapsed bounds reject negative and over-limit values symmetrically.
+    for (const std::int32_t ok : {std::int32_t{0}, session::ROUND_MAX_FRAME_ELAPSED}) {
+        const session::RoundPayload elapsed_valid = make_payload(5, {make_team(2, 4, {elapsed_frame(0, ok)})});
+        const auto encoded = session::encode_round_payload(elapsed_valid, full_rules);
+        REQUIRE(encoded.has_value());
+        CHECK(session::decode_round_payload(*encoded, full_rules) == elapsed_valid);
+    }
+
+    const session::RoundPayload consecutive =
+        make_payload(5, {make_team(2, 4,
+                                   {elapsed_frame(0, session::ROUND_MAX_FRAME_ELAPSED), elapsed_frame(1, 0),
+                                    elapsed_frame(2, session::ROUND_MAX_FRAME_ELAPSED)})});
+    const auto consecutive_bytes = session::encode_round_payload(consecutive, full_rules);
+    REQUIRE(consecutive_bytes.has_value());
+    CHECK(session::decode_round_payload(*consecutive_bytes, full_rules) == consecutive);
+
+    const auto elapsed_template =
+        session::encode_round_payload(make_payload(5, {make_team(2, 4, {elapsed_frame(0, 0)})}), full_rules).value();
+    for (const std::int32_t bad : {std::numeric_limits<std::int32_t>::min(), -1, session::ROUND_MAX_FRAME_ELAPSED + 1,
+                                   std::numeric_limits<std::int32_t>::max()}) {
+        const session::RoundPayload invalid = make_payload(5, {make_team(2, 4, {elapsed_frame(0, bad)})});
+        CHECK(session::encode_round_payload(invalid, full_rules).error() == session::RoundError::OUT_OF_RANGE);
+
+        std::vector<std::uint8_t> tampered = elapsed_template;
+        const auto raw = static_cast<std::uint32_t>(bad);
+        tampered[14] = static_cast<std::uint8_t>(raw);
+        tampered[15] = static_cast<std::uint8_t>(raw >> 8);
+        tampered[16] = static_cast<std::uint8_t>(raw >> 16);
+        tampered[17] = static_cast<std::uint8_t>(raw >> 24);
+        CHECK(session::decode_round_payload(tampered, full_rules).error() == session::RoundError::OUT_OF_RANGE);
+    }
 }
 
 TEST_CASE("round wire messages encode, decode and reject malformed frames", "[round][messages]") {

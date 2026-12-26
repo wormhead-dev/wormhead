@@ -287,6 +287,10 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_round_payload(const 
             has_previous_frame = true;
             previous_frame = frame.frame_index;
 
+            if (frame.elapsed < 0 || frame.elapsed > ROUND_MAX_FRAME_ELAPSED) {
+                return std::unexpected(RoundError::OUT_OF_RANGE);
+            }
+
             if (const auto error = validate_action_bits(frame, rules.action_count)) {
                 return std::unexpected(*error);
             }
@@ -464,6 +468,9 @@ std::expected<RoundPayload, RoundError> decode_round_payload(std::span<const std
                 }
 
                 frame.elapsed = reader.s32();
+                if (frame.elapsed < 0 || frame.elapsed > ROUND_MAX_FRAME_ELAPSED) {
+                    return std::unexpected(RoundError::OUT_OF_RANGE);
+                }
             }
 
             if ((mask & HAS_ENGINE_FLAGS) != 0) {
