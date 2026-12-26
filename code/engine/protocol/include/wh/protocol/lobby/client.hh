@@ -304,7 +304,8 @@ public:
 
     // WORMHEAD's own: the WORMHEAD rules the host greeted this player with
     // (WORMHEAD_GREETING, answered at once unless the player cannot play
-    // them), none from a host WA.exe runs or a game without them.
+    // them), updated by mid-lobby WORMHEAD_RULES messages; none from a host
+    // WA.exe runs or a game without them.
     [[nodiscard]] const std::vector<std::uint8_t>& wormhead_rules() const { return wormhead_rules_; }
 
 private:
@@ -340,6 +341,7 @@ private:
 
     void accept(std::span<const std::uint8_t> message);
     void take_wormhead_greeting(std::span<const std::uint8_t> message);
+    void take_wormhead_rules(std::span<const std::uint8_t> message);
     void take_join_list(std::span<const std::uint8_t> message);
     void take_lobby_list(std::span<const std::uint8_t> message);
     void set_player_list(const PlayerList& list);

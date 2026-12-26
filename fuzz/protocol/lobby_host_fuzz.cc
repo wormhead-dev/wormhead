@@ -103,13 +103,14 @@ bool host_message_size(lobby::Opcode opcode, std::size_t size) {
     case Opcode::CHAT:
         return size >= 3;
     case Opcode::WORMHEAD_GREETING:
+    case Opcode::WORMHEAD_RULES:
         return size > 4;
     default:
         return false;
     }
 }
 
-void check_outgoing(std::span<const std::uint8_t> bytes) {
+void check_outgoing(std::span<const std::uint8_t> bytes, bool is_wormhead) {
     std::size_t at = 0;
     while (at < bytes.size()) {
         require(bytes.size() - at >= framing::HEADER_SIZE);
@@ -125,6 +126,8 @@ void check_outgoing(std::span<const std::uint8_t> bytes) {
             const auto body = bytes.subspan(at + framing::HEADER_SIZE, length - framing::HEADER_SIZE);
             const auto opcode = lobby::opcode_of(body);
             require(opcode.has_value() && host_message_size(*opcode, body.size()));
+            require(is_wormhead ||
+                    (*opcode != lobby::Opcode::WORMHEAD_GREETING && *opcode != lobby::Opcode::WORMHEAD_RULES));
         }
 
         at += length;
@@ -270,6 +273,17 @@ void host_change(lobby::Host& host, std::uint8_t pick, std::uint8_t detail, std:
                                           (more & 1) != 0 ? std::optional<std::int32_t>{more} : std::nullopt));
         break;
     case 5: {
+        if ((detail & 0x80) != 0) {
+            std::vector<std::uint8_t> rules;
+
+            if ((detail & 0x20) != 0) {
+                rules.assign(1 + (more & 7U), more);
+            }
+
+            static_cast<void>(host.set_wormhead_rules(std::move(rules)));
+            break;
+        }
+
         lobby::HostedScheme scheme{.builtin = static_cast<std::int8_t>(detail) % 18,
                                    .modified = (detail & 0x40) != 0,
                                    .body = {},
@@ -453,6 +467,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     const wh::protocol::test::FakeSchemes schemes;
     lobby::Host host(options_of(script.first<4>()), schemes);
+    const bool is_wormhead = !host.wormhead_rules().empty();
 
     lobby::Milliseconds now = 0;
     for (std::size_t at = 4; at < script.size();) {
@@ -522,9 +537,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
 
         for (std::size_t each = 0; each < lobby::HOST_SLOTS; ++each) {
-            check_outgoing(host.take_outgoing(each));
+            check_outgoing(host.take_outgoing(each), is_wormhead);
         }
 
+        require(host.wormhead_rules().empty() == !is_wormhead);
         check(host);
     }
 

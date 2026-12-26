@@ -637,6 +637,29 @@ TEST_CASE("a WORMHEAD greeting fits the lobby receive buffer with both headers",
     CHECK(lobby::read_wormhead_greeting(message) == std::unexpected(MessageError::OUT_OF_RANGE));
 }
 
+TEST_CASE("WORMHEAD rules updates share the greeting header and size limits", "[lobby][messages]") {
+    namespace framing = wh::protocol::framing;
+    constexpr std::size_t UPDATE_HEADER = 4;
+    const Bytes message = lobby::wormhead_rules_update(hex("01 02 03")).value();
+    CHECK(message == hex("4A 57 00 00 01 02 03"));
+    CHECK(lobby::read_wormhead_rules(message).value() == hex("01 02 03"));
+
+    CHECK(lobby::wormhead_rules_update({}) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_rules(hex("4A 57 00 00")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_rules(hex("4A 57")) == std::unexpected(MessageError::TOO_SHORT));
+    CHECK(lobby::read_wormhead_rules(hex("4A 57 FF FF 01")) == std::unexpected(MessageError::OUT_OF_RANGE));
+
+    Bytes rules(lobby::MAX_MESSAGE_SIZE - framing::HEADER_SIZE - UPDATE_HEADER, 2);
+    Bytes largest = lobby::wormhead_rules_update(rules).value();
+    CHECK(framing::frame(framing::Channel::LOBBY, largest).size() == lobby::MAX_MESSAGE_SIZE);
+    CHECK(lobby::read_wormhead_rules(largest).value() == rules);
+
+    rules.push_back(2);
+    largest.push_back(2);
+    CHECK(lobby::wormhead_rules_update(rules) == std::unexpected(MessageError::OUT_OF_RANGE));
+    CHECK(lobby::read_wormhead_rules(largest) == std::unexpected(MessageError::OUT_OF_RANGE));
+}
+
 TEST_CASE("a piece of a map file", "[lobby][messages]") {
     const Bytes data{1, 2, 3};
     const Bytes message = lobby::map_chunk(10, 7, data);

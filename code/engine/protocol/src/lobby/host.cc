@@ -200,6 +200,7 @@ std::optional<std::size_t> Host::accept(std::uint32_t address) {
             free.lost = false;
             free.greeted_at = 0;
             free.quitting = false;
+            free.rules_changed = false;
             return slot;
         }
     }
@@ -482,6 +483,7 @@ void Host::take_join(std::size_t slot, std::span<const std::uint8_t> message) {
 
         joining.step = SlotStep::GREETED;
         joining.greeted_at = now_;
+        joining.rules_changed = false;
         send(slot, *greeting);
         return;
     }
@@ -620,6 +622,11 @@ void Host::welcome(std::size_t slot, const JoiningPlayer& player, std::size_t ro
     }
 
     send_map(slot);
+    if (joining.rules_changed) {
+        joining.rules_changed = false;
+        send(slot, wormhead_rules_update(options_.wormhead_rules).value());
+    }
+
     send_all(player_joined({.nick = player.nick.value(),
                             .blob = player.blob,
                             .flag = player.flag,
@@ -1152,6 +1159,33 @@ void Host::set_map(HostedMap map) {
             send_map(slot);
         }
     }
+}
+
+bool Host::set_wormhead_rules(std::vector<std::uint8_t> rules) {
+    if (stage_ != HostStage::LOBBY || options_.scheme_locked || options_.wormhead_rules.empty()) {
+        return false;
+    }
+
+    const auto update = wormhead_rules_update(rules);
+    if (!update) {
+        return false;
+    }
+
+    if (rules == options_.wormhead_rules) {
+        return true;
+    }
+
+    options_.wormhead_rules = std::move(rules);
+    send_all(*update);
+
+    for (Slot& each : slots_) {
+        if (each.step == SlotStep::GREETED || each.step == SlotStep::PASSWORD || each.step == SlotStep::ACCEPTED) {
+            each.rules_changed = true;
+        }
+    }
+
+    clear_ready();
+    return true;
 }
 
 void Host::say(std::string_view line) {
