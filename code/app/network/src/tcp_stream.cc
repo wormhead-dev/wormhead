@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t CHUNK_SIZE = 4096;
 // The most one update reads, so a flood cannot hold a frame.
 constexpr int CHUNKS_PER_UPDATE = 16;
+static_assert(TcpStream::MAX_READ_PER_UPDATE == CHUNK_SIZE * static_cast<std::size_t>(CHUNKS_PER_UPDATE));
 
 }  // namespace
 

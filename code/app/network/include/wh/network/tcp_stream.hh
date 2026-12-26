@@ -45,6 +45,9 @@ public:
     TcpStream& operator=(const TcpStream&) = delete;
     TcpStream& operator=(TcpStream&&) noexcept;
 
+    // The most bytes one update() reads from the socket.
+    static constexpr std::size_t MAX_READ_PER_UPDATE = std::size_t{16} * 4096;
+
     // The lookup's answer, the connection made, queued bytes out and arrived
     // bytes in, as far as each has come.
     StreamState update();
