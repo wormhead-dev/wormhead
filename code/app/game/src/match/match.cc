@@ -1934,16 +1934,7 @@ std::int32_t Match::online_local_team() const {
         return 0;
     }
 
-    const std::optional<std::int32_t> team = RecordingStage::local_team(playing.engine.match());
-    if (!team || *team < 1 || *team > 6) {
-        return 0;
-    }
-
-    if (playing.engine.match().data.teams.teams.at(static_cast<std::size_t>(*team - 1)).eliminated != 0) {
-        return 0;
-    }
-
-    return *team;
+    return RecordingStage::local_team(playing.engine.match()).value_or(0);
 }
 
 std::size_t Match::recording_stage_frames() const {
