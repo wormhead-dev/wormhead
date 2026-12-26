@@ -1053,6 +1053,36 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig_last_tick.matches[0]->advance(now_ms, idle);
     CHECK(rig_last_tick.matches[0]->last_round_faults().empty());
     CHECK(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+
+    // Control packets queued ahead of the 69-chunk reveal on the last tick
+    // still count as poll progress so the buffered reveal is not expired.
+    SimultaneousRig rig_last_tick_ctrl(2, 30);
+    now_ms = 0;
+    REQUIRE(rig_last_tick_ctrl.matches[0]->submit_online_round(empty_host, nonce_for(11)));
+    rig_last_tick_ctrl.wires[0].host_end.push(
+        wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
+                                     session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                     session::encode_commit({.round = 0, .hash = large_hash}))));
+    rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms = 9980;
+    rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    rig_last_tick_ctrl.wires[0].host_end.push(wh::protocol::framing::frame(
+        wh::protocol::framing::Channel::GAME,
+        session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = 0}, {})));
+    rig_last_tick_ctrl.wires[0].host_end.push(wh::protocol::framing::frame(
+        wh::protocol::framing::Channel::GAME,
+        session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = 1}, {})));
+    for (const auto& chunk : large_chunks) {
+        rig_last_tick_ctrl.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
+    }
+    now_ms = 10000;
+    rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
+    CHECK(rig_last_tick_ctrl.matches[0]->last_round_faults().empty());
+    CHECK(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
 }
 
 TEST_CASE("omitted client exits RecordingStage automatically when the online round completes",

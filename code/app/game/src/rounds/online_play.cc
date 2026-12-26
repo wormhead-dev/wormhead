@@ -189,7 +189,22 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
 }
 
 std::expected<void, std::string> OnlinePlay::close_round(std::uint64_t now_ms) {
-    if (!round_exchange_ || !round_exchange_->close_round()) {
+    if (!round_exchange_ || !session_->host() ||
+        round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
+        return std::unexpected("only the host can close an active committing round");
+    }
+
+    // Drain any commits (including ones behind control packets) before
+    // building CLOSE_LIST so already-received peers are not omitted.
+    constexpr int MOST_CLOSE_POLLS = 16;
+    for (int pass = 0; pass < MOST_CLOSE_POLLS && session_->poll_round_now(); ++pass) {
+        round_exchange_->tick(0);
+        if (round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
+            break;
+        }
+    }
+
+    if (round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING && !round_exchange_->close_round()) {
         return std::unexpected("only the host can close an active committing round");
     }
 
