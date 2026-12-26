@@ -58,6 +58,9 @@ public:
     static void slide(const match_engine::Engine& engine, renderer::match_view::PauseMenu& pictures,
                       const FrameSlew& slew);
 
+    // Releases the menu's focus handles after closing it programmatically.
+    void release_focus(controls::FocusStacks& focus);
+
 private:
     // The menu's pictures drawn as it opens.
     static void open_pictures(const match_engine::Engine& engine, MatchResources& resources,

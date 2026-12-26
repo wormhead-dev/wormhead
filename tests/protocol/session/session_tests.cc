@@ -726,3 +726,159 @@ TEST_CASE("the control commands", "[session]") {
     CHECK_FALSE(session::control_command(2));
     CHECK_FALSE(session::control_command(103));
 }
+
+TEST_CASE("poll_round_now polls only when the round channel is enabled", "[session]") {
+    ScriptedLink link;
+    session::Session client(setup(2, 1, {&link}));
+    CHECK_FALSE(client.poll_round_now());
+    client.enable_round_channel();
+    CHECK_FALSE(client.poll_round_now());
+    link.inbox.emplace_back(session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("01")));
+    CHECK(client.poll_round_now());
+    CHECK_FALSE(client.round_inbound(0).empty());
+
+    // A control packet ahead of a round message still counts as poll progress.
+    ScriptedLink host_link;
+    session::Session host(setup(2, 0, {&host_link}));
+    host.enable_round_channel();
+    host_link.inbox.emplace_back(
+        session::packet({.slot = 1, .type = session::PacketType::BARRIER_REQUEST, .value = 1}, {}));
+    CHECK(host.poll_round_now());
+
+    ScriptedLink client_link;
+    session::Session second_client(setup(2, 1, {&client_link}));
+    second_client.enable_round_channel();
+    client_link.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::BARRIER_ACK, .value = 0}, {}));
+    CHECK(second_client.poll_round_now());
+}
+
+TEST_CASE("backed-up legacy DATA inbound queue does not block round input when round channel is enabled", "[session]") {
+    ScriptedLink peer1;
+    ScriptedLink peer2;
+    session::Session host(setup(3, 0, {&peer1, &peer2}));
+    host.enable_round_channel();
+
+    // Fill peer 1's legacy DATA inbound queue past the 50% poll fill limit.
+    for (int count = 0; count < 10; ++count) {
+        peer1.inbox.emplace_back(
+            data_packet(1, static_cast<std::uint32_t>(count + 1), Bytes(session::FRAME_CAPACITY, 0x02)));
+    }
+    host.service();
+    REQUIRE(host.inbound(1).fill() >= 50);
+
+    // Peer 2's round message must still be polled and queued immediately.
+    peer2.inbox.emplace_back(session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("AB")));
+    CHECK(host.poll_round_now());
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host.round_inbound(2).front().begin(), host.round_inbound(2).front().end()) ==
+          hex("AB"));
+}
+
+TEST_CASE("empty DATA and non-round bursts do not starve round messages or spin without bound", "[session]") {
+    // Host skips past peer 1's empty DATA packets to poll peer 2's ROUND message.
+    ScriptedLink peer1;
+    ScriptedLink peer2;
+    session::Session host(setup(3, 0, {&peer1, &peer2}));
+    host.enable_round_channel();
+    peer1.inbox.emplace_back(session::packet({.slot = 1, .type = session::PacketType::DATA, .value = 1}, {}));
+    peer1.inbox.emplace_back(session::packet({.slot = 1, .type = session::PacketType::DATA, .value = 2}, {}));
+    peer2.inbox.emplace_back(session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("CD")));
+    CHECK(host.poll_round_now());
+    REQUIRE_FALSE(host.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host.round_inbound(2).front().begin(), host.round_inbound(2).front().end()) ==
+          hex("CD"));
+
+    // Client skips past empty DATA from host to reach a queued ROUND message.
+    ScriptedLink client_link;
+    session::Session client(setup(2, 1, {&client_link}));
+    client.enable_round_channel();
+    client_link.inbox.emplace_back(session::packet({.slot = 0, .type = session::PacketType::DATA, .value = 1}, {}));
+    client_link.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("EF")));
+    CHECK(client.poll_round_now());
+    REQUIRE_FALSE(client.round_inbound(0).empty());
+    CHECK(std::vector<std::uint8_t>(client.round_inbound(0).front().begin(), client.round_inbound(0).front().end()) ==
+          hex("EF"));
+
+    // Client stops after the per-poll non-round budget on control, empty DATA,
+    // and non-empty legacy DATA bursts.
+    ScriptedLink ctrl_flood;
+    session::Session ctrl_client(setup(2, 1, {&ctrl_flood}));
+    ctrl_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        ctrl_flood.inbox.emplace_back(
+            session::packet({.slot = 0, .type = session::PacketType::BARRIER_ACK, .value = count}, {}));
+    }
+    CHECK(ctrl_client.poll_round_now());
+    CHECK_FALSE(ctrl_flood.inbox.empty());
+
+    ScriptedLink empty_flood;
+    session::Session empty_client(setup(2, 1, {&empty_flood}));
+    empty_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        empty_flood.inbox.emplace_back(
+            session::packet({.slot = 0, .type = session::PacketType::DATA, .value = count + 1}, {}));
+    }
+    CHECK(empty_client.poll_round_now());
+    CHECK_FALSE(empty_flood.inbox.empty());
+
+    ScriptedLink data_flood;
+    session::Session data_client(setup(2, 1, {&data_flood}));
+    data_client.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        data_flood.inbox.emplace_back(data_packet(0, count + 1, hex("02")));
+    }
+    CHECK(data_client.poll_round_now());
+    CHECK_FALSE(data_flood.inbox.empty());
+    // The 65th popped DATA packet is processed rather than dropped.
+    CHECK(data_client.expected_sequence(0) == 66);
+
+    // Host does not relay legacy DATA on the round channel and visits peer 2
+    // even while peer 1 floods 70 non-empty 5-byte DATA packets.
+    ScriptedLink data_peer1;
+    ScriptedLink data_peer2;
+    session::Session host_data(setup(3, 0, {&data_peer1, &data_peer2}));
+    host_data.enable_round_channel();
+    for (std::uint32_t count = 0; count < 70; ++count) {
+        data_peer1.inbox.emplace_back(data_packet(1, count + 1, hex("02")));
+    }
+    data_peer2.inbox.emplace_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("11")));
+    CHECK(host_data.poll_round_now());
+    CHECK(data_peer2.sent.empty());
+    REQUIRE_FALSE(host_data.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host_data.round_inbound(2).front().begin(),
+                                    host_data.round_inbound(2).front().end()) == hex("11"));
+
+    // Discarded short, invalid ROUND, and forged-slot packets do not stall
+    // polling on either host or client when round_channel_ is enabled.
+    ScriptedLink host_junk1;
+    ScriptedLink host_junk2;
+    session::Session host_junk(setup(3, 0, {&host_junk1, &host_junk2}));
+    host_junk.enable_round_channel();
+    host_junk1.inbox.emplace_back(hex("01 02"));
+    host_junk1.inbox.emplace_back(
+        session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 1}, hex("22")));
+    host_junk2.inbox.emplace_back(
+        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, hex("33")));
+    CHECK(host_junk.poll_round_now());
+    REQUIRE_FALSE(host_junk.round_inbound(2).empty());
+    CHECK(std::vector<std::uint8_t>(host_junk.round_inbound(2).front().begin(),
+                                    host_junk.round_inbound(2).front().end()) == hex("33"));
+
+    ScriptedLink client_junk;
+    session::Session junk_client(setup(2, 1, {&client_junk}));
+    junk_client.enable_round_channel();
+    client_junk.inbox.emplace_back(hex("01 02"));
+    client_junk.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 1}, hex("44")));
+    client_junk.inbox.emplace_back(
+        session::packet({.slot = 15, .type = session::PacketType::DATA, .value = 1}, hex("02")));
+    client_junk.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("55")));
+    CHECK(junk_client.poll_round_now());
+    REQUIRE_FALSE(junk_client.round_inbound(0).empty());
+    CHECK(std::vector<std::uint8_t>(junk_client.round_inbound(0).front().begin(),
+                                    junk_client.round_inbound(0).front().end()) == hex("55"));
+}

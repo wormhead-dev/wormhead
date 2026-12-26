@@ -50,6 +50,16 @@ void JoinedLobby::update(std::int64_t now) {
     // round the host started.
     hand_over_round();
 
+    if (round_) {
+        // The round's bytes, both ways: the lobby takes none until it is
+        // played. Check drop/abort before updating the socket.
+        if (link_->carry(connection_)) {
+            lost_ = true;
+        }
+
+        return;
+    }
+
     const network::StreamState state = connection_.update();
     if (state == network::StreamState::OPEN && !connected_) {
         connected_ = true;
@@ -57,15 +67,6 @@ void JoinedLobby::update(std::int64_t now) {
     }
 
     const bool ended = state == network::StreamState::CLOSED || state == network::StreamState::FAILED;
-    if (round_) {
-        // The round's bytes, both ways: the lobby takes none until it is
-        // played.
-        if (link_->carry(connection_, state)) {
-            lost_ = true;
-        }
-
-        return;
-    }
 
     if (const std::vector<std::uint8_t> bytes = connection_.take_received(); !bytes.empty()) {
         client_.received(bytes, now);

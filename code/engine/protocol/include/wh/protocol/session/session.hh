@@ -46,6 +46,9 @@ inline constexpr std::size_t INBOUND_CAPACITY = 0x4000;
 inline constexpr std::size_t RECEIVE_CAPACITY = 0x40B;
 // The service ticks a second.
 inline constexpr std::int32_t SERVICE_RATE = 50;
+// Default host timeout (10 s at 50 Hz) before removing a peer whose round
+// outbound queue remains stalled.
+inline constexpr std::uint32_t DEFAULT_ROUND_BACKLOG_TIMEOUT_TICKS = 500;
 
 // Why a peer leaves. The engine passes 4 for a turn time-out and 5 for a
 // backlog that held the frames too long; any other number is kept and passed
@@ -86,6 +89,10 @@ public:
     virtual std::int32_t close(LeaveReason reason) = 0;
     // The channel the link frames on.
     virtual void set_channel(framing::Channel channel) = 0;
+
+    // Marks whether the link carries WORMHEAD's opt-in round channel so
+    // transport adapters close the underlying socket only while it does.
+    virtual void set_round_transport(bool /*enabled*/) {}
 };
 
 // A peer's status: what the status queries read.
@@ -233,6 +240,46 @@ public:
 
     void pop_inbound(std::size_t peer) { peers_[peer].inbound.pop(); }
 
+    // WORMHEAD's opt-in round channel (PacketType::ROUND). Disabled by default
+    // so WA.exe sessions stay byte-identical and ignore type 4.
+    void enable_round_channel();
+
+    [[nodiscard]] bool round_channel() const { return round_channel_; }
+
+    // Queues a round message from this machine (host broadcasts to all other
+    // present peers atomically; a client sends to the host). Returns false
+    // without dropping when disabled, invalidly sized, or a target queue is full.
+    [[nodiscard]] bool queue_round(std::span<const std::uint8_t> body);
+
+    // Host-only relay: queues `body` with header slot set to the authenticated
+    // `sender` for every other present peer atomically.
+    [[nodiscard]] bool queue_round_from(std::size_t sender, std::span<const std::uint8_t> body);
+
+    // Queues `body` with header slot `sender` for a single recipient `target`,
+    // isolating per-link outbound backpressure on the host.
+    [[nodiscard]] bool queue_round_to(std::size_t target, std::size_t sender, std::span<const std::uint8_t> body);
+
+    // Sets how many stalled service ticks the host tolerates on one peer's
+    // round outbound queue before removing that peer (0 disables removal).
+    void set_round_backlog_timeout(std::uint32_t ticks) { round_backlog_timeout_ticks_ = ticks; }
+
+    // Sends queued round messages now while each peer's backlog stays below 75%.
+    void drain_round_now() { drain_round(false); }
+
+    // Polls inbound round messages up to the fill limit without advancing
+    // service ticks or stall counters. True when round messages wait to read.
+    [[nodiscard]] bool poll_round_now();
+
+    [[nodiscard]] const BlockQueue& round_inbound(std::size_t peer) const { return peers_[peer].round_inbound; }
+
+    void pop_round_inbound(std::size_t peer) { peers_[peer].round_inbound.pop(); }
+
+    [[nodiscard]] std::int32_t round_outbound_fill() const;
+
+    [[nodiscard]] bool round_outbound_empty(std::size_t peer) const { return peers_[peer].round_outbound.empty(); }
+
+    [[nodiscard]] bool has_pending_round_delivery() const;
+
     // The match engine is attached: from now on socket errors are kept and
     // reported.
     void attach_engine() { engine_attached_ = true; }
@@ -277,6 +324,9 @@ public:
 private:
     struct Peer {
         BlockQueue inbound{INBOUND_CAPACITY};
+        BlockQueue round_inbound{INBOUND_CAPACITY};
+        BlockQueue round_outbound{OUTBOUND_CAPACITY};
+        std::uint32_t round_stall_ticks = 0;
         std::int32_t version = 0;
         // The last error kept for each SocketCall 0 to 4.
         std::array<std::int32_t, 5> errors{-1, -1, -1, -1, -1};
@@ -298,13 +348,18 @@ private:
     void drop(std::size_t peer, LeaveReason reason);
     void check_host_links();
     void drain();
+    void drain_round(bool count_stall);
     void poll();
+    void process_data(const Received& received);
     void decode(std::size_t sender, std::span<const std::uint8_t> body);
     void push_inbound(std::size_t peer, commands::Id id, std::span<const std::uint8_t> payload);
     void push_words(std::size_t peer, commands::Id id, std::span<const std::int32_t> words);
     void report(SocketCall call, std::size_t slot, bool succeeded, std::int32_t error);
     [[nodiscard]] std::int32_t max_backlog() const;
     [[nodiscard]] std::int32_t max_inbound_fill() const;
+    [[nodiscard]] std::int32_t max_round_inbound_fill() const;
+    [[nodiscard]] bool push_round_to(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body);
+    [[nodiscard]] bool queue_round_except(std::size_t sender, std::size_t exclude, std::span<const std::uint8_t> body);
 
     std::size_t peer_count_;
     std::size_t local_;
@@ -315,6 +370,11 @@ private:
     std::array<PeerStatus, MAX_PEERS> statuses_{};
     std::array<bool, MAX_PEERS> acknowledgements_{};
     BlockQueue outbound_{OUTBOUND_CAPACITY};
+    bool round_channel_ = false;
+    bool round_message_taken_ = false;
+    bool round_control_taken_ = false;
+    bool round_non_round_taken_ = false;
+    std::uint32_t round_backlog_timeout_ticks_ = DEFAULT_ROUND_BACKLOG_TIMEOUT_TICKS;
     std::int32_t drain_countdown_ = 100;
     std::uint32_t next_sequence_ = 1;
     std::uint32_t mask_ = 0xFFFFFFFF;

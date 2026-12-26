@@ -29,6 +29,9 @@ enum class PacketType : std::uint8_t {
     MASK = 1,
     BARRIER_ACK = 2,
     BARRIER_REQUEST = 3,
+    // WORMHEAD's own (Battle Royale round exchange); ignored when the round
+    // channel is off, and never emitted by WA.exe matches.
+    ROUND = 4,
 };
 
 // A packet's first dword. The type is any four bits: WA.exe ignores the

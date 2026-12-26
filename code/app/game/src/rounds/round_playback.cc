@@ -48,7 +48,7 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
 }
 
 std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
-    std::vector<sim::Command> commands;
+    std::vector<sim::Command> commands = std::exchange(initial_commands_, {});
     if (teams_.empty()) {
         ++frame_;
         return commands;
@@ -69,6 +69,7 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
 
 sim::LocalInput RoundPlayback::keys(const sim::MatchState& match) {
     sim::LocalInput input;
+    input.peers = initial_commands_.empty() ? peers_ : initial_peers_;
     for (Team& team : teams_) {
         if (team.number != local_team_) {
             continue;
@@ -100,7 +101,7 @@ void RoundPlayback::on_event(const sim::MatchEvent& event) noexcept {
 }
 
 bool RoundPlayback::done() const {
-    return std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
+    return initial_commands_.empty() && std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
 }
 
 controls::MatchInput* RoundPlayback::team_input(std::int32_t team) {

@@ -11,6 +11,7 @@
 #include <wh/protocol/lan/discovery.hh>
 #include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/wormnet/irc.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <spdlog/spdlog.h>
 
@@ -75,17 +76,24 @@ std::optional<Toast::Words> JoinedGame::join(const wormnet::ListedGame& game, st
     shown_.clear();
     spdlog::info("joining the game {} of {} at {}:{} as {}", game_.name, game_.host, game_.address, game_.port, nick_);
     lobby_ = std::make_unique<wormnet::JoinedLobby>(
-        wormnet::JoinedLobbyOptions{
-            .address = game_.address,
-            .port = game_.port,
-            .join = {.nick = nick_,
-                     .game_id = game_id(game_),
-                     .password = std::nullopt,
-                     .flag = 1,
-                     .version = {},
-                     .seed = seed,
-                     .plays_wormhead_rules =
-                         [](std::span<const std::uint8_t> rules) { return match_setup::plays_wormhead_rules(rules); }}},
+        wormnet::JoinedLobbyOptions{.address = game_.address,
+                                    .port = game_.port,
+                                    .join = {.nick = nick_,
+                                             .game_id = game_id(game_),
+                                             .password = std::nullopt,
+                                             .flag = 1,
+                                             .version = {},
+                                             .seed = seed,
+                                             .plays_wormhead_rules =
+                                                 [](std::span<const std::uint8_t> rules) {
+                                                     // MatchScreen does not yet drive simultaneous
+                                                     // recording and round exchange, so reject them
+                                                     // at lobby admission for now.
+                                                     const auto parsed = match_setup::wormhead_rules_for_match(rules);
+                                                     return parsed.has_value() &&
+                                                            (!*parsed || (*parsed)->turn_mode !=
+                                                                             sim::WormheadTurnMode::SIMULTANEOUS);
+                                                 }}},
         *schemes_, static_cast<std::int64_t>(now_ms_));
     show(ui);
     return std::nullopt;

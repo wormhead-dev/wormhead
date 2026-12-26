@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <lobby/lobby_view.hh>
+#include <lobby/round_link.hh>
 
+#include <wh/network/tcp_listener.hh>
 #include <wh/network/tcp_stream.hh>
 #include <wh/protocol/commands.hh>
 #include <wh/protocol/framing.hh>
@@ -9,6 +11,7 @@
 #include <wh/protocol/lobby/host.hh>
 #include <wh/protocol/lobby/messages.hh>
 #include <wh/protocol/lobby/version_info.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/session.hh>
 #include <wh/protocol/session/stream_link.hh>
 #include <wh/wormnet/lobby/hosted_lobby.hh>
@@ -18,6 +21,7 @@
 
 #include <support/lobby.hh>
 #include <support/loopback_ports.hh>
+#include <support/quick_loopback.hh>
 #include <support/waiting.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -744,4 +748,515 @@ TEST_CASE("a player's row shows its lost connection, that it left, and whether i
     CHECK_FALSE(in_lobby[1].lost);
     CHECK_FALSE(in_lobby[1].back);
     CHECK_FALSE(in_lobby[2].left);
+}
+
+TEST_CASE("a timed-out peer is disconnected through RoundLink so the client enters HOST_LOST", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+
+    session::RoundExchangeOptions options;
+    options.reveal_timeout_ticks = 3;
+    session::RoundExchange host_ex(*host, options);
+    session::RoundExchange client_ex(*client, options);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+    REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+
+    // Send the client's commit so the host lists peer 1 in CLOSE_LIST and
+    // enters REVEALING.
+    client_ex.tick();
+    REQUIRE(game.run([&] {
+        host->service();
+        client->service();
+        host_ex.tick();
+        return host_ex.phase() == session::RoundPhase::REVEALING;
+    }));
+    // Withhold the client's reveal (do not tick client_ex) until timeout closes
+    // the host link and TCP close reaches the client via RoundLink::carry().
+    REQUIRE(game.run([&] {
+        host->service();
+        client->service();
+        host_ex.tick();
+        return !client->playing(0);
+    }));
+    client_ex.tick();
+    CHECK(client_ex.phase() == session::RoundPhase::HOST_LOST);
+    CHECK(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(host_ex.result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+    CHECK_FALSE(hosted_round->links.front()->connected());
+    CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("a standard WA session closing a RoundLink leaves the TCP transport open", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    REQUIRE_FALSE(host->round_channel());
+    REQUIRE(host->set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK_FALSE(hosted_round->links.front()->connected());
+    // Pump several frames; the client's transport stays open without round-channel opt-in.
+    for (int frame = 0; frame < 10; ++frame) {
+        game.frame_at(game.now);
+    }
+    CHECK(joined_round->links.front()->connected());
+}
+
+TEST_CASE("closing a round link during lobby handoff disconnects the TCP client without an extra carry", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchange client_ex(*client);
+    client_ex.start_round(0);
+    REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    {
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        session::RoundExchange host_ex(*host);
+        host_ex.start_round(0);
+        REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+
+        // Drop peer 1 on the host (as final-drain timeout does) and hand the
+        // connection back to the lobby immediately without another carry() call.
+        REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+    }
+
+    game.hosted.round_played({.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = 0, .counted = true}, ROLLED_SEED,
+                             game.now);
+
+    REQUIRE(game.run([&] {
+        client->service();
+        client_ex.tick();
+        return client_ex.phase() == session::RoundPhase::HOST_LOST;
+    }));
+    CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("aborting a backpressured round link during lobby handoff disconnects the client immediately", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchange client_ex(*client);
+    client_ex.start_round(0);
+    REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    {
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        session::RoundExchange host_ex(*host);
+        host_ex.start_round(0);
+        REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+
+        // Queue more bytes than the loopback socket buffers hold without
+        // pumping the client so the host TCP stream stays backpressured.
+        const std::vector<std::uint8_t> filler(std::size_t{64} * 1024, 0xA5);
+        for (int batch = 0; batch < 128 && hosted_round->links.front()->send_backlog() == 0; ++batch) {
+            REQUIRE(hosted_round->links.front()->send(filler).has_value());
+            game.hosted.update(game.now);
+        }
+        REQUIRE(hosted_round->links.front()->send_backlog() > 0);
+        REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+        CHECK_FALSE(hosted_round->links.front()->connected());
+    }
+
+    game.hosted.round_played({.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = 0, .counted = true}, ROLLED_SEED,
+                             game.now);
+
+    REQUIRE(game.run([&] {
+        client->service();
+        client_ex.tick();
+        return client_ex.phase() == session::RoundPhase::HOST_LOST;
+    }));
+    CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("HostedRound::carry aborts a dropped backpressured link before flushing", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchange host_ex(*host);
+    session::RoundExchange client_ex(*client);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+
+    const std::vector<std::uint8_t> filler(std::size_t{64} * 1024, 0xA5);
+    for (int batch = 0; batch < 128 && hosted_round->links.front()->send_backlog() == 0; ++batch) {
+        REQUIRE(hosted_round->links.front()->send(filler).has_value());
+        game.hosted.update(game.now);
+    }
+    REQUIRE(hosted_round->links.front()->send_backlog() > 0);
+    REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+    CHECK_FALSE(hosted_round->links.front()->connected());
+    // Active carry aborts the socket before round_played() is called.
+    game.hosted.update(game.now);
+    REQUIRE(game.run([&] {
+        client->service();
+        client_ex.tick();
+        return client_ex.phase() == session::RoundPhase::HOST_LOST;
+    }));
+    CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("dropping a writable round link discards queued bytes on both host and client", "[wormnet]") {
+    constexpr std::array<std::uint8_t, 16> MARKER = {0x5A, 0xA5, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                                     0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE};
+    const auto saw_marker = [&](const std::vector<std::uint8_t>& bytes) {
+        return !std::ranges::search(bytes, MARKER).empty();
+    };
+
+    SECTION("host drops link via HostedRound::carry") {
+        Game game;
+        REQUIRE(game.start());
+        const LobbyRound* const hosted_round = game.hosted.round();
+        const LobbyRound* const joined_round = game.joined.round();
+        REQUIRE(hosted_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        if (hosted_round == nullptr || joined_round == nullptr) {
+            return;
+        }
+
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+        session::RoundExchange host_ex(*host);
+        session::RoundExchange client_ex(*client);
+        host_ex.start_round(0);
+        client_ex.start_round(0);
+        REQUIRE(hosted_round->links.front()->send_backlog() == 0);
+        REQUIRE(hosted_round->links.front()->send(MARKER).has_value());
+        REQUIRE(host->set_peer_state(1, session::LeaveReason::LEFT));
+        game.hosted.update(game.now);
+
+        std::vector<std::uint8_t> received;
+        bool lost = false;
+        REQUIRE(game.run([&] {
+            while (const auto packet = joined_round->links.front()->receive(session::FRAME_CAPACITY)) {
+                received.insert(received.end(), packet->begin(), packet->end());
+            }
+            if (!joined_round->links.front()->connected()) {
+                lost = true;
+            }
+            return lost;
+        }));
+        CHECK_FALSE(saw_marker(received));
+    }
+
+    SECTION("client drops link via JoinedLobby::update") {
+        Game game;
+        REQUIRE(game.start());
+        const LobbyRound* const hosted_round = game.hosted.round();
+        const LobbyRound* const joined_round = game.joined.round();
+        REQUIRE(hosted_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        if (hosted_round == nullptr || joined_round == nullptr) {
+            return;
+        }
+
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+        session::RoundExchange host_ex(*host);
+        session::RoundExchange client_ex(*client);
+        host_ex.start_round(0);
+        client_ex.start_round(0);
+        REQUIRE(joined_round->links.front()->send_backlog() == 0);
+        REQUIRE(joined_round->links.front()->send(MARKER).has_value());
+        REQUIRE(client->set_peer_state(0, session::LeaveReason::LEFT));
+        game.joined.update(game.now);
+
+        std::vector<std::uint8_t> received;
+        bool lost = false;
+        REQUIRE(game.run([&] {
+            while (const auto packet = hosted_round->links.front()->receive(session::FRAME_CAPACITY)) {
+                received.insert(received.end(), packet->begin(), packet->end());
+            }
+            if (!hosted_round->links.front()->connected()) {
+                lost = true;
+            }
+            return lost;
+        }));
+        CHECK_FALSE(saw_marker(received));
+    }
+
+    SECTION("RoundLink::carry aborts before flushing bytes staged directly in TcpStream") {
+        auto listener = wh::network::TcpListener::open({.address = wh::network::LOOPBACK});
+        REQUIRE(listener.has_value());
+        const auto endpoint = listener->local_endpoint();
+        REQUIRE(endpoint.has_value());
+        if (!endpoint.has_value()) {
+            return;
+        }
+        TcpStream client(std::string(THIS_MACHINE), endpoint->port);
+        std::optional<TcpStream> server;
+        REQUIRE(until([&] {
+            client.update();
+            if (!server) {
+                server = listener->accept();
+            }
+            if (server) {
+                server->update();
+            }
+            return client.state() == wh::network::StreamState::OPEN && server &&
+                   server->state() == wh::network::StreamState::OPEN;
+        }));
+        if (!server.has_value()) {
+            return;
+        }
+        wh::test::answer_at_once(client);
+        wh::test::answer_at_once(*server);
+
+        wh::wormnet::RoundLink round_link(framing::Receiver{framing::Channel::GAME});
+        round_link.link().set_round_transport(true);
+        REQUIRE(round_link.link().close(session::LeaveReason::LEFT) == 0);
+        REQUIRE(round_link.closes_transport());
+
+        // Stage MARKER directly in TcpStream's send buffer while writable.
+        client.send(MARKER);
+        REQUIRE(client.unsent() == MARKER.size());
+        CHECK_FALSE(round_link.carry(client));
+        CHECK(client.state() == wh::network::StreamState::CLOSED);
+        CHECK(client.unsent() == 0);
+
+        std::vector<std::uint8_t> received;
+        REQUIRE(until([&] {
+            const wh::network::StreamState state = server->update();
+            const std::vector<std::uint8_t> chunk = server->take_received();
+            received.insert(received.end(), chunk.begin(), chunk.end());
+            return state == wh::network::StreamState::CLOSED || state == wh::network::StreamState::FAILED;
+        }));
+        CHECK_FALSE(saw_marker(received));
+    }
+}
+
+TEST_CASE("RoundLink::carry forwards bytes arriving during its outbound flush update", "[wormnet]") {
+    auto listener = wh::network::TcpListener::open({.address = wh::network::LOOPBACK});
+    REQUIRE(listener.has_value());
+    const auto endpoint = listener->local_endpoint();
+    REQUIRE(endpoint.has_value());
+    if (!endpoint.has_value()) {
+        return;
+    }
+    TcpStream sender(std::string(THIS_MACHINE), endpoint->port);
+    std::optional<TcpStream> receiver;
+    REQUIRE(until([&] {
+        sender.update();
+        if (!receiver) {
+            receiver = listener->accept();
+        }
+        if (receiver) {
+            receiver->update();
+        }
+        return sender.state() == wh::network::StreamState::OPEN && receiver &&
+               receiver->state() == wh::network::StreamState::OPEN;
+    }));
+    if (!receiver.has_value()) {
+        return;
+    }
+    wh::test::answer_at_once(sender);
+    wh::test::answer_at_once(*receiver);
+    wh::test::set_receive_buffer(*receiver, 512 * 1024);
+
+    // Queue more than two 65,536-byte read passes so the flush update reads
+    // the trailing framed message on the very same carry().
+    constexpr std::size_t FRAME_COUNT = 132;
+    const std::vector<std::uint8_t> body(1000, 0x3C);
+    std::size_t wire_bytes = 0;
+    for (std::size_t index = 0; index < FRAME_COUNT; ++index) {
+        const auto packet = framing::frame(framing::Channel::GAME, body);
+        wire_bytes += packet.size();
+        sender.send(packet);
+    }
+    REQUIRE(wire_bytes > 2 * wh::network::TcpStream::MAX_READ_PER_UPDATE);
+    REQUIRE(until([&] {
+        sender.update();
+        return sender.unsent() == 0;
+    }));
+    CAPTURE(wh::test::readable_bytes(*receiver), wire_bytes);
+    REQUIRE(until([&] { return wh::test::readable_bytes(*receiver) >= wire_bytes; }));
+
+    wh::wormnet::RoundLink round_link(framing::Receiver{framing::Channel::GAME});
+    round_link.link().set_round_transport(true);
+    const std::array<std::uint8_t, 4> reply = {1, 2, 3, 4};
+    REQUIRE(round_link.link().send(reply).has_value());
+    CHECK_FALSE(round_link.carry(*receiver));
+
+    std::size_t got_frames = 0;
+    while (const auto packet = round_link.link().receive(session::FRAME_CAPACITY)) {
+        CHECK(*packet == body);
+        ++got_frames;
+    }
+    CHECK(got_frames == FRAME_COUNT);
+}
+
+TEST_CASE("a single RoundLink::carry drains a full 65531-byte reveal before stall timeout", "[wormnet]") {
+    constexpr std::size_t NEAR_LIMIT = 65531;
+    auto listener = wh::network::TcpListener::open({.address = wh::network::LOOPBACK});
+    REQUIRE(listener.has_value());
+    const auto endpoint = listener->local_endpoint();
+    REQUIRE(endpoint.has_value());
+    if (!endpoint.has_value()) {
+        return;
+    }
+    TcpStream client_stream(std::string(THIS_MACHINE), endpoint->port);
+    std::optional<TcpStream> host_stream;
+    REQUIRE(until([&] {
+        client_stream.update();
+        if (!host_stream) {
+            host_stream = listener->accept();
+        }
+        if (host_stream) {
+            host_stream->update();
+        }
+        return client_stream.state() == wh::network::StreamState::OPEN && host_stream &&
+               host_stream->state() == wh::network::StreamState::OPEN;
+    }));
+    if (!host_stream.has_value()) {
+        return;
+    }
+    wh::test::answer_at_once(client_stream);
+    wh::test::answer_at_once(*host_stream);
+    wh::test::set_receive_buffer(*host_stream, 512 * 1024);
+
+    wh::wormnet::RoundLink host_round_link(framing::Receiver{framing::Channel::GAME});
+    wh::wormnet::RoundLink client_round_link(framing::Receiver{framing::Channel::GAME});
+    const auto host_setup =
+        session::Setup::make({.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             {&host_round_link.link()});
+    const auto client_setup =
+        session::Setup::make({.peers = 2, .local = 1, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             {&client_round_link.link()});
+    REQUIRE(host_setup.has_value());
+    REQUIRE(client_setup.has_value());
+    session::Session host(*host_setup);
+    session::Session client(*client_setup);
+    session::RoundExchangeOptions options;
+    options.reveal_timeout_ticks = 500;
+    options.team_owners[1] = 1;
+    session::RoundExchange host_ex(host, options);
+    session::RoundExchange client_ex(client, options);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+
+    session::RoundTeamInput team{.team = 2, .frame_count = 1500, .frames = {}};
+    std::uint16_t frame_index = 0;
+    const auto size_of = [&] {
+        return session::encode_round_payload({.round = 0, .teams = {team}}, {.expected_round = 0, .sender_slot = 1})
+            .value()
+            .size();
+    };
+    while (size_of() + 72 <= NEAR_LIMIT) {
+        session::RoundActionFrame frame;
+        frame.frame_index = frame_index++;
+        frame.elapsed = frame_index + 1;
+        frame.step_state = frame_index % 5;
+        frame.pan_threshold = static_cast<std::int32_t>(frame_index * 17U);
+        frame.motion_dx = static_cast<std::int32_t>(frame_index * 3U);
+        frame.motion_dy = -static_cast<std::int32_t>(frame_index * 2U);
+        frame.held = {0x0102030405060708ULL ^ (std::size_t{frame_index} * 0x1111ULL),
+                      std::uint64_t{1} << (frame_index % 40)};
+        frame.repeated = {std::uint64_t{1} << (frame_index % 60), 0};
+        team.frames.push_back(frame);
+    }
+    const std::size_t min_start = team.frames.size();
+    while (size_of() < NEAR_LIMIT) {
+        session::RoundActionFrame frame;
+        frame.frame_index = frame_index++;
+        frame.online = true;
+        team.frames.push_back(frame);
+    }
+    const std::size_t overshoot = size_of() - NEAR_LIMIT;
+    for (std::size_t adj = 0; adj < overshoot; ++adj) {
+        team.frames.pop_back();
+        team.frames.at(min_start + adj).online = false;
+        team.frames.at(min_start + adj).elapsed = 1;
+    }
+    const session::RoundPayload payload{.round = 0, .teams = {std::move(team)}};
+    const auto payload_bytes = session::encode_round_payload(payload, {.expected_round = 0, .sender_slot = 1}).value();
+    REQUIRE(payload_bytes.size() == NEAR_LIMIT);
+    const session::RoundNonce nonce = {0x42};
+    const auto chunks = session::chunk_round_reveal(0, nonce, payload_bytes).value();
+    REQUIRE(chunks.size() == session::ROUND_MAX_CHUNKS);
+
+    REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    REQUIRE(client_ex.submit_local(nonce, payload).has_value());
+    client_ex.tick();
+    REQUIRE(until([&] {
+        static_cast<void>(host_round_link.carry(*host_stream));
+        static_cast<void>(client_round_link.carry(client_stream));
+        host.service();
+        client.service();
+        host_ex.tick();
+        return host_ex.phase() == session::RoundPhase::REVEALING;
+    }));
+
+    // Write all 69 reveal chunks (> 65,536 wire bytes) into loopback TCP and
+    // wait deterministically via FIONREAD until every byte sits in the host's
+    // receive buffer before calling RoundLink::carry() once.
+    std::size_t wire_bytes = 0;
+    for (const auto& chunk : chunks) {
+        const auto wire_packet = session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk);
+        const auto framed_packet = framing::frame(framing::Channel::GAME, wire_packet);
+        wire_bytes += framed_packet.size();
+        client_stream.send(framed_packet);
+    }
+    REQUIRE(wire_bytes > wh::network::TcpStream::MAX_READ_PER_UPDATE);
+    REQUIRE(until([&] {
+        client_stream.update();
+        return client_stream.unsent() == 0;
+    }));
+    CAPTURE(wh::test::readable_bytes(*host_stream), wire_bytes);
+    REQUIRE(until([&] { return wh::test::readable_bytes(*host_stream) >= wire_bytes; }));
+
+    CHECK_FALSE(host_round_link.carry(*host_stream));
+    for (int pass = 0; pass < 16 && host_ex.phase() == session::RoundPhase::REVEALING; ++pass) {
+        const bool had = host.poll_round_now();
+        host_ex.tick(0);
+        if (!had) {
+            break;
+        }
+    }
+    if (host_ex.phase() == session::RoundPhase::REVEALING) {
+        host_ex.tick(600);
+    }
+    CHECK(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(host_ex.result().left_peers.empty());
 }

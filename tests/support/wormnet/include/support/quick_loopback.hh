@@ -10,10 +10,20 @@
 
 #include <wh/network/tcp_stream.hh>
 
+#include <cstddef>
+
 namespace wh::test {
 
 // `stream`'s socket sends at once, and on Windows acknowledges at once, if it
 // has one yet.
 void answer_at_once(const network::TcpStream& stream);
+
+// Requests a larger socket receive buffer so loopback tests can queue a full
+// multi-pass burst before the receiver reads.
+void set_receive_buffer(const network::TcpStream& stream, int bytes);
+
+// Bytes currently readable on `stream`'s socket without blocking, or 0 if
+// unavailable.
+[[nodiscard]] std::size_t readable_bytes(const network::TcpStream& stream);
 
 }  // namespace wh::test

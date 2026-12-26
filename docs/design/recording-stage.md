@@ -77,14 +77,22 @@ condition a simultaneous turn's end waits for), leaving the match and its
 sound alive so another round can start; only when the engine stops does the
 match end.
 
-## 4. Current limits and open choices
+## 4. Online round exchange and current limits
 
-- The stage and play-out are offline only until the session protocol carries
-  a round's inputs (roadmap step 4). No online message or match screen is
-  added here.
-- A recording-stage frame takes one private engine step; the round clock and
-  its user interface belong to the match screen step.
-- Chat text typed during a stage is not part of a team's simulation input.
+- Over an online simultaneous match (`wh::protocol::session::RoundExchange`),
+  each machine records its team in the private stage, commits a
+  domain-separated SHA-256 digest covering the round, sender, per-round nonce
+  and encoded `ActionLog` bytes (`round_codec.hh`), waits for the host's
+  `CLOSE_LIST`, and sends chunked reveals within the session's 1,017-byte
+  frame capacity and `0x1000` / `0x4000` block queues without dropping blocks.
+  Peers omitted from the host's list play empty input; listed peers whose
+  reveal fails validation, mismatches its digest, times out or disconnects are
+  marked as having left and surrendered deterministically on every surviving
+  machine before frame 0 of play-out.
+- The round clock and "waiting for the others" match screen belong to roadmap
+  step 5.
+- A recording-stage frame takes one private engine step; chat text typed during
+  a stage is not part of a team's simulation input.
 - Shooting while recording follows the private copy's simulation (its full
   flight and explosion); round length and what carries over between rounds are
   still caller/screen decisions.

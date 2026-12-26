@@ -74,7 +74,11 @@ std::vector<std::size_t> HostedRound::carry(Connections& players) {
     std::vector<std::size_t> broke;
     for (Peer& peer : peers_) {
         std::optional<network::TcpStream>& player = players.at(peer.slot);
-        if (player && peer.link->carry(*player, player->update())) {
+        if (!player) {
+            continue;
+        }
+
+        if (peer.link->carry(*player)) {
             broke.push_back(peer.slot);
         }
     }

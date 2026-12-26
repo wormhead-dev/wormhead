@@ -29,6 +29,9 @@ public:
     // then.
     bool push(std::span<const std::uint8_t> bytes);
 
+    // Whether a block of `size` bytes currently fits without dropping.
+    [[nodiscard]] bool fits(std::size_t size) const;
+
     // The oldest block leaves. With none left, both offsets go back to 0.
     void pop();
 

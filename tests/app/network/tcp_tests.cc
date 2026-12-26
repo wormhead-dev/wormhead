@@ -1,11 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/network/endpoint.hh>
+#include <wh/network/socket.hh>
 #include <wh/network/tcp_listener.hh>
 #include <wh/network/tcp_stream.hh>
 
 #include <support/waiting.hh>
 
 #include <catch2/catch_test_macros.hpp>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#else
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +38,10 @@ struct wh::network::test::StreamAddresses {
     static TcpStream connect(std::vector<std::uint32_t>&& addresses, std::uint16_t port) {
         return {std::move(addresses), port};
     }
+};
+
+struct wh::network::test::StreamSocket {
+    [[nodiscard]] static Socket::Handle handle(const TcpStream& stream) { return stream.socket_.handle(); }
 };
 
 using wh::network::Endpoint;
@@ -328,6 +346,24 @@ TEST_CASE("a close with nothing queued closes at once, even before the connectio
     REQUIRE(until([&] { return connection.client.update() == StreamState::CLOSED; }));
 }
 
+TEST_CASE("abort closes immediately and discards queued bytes", "[network]") {
+    Listening listening = listen();
+    Connection connection = connect(listening);
+
+    const std::size_t queued = fill(connection.client);
+    REQUIRE(queued > 0);
+    REQUIRE(connection.client.unsent() > 0);
+    connection.client.abort();
+    CHECK(connection.client.state() == StreamState::CLOSED);
+    CHECK(connection.client.unsent() == 0);
+    connection.client.abort();
+    CHECK(connection.client.state() == StreamState::CLOSED);
+    REQUIRE(until([&] {
+        const StreamState state = connection.server.update();
+        return state == StreamState::CLOSED || state == StreamState::FAILED;
+    }));
+}
+
 TEST_CASE("a stream is dropped or closed while its host is still looked up", "[network]") {
     Listening listening = listen();
     for (int dropped = 0; dropped < 8; ++dropped) {
@@ -400,6 +436,71 @@ TEST_CASE("a port a listener holds takes no second listener", "[network]") {
     const auto second = TcpListener::open({.address = wh::network::LOOPBACK, .port = listening.port});
     REQUIRE_FALSE(second.has_value());
     CHECK(second.error() == wh::network::OpenError::NOT_BOUND);
+}
+
+namespace {
+
+void set_receive_buffer(const TcpStream& stream, int bytes) {
+    const wh::network::Socket::Handle handle = wh::network::test::StreamSocket::handle(stream);
+    if (handle == wh::network::Socket::NONE) {
+        return;
+    }
+
+#ifdef _WIN32
+    static_cast<void>(setsockopt(static_cast<SOCKET>(handle), SOL_SOCKET, SO_RCVBUF,
+                                 reinterpret_cast<const char*>(&bytes), static_cast<int>(sizeof(bytes))));
+#else
+    static_cast<void>(setsockopt(static_cast<int>(handle), SOL_SOCKET, SO_RCVBUF, &bytes, sizeof(bytes)));
+#endif
+}
+
+std::size_t readable_bytes(const TcpStream& stream) {
+    const wh::network::Socket::Handle handle = wh::network::test::StreamSocket::handle(stream);
+    if (handle == wh::network::Socket::NONE) {
+        return 0;
+    }
+
+#ifdef _WIN32
+    u_long available = 0;
+    if (ioctlsocket(static_cast<SOCKET>(handle), FIONREAD, &available) != 0) {
+        return 0;
+    }
+
+    return static_cast<std::size_t>(available);
+#else
+    int available = 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): FIONREAD ioctl is POSIX C varargs
+    if (ioctl(static_cast<int>(handle), FIONREAD, &available) != 0 || available <= 0) {
+        return 0;
+    }
+
+    return static_cast<std::size_t>(available);
+#endif
+}
+
+}  // namespace
+
+TEST_CASE("read_limit_hit reports when update exhausts its read budget and clears once drained", "[network]") {
+    Listening listening = listen();
+    Connection connection = connect(listening);
+    set_receive_buffer(connection.server, 512 * 1024);
+    CHECK_FALSE(connection.server.read_limit_hit());
+
+    const std::vector<std::uint8_t> burst(TcpStream::MAX_READ_PER_UPDATE + 4096, 0x42);
+    connection.client.send(burst);
+    REQUIRE(until([&] {
+        connection.client.update();
+        return connection.client.unsent() == 0;
+    }));
+    REQUIRE(until([&] { return readable_bytes(connection.server) >= burst.size(); }));
+
+    std::ignore = connection.server.update();
+    CHECK(connection.server.read_limit_hit());
+    CHECK(connection.server.take_received().size() == TcpStream::MAX_READ_PER_UPDATE);
+
+    std::ignore = connection.server.update();
+    CHECK_FALSE(connection.server.read_limit_hit());
+    CHECK(connection.server.take_received().size() == 4096);
 }
 
 TEST_CASE("a port takes a new listener as soon as the old one is gone", "[network]") {

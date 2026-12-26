@@ -561,3 +561,16 @@ TEST_CASE("a pick asked for is taken once") {
     CHECK(panel.take_pick());
     CHECK_FALSE(panel.take_pick());
 }
+
+TEST_CASE("negative slide steps do not move the panel slide out of range") {
+    InputMatch match;
+    FocusStack pointer;
+    WeaponPanel panel = built(match);
+    panel.open_panel(pointer);
+    panel.update(match.state, 0, false, std::numeric_limits<std::int32_t>::min());
+    CHECK(panel.slide() == 0);
+    panel.update(match.state, 0, false, -1000);
+    CHECK(panel.slide() == 0);
+    panel.update(match.state, 0, false, std::numeric_limits<std::int32_t>::max());
+    CHECK(panel.slide() == wh::math::Fixed::ONE_RAW);
+}

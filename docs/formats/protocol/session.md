@@ -83,6 +83,7 @@ bits 8-31  data: the sender's sequence number; control: the type's value
 | 1 | mask | the host | the peers still in the match, a bit per slot |
 | 2 | slot \| sequence << 4 | anyone | a barrier acknowledgement for the peer in bits 8-11 |
 | 3 | sequence | anyone | a barrier request |
+| 4 | 0 | WORMHEAD | round exchange message (opt-in; ignored when disabled) |
 
 **Sending**: a client sends to connection 0 if peer 0 is present; the host
 sends to connection i for every slot i + 1 present. A peer is present when

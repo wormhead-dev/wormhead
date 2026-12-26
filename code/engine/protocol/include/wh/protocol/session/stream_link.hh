@@ -51,6 +51,13 @@ public:
     // The session closed the link, and the reason it gave.
     [[nodiscard]] bool closed() const { return closed_; }
 
+    // True when the session enabled the round channel on this link.
+    [[nodiscard]] bool round_transport() const { return close_on_drop_; }
+
+    // True when the session closed a round-channel link, signalling transport
+    // adapters to close the underlying socket without affecting WA sessions.
+    [[nodiscard]] bool closes_transport() const { return closed_ && close_on_drop_; }
+
     [[nodiscard]] LeaveReason close_reason() const { return close_reason_; }
 
     // The stream, for the lobby after the match (the session's destructor
@@ -68,6 +75,8 @@ public:
 
     void set_channel(framing::Channel channel) override { receiver_.set_channel(channel); }
 
+    void set_round_transport(bool enabled) override { close_on_drop_ = enabled; }
+
 private:
     void take_replies();
 
@@ -76,6 +85,7 @@ private:
     std::int32_t unsent_ = 0;
     std::int32_t error_ = 0;  // the connection's loss, 0 while it is up
     bool closed_ = false;
+    bool close_on_drop_ = false;
     LeaveReason close_reason_{};
 };
 

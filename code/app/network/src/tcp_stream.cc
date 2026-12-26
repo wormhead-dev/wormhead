@@ -17,6 +17,7 @@ namespace {
 constexpr std::size_t CHUNK_SIZE = 4096;
 // The most one update reads, so a flood cannot hold a frame.
 constexpr int CHUNKS_PER_UPDATE = 16;
+static_assert(TcpStream::MAX_READ_PER_UPDATE == CHUNK_SIZE * static_cast<std::size_t>(CHUNKS_PER_UPDATE));
 
 }  // namespace
 
@@ -40,6 +41,7 @@ TcpStream::TcpStream(TcpStream&&) noexcept = default;
 TcpStream& TcpStream::operator=(TcpStream&&) noexcept = default;
 
 StreamState TcpStream::update() {
+    read_limit_hit_ = false;
     if (state_ == StreamState::RESOLVING) {
         take_lookup();
     }
@@ -82,6 +84,13 @@ void TcpStream::close() {
     if (sent_ == outgoing_.size()) {
         end_closing();
     }
+}
+
+void TcpStream::abort() {
+    if (state_ == StreamState::CLOSED || state_ == StreamState::FAILED) {
+        return;
+    }
+    end(StreamState::CLOSED);
 }
 
 void TcpStream::take_lookup() {
@@ -178,6 +187,8 @@ void TcpStream::receive_arrived() {
         }
         received_.insert(received_.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(transfer.bytes));
     }
+
+    read_limit_hit_ = true;
 }
 
 void TcpStream::end(StreamState state) {

@@ -16,6 +16,8 @@
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
+#include <wh/protocol/session/round_exchange.hh>
+#include <wh/protocol/session/round_messages.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
@@ -52,6 +54,9 @@ enum class MatchEnd : std::uint8_t {
     RECORDING_ENDED,
     // A step the sim doesn't do yet: what follows wouldn't be WA's.
     UNPORTED_STEP,
+    // The host disconnected or outran the client's round window during an
+    // online simultaneous match (uncounted, no winner).
+    HOST_LOST,
 };
 
 // What Match setup chose for a match this machine plays.
@@ -257,8 +262,9 @@ public:
 
     // Starts the private recording stage from the match as it is now (the
     // round's start): the real match, its land, view and sound stay as they
-    // are while the private copy runs. Fails for a recording, an online
-    // round, or once play-out or the stage is active.
+    // are while the private copy runs. Fails for a recording, a non-simultaneous
+    // online round, a simultaneous round not accepting a commit, or once
+    // play-out or the stage is active.
     [[nodiscard]] std::expected<void, std::string> start_recording_stage();
     // Whether the private recording stage is active.
     [[nodiscard]] bool recording_stage() const;
@@ -283,6 +289,16 @@ public:
     [[nodiscard]] bool live() const;
     // Whether it plays a round of an online match (start_online).
     [[nodiscard]] bool online() const;
+    // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
+    [[nodiscard]] bool simultaneous() const;
+    [[nodiscard]] std::uint32_t round_number() const;
+    [[nodiscard]] std::uint16_t max_round_frames() const;
+    [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
+    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
+    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
+                                                                       const protocol::session::RoundNonce& nonce);
+    [[nodiscard]] std::expected<void, std::string> close_online_round(std::uint64_t now_ms);
+    [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
     // Whether this machine's chat line is open: the text typed goes into it.
     [[nodiscard]] bool typing() const;
 

@@ -125,3 +125,44 @@ TEST_CASE("a client's session runs over a stream link", "[session][stream_link]"
     framing::Receiver stream = link.take_receiver();
     CHECK(stream.channel() == framing::Channel::LOBBY);
 }
+
+TEST_CASE("a round-channel stream link closes transport on session drop while a standard one does not",
+          "[session][stream_link]") {
+    session::StreamLink standard_link;
+    session::Session standard_session(
+        session::Setup::make(
+            {.peers = 2, .local = 0, .logic_version = 500, .peer_versions = {500, 500}, .frame_capacity = 1017},
+            {&standard_link})
+            .value());
+    CHECK_FALSE(standard_link.round_transport());
+    CHECK_FALSE(standard_link.closes_transport());
+    REQUIRE(standard_session.set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK(standard_link.closed());
+    CHECK_FALSE(standard_link.round_transport());
+    CHECK_FALSE(standard_link.closes_transport());
+
+    session::StreamLink round_link;
+    {
+        session::Session round_session(
+            session::Setup::make(
+                {.peers = 2, .local = 0, .logic_version = 500, .peer_versions = {500, 500}, .frame_capacity = 1017},
+                {&round_link})
+                .value());
+        round_session.enable_round_channel();
+        CHECK(round_link.round_transport());
+        CHECK_FALSE(round_link.closes_transport());
+        REQUIRE(round_session.set_peer_state(1, session::LeaveReason::LEFT));
+        CHECK(round_link.closes_transport());
+    }
+
+    // Reusing the same link in a standard session resets the round-transport flag.
+    session::Session reused_session(
+        session::Setup::make(
+            {.peers = 2, .local = 0, .logic_version = 500, .peer_versions = {500, 500}, .frame_capacity = 1017},
+            {&round_link})
+            .value());
+    CHECK_FALSE(round_link.round_transport());
+    CHECK_FALSE(round_link.closes_transport());
+    static_cast<void>(reused_session.set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK_FALSE(round_link.closes_transport());
+}

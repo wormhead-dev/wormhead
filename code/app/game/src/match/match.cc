@@ -10,6 +10,7 @@
 #include <resources/match_resources.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
+#include <rounds/round_codec.hh>
 #include <rounds/round_log.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
@@ -59,6 +60,7 @@
 #include <wh/sim/command.hh>
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/events/sound.hh>
+#include <wh/sim/match.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
@@ -69,6 +71,7 @@
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/settings_block.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sound/match_sound.hh>
 #include <wh/sound/volume.hh>
 
@@ -424,7 +427,7 @@ struct Match::Playing {
     };
 
     match_engine::CommandSource live_source() {
-        if (online) {
+        if (online && !online->simultaneous()) {
             return match_engine::NetworkSource{.session = &online->session(), .input = keys.get()};
         }
 
@@ -469,6 +472,11 @@ struct Match::Playing {
 
         // A round saved once over records its commands as it plays.
         options.records = log.has_value();
+        // Simultaneous online play-out feeds one presentation tick per
+        // simulation step so checksums never depend on display cadence.
+        if (online && online->simultaneous()) {
+            options.fixed_display_ticks = 1;
+        }
         tell_sound(options, heard.sound);
         return options;
     }
@@ -547,11 +555,13 @@ struct Match::Playing {
     // A frame of the Escape menu: what it asks of the engine is done, and
     // what it asks of the app is kept until the app takes it.
     void follow_escape_menu(controls::Devices& devices);
+    void close_escape_menu();
     void frame();
     void live_frame(controls::Devices& devices);
     // The private recording stage's frame and the play-out's frame.
     void advance_stage(std::uint64_t now, controls::Devices& devices);
     void advance_play_out(std::uint64_t now, controls::Devices& devices);
+    void start_online_play_out(const protocol::session::RoundResult& result);
     void end_play_out();
     void stage_tick_display(std::size_t ticks);
     // Whether the match ends where the sim did a step it doesn't do yet.
@@ -636,6 +646,8 @@ struct Match::Playing {
     std::optional<std::size_t> recording_steps;
     std::optional<MatchEnd> end;
     bool play_out_finished = false;
+    sim::SessionPeers online_peers;
+    std::vector<protocol::session::RoundFault> last_round_faults;
     // What wh-controls doesn't do yet was warned of.
     bool input_warned = false;
     bool minimized = false;
@@ -977,6 +989,7 @@ void Match::Playing::stage_tick_display(std::size_t ticks) {
 void Match::Playing::advance_stage(std::uint64_t now, controls::Devices& devices) {
     const std::size_t frames = stage_clock.advance(now);
     stage_now_ms = now;
+    now_ms = now;
     if (minimized) {
         return;
     }
@@ -1050,15 +1063,28 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
         }
 
         if (engine.phase() == match_engine::EnginePhase::STOPPED) {
-            end = MatchEnd::ROUND_ENDED;
             end_play_out();
-            spdlog::info("the round ended during play-out at step {}", steps);
+            if (online && online->simultaneous() && online->session().host() && online->has_pending_round_delivery()) {
+                online->begin_final_drain();
+                spdlog::info("draining final online round messages before ending at step {}", steps);
+            } else {
+                end = MatchEnd::ROUND_ENDED;
+                spdlog::info("the round ended during play-out at step {}", steps);
+            }
             break;
         }
 
-        if (playback->done() && sim::simultaneous_settled(engine.match())) {
+        // Once the round is decided, keep stepping through manager_update's
+        // announcements and the engine's FADING frames until STOPPED.
+        const sim::RoundEndQuery round_end = sim::round_end_query(engine.match());
+        if (engine.phase() == match_engine::EnginePhase::PLAYING && !round_end.decided && !round_end.seen_over &&
+            playback->done() && sim::simultaneous_settled(engine.match())) {
             play_out_finished = true;
             end_play_out();
+            if (online && online->simultaneous()) {
+                online->next_round();
+            }
+
             spdlog::info("the play-out finished at step {}", steps);
             break;
         }
@@ -1071,6 +1097,57 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     engine.display_frame(static_cast<std::int32_t>(taken));
     show_chat_lines();
     follow_end();
+}
+
+void Match::Playing::close_escape_menu() {
+    while (engine.menu() != match_engine::EngineMenu::CLOSED) {
+        engine.close_menu();
+    }
+
+    if (keys) {
+        escape_menu.release_focus(keys->input.focus());
+    }
+}
+
+void Match::Playing::start_online_play_out(const protocol::session::RoundResult& result) {
+    close_escape_menu();
+    last_round_faults = result.left_peers;
+    const RoundInputs inputs = decode_round_inputs(result.verified);
+
+    // Every surviving machine applies the exact same leave and surrender set
+    // before frame 0 of the play-out so failed or dropped peers leave instead
+    // of standing still. Keep the pre-leave playing mask on frame 0 until
+    // produce() flushes `initial`, preventing quit_gone_teams() from emitting
+    // a duplicate SURRENDER only on active local players.
+    const sim::SessionPeers peers_before_leave = online_peers;
+    std::vector<sim::Command> initial;
+    const sim::Settings& match_settings = engine.match().settings;
+    const std::size_t team_count = std::min<std::size_t>(match_settings.team_count, match_settings.roster.size());
+    for (const protocol::session::RoundFault& fault : result.left_peers) {
+        if (fault.peer < online_peers.present.size()) {
+            online_peers.present.at(fault.peer) = false;
+            online_peers.playing.at(fault.peer) = false;
+        }
+
+        sim::peer_left(engine.match(), static_cast<std::int32_t>(fault.peer), sim::LeaveReason::LEFT);
+        for (std::size_t team = 0; team < team_count; ++team) {
+            if (match_settings.roster.at(team).player == static_cast<std::int8_t>(fault.peer) &&
+                engine.match().data.teams.teams.at(team).eliminated == 0) {
+                initial.push_back(sim::Command{
+                    .id = sim::MessageId::SURRENDER, .payload = {static_cast<std::int32_t>(team + 1)}, .size = 4});
+            }
+        }
+    }
+
+    const std::int32_t local_team = RecordingStage::local_team(engine.match()).value_or(0);
+    const std::int32_t panel_line_height = resources ? resources->panel_line_height() : 0;
+    clock = FrameClock{};
+    timing.drop_left();
+    play_out_finished = false;
+    playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height);
+    playback->set_initial_commands(std::move(initial));
+    playback->set_peers(online_peers, peers_before_leave);
+    heard.extra = playback.get();
 }
 
 void Match::Playing::end_play_out() {
@@ -1274,19 +1351,40 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     const auto* named = std::get_if<assets::NamedMap>(&launch->live.land);
     auto play = std::make_unique<OnlinePlay>(std::move(*session), launch->live.request, std::move(trace.launched),
                                              named ? std::optional(named->name) : std::nullopt);
+    if (sim::simultaneous_active(set_up->built->state)) {
+        // Draw and Sudden Death act locally without a network command source;
+        // simultaneous online rounds only offer Quit and resume in Escape.
+        set_up->built->settings.menu_without_draw = 1;
+        set_up->built->settings.menu_without_sudden_death = 1;
+        set_up->built->state.settings.menu_without_draw = true;
+        set_up->built->state.settings.menu_without_sudden_death = true;
+        play->enable_rounds(set_up->built->state.settings, controls::ACTION_COUNT);
+    }
     spdlog::info("{} of an online match starts, for player {} of {}",
                  round.before ? "a later round" : "the first round", round.choices.local_slot,
                  set_up->built->state.settings.participant_count);
-    // Every machine records its own copy of the round: the host's as it
-    // launches the match, a guest's as it joins it, and both in later rounds.
-    RoundLog log({.request = launch->live.request,
-                  .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                  .started = sdl::utc_seconds().value_or(0),
-                  .kind = RecordingKind::ONLINE,
-                  .before = round.rounds_before});
+    const bool is_simultaneous = play->simultaneous();
+    // Every machine records its own copy of a standard online round. Omit the
+    // automatic .WAgame log for simultaneous rounds because WAgame headers do
+    // not store wormhead_rules and would reload under standard turn rules.
+    std::optional<RoundLog> log =
+        is_simultaneous ? std::nullopt
+                        : std::optional<RoundLog>(RoundLog(
+                              {.request = launch->live.request,
+                               .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
+                               .started = sdl::utc_seconds().value_or(0),
+                               .kind = RecordingKind::ONLINE,
+                               .before = round.rounds_before}));
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat), nullptr,
                                              bindings, std::move(log), std::move(play));
+    if (playing->online && playing->online->simultaneous()) {
+        const std::size_t peers = std::min<std::size_t>(playing->online->session().peers(), sim::SessionPeers::SLOTS);
+        for (std::size_t peer = 0; peer < peers; ++peer) {
+            playing->online_peers.present.at(peer) = true;
+            playing->online_peers.playing.at(peer) = true;
+        }
+    }
     playing->unheard = launch->live.request;
     return Match(std::move(playing));
 }
@@ -1522,6 +1620,39 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
         return;
     }
 
+    // The session's ticks go on whatever the window does, as the network's
+    // own timer does.
+    if (playing.online) {
+        playing.online->service(now_ms);
+        if (!playing.end && playing.online->simultaneous()) {
+            if (playing.online->round_phase() == protocol::session::RoundPhase::HOST_LOST) {
+                if (playing.stage) {
+                    if (const auto discarded = finish_recording_stage(); !discarded) {
+                        spdlog::warn("could not end the recording stage after losing the host: {}", discarded.error());
+                    }
+                }
+
+                playing.end_play_out();
+                playing.close_escape_menu();
+                playing.end = MatchEnd::HOST_LOST;
+                playing.follow_end();
+                spdlog::info("the host was lost during a simultaneous round at step {}", playing.steps);
+                return;
+            }
+
+            if (playing.stage) {
+                if (const auto completed = playing.online->take_completed_round()) {
+                    if (const auto discarded = finish_recording_stage(); !discarded) {
+                        spdlog::warn("could not end the recording stage for completed round: {}", discarded.error());
+                    }
+
+                    playing.start_online_play_out(*completed);
+                    return;
+                }
+            }
+        }
+    }
+
     if (playing.stage) {
         playing.advance_stage(now_ms, devices);
         return;
@@ -1532,13 +1663,67 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
         return;
     }
 
+    if (playing.online && playing.online->simultaneous()) {
+        playing.now_ms = now_ms;
+        // After a local Quit while waiting, step the fade frames to STOPPED so
+        // the match ends cleanly instead of freezing in FADING.
+        if (playing.engine.phase() == match_engine::EnginePhase::FADING) {
+            const std::size_t frames = playing.clock.advance(now_ms);
+            if (!playing.minimized) {
+                playing.tick_display(frames);
+                const std::size_t taken = playing.run_frames([&playing, &devices] {
+                    playing.keys->devices = &devices;
+                    static_cast<void>(playing.engine.frame(*playing.keys));
+                    playing.keys->devices = nullptr;
+                    if (playing.engine.phase() == match_engine::EnginePhase::STOPPED) {
+                        if (playing.online->session().host() && playing.online->has_pending_round_delivery()) {
+                            playing.online->begin_final_drain();
+                        } else {
+                            playing.end = MatchEnd::ROUND_ENDED;
+                            spdlog::info("the round ended while waiting at step {}", playing.steps);
+                        }
+                    }
+                });
+                playing.engine.display_frame(static_cast<std::int32_t>(taken));
+                playing.follow_end();
+            }
+
+            return;
+        }
+
+        if (!playing.end && playing.engine.phase() == match_engine::EnginePhase::STOPPED) {
+            if (!playing.online->final_drain_active()) {
+                playing.end = MatchEnd::ROUND_ENDED;
+                playing.follow_end();
+                spdlog::info("the final online round drain completed at step {}", playing.steps);
+            }
+
+            return;
+        }
+
+        if (!playing.end) {
+            if (const auto completed = playing.online->take_completed_round()) {
+                playing.start_online_play_out(*completed);
+                return;
+            }
+        }
+
+        const std::size_t frames = playing.clock.advance(now_ms);
+        if (playing.minimized) {
+            return;
+        }
+
+        if (!playing.end) {
+            playing.follow_escape_menu(devices);
+        }
+
+        playing.tick_display(frames);
+        playing.follow_end();
+        return;
+    }
+
     const std::size_t frames = playing.clock.advance(now_ms);
     playing.now_ms = now_ms;
-    // The session's ticks go on whatever the window does, as the network's
-    // own timer does.
-    if (playing.online) {
-        playing.online->service(now_ms);
-    }
 
     if (!playing.keys) {
         // The keys, the display's ticks, then the steps, as WA.exe's frame
@@ -1636,8 +1821,14 @@ std::expected<void, std::string> Match::start_recording_stage() {
         return std::unexpected("the round is playing out");
     }
 
-    if (playing.online) {
-        return std::unexpected("the recording stage needs an offline match until the session carries it");
+    if (playing.online && !playing.online->simultaneous()) {
+        return std::unexpected("the recording stage needs an offline match or a simultaneous online round");
+    }
+
+    if (playing.online && playing.online->simultaneous() &&
+        (playing.online->round_phase() != protocol::session::RoundPhase::COMMITTING ||
+         playing.online->round_submitted())) {
+        return std::unexpected("the online round is not accepting a new recording");
     }
 
     if (playing.keys == nullptr || playing.world == nullptr || !playing.shown || playing.end) {
@@ -1654,11 +1845,12 @@ std::expected<void, std::string> Match::start_recording_stage() {
     playing.stage_time_shown = playing.time_shown;
     playing.play_out_finished = false;
 
+    playing.close_escape_menu();
     auto stage = RecordingStage::start(
         playing.engine.match(), playing.settings, sim::match_checksum(playing.engine.match()), playing.keys->input,
         *playing.resources, *playing.world, playing.sound,
         [&playing] { return playing.stage_now_ms * CLOCK_TICKS_A_SECOND / MS_A_SECOND; }, stage_size.width,
-        stage_size.height);
+        stage_size.height, playing.online_peers);
     if (!stage) {
         return std::unexpected(std::move(stage.error()));
     }
@@ -1700,7 +1892,7 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
     }
 
     if (playing.online) {
-        return std::unexpected("the play-out needs an offline match until the session carries it");
+        return std::unexpected("the play-out needs an offline match");
     }
 
     if (playing.keys == nullptr || playing.world == nullptr || playing.end) {
@@ -1733,6 +1925,51 @@ bool Match::play_out_done() const {
 bool Match::live() const { return playing_->keys != nullptr; }
 
 bool Match::online() const { return playing_->online != nullptr; }
+
+bool Match::simultaneous() const { return playing_->online != nullptr && playing_->online->simultaneous(); }
+
+std::uint32_t Match::round_number() const { return playing_->online ? playing_->online->round_number() : 0; }
+
+std::uint16_t Match::max_round_frames() const {
+    return playing_->online ? playing_->online->max_round_frames() : std::uint16_t{0};
+}
+
+protocol::session::RoundPhase Match::online_round_phase() const {
+    return playing_->online ? playing_->online->round_phase() : protocol::session::RoundPhase::IDLE;
+}
+
+std::expected<void, std::string> Match::submit_online_round(const RoundInput& input) {
+    protocol::session::RoundNonce nonce{};
+    if (!sdl::fill_random_bytes(nonce)) {
+        return std::unexpected("the system random generator failed");
+    }
+
+    return submit_online_round(input, nonce);
+}
+
+std::expected<void, std::string> Match::submit_online_round(const RoundInput& input,
+                                                            const protocol::session::RoundNonce& nonce) {
+    Playing& playing = *playing_;
+    if (!playing.online || !playing.online->simultaneous()) {
+        return std::unexpected("the match does not use simultaneous online rounds");
+    }
+
+    return playing.online->submit_round(input, nonce);
+}
+
+std::expected<void, std::string> Match::close_online_round(std::uint64_t now_ms) {
+    Playing& playing = *playing_;
+    if (!playing.online || !playing.online->simultaneous()) {
+        return std::unexpected("the match does not use simultaneous online rounds");
+    }
+
+    playing.now_ms = now_ms;
+    return playing.online->close_round(now_ms);
+}
+
+const std::vector<protocol::session::RoundFault>& Match::last_round_faults() const {
+    return playing_->last_round_faults;
+}
 
 bool Match::typing() const {
     if (playing_->stage) {
