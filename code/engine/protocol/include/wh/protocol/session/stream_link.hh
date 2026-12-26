@@ -51,6 +51,9 @@ public:
     // The session closed the link, and the reason it gave.
     [[nodiscard]] bool closed() const { return closed_; }
 
+    // True when the session enabled the round channel on this link.
+    [[nodiscard]] bool round_transport() const { return close_on_drop_; }
+
     // True when the session closed a round-channel link, signalling transport
     // adapters to close the underlying socket without affecting WA sessions.
     [[nodiscard]] bool closes_transport() const { return closed_ && close_on_drop_; }

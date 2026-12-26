@@ -2669,8 +2669,8 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
         while (size_of() + 72 <= NEAR_LIMIT) {
             session::RoundActionFrame frame;
             frame.frame_index = index++;
-            frame.elapsed = static_cast<std::int32_t>(index + 1);
-            frame.step_state = static_cast<std::int32_t>(index % 5);
+            frame.elapsed = index + 1;
+            frame.step_state = index % 5;
             frame.pan_threshold = static_cast<std::int32_t>(index * 17U);
             frame.motion_dx = static_cast<std::int32_t>(index * 3U);
             frame.motion_dy = -static_cast<std::int32_t>(index * 2U);
@@ -2699,13 +2699,6 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
 
     std::vector<session::RoundPayload> payloads;
     std::size_t total_wire_bytes = 0;
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_close_list({.round = 0, .entries = {}}, 2).value()));
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_round_final({.round = 0, .verified = {}, .left = {}}, 2).value()));
-
     for (std::uint32_t rnd = 1; rnd <= session::ROUND_FUTURE_WINDOW; ++rnd) {
         auto payload = make_near_limit(rnd);
         const auto bytes = session::encode_round_payload(payload, {.expected_round = rnd, .sender_slot = 0}).value();
@@ -2733,7 +2726,24 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
 
     REQUIRE(total_wire_bytes > session::ROUND_FUTURE_WINDOW * session::ROUND_MAX_PAYLOAD_SIZE);
 
-    for (int step = 0; step < 300 && ex.phase() == session::RoundPhase::COMMITTING; ++step) {
+    // Drain every message of rounds 1..8 into future_inbound simultaneously
+    // while the client exchange is still on round 0.
+    for (int step = 0; step < 300 && (!wire.client_end.inbox.empty() || !client.round_inbound(0).empty()); ++step) {
+        client.service();
+        ex.tick();
+    }
+    REQUIRE(wire.client_end.inbox.empty());
+    REQUIRE(client.round_inbound(0).empty());
+    REQUIRE(ex.round() == 0);
+    REQUIRE(ex.phase() == session::RoundPhase::COMMITTING);
+
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+                        session::encode_close_list({.round = 0, .entries = {}}, 2).value()));
+    wire.client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+                        session::encode_round_final({.round = 0, .verified = {}, .left = {}}, 2).value()));
+    for (int step = 0; step < 10 && ex.phase() == session::RoundPhase::COMMITTING; ++step) {
         client.service();
         ex.tick();
     }
