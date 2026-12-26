@@ -889,18 +889,51 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
     // A 12-second stall while COMMITTING with the last commit ready to read
-    // transitions to REVEALING without charging the stall to the new deadline.
+    // initializes next_tick_ at 0, catches up into REVEALING without charging
+    // the stall to the new deadline, and still times out ~10 s later.
     SimultaneousRig rig_commit_stall(2);
     now_ms = 0;
     REQUIRE(rig_commit_stall.matches[0]->submit_online_round(empty_host, nonce_for(5)));
     REQUIRE(rig_commit_stall.matches[1]->submit_online_round(empty_peer, nonce_for(6)));
+    rig_commit_stall.matches[0]->advance(now_ms, idle);
     rig_commit_stall.matches[1]->advance(now_ms, idle);
     rig_commit_stall.wires[0].pump();
     REQUIRE(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
-    now_ms += 12000;
+    now_ms = 12000;
     rig_commit_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     CHECK(rig_commit_stall.matches[0]->last_round_faults().empty());
+    now_ms = 21800;
+    rig_commit_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms = 22200;
+    rig_commit_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig_commit_stall.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+
+    // An explicit close_online_round() right after a 12-second stall with an
+    // accepted remote commit also grants the client a full ~10 s reveal deadline.
+    SimultaneousRig rig_explicit_stall(2);
+    now_ms = 0;
+    REQUIRE(rig_explicit_stall.matches[1]->submit_online_round(empty_peer, nonce_for(7)));
+    rig_explicit_stall.matches[1]->advance(now_ms, idle);
+    rig_explicit_stall.wires[0].pump();
+    rig_explicit_stall.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    now_ms = 12000;
+    REQUIRE(rig_explicit_stall.matches[0]->close_online_round().has_value());
+    rig_explicit_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(rig_explicit_stall.matches[0]->last_round_faults().empty());
+    now_ms = 21800;
+    rig_explicit_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    now_ms = 22200;
+    rig_explicit_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig_explicit_stall.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
 TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled recipients after limit",

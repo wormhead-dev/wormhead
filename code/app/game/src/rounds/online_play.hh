@@ -112,6 +112,7 @@ private:
     std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
     std::uint32_t round_number_ = 0;
     bool completed_taken_ = false;
+    bool skip_stall_for_reveal_ = false;
     bool draining_final_ = false;
     std::uint32_t final_drain_ticks_ = 0;
     std::uint32_t final_drain_limit_ = DEFAULT_FINAL_DRAIN_TICKS;

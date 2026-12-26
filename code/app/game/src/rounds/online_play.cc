@@ -159,6 +159,7 @@ void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action
 
     round_number_ = 0;
     completed_taken_ = false;
+    skip_stall_for_reveal_ = false;
     round_exchange_ = std::make_unique<protocol::session::RoundExchange>(*session_, options);
     round_exchange_->start_round(round_number_);
 }
@@ -191,6 +192,10 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
 std::expected<void, std::string> OnlinePlay::close_round() {
     if (!round_exchange_ || !round_exchange_->close_round()) {
         return std::unexpected("only the host can close an active committing round");
+    }
+
+    if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
+        skip_stall_for_reveal_ = true;
     }
 
     return {};
@@ -238,6 +243,7 @@ void OnlinePlay::next_round() {
 
     ++round_number_;
     completed_taken_ = false;
+    skip_stall_for_reveal_ = false;
     round_exchange_->start_round(round_number_);
 }
 
@@ -254,7 +260,7 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     const protocol::session::RoundPhase phase_before = round_phase();
     const std::uint32_t round_before = round_number_;
     std::uint64_t service_ticks = 0;
-    bool phase_changed = false;
+    bool phase_changed = std::exchange(skip_stall_for_reveal_, false);
     for (; next <= due; ++next) {
         session_->service();
         ++service_ticks;
