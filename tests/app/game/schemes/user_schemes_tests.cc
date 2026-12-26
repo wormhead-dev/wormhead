@@ -488,16 +488,38 @@ TEST_CASE("invalid WORMHEAD rules fail before writing .wsc, and a failed new .ws
     CHECK(blocked.error().starts_with("User\\Schemes\\Blocked.wscx "));
     CHECK(game.files() == std::vector<std::string>{"Blocked.wscx.new", "Keep.wsc", "Keep.wscx"});
 
-    // A stale .wscx directory fails deletion cleanly when saving WA-only rules.
+    // A stale .wscx directory fails deletion cleanly and leaves an existing .wsc intact.
+    const std::vector<std::uint8_t> original_wa = builtin_file(1);
+    game.put("DirSidecar.wsc", original_wa);
     std::filesystem::create_directories(game.schemes / "DirSidecar.wscx");
     const auto stale_dir = wh::game::save_user_scheme(game.folder.root(), "DirSidecar",
                                                       MatchScheme(wh::assets::test::made_builtin_schemes()));
     REQUIRE_FALSE(stale_dir.has_value());
     CHECK(stale_dir.error().starts_with("User\\Schemes\\DirSidecar.wscx can't be deleted: "));
+    CHECK(game.bytes_of("DirSidecar.wsc") == original_wa);
     CHECK(std::filesystem::is_directory(game.schemes / "DirSidecar.wscx"));
+
+    // Overwriting an existing scheme when .wscx.new is blocked preserves both original files.
+    const auto old_rules = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(old_rules.has_value());
+    const std::vector<std::uint8_t> old_scheme = builtin_file(1);
+    game.put("Over.wsc", old_scheme);
+    game.put("Over.wscx", *old_rules);
+    std::filesystem::create_directories(game.schemes / "Over.wscx.new" / "in the way");
+    MatchScheme updated(wh::assets::test::made_builtin_schemes());
+    updated.set_wormhead_rules(wh::assets::WormheadRules{
+        .fog_of_war = wh::assets::WormheadFogOfWarRule{.radius = 640, .cell_size = 8, .line_of_sight = true},
+    });
+    const auto blocked_over = wh::game::save_user_scheme(game.folder.root(), "Over", updated);
+    REQUIRE_FALSE(blocked_over.has_value());
+    CHECK(blocked_over.error().starts_with("User\\Schemes\\Over.wscx "));
+    CHECK(game.bytes_of("Over.wsc") == old_scheme);
+    CHECK(game.bytes_of("Over.wscx") == *old_rules);
 }
 
-TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and reports a blocked .wscx", "[user-schemes]") {
+TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .wsc when .wscx fails",
+          "[user-schemes]") {
     const SchemesFolder game;
     const auto encoded_rules = wh::assets::write_wormhead_rules(
         wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
@@ -515,6 +537,65 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and reports 
     const auto blocked = wh::game::delete_user_scheme(game.folder.root(), "Blocked");
     REQUIRE_FALSE(blocked.has_value());
     CHECK(blocked.error().starts_with("User\\Schemes\\Blocked.wscx can't be deleted: "));
-    CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), "Blocked"));
+    CHECK(wh::game::has_user_scheme(game.folder.root(), "Blocked"));
+    CHECK(game.bytes_of("Blocked.wsc") == builtin_file(2));
     CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
+}
+
+TEST_CASE("aliased .wsc and .wscx siblings are refused on read, save and delete", "[user-schemes]") {
+    const SchemesFolder game;
+    const std::vector<std::uint8_t> original = builtin_file(2);
+    game.put("Alias.wsc", original);
+    std::error_code linked;
+    std::filesystem::create_hard_link(game.schemes / "Alias.wsc", game.schemes / "Alias.wscx", linked);
+    REQUIRE_FALSE(linked);
+
+    const std::vector<UserScheme> listed = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(listed.size() == 1);
+    REQUIRE_FALSE(listed[0].scheme.has_value());
+    CHECK(listed[0].scheme.error() == "User\\Schemes\\Alias.wsc and User\\Schemes\\Alias.wscx refer to the same file");
+
+    MatchScheme updated(wh::assets::test::made_builtin_schemes());
+    updated.set_wormhead_rules(wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    const auto saved = wh::game::save_user_scheme(game.folder.root(), "Alias", updated);
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(saved.error() == "User\\Schemes\\Alias.wsc and User\\Schemes\\Alias.wscx refer to the same file");
+    CHECK(game.bytes_of("Alias.wsc") == original);
+
+    const auto deleted = wh::game::delete_user_scheme(game.folder.root(), "Alias");
+    REQUIRE_FALSE(deleted.has_value());
+    CHECK(deleted.error() == "User\\Schemes\\Alias.wsc and User\\Schemes\\Alias.wscx refer to the same file");
+    CHECK(game.bytes_of("Alias.wsc") == original);
+    CHECK(game.bytes_of("Alias.wscx") == original);
+}
+
+TEST_CASE("multiple case variants of .wscx are rejected on read, save and delete", "[user-schemes]") {
+    const SchemesFolder game;
+    const auto encoded_rules = wh::assets::write_wormhead_rules(
+        wh::assets::WormheadRules{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(encoded_rules.has_value());
+    const std::vector<std::uint8_t> original = builtin_file(2);
+    game.put("Dup.wsc", original);
+    game.put("Dup.wscx", *encoded_rules);
+    std::error_code error;
+    if (std::filesystem::exists(game.schemes / "DUP.WSCX", error)) {
+        SKIP("filesystem is case-insensitive");
+    }
+
+    game.put("DUP.WSCX", *encoded_rules);
+    const std::vector<UserScheme> listed = wh::game::read_user_schemes(game.folder.root());
+    REQUIRE(listed.size() == 1);
+    REQUIRE_FALSE(listed[0].scheme.has_value());
+    CHECK(listed[0].scheme.error().starts_with("User\\Schemes\\Dup.wscx has more than one matching file: "));
+
+    const auto saved =
+        wh::game::save_user_scheme(game.folder.root(), "Dup", MatchScheme(wh::assets::test::made_builtin_schemes()));
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(saved.error().starts_with("User\\Schemes\\Dup.wscx has more than one matching file: "));
+    CHECK(game.bytes_of("Dup.wsc") == original);
+
+    const auto deleted = wh::game::delete_user_scheme(game.folder.root(), "Dup");
+    REQUIRE_FALSE(deleted.has_value());
+    CHECK(deleted.error().starts_with("User\\Schemes\\Dup.wscx has more than one matching file: "));
+    CHECK(game.files() == std::vector<std::string>{"DUP.WSCX", "Dup.wsc", "Dup.wscx"});
 }

@@ -89,9 +89,9 @@ public:
     // files passed over.
     [[nodiscard]] std::vector<std::string> step(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
                                                 std::span<const UserScheme> files);
-    // A built-in whose quick options weren't stepped takes its bytes from
-    // the game's `builtins`, as a game newly chosen has it; any other scheme
-    // stays as it is.
+    // A built-in whose quick options weren't stepped and that carries no
+    // WORMHEAD rules takes its bytes from the game's `builtins`, as a game
+    // newly chosen has it; any other scheme stays as it is.
     void read_builtin(const assets::BuiltinSchemes& builtins);
     // A step of a quick option, changed or not, marks the scheme changed as
     // WA's do: the built-in stays, so the match still reads its tables. A
