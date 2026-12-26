@@ -736,4 +736,19 @@ TEST_CASE("poll_round_now polls only when the round channel is enabled", "[sessi
     link.inbox.emplace_back(session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, hex("01")));
     CHECK(client.poll_round_now());
     CHECK_FALSE(client.round_inbound(0).empty());
+
+    // A control packet ahead of a round message still counts as poll progress.
+    ScriptedLink host_link;
+    session::Session host(setup(2, 0, {&host_link}));
+    host.enable_round_channel();
+    host_link.inbox.emplace_back(
+        session::packet({.slot = 1, .type = session::PacketType::BARRIER_REQUEST, .value = 1}, {}));
+    CHECK(host.poll_round_now());
+
+    ScriptedLink client_link;
+    session::Session second_client(setup(2, 1, {&client_link}));
+    second_client.enable_round_channel();
+    client_link.inbox.emplace_back(
+        session::packet({.slot = 0, .type = session::PacketType::BARRIER_ACK, .value = 0}, {}));
+    CHECK(second_client.poll_round_now());
 }

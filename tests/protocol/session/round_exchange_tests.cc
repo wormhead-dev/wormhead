@@ -2760,3 +2760,42 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
         CHECK(ex.result().verified[0].payload == payloads.at(rnd - 1));
     }
 }
+
+TEST_CASE("close_round consumes commits already queued in Session::round_inbound before tick", "[round][exchange]") {
+    Wire wire;
+    session::Session host(session::Setup::make({.peers = 2,
+                                                .local = 0,
+                                                .logic_version = WORMHEAD_VERSION,
+                                                .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                                               {&wire.host_end})
+                              .value());
+    session::RoundExchange host_ex(host);
+    host_ex.start_round(0);
+    REQUIRE(host_ex.submit_local(make_nonce(1), {.round = 0, .teams = {}}).has_value());
+
+    const auto guest_bytes =
+        session::encode_round_payload({.round = 0, .teams = {}}, {.expected_round = 0, .sender_slot = 1}).value();
+    const auto guest_nonce = make_nonce(2);
+    const auto guest_hash = session::round_commit_hash(0, 1, guest_nonce, guest_bytes);
+    wire.host_end.inbox.push_back(session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
+                                                  session::encode_commit({.round = 0, .hash = guest_hash})));
+    REQUIRE(host.poll_round_now());
+    REQUIRE_FALSE(host.round_inbound(1).empty());
+
+    // Call close_round() without an intervening tick() and inspect the
+    // CLOSE_LIST emitted to peer 1.
+    REQUIRE(host_ex.close_round());
+    REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+    host_ex.flush_outbound();
+    REQUIRE_FALSE(wire.client_end.inbox.empty());
+    const auto& sent = wire.client_end.inbox.front();
+    REQUIRE(sent.has_value());
+    const auto decoded = session::decode_round_message(std::span(*sent).subspan(session::HEADER_SIZE), 2);
+    REQUIRE(decoded.has_value());
+    const auto* close_list = std::get_if<session::CloseListMessage>(&*decoded);
+    REQUIRE(close_list != nullptr);
+    REQUIRE(close_list->entries.size() == 2);
+    CHECK(close_list->entries[0].peer == 0);
+    CHECK(close_list->entries[1].peer == 1);
+    CHECK(close_list->entries[1].hash == guest_hash);
+}

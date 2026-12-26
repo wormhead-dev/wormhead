@@ -144,6 +144,7 @@ bool RoundExchange::close_round() {
         return false;
     }
 
+    consume_inbound();
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         if (peer != session_.local() && !session_.playing(peer) && !announced_left_[peer]) {
             mark_peer_left(peer, RoundPeerFault::DISCONNECTED);

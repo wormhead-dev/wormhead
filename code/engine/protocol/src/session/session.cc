@@ -320,7 +320,12 @@ bool Session::poll_round_now() {
         return false;
     }
 
+    round_control_taken_ = false;
     poll();
+    if (round_control_taken_) {
+        return true;
+    }
+
     for (std::size_t peer = 0; peer < peer_count_; ++peer) {
         if (!peers_[peer].round_inbound.empty()) {
             return true;
@@ -600,6 +605,10 @@ std::optional<Received> Session::client_receive() {
 
     if (!header->data()) {
         control(header->type, header->value, sender);
+        if (round_channel_) {
+            round_control_taken_ = true;
+        }
+
         return std::nullopt;
     }
 
@@ -650,6 +659,10 @@ std::optional<Received> Session::host_receive() {
 
         if (!header->data()) {
             control(header->type, header->value, slot);
+            if (round_channel_) {
+                round_control_taken_ = true;
+            }
+
             continue;
         }
 
