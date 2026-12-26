@@ -3,6 +3,7 @@
 
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/ids/ascii.hh>
 #include <wh/match_setup/quick_options.hh>
@@ -61,18 +62,23 @@ std::size_t offset_of(match_setup::QuickOption option) {
 
 MatchScheme::MatchScheme(const assets::BuiltinSchemes& builtins) { load(builtins, FIRST_BUILTIN); }
 
-MatchScheme::MatchScheme(std::int32_t builtin, bool stepped, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes)
+MatchScheme::MatchScheme(std::int32_t builtin, bool stepped, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes,
+                         const assets::WormheadRules& wormhead_rules)
     : builtin_(builtin)
-    , quick_options_stepped_(stepped) {
+    , quick_options_stepped_(stepped)
+    , wormhead_rules_(wormhead_rules) {
     std::ranges::copy(bytes, bytes_.begin());
 }
 
-MatchScheme MatchScheme::from_file(std::string file, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes) {
-    MatchScheme scheme(CUSTOM, false, bytes);
+MatchScheme MatchScheme::from_file(std::string file, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes,
+                                   const assets::WormheadRules& wormhead_rules) {
+    MatchScheme scheme(CUSTOM, false, bytes, wormhead_rules);
     scheme.named_file_ = file;
     scheme.file_ = std::move(file);
     return scheme;
 }
+
+bool MatchScheme::has_wormhead_rules() const { return assets::any_rule(wormhead_rules_); }
 
 std::string MatchScheme::name() const {
     if (builtin_ == CUSTOM) {
@@ -167,6 +173,15 @@ void MatchScheme::switch_super_weapons() {
     make_custom();
 }
 
+void MatchScheme::set_wormhead_rules(const assets::WormheadRules& rules) {
+    if (wormhead_rules_ == rules) {
+        return;
+    }
+
+    wormhead_rules_ = rules;
+    make_custom();
+}
+
 void MatchScheme::saved_as(std::string file) {
     builtin_ = CUSTOM;
     named_file_ = file;
@@ -195,7 +210,7 @@ void MatchScheme::make_custom() {
 }
 
 void MatchScheme::read_builtin(const assets::BuiltinSchemes& builtins) {
-    if (builtin_ != CUSTOM && !quick_options_stepped_) {
+    if (builtin_ != CUSTOM && !quick_options_stepped_ && !has_wormhead_rules()) {
         load(builtins, builtin_);
     }
 }
@@ -206,6 +221,7 @@ void MatchScheme::load(const assets::BuiltinSchemes& builtins, std::int32_t buil
     file_.reset();
     named_file_.reset();
     bytes_ = builtins.load(builtin).bytes;
+    wormhead_rules_ = {};
 }
 
 std::span<const std::int32_t> offered_builtin_schemes() { return OFFERED; }
