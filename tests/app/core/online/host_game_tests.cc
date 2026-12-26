@@ -2040,18 +2040,25 @@ TEST_CASE(
             }
             return game.round() != nullptr && joined.round() != nullptr;
         }));
-        const std::vector<std::uint8_t> rules = joined.round()->choices.wormhead_rules;
+        const auto* const host_round = game.round();
+        const auto* const joined_round = joined.round();
+        REQUIRE(host_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        if (host_round == nullptr || joined_round == nullptr) {
+            return std::vector<std::uint8_t>{};
+        }
+        const std::vector<std::uint8_t> rules = joined_round->choices.wormhead_rules;
         {
-            const auto host_match = wh::game::Match::start_online({.choices = game.round()->choices,
-                                                                   .links = game.round()->links,
+            const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                                   .links = host_round->links,
                                                                    .before = std::nullopt,
-                                                                   .rounds_before = game.round()->rounds_before},
+                                                                   .rounds_before = host_round->rounds_before},
                                                                   match_game.folder().root(), folder_builtins,
                                                                   wh::controls::default_bindings());
-            const auto client_match = wh::game::Match::start_online({.choices = joined.round()->choices,
-                                                                     .links = joined.round()->links,
+            const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                                     .links = joined_round->links,
                                                                      .before = std::nullopt,
-                                                                     .rounds_before = joined.round()->rounds_before},
+                                                                     .rounds_before = joined_round->rounds_before},
                                                                     match_game.folder().root(), folder_builtins,
                                                                     wh::controls::default_bindings());
             REQUIRE(host_match.has_value());
