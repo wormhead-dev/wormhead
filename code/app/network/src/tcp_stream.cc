@@ -84,6 +84,13 @@ void TcpStream::close() {
     }
 }
 
+void TcpStream::abort() {
+    if (state_ == StreamState::CLOSED || state_ == StreamState::FAILED) {
+        return;
+    }
+    end(StreamState::CLOSED);
+}
+
 void TcpStream::take_lookup() {
     if (lookup_) {
         if (!lookup_->done()) {

@@ -328,6 +328,24 @@ TEST_CASE("a close with nothing queued closes at once, even before the connectio
     REQUIRE(until([&] { return connection.client.update() == StreamState::CLOSED; }));
 }
 
+TEST_CASE("abort closes immediately and discards queued bytes", "[network]") {
+    Listening listening = listen();
+    Connection connection = connect(listening);
+
+    const std::size_t queued = fill(connection.client);
+    REQUIRE(queued > 0);
+    REQUIRE(connection.client.unsent() > 0);
+    connection.client.abort();
+    CHECK(connection.client.state() == StreamState::CLOSED);
+    CHECK(connection.client.unsent() == 0);
+    connection.client.abort();
+    CHECK(connection.client.state() == StreamState::CLOSED);
+    REQUIRE(until([&] {
+        const StreamState state = connection.server.update();
+        return state == StreamState::CLOSED || state == StreamState::FAILED;
+    }));
+}
+
 TEST_CASE("a stream is dropped or closed while its host is still looked up", "[network]") {
     Listening listening = listen();
     for (int dropped = 0; dropped < 8; ++dropped) {

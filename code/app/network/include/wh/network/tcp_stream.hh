@@ -71,6 +71,9 @@ public:
     // still there to take.
     void close();
 
+    // Closes immediately without waiting for queued bytes.
+    void abort();
+
 private:
     friend class TcpListener;
     // The tests' way to a host with several addresses.
