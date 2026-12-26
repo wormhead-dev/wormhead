@@ -54,7 +54,9 @@ bool RoundLink::carry(network::TcpStream& connection, network::StreamState state
 }
 
 protocol::framing::Receiver RoundLink::take_back(network::TcpStream& connection) {
-    if (const std::vector<std::uint8_t> bytes = link_.take_outgoing(); !bytes.empty()) {
+    if (link_.closes_transport()) {
+        connection.close();
+    } else if (const std::vector<std::uint8_t> bytes = link_.take_outgoing(); !bytes.empty()) {
         connection.send(bytes);
     }
 

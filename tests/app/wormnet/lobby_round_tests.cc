@@ -812,3 +812,40 @@ TEST_CASE("a standard WA session closing a RoundLink leaves the TCP transport op
     }
     CHECK(game.joined.round()->links.front()->connected());
 }
+
+TEST_CASE("closing a round link during lobby handoff disconnects the TCP client without an extra carry", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+
+    session::Session client(
+        session::Setup::make({.peers = 2, .local = 1, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             game.joined.round()->links)
+            .value());
+    session::RoundExchange client_ex(client);
+    client_ex.start_round(0);
+    REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    {
+        session::Session host(
+            session::Setup::make(
+                {.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                game.hosted.round()->links)
+                .value());
+        session::RoundExchange host_ex(host);
+        host_ex.start_round(0);
+        REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+
+        // Drop peer 1 on the host (as final-drain timeout does) and hand the
+        // connection back to the lobby immediately without another carry() call.
+        REQUIRE(host.set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+    }
+
+    game.hosted.round_played({.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = 0, .counted = true}, ROLLED_SEED,
+                             game.now);
+
+    REQUIRE(game.run([&] {
+        client.service();
+        client_ex.tick();
+        return client_ex.phase() == session::RoundPhase::HOST_LOST;
+    }));
+    CHECK_FALSE(game.joined.round()->links.front()->connected());
+}
