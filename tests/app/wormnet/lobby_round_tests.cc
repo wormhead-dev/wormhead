@@ -794,3 +794,21 @@ TEST_CASE("a timed-out peer is disconnected through RoundLink so the client ente
     CHECK_FALSE(game.hosted.round()->links.front()->connected());
     CHECK_FALSE(game.joined.round()->links.front()->connected());
 }
+
+TEST_CASE("a standard WA session closing a RoundLink leaves the TCP transport open", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+
+    session::Session host(
+        session::Setup::make({.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
+                             game.hosted.round()->links)
+            .value());
+    REQUIRE_FALSE(host.round_channel());
+    REQUIRE(host.set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK_FALSE(game.hosted.round()->links.front()->connected());
+    // Pump several frames; the client's transport stays open without round-channel opt-in.
+    for (int frame = 0; frame < 10; ++frame) {
+        game.frame_at(game.now);
+    }
+    CHECK(game.joined.round()->links.front()->connected());
+}

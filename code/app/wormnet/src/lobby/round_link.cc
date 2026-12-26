@@ -41,7 +41,7 @@ bool RoundLink::carry(network::TcpStream& connection, network::StreamState state
         connection.send(bytes);
     }
 
-    if (link_.closed()) {
+    if (link_.closes_transport()) {
         connection.close();
     }
 
