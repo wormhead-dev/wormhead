@@ -66,7 +66,8 @@ void check_outgoing(std::span<const std::uint8_t> bytes) {
                 (opcode == lobby::Opcode::RETURNED && size == 8) || (opcode == lobby::Opcode::QUITTING && size == 8) ||
                 (opcode == lobby::Opcode::ROUND_WINNER && size == 8) ||
                 (opcode == lobby::Opcode::MATCH_WINNER && size == 8) ||
-                (opcode == lobby::Opcode::WORMHEAD_ANSWER && size == 2));
+                (opcode == lobby::Opcode::WORMHEAD_ANSWER && size == 2) ||
+                (opcode == lobby::Opcode::WORMHEAD_RULES_ANSWER && size == 2));
         }
 
         at += length;

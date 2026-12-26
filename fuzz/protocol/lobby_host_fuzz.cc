@@ -195,7 +195,8 @@ std::vector<std::uint8_t> client_message(std::uint8_t pick, std::uint8_t detail)
     case 11:
         return lobby::word_message(lobby::Opcode::ROUND_WINNER, detail % 6);
     case 12:
-        return lobby::bare(lobby::Opcode::WORMHEAD_ANSWER);
+        return lobby::bare((detail & 0x80) != 0 ? lobby::Opcode::WORMHEAD_RULES_ANSWER
+                                                : lobby::Opcode::WORMHEAD_ANSWER);
     default:
         return std::vector<std::uint8_t>(detail % 4, detail);
     }

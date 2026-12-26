@@ -643,6 +643,7 @@ TEST_CASE("WORMHEAD rules updates share the greeting header and size limits", "[
     const Bytes message = lobby::wormhead_rules_update(hex("01 02 03")).value();
     CHECK(message == hex("4A 57 00 00 01 02 03"));
     CHECK(lobby::read_wormhead_rules(message).value() == hex("01 02 03"));
+    CHECK(lobby::bare(Opcode::WORMHEAD_RULES_ANSWER) == hex("4B 57"));
 
     CHECK(lobby::wormhead_rules_update({}) == std::unexpected(MessageError::TOO_SHORT));
     CHECK(lobby::read_wormhead_rules(hex("4A 57 00 00")) == std::unexpected(MessageError::TOO_SHORT));

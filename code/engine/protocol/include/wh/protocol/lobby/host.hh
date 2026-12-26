@@ -410,6 +410,9 @@ private:
         // WORMHEAD's own: rules changed after this slot's greeting was sent,
         // so welcome() delivers WORMHEAD_RULES once the slot enters the lobby.
         bool rules_changed = false;
+        // WORMHEAD's own: mid-lobby rule updates sent to this slot that have
+        // not yet been acknowledged with WORMHEAD_RULES_ANSWER.
+        std::size_t pending_rules_acks = 0;
     };
 
     [[nodiscard]] bool in_lobby(std::size_t slot) const;
@@ -455,11 +458,13 @@ private:
     void take_ready(std::size_t slot, std::span<const std::uint8_t> message);
     void take_team_removed(std::size_t slot, std::span<const std::uint8_t> message);
     void take_team_added(std::size_t slot, std::span<const std::uint8_t> message);
+    void take_wormhead_rules_answer(std::size_t slot, std::span<const std::uint8_t> message);
 
     void send_scheme(std::size_t slot);
     void send_map(std::size_t slot);
     [[nodiscard]] std::int8_t colour_for(std::uint8_t owner) const;
     [[nodiscard]] std::uint8_t new_team_worms() const;
+    [[nodiscard]] bool has_pending_rules_acks() const;
     [[nodiscard]] Readiness readiness() const;
     [[nodiscard]] bool team_in(std::size_t team_slot) const;
     [[nodiscard]] bool row_in(std::size_t row) const;

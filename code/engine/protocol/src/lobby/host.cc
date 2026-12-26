@@ -201,6 +201,7 @@ std::optional<std::size_t> Host::accept(std::uint32_t address) {
             free.greeted_at = 0;
             free.quitting = false;
             free.rules_changed = false;
+            free.pending_rules_acks = 0;
             return slot;
         }
     }
@@ -484,6 +485,7 @@ void Host::take_join(std::size_t slot, std::span<const std::uint8_t> message) {
         joining.step = SlotStep::GREETED;
         joining.greeted_at = now_;
         joining.rules_changed = false;
+        joining.pending_rules_acks = 0;
         send(slot, *greeting);
         return;
     }
@@ -625,6 +627,7 @@ void Host::welcome(std::size_t slot, const JoiningPlayer& player, std::size_t ro
     if (joining.rules_changed) {
         joining.rules_changed = false;
         send(slot, wormhead_rules_update(options_.wormhead_rules).value());
+        ++joining.pending_rules_acks;
     }
 
     send_all(player_joined({.nick = player.nick.value(),
@@ -742,9 +745,22 @@ void Host::lobby_message(std::size_t slot, std::span<const std::uint8_t> message
     case Opcode::TEAM_ADDED:
         take_team_added(slot, message);
         break;
+    case Opcode::WORMHEAD_RULES_ANSWER:
+        take_wormhead_rules_answer(slot, message);
+        break;
     default:
         break;
     }
+}
+
+// WORMHEAD's own: a joined client acknowledges one mid-lobby rules update.
+void Host::take_wormhead_rules_answer(std::size_t slot, std::span<const std::uint8_t> message) {
+    Slot& from = slots_.at(slot);
+    if (message.size() != OPCODE_SIZE || from.pending_rules_acks == 0) {
+        return;
+    }
+
+    --from.pending_rules_acks;
 }
 
 // Opcode 0: a line from the player whose row the slot has, relayed with its
@@ -811,6 +827,10 @@ void Host::take_ready(std::size_t slot, std::span<const std::uint8_t> message) {
     // An empty row's machine is 0, the first connection's slot.
     PlayerRow& player = rows_.at(row);
     if (!row_present(player) || machine_of(player) != static_cast<std::int16_t>(slot)) {
+        return;
+    }
+
+    if (flag.ready != 0 && slots_.at(slot).pending_rules_acks > 0) {
         return;
     }
 
@@ -1176,11 +1196,14 @@ bool Host::set_wormhead_rules(std::vector<std::uint8_t> rules) {
     }
 
     options_.wormhead_rules = std::move(rules);
-    send_all(*update);
 
-    for (Slot& each : slots_) {
-        if (each.step == SlotStep::GREETED || each.step == SlotStep::PASSWORD || each.step == SlotStep::ACCEPTED) {
-            each.rules_changed = true;
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        if (in_lobby(slot)) {
+            send(slot, *update);
+            ++slots_.at(slot).pending_rules_acks;
+        } else if (slots_.at(slot).step == SlotStep::GREETED || slots_.at(slot).step == SlotStep::PASSWORD ||
+                   slots_.at(slot).step == SlotStep::ACCEPTED) {
+            slots_.at(slot).rules_changed = true;
         }
     }
 
@@ -1206,12 +1229,22 @@ void Host::say_to(std::size_t row, std::string_view line) {
     send(static_cast<std::size_t>(machine_of(rows_.at(row))), lobby::chat(line));
 }
 
+bool Host::has_pending_rules_acks() const {
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        if (in_lobby(slot) && slots_.at(slot).pending_rules_acks > 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // Whether the lobby can start. Every row is loaded in the lobby (a player
 // joins loaded, and the lobby comes back only with every row back), and every
 // team's owner is in, so a row with a team and an alliance are there whenever
 // a team is.
 Readiness Host::readiness() const {
-    if (team_total_ == 0) {
+    if (team_total_ == 0 || has_pending_rules_acks()) {
         return Readiness::CANNOT_START;
     }
 

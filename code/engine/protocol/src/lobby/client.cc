@@ -150,8 +150,16 @@ void Client::drain(Milliseconds now) {
         if (!message) {
             // A kept lobby message too large for the receive stays kept, so
             // nothing after it can be read; a too large message from the
-            // stream was dropped, and the next one may fit.
+            // stream was dropped, and the next one may fit. In a joined
+            // WORMHEAD lobby, an oversized WORMHEAD_RULES update cannot be
+            // ignored without risking stale rules on start.
             if (message.error() == framing::ReceiveError::NO_MESSAGE || receiver_.kept_count() != 0) {
+                break;
+            }
+
+            if (step_ == Step::LOBBY && !wormhead_rules_.empty() &&
+                opcode_of(receiver_.dropped_prefix()) == Opcode::WORMHEAD_RULES) {
+                finish(End::INVALID_DATA);
                 break;
             }
 
@@ -705,7 +713,9 @@ void Client::take_wormhead_rules(std::span<const std::uint8_t> message) {
     }
 
     wormhead_rules_ = *rules;
+    ready_sent_ = false;
     clear_ready();
+    send(bare(Opcode::WORMHEAD_RULES_ANSWER));
 }
 
 // The end screen's own messages, then the base's.

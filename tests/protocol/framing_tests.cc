@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -143,8 +144,15 @@ TEST_CASE("a message from the stream that is too large is dropped", "[framing]")
     receiver.push(framing::frame(Channel::GAME, Bytes(10, 1)));
     receiver.push(framing::frame(Channel::GAME, Bytes{2}));
     CHECK(receiver.receive(13).error() == framing::ReceiveError::TOO_LARGE);
+    CHECK(std::ranges::equal(receiver.dropped_prefix(), Bytes{1, 1}));
     CHECK(receiver.receive(13) == Bytes{2});
+    CHECK(receiver.dropped_prefix().empty());
     CHECK(receiver.receive(13).error() == framing::ReceiveError::NO_MESSAGE);
+
+    // An oversized frame with fewer than two payload bytes leaves the prefix empty.
+    receiver.push(framing::frame(Channel::GAME, Bytes{9}));
+    CHECK(receiver.receive(4).error() == framing::ReceiveError::TOO_LARGE);
+    CHECK(receiver.dropped_prefix().empty());
 }
 
 TEST_CASE("an incomplete message waits for its bytes", "[framing]") {

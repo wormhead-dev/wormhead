@@ -76,10 +76,12 @@ enum class Opcode : std::uint16_t {
     TEAM_COLOUR_GROUP = 50,
     // WORMHEAD's own, which no WA.exe sends or reads (docs/roadmap/
     // battle-royale.md): a game with WORMHEAD rules greets a joining player
-    // with them, wormhead answers, and mid-lobby rule updates carry them again.
+    // with them, wormhead answers, mid-lobby rule updates carry them again,
+    // and clients acknowledge each applied update with WORMHEAD_RULES_ANSWER.
     WORMHEAD_GREETING = 0x5748,
     WORMHEAD_ANSWER = 0x5749,
     WORMHEAD_RULES = 0x574A,
+    WORMHEAD_RULES_ANSWER = 0x574B,
 };
 
 // The most a client reads of one message, header included (the receive buffer
