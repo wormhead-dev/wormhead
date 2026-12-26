@@ -24,8 +24,10 @@
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
+#include <wh/controls/profile/default_bindings.hh>
 #include <wh/filesystem/game_folder.hh>
 #include <wh/game/maps/match_map.hh>
+#include <wh/game/match/match.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/wormhead_rules.hh>
@@ -53,9 +55,11 @@
 #include <support/captured_logs.hh>
 #include <support/fake_wormnat.hh>
 #include <support/fake_wormnet.hh>
+#include <support/installed_schemes.hh>
 #include <support/lobby_player.hh>
 #include <support/looked_up.hh>
 #include <support/loopback_ports.hh>
+#include <support/synthetic_match.hh>
 #include <support/temp_folder.hh>
 #include <support/waiting.hh>
 
@@ -805,11 +809,16 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.pressed(Key::UP) == "host-rules");
         CHECK(hosting.pressed(Key::UP) == "host-password");
 
-        // Switching back to WA compatibility hides Turn mode and skips it.
+        // Switching back to WA compatibility while Turn mode is lit moves
+        // focus and help explicitly to Rules, hides Turn mode, and skips it.
+        REQUIRE(hosting.pressed(Key::DOWN) == "host-rules");
+        REQUIRE(hosting.pressed(Key::DOWN) == "host-turn-mode");
         game.choose_rules(false, hosting.ui);
         hosting.ui.update({.width = WIDE, .height = TALL});
+        CHECK(wh::app::MenuScreen::focused(hosting.ui) == "host-rules");
+        CHECK(hosting.shows("host-about-rules"));
+        CHECK(hosting.shows("host-help-rules"));
         CHECK_FALSE(hosting.shows("host-turn-mode"));
-        CHECK(hosting.pressed(Key::DOWN) == "host-rules");
         CHECK(hosting.pressed(Key::DOWN) == "host-open");
         CHECK(hosting.pressed(Key::UP) == "host-rules");
     }
@@ -851,10 +860,23 @@ TEST_CASE("Host a game says how a game on the local network is listed, and how a
         CHECK(hosting.shows("host-about-direct"));
         CHECK_FALSE(hosting.shows("host-about-through"));
         // Under WORMHEAD rules in a room, focus stops at WormNAT2, Rules and
-        // Turn mode in order.
+        // Turn mode in order, and HOST GAME stays above the footer at 640x480.
         game.choose_rules(true, hosting.ui);
         hosting.ui.update({.width = WIDE, .height = TALL});
         CHECK(hosting.shows("host-turn-mode"));
+        const std::optional<wh::rmlui::PageBox> wide_open_box = hosting.ui.box("menu", "host-open");
+        REQUIRE(wide_open_box.has_value());
+        hosting.ui.update({.width = 640, .height = 480});
+        const std::optional<wh::rmlui::PageBox> open_box = hosting.ui.box("menu", "host-open");
+        const std::optional<wh::rmlui::PageBox> face_box = hosting.ui.box("menu", "host-window-face");
+        const std::optional<wh::rmlui::PageBox> foot_box = hosting.ui.box("menu", "host-page-foot");
+        REQUIRE(open_box.has_value());
+        REQUIRE(face_box.has_value());
+        REQUIRE(foot_box.has_value());
+        CHECK(open_box.value().height == wide_open_box.value().height);
+        CHECK(open_box.value().top + open_box.value().height <= face_box.value().top + face_box.value().height);
+        CHECK(open_box.value().top + open_box.value().height <= foot_box.value().top);
+        hosting.ui.update({.width = WIDE, .height = TALL});
         CHECK(hosting.pressed(Key::UP) == "host-turn-mode");
         CHECK(hosting.pressed(Key::UP) == "host-rules");
         CHECK(hosting.pressed(Key::UP) == "host-wormnat2");
@@ -1952,9 +1974,24 @@ TEST_CASE(
     using wh::wormnet::ListedGame;
 
     Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
     const wh::app::HostingOptions options = hosting.local_options();
     HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
     game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    const wh::app::MenuScreen menu = hosting.host_game_page();
+
+    const auto apply_host_actions = [&] {
+        for (const std::string& action : hosting.ui.take_actions()) {
+            if (const auto rules = wh::app::host_rules_chosen(action)) {
+                game.choose_rules(*rules, hosting.ui);
+            } else if (const auto mode = wh::app::turn_mode_chosen(action)) {
+                game.choose_turn_mode(*mode, hosting.ui);
+            }
+        }
+        hosting.ui.update({.width = WIDE, .height = TALL});
+    };
 
     const auto team = [](std::string_view name) {
         wh::assets::Team saved;
@@ -1962,10 +1999,11 @@ TEST_CASE(
         return saved;
     };
 
-    const auto open_and_start = [&](std::string_view name) {
+    const auto open_and_start = [&](std::string_view name, bool expect_simultaneous) {
         game.type_name(name);
-        game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+        game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
         REQUIRE(game.opened());
+        wh::testing::install_library_map(match_game, game.map_name());
         wh::app::JoinedGame joined;
         const ListedGame listed{.name = std::string(name),
                                 .host = "Ola",
@@ -1977,7 +2015,7 @@ TEST_CASE(
                                 .address = "127.0.0.1",
                                 .port = options.game_at.port,
                                 .id = 0};
-        REQUIRE_FALSE(joined.join(listed, "Ewa", hosting.builtins, ANY_RANDOM, hosting.ui));
+        REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
         const auto tick = [&] {
             std::ignore = hosting.frame(game);
             return joined.follow(hosting.ui, true, hosting.now_ms);
@@ -2003,6 +2041,24 @@ TEST_CASE(
             return game.round() != nullptr && joined.round() != nullptr;
         }));
         const std::vector<std::uint8_t> rules = joined.round()->choices.wormhead_rules;
+        {
+            const auto host_match = wh::game::Match::start_online({.choices = game.round()->choices,
+                                                                   .links = game.round()->links,
+                                                                   .before = std::nullopt,
+                                                                   .rounds_before = game.round()->rounds_before},
+                                                                  match_game.folder().root(), folder_builtins,
+                                                                  wh::controls::default_bindings());
+            const auto client_match = wh::game::Match::start_online({.choices = joined.round()->choices,
+                                                                     .links = joined.round()->links,
+                                                                     .before = std::nullopt,
+                                                                     .rounds_before = joined.round()->rounds_before},
+                                                                    match_game.folder().root(), folder_builtins,
+                                                                    wh::controls::default_bindings());
+            REQUIRE(host_match.has_value());
+            REQUIRE(client_match.has_value());
+            CHECK(host_match.value().simultaneous() == expect_simultaneous);
+            CHECK(client_match.value().simultaneous() == expect_simultaneous);
+        }
         std::ignore = game.round_played({}, hosting.ui);
         std::ignore = joined.round_played({}, hosting.ui);
         REQUIRE(wh::test::until([&] {
@@ -2014,16 +2070,20 @@ TEST_CASE(
     };
 
     // 1. Default is WA compatibility: empty rules block on the wire.
-    const std::vector<std::uint8_t> wa_default = open_and_start("WA default");
+    const std::vector<std::uint8_t> wa_default = open_and_start("WA default", false);
     CHECK(wa_default.empty());
     CHECK(wh::match_setup::plays_wormhead_rules(wa_default));
     const auto parsed_wa = wh::match_setup::wormhead_rules_for_match(wa_default);
     REQUIRE(parsed_wa.has_value());
     CHECK_FALSE(parsed_wa->has_value());
 
-    // 2. Switching to WORMHEAD rules defaults to simultaneous turns with settle.
-    game.choose_rules(true, hosting.ui);
-    const std::vector<std::uint8_t> simultaneous = open_and_start("WORMHEAD sim");
+    // 2. Switching to WORMHEAD rules through the menu action defaults to
+    // simultaneous turns with settle, and both peers launch a simultaneous match.
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-rules"));
+    std::ignore = hosting.ui.take_actions();
+    CHECK(hosting.pressed(wh::ui::Key::RIGHT) == "host-rules");
+    apply_host_actions();
+    const std::vector<std::uint8_t> simultaneous = open_and_start("WORMHEAD sim", true);
     CHECK_FALSE(simultaneous.empty());
     CHECK(wh::match_setup::plays_wormhead_rules(simultaneous));
     const auto parsed_sim = wh::match_setup::wormhead_rules_for_match(simultaneous);
@@ -2036,8 +2096,11 @@ TEST_CASE(
 
     // 3. Under WORMHEAD rules, Sequential emits the version header alone and
     // plays with no active override.
-    game.choose_turn_mode(WormheadTurnMode::SEQUENTIAL, hosting.ui);
-    const std::vector<std::uint8_t> sequential = open_and_start("WORMHEAD seq");
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-turn-mode"));
+    std::ignore = hosting.ui.take_actions();
+    CHECK(hosting.pressed(wh::ui::Key::LEFT) == "host-turn-mode");
+    apply_host_actions();
+    const std::vector<std::uint8_t> sequential = open_and_start("WORMHEAD seq", false);
     CHECK(sequential == std::vector<std::uint8_t>{wh::assets::WORMHEAD_RULES_VERSION});
     CHECK(wh::match_setup::plays_wormhead_rules(sequential));
     const auto parsed_seq = wh::match_setup::wormhead_rules_for_match(sequential);
@@ -2045,13 +2108,19 @@ TEST_CASE(
     CHECK_FALSE(parsed_seq->has_value());
 
     // 4. Switching back to WA compatibility clears the rules block again.
-    game.choose_rules(false, hosting.ui);
-    const std::vector<std::uint8_t> wa_again = open_and_start("WA again");
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-rules"));
+    std::ignore = hosting.ui.take_actions();
+    CHECK(hosting.pressed(wh::ui::Key::LEFT) == "host-rules");
+    apply_host_actions();
+    const std::vector<std::uint8_t> wa_again = open_and_start("WA again", false);
     CHECK(wa_again.empty());
 
     // 5. Re-enabling WORMHEAD rules keeps the last chosen turn mode.
-    game.choose_rules(true, hosting.ui);
-    CHECK(open_and_start("WORMHEAD seq again") == std::vector<std::uint8_t>{wh::assets::WORMHEAD_RULES_VERSION});
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "host-rules"));
+    std::ignore = hosting.ui.take_actions();
+    CHECK(hosting.pressed(wh::ui::Key::RIGHT) == "host-rules");
+    apply_host_actions();
+    CHECK(open_and_start("WORMHEAD seq again", false) == std::vector<std::uint8_t>{wh::assets::WORMHEAD_RULES_VERSION});
 
     CHECK(hosting.logs.warnings().empty());
 }

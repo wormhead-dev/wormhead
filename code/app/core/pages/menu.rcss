@@ -3496,8 +3496,33 @@ hint-glyph {
 .host-foot {
     display: flex;
     flex-direction: row;
+    flex: 0 0 auto;
     justify-content: flex-end;
     margin-top: auto;
+}
+
+.on-host .window-face {
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* Keep HOST GAME pinned above the footer on short windows by letting the
+   settings well shrink and scroll. */
+.on-host .well {
+    display: block;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.on-host .well scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.on-host .well scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
 }
 
 .host-drop {

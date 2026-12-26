@@ -170,8 +170,18 @@ void HostGame::choose_wormnat2(bool wormnat2, rmlui::UI& ui) {
 }
 
 void HostGame::choose_rules(bool wormhead_rules, rmlui::UI& ui) {
+    const bool turn_mode_lit = wormhead_rules_ && !wormhead_rules && MenuScreen::focused(ui) == HOST_TURN_MODE_ID;
     wormhead_rules_ = wormhead_rules;
     show_choices(ui);
+    if (turn_mode_lit) {
+        ui.refresh();
+        if (!MenuScreen::focus(ui, HOST_RULES_ID)) {
+            spdlog::warn("Host a game's Rules switch takes no focus");
+        }
+        if (const auto set = ui.set_value(HOST_GAME_MODEL, "about", std::string("rules")); !set) {
+            spdlog::error("Host a game can't show about: {}", set.error());
+        }
+    }
 }
 
 void HostGame::choose_turn_mode(assets::WormheadTurnMode turn_mode, rmlui::UI& ui) {

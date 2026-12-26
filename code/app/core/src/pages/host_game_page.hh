@@ -20,6 +20,8 @@ inline constexpr std::string_view HOST_GAME_MODEL = "host";
 inline constexpr std::string_view OPEN_GAME_ACTION = "host:open";
 // What the opening window's CANCEL asks for: closing the opening game.
 inline constexpr std::string_view CANCEL_OPEN_ACTION = "host:cancel";
+inline constexpr std::string_view HOST_RULES_ID = "host-rules";
+inline constexpr std::string_view HOST_TURN_MODE_ID = "host-turn-mode";
 inline constexpr std::string_view HOST_OPEN_ID = "host-open";
 inline constexpr std::string_view HOST_OPENING_CANCEL_ID = "host-opening-cancel";
 // The page class of a game on the local network, with WORMHEAD rules chosen,

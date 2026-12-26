@@ -29,7 +29,7 @@ cancels.
 </div>
 </div>
 <div class="window-drop beside-card" data-model="host" data-class-opening="opening">
-<div class="window-face">
+<div id="host-window-face" class="window-face">
 <div class="window-head"><div class="window-title">Your game</div><div class="note room-note">{{ room }}</div></div>
 <div class="well">
 <div class="setting" focus-lights="">
@@ -142,7 +142,7 @@ cancels.
 </div>
 </div>
 </div>
-<div class="page-foot" data-model="host">
+<div id="host-page-foot" class="page-foot" data-model="host">
 <div class="help" data-if="!opening &amp;&amp; about == 'name'">Type the game's name.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'password'">Type a password, or leave it empty.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
