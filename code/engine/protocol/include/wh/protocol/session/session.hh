@@ -89,6 +89,10 @@ public:
     virtual std::int32_t close(LeaveReason reason) = 0;
     // The channel the link frames on.
     virtual void set_channel(framing::Channel channel) = 0;
+
+    // Marks the link as carrying WORMHEAD's opt-in round channel so transport
+    // adapters can close the underlying socket when the session drops it.
+    virtual void enable_round_transport() {}
 };
 
 // A peer's status: what the status queries read.
@@ -238,7 +242,7 @@ public:
 
     // WORMHEAD's opt-in round channel (PacketType::ROUND). Disabled by default
     // so WA.exe sessions stay byte-identical and ignore type 4.
-    void enable_round_channel() { round_channel_ = true; }
+    void enable_round_channel();
 
     [[nodiscard]] bool round_channel() const { return round_channel_; }
 
@@ -267,6 +271,10 @@ public:
     void pop_round_inbound(std::size_t peer) { peers_[peer].round_inbound.pop(); }
 
     [[nodiscard]] std::int32_t round_outbound_fill() const;
+
+    [[nodiscard]] bool round_outbound_empty(std::size_t peer) const { return peers_[peer].round_outbound.empty(); }
+
+    [[nodiscard]] bool has_pending_round_delivery() const;
 
     // The match engine is attached: from now on socket errors are kept and
     // reported.

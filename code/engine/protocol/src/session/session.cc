@@ -282,6 +282,13 @@ std::int32_t Session::outbound_fill() const {
     return fill;
 }
 
+void Session::enable_round_channel() {
+    round_channel_ = true;
+    for (Link* link : links_) {
+        link->enable_round_transport();
+    }
+}
+
 std::int32_t Session::round_outbound_fill() const {
     std::int32_t highest = 0;
     for (std::size_t peer = 0; peer < peer_count_; ++peer) {
@@ -295,6 +302,16 @@ std::int32_t Session::round_outbound_fill() const {
     }
 
     return highest;
+}
+
+bool Session::has_pending_round_delivery() const {
+    for (std::size_t peer = 0; peer < peer_count_; ++peer) {
+        if (peer != local_ && present(peer) && (!peers_[peer].round_outbound.empty() || send_backlog(peer) != 0)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool Session::push_round_to(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body) {
