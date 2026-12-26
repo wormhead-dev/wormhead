@@ -2644,7 +2644,7 @@ TEST_CASE("three-peer client broadcast storage drains to zero across rounds", "[
     }
 }
 
-TEST_CASE("client catches up across consecutive near-limit future reveals from the same sender", "[round][exchange]") {
+TEST_CASE("client catches up across eight exact 65531-byte future reveals from the same sender", "[round][exchange]") {
     constexpr std::size_t NEAR_LIMIT = 65531;
     Wire wire;
     session::Session client(session::Setup::make({.peers = 2,
@@ -2656,15 +2656,17 @@ TEST_CASE("client catches up across consecutive near-limit future reveals from t
     session::RoundExchange ex(client);
     ex.start_round(0);
 
-    // Build two legal 65,531-byte payloads (combined wire size exceeds 2 * ROUND_MAX_PAYLOAD_SIZE).
+    // Build legal payloads padded to exact 65,531 bytes across all ROUND_FUTURE_WINDOW rounds.
     const auto make_near_limit = [](std::uint32_t rnd) {
         session::RoundTeamInput team{.team = 1, .frame_count = 1500, .frames = {}};
         std::uint16_t index = 0;
-        while (session::encode_round_payload({.round = rnd, .teams = {team}}, {.expected_round = rnd, .sender_slot = 0})
-                       .value()
-                       .size() +
-                   60 <
-               NEAR_LIMIT) {
+        const auto size_of = [&] {
+            return session::encode_round_payload({.round = rnd, .teams = {team}},
+                                                 {.expected_round = rnd, .sender_slot = 0})
+                .value()
+                .size();
+        };
+        while (size_of() + 72 <= NEAR_LIMIT) {
             session::RoundActionFrame frame;
             frame.frame_index = index++;
             frame.elapsed = static_cast<std::int32_t>(index + 1);
@@ -2676,76 +2678,75 @@ TEST_CASE("client catches up across consecutive near-limit future reveals from t
             frame.repeated = {std::uint64_t{1} << (index % 60), 0};
             team.frames.push_back(frame);
         }
+
+        const std::size_t minimal_start = team.frames.size();
+        while (size_of() < NEAR_LIMIT) {
+            session::RoundActionFrame frame;
+            frame.frame_index = index++;
+            frame.online = true;
+            team.frames.push_back(frame);
+        }
+
+        const std::size_t overshoot = size_of() - NEAR_LIMIT;
+        for (std::size_t adjust = 0; adjust < overshoot; ++adjust) {
+            team.frames.pop_back();
+            team.frames.at(minimal_start + adjust).online = false;
+            team.frames.at(minimal_start + adjust).elapsed = 1;
+        }
+
         return session::RoundPayload{.round = rnd, .teams = {std::move(team)}};
     };
 
-    const auto p1 = make_near_limit(1);
-    const auto p2 = make_near_limit(2);
-    const auto b1 = session::encode_round_payload(p1, {.expected_round = 1, .sender_slot = 0}).value();
-    const auto b2 = session::encode_round_payload(p2, {.expected_round = 2, .sender_slot = 0}).value();
-    const auto c1 = session::chunk_round_reveal(1, make_nonce(1), b1).value();
-    const auto c2 = session::chunk_round_reveal(2, make_nonce(2), b2).value();
-    std::size_t wire_bytes = 0;
-    for (const auto& chunk : c1) {
-        wire_bytes += chunk.size();
-    }
-    for (const auto& chunk : c2) {
-        wire_bytes += chunk.size();
-    }
-    REQUIRE(wire_bytes > 2 * session::ROUND_MAX_PAYLOAD_SIZE);
-
-    const auto h1 = session::round_commit_hash(1, 0, make_nonce(1), b1);
-    const auto h2 = session::round_commit_hash(2, 0, make_nonce(2), b2);
-
-    // Queue round 0 completion plus full rounds 1 and 2 while client is still in round 0.
+    std::vector<session::RoundPayload> payloads;
+    std::size_t total_wire_bytes = 0;
     wire.client_end.inbox.push_back(
         session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
                         session::encode_close_list({.round = 0, .entries = {}}, 2).value()));
     wire.client_end.inbox.push_back(
         session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
                         session::encode_round_final({.round = 0, .verified = {}, .left = {}}, 2).value()));
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_close_list({.round = 1, .entries = {{.peer = 0, .hash = h1}}}, 2).value()));
-    for (const auto& chunk : c1) {
+
+    for (std::uint32_t rnd = 1; rnd <= session::ROUND_FUTURE_WINDOW; ++rnd) {
+        auto payload = make_near_limit(rnd);
+        const auto bytes = session::encode_round_payload(payload, {.expected_round = rnd, .sender_slot = 0}).value();
+        REQUIRE(bytes.size() == NEAR_LIMIT);
+        const auto nonce = make_nonce(static_cast<std::uint8_t>(rnd));
+        const auto chunks = session::chunk_round_reveal(rnd, nonce, bytes).value();
+        for (const auto& chunk : chunks) {
+            total_wire_bytes += chunk.size();
+        }
+
+        const auto hash = session::round_commit_hash(rnd, 0, nonce, bytes);
+        wire.client_end.inbox.push_back(session::packet(
+            {.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+            session::encode_close_list({.round = rnd, .entries = {{.peer = 0, .hash = hash}}}, 2).value()));
+        for (const auto& chunk : chunks) {
+            wire.client_end.inbox.push_back(
+                session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, chunk));
+        }
+
         wire.client_end.inbox.push_back(
-            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, chunk));
+            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
+                            session::encode_round_final({.round = rnd, .verified = {0}, .left = {}}, 2).value()));
+        payloads.push_back(std::move(payload));
     }
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_round_final({.round = 1, .verified = {0}, .left = {}}, 2).value()));
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_close_list({.round = 2, .entries = {{.peer = 0, .hash = h2}}}, 2).value()));
-    for (const auto& chunk : c2) {
-        wire.client_end.inbox.push_back(
-            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, chunk));
-    }
-    wire.client_end.inbox.push_back(
-        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_round_final({.round = 2, .verified = {0}, .left = {}}, 2).value()));
 
-    for (int step = 0; step < 60 && ex.phase() == session::RoundPhase::COMMITTING; ++step) {
+    REQUIRE(total_wire_bytes > session::ROUND_FUTURE_WINDOW * session::ROUND_MAX_PAYLOAD_SIZE);
+
+    for (int step = 0; step < 300 && ex.phase() == session::RoundPhase::COMMITTING; ++step) {
         client.service();
         ex.tick();
     }
     REQUIRE(ex.phase() == session::RoundPhase::COMPLETE);
 
-    ex.start_round(1);
-    for (int step = 0; step < 60 && ex.phase() != session::RoundPhase::COMPLETE; ++step) {
-        client.service();
-        ex.tick();
+    for (std::uint32_t rnd = 1; rnd <= session::ROUND_FUTURE_WINDOW; ++rnd) {
+        ex.start_round(rnd);
+        for (int step = 0; step < 60 && ex.phase() != session::RoundPhase::COMPLETE; ++step) {
+            client.service();
+            ex.tick();
+        }
+        REQUIRE(ex.phase() == session::RoundPhase::COMPLETE);
+        REQUIRE(ex.result().verified.size() == 1);
+        CHECK(ex.result().verified[0].payload == payloads.at(rnd - 1));
     }
-    REQUIRE(ex.phase() == session::RoundPhase::COMPLETE);
-    REQUIRE(ex.result().verified.size() == 1);
-    CHECK(ex.result().verified[0].payload == p1);
-
-    ex.start_round(2);
-    for (int step = 0; step < 60 && ex.phase() != session::RoundPhase::COMPLETE; ++step) {
-        client.service();
-        ex.tick();
-    }
-    REQUIRE(ex.phase() == session::RoundPhase::COMPLETE);
-    REQUIRE(ex.result().verified.size() == 1);
-    CHECK(ex.result().verified[0].payload == p2);
 }
