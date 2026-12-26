@@ -50,6 +50,10 @@ void check_message(std::span<const std::uint8_t> input) {
         const auto encoded = session::encode_peer_left(*left);
         require(encoded.has_value());
         reencoded = *encoded;
+    } else if (const auto* final_msg = std::get_if<session::RoundFinalMessage>(&*decoded)) {
+        const auto encoded = session::encode_round_final(*final_msg);
+        require(encoded.has_value());
+        reencoded = *encoded;
     }
 
     require(reencoded.size() == input.size());

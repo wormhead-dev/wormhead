@@ -633,6 +633,59 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_peer_left(const Peer
     return out;
 }
 
+std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(const RoundFinalMessage& message,
+                                                                        std::size_t max_peers) {
+    if (message.verified.size() > max_peers || message.left.size() > max_peers) {
+        return std::unexpected(RoundError::OUT_OF_RANGE);
+    }
+
+    std::vector<std::uint8_t> out;
+    out.reserve(2 + 4 + 1 + message.verified.size() + 1 + message.left.size() * 2);
+    append_u8(out, ROUND_WIRE_VERSION);
+    append_u8(out, std::to_underlying(RoundMessageKind::ROUND_FINAL));
+    append_u32(out, message.round);
+    append_u8(out, static_cast<std::uint8_t>(message.verified.size()));
+
+    std::uint32_t seen = 0;
+    bool has_previous = false;
+    std::uint8_t previous = 0;
+    for (const std::uint8_t peer : message.verified) {
+        if (peer >= max_peers) {
+            return std::unexpected(RoundError::OUT_OF_RANGE);
+        }
+
+        if (has_previous && peer <= previous) {
+            return std::unexpected(RoundError::NOT_SORTED);
+        }
+
+        has_previous = true;
+        previous = peer;
+        seen |= std::uint32_t{1} << peer;
+        append_u8(out, peer);
+    }
+
+    append_u8(out, static_cast<std::uint8_t>(message.left.size()));
+    has_previous = false;
+    previous = 0;
+    for (const RoundFinalFault& entry : message.left) {
+        if (entry.peer >= max_peers || !valid_fault(std::to_underlying(entry.fault)) ||
+            (seen & (std::uint32_t{1} << entry.peer)) != 0) {
+            return std::unexpected(RoundError::OUT_OF_RANGE);
+        }
+
+        if (has_previous && entry.peer <= previous) {
+            return std::unexpected(RoundError::NOT_SORTED);
+        }
+
+        has_previous = true;
+        previous = entry.peer;
+        append_u8(out, entry.peer);
+        append_u8(out, std::to_underlying(entry.fault));
+    }
+
+    return out;
+}
+
 std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std::uint8_t> bytes, std::size_t max_peers,
                                                              std::size_t max_payload_bytes) {
     if (bytes.size() < 2 || bytes.size() > FRAME_CAPACITY) {
@@ -727,6 +780,63 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
         }
 
         return PeerLeftMessage{.round = round, .peer = peer, .fault = static_cast<RoundPeerFault>(raw_fault)};
+    }
+    case RoundMessageKind::ROUND_FINAL: {
+        if (!reader.has(6)) {
+            return std::unexpected(RoundError::BAD_LENGTH);
+        }
+
+        RoundFinalMessage message{.round = reader.u32(), .verified = {}, .left = {}};
+        const std::uint8_t verified_count = reader.u8();
+        if (verified_count > max_peers || !reader.has(std::size_t{verified_count} + 1)) {
+            return std::unexpected(RoundError::BAD_LENGTH);
+        }
+
+        message.verified.reserve(verified_count);
+        std::uint32_t seen = 0;
+        bool has_previous = false;
+        std::uint8_t previous = 0;
+        for (std::uint8_t index = 0; index < verified_count; ++index) {
+            const std::uint8_t peer = reader.u8();
+            if (peer >= max_peers) {
+                return std::unexpected(RoundError::OUT_OF_RANGE);
+            }
+
+            if (has_previous && peer <= previous) {
+                return std::unexpected(RoundError::NOT_SORTED);
+            }
+
+            has_previous = true;
+            previous = peer;
+            seen |= std::uint32_t{1} << peer;
+            message.verified.push_back(peer);
+        }
+
+        const std::uint8_t left_count = reader.u8();
+        if (left_count > max_peers || reader.remaining() != std::size_t{left_count} * 2) {
+            return std::unexpected(RoundError::BAD_LENGTH);
+        }
+
+        message.left.reserve(left_count);
+        has_previous = false;
+        previous = 0;
+        for (std::uint8_t index = 0; index < left_count; ++index) {
+            const std::uint8_t peer = reader.u8();
+            const std::uint8_t raw_fault = reader.u8();
+            if (peer >= max_peers || !valid_fault(raw_fault) || (seen & (std::uint32_t{1} << peer)) != 0) {
+                return std::unexpected(RoundError::OUT_OF_RANGE);
+            }
+
+            if (has_previous && peer <= previous) {
+                return std::unexpected(RoundError::NOT_SORTED);
+            }
+
+            has_previous = true;
+            previous = peer;
+            message.left.push_back({.peer = peer, .fault = static_cast<RoundPeerFault>(raw_fault)});
+        }
+
+        return message;
     }
     default:
         return std::unexpected(RoundError::BAD_KIND);

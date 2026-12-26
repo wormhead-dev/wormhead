@@ -44,6 +44,7 @@ enum class RoundMessageKind : std::uint8_t {
     CLOSE_LIST = 2,
     REVEAL_CHUNK = 3,
     PEER_LEFT = 4,
+    ROUND_FINAL = 5,
 };
 
 enum class RoundPeerFault : std::uint8_t {
@@ -152,7 +153,23 @@ struct PeerLeftMessage {
     friend bool operator==(const PeerLeftMessage&, const PeerLeftMessage&) = default;
 };
 
-using RoundMessage = std::variant<CommitMessage, CloseListMessage, RevealChunkMessage, PeerLeftMessage>;
+struct RoundFinalFault {
+    std::uint8_t peer = 0;
+    RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
+
+    friend bool operator==(const RoundFinalFault&, const RoundFinalFault&) = default;
+};
+
+struct RoundFinalMessage {
+    std::uint32_t round = 0;
+    std::vector<std::uint8_t> verified;
+    std::vector<RoundFinalFault> left;
+
+    friend bool operator==(const RoundFinalMessage&, const RoundFinalMessage&) = default;
+};
+
+using RoundMessage =
+    std::variant<CommitMessage, CloseListMessage, RevealChunkMessage, PeerLeftMessage, RoundFinalMessage>;
 
 struct RevealEnvelope {
     RoundNonce nonce{};
@@ -186,6 +203,8 @@ struct RevealEnvelope {
     const RevealChunkMessage& message, std::size_t max_payload_bytes = ROUND_MAX_PAYLOAD_SIZE);
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RoundError> encode_peer_left(const PeerLeftMessage& message,
                                                                                     std::size_t max_peers = MAX_PEERS);
+[[nodiscard]] std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(
+    const RoundFinalMessage& message, std::size_t max_peers = MAX_PEERS);
 [[nodiscard]] std::expected<RoundMessage, RoundError> decode_round_message(
     std::span<const std::uint8_t> bytes, std::size_t max_peers = MAX_PEERS,
     std::size_t max_payload_bytes = ROUND_MAX_PAYLOAD_SIZE);

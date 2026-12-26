@@ -361,6 +361,91 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
           session::RoundError::BAD_LENGTH);
     CHECK(session::decode_round_message(std::vector<std::uint8_t>{2, 1}).error() == session::RoundError::BAD_VERSION);
     CHECK(session::decode_round_message(std::vector<std::uint8_t>{1, 99}).error() == session::RoundError::BAD_KIND);
+
+    const session::RoundFinalMessage final_msg{
+        .round = 12, .verified = {0, 2}, .left = {{.peer = 1, .fault = session::RoundPeerFault::HASH_MISMATCH}}};
+    const auto final_bytes = session::encode_round_final(final_msg, 3);
+    REQUIRE(final_bytes.has_value());
+    CHECK(std::get<session::RoundFinalMessage>(session::decode_round_message(*final_bytes, 3).value()) == final_msg);
+
+    CHECK(session::encode_round_final({.round = 12, .verified = {0, 1, 2, 3}, .left = {}}, 3).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12,
+                                       .verified = {},
+                                       .left = {{.peer = 0, .fault = session::RoundPeerFault::DISCONNECTED},
+                                                {.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED},
+                                                {.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED},
+                                                {.peer = 3, .fault = session::RoundPeerFault::DISCONNECTED}}},
+                                      3)
+              .error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12, .verified = {3}, .left = {}}, 3).error() ==
+          session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12, .verified = {2, 1}, .left = {}}, 3).error() ==
+          session::RoundError::NOT_SORTED);
+    CHECK(session::encode_round_final(
+              {.round = 12, .verified = {1}, .left = {{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}}}, 3)
+              .error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final(
+              {.round = 12, .verified = {}, .left = {{.peer = 3, .fault = session::RoundPeerFault::DISCONNECTED}}}, 3)
+              .error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_round_final({.round = 12,
+                                       .verified = {},
+                                       .left = {{.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED},
+                                                {.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}}},
+                                      3)
+              .error() == session::RoundError::NOT_SORTED);
+    CHECK(session::encode_round_final({.round = 12,
+                                       .verified = {},
+                                       .left = {{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED},
+                                                {.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}}},
+                                      3)
+              .error() == session::RoundError::NOT_SORTED);
+    CHECK(session::encode_round_final(
+              {.round = 12, .verified = {}, .left = {{.peer = 1, .fault = static_cast<session::RoundPeerFault>(0)}}}, 3)
+              .error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::decode_round_message(std::span(*final_bytes).first(4), 3).error() ==
+          session::RoundError::BAD_LENGTH);
+    CHECK(session::decode_round_message(std::span(*final_bytes).first(7), 3).error() ==
+          session::RoundError::BAD_LENGTH);
+    CHECK(session::decode_round_message(std::span(*final_bytes).first(final_bytes->size() - 1), 3).error() ==
+          session::RoundError::BAD_LENGTH);
+
+    std::vector<std::uint8_t> final_too_many_verified = *final_bytes;
+    final_too_many_verified[6] = 4;
+    CHECK(session::decode_round_message(final_too_many_verified, 3).error() == session::RoundError::BAD_LENGTH);
+    std::vector<std::uint8_t> final_short_verified = *final_bytes;
+    final_short_verified[6] = 3;
+    final_short_verified.resize(10);
+    CHECK(session::decode_round_message(final_short_verified, 3).error() == session::RoundError::BAD_LENGTH);
+    std::vector<std::uint8_t> final_bad_verified = *final_bytes;
+    final_bad_verified[7] = 5;
+    CHECK(session::decode_round_message(final_bad_verified, 3).error() == session::RoundError::OUT_OF_RANGE);
+    std::vector<std::uint8_t> final_unsorted_verified = *final_bytes;
+    final_unsorted_verified[7] = 2;
+    CHECK(session::decode_round_message(final_unsorted_verified, 3).error() == session::RoundError::NOT_SORTED);
+    std::vector<std::uint8_t> final_overlap = *final_bytes;
+    final_overlap[10] = 0;
+    CHECK(session::decode_round_message(final_overlap, 3).error() == session::RoundError::OUT_OF_RANGE);
+    std::vector<std::uint8_t> final_bad_fault = *final_bytes;
+    final_bad_fault[11] = 9;
+    CHECK(session::decode_round_message(final_bad_fault, 3).error() == session::RoundError::OUT_OF_RANGE);
+    const auto two_left =
+        session::encode_round_final({.round = 12,
+                                     .verified = {},
+                                     .left = {{.peer = 0, .fault = session::RoundPeerFault::DISCONNECTED},
+                                              {.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}}},
+                                    3)
+            .value();
+    CHECK(std::get<session::RoundFinalMessage>(session::decode_round_message(two_left, 3).value()).left.size() == 2);
+    std::vector<std::uint8_t> final_bad_left_peer = two_left;
+    final_bad_left_peer[8] = 5;
+    CHECK(session::decode_round_message(final_bad_left_peer, 3).error() == session::RoundError::OUT_OF_RANGE);
+    std::vector<std::uint8_t> final_unsorted_left = two_left;
+    final_unsorted_left[8] = 2;
+    CHECK(session::decode_round_message(final_unsorted_left, 3).error() == session::RoundError::NOT_SORTED);
+    std::vector<std::uint8_t> final_too_many_left = two_left;
+    final_too_many_left[7] = 4;
+    CHECK(session::decode_round_message(final_too_many_left, 3).error() == session::RoundError::BAD_LENGTH);
 }
 
 TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[round][messages]") {
