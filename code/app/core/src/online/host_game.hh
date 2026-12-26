@@ -9,6 +9,7 @@
 #include <wh/app/hosting_options.hh>
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/rounds/online_round.hh>
@@ -36,9 +37,9 @@
 namespace wh::app {
 
 // The game the player hosts in a WormNET room or on the local network: Host
-// a game's name, password and, in a room, whether the game goes through
-// WormNAT2 (pages/host-game.rml), then the game and its lobby
-// (pages/lobby.rml). The game opens as HOST GAME is pressed; while WormNAT2
+// a game's name, password, in a room whether the game goes through WormNAT2,
+// and its rules switch between WA compatibility and WORMHEAD rules
+// (pages/host-game.rml), then the game and its lobby (pages/lobby.rml). The game opens as HOST GAME is pressed; while WormNAT2
 // or WormNET opens it, Host a game shows its opening window, then moves to
 // the lobby once the game opens. The game stays while the menu keeps its
 // lobby: it closes once the Game tab leaves the lobby, by back, as the menu
@@ -64,6 +65,10 @@ public:
     void type_password(std::string_view password);
     // Host a game's WormNAT2 switch set, which the page shows.
     void choose_wormnat2(bool wormnat2, rmlui::UI& ui);
+    // Host a game's Rules switch (WA compatibility or WORMHEAD rules) and its
+    // Turn mode switch, which the page shows.
+    void choose_rules(bool wormhead_rules, rmlui::UI& ui);
+    void choose_turn_mode(assets::WormheadTurnMode turn_mode, rmlui::UI& ui);
     // HOST GAME: the game opens where it was chosen, by `player`'s name, at
     // the app's time the last frame was at. Host a game shows its opening
     // window while the game opens; once it is open, the lobby page shows it.
@@ -245,6 +250,10 @@ private:
     std::string name_field_;
     std::string password_;
     bool wormnat2_ = true;
+    // Defaults to WA compatibility so hosted games stay byte-identical WA
+    // 3.8.1 until WORMHEAD rules are chosen.
+    bool wormhead_rules_ = false;
+    assets::WormheadTurnMode turn_mode_ = assets::WormheadTurnMode::SIMULTANEOUS;
     // The game hosted, by its name, and how many players its lobby takes.
     std::unique_ptr<wormnet::HostedLobby> lobby_;
     std::string name_;

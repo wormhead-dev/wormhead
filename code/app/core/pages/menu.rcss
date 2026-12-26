@@ -3486,7 +3486,8 @@ hint-glyph {
 /* Host a game: the room on the window's head, in mono as the WormNET page
    names it; HOST GAME at the window's foot on the right. Down from the tabs
    is the name's field, and from there the password's, the WormNAT2 switch
-   in a room, and HOST GAME. */
+   in a room, the Rules switch, the Turn mode switch under WORMHEAD rules,
+   and HOST GAME. */
 .room-note {
     font-family: "JetBrains Mono";
     color: #F08A4B;
@@ -3495,8 +3496,33 @@ hint-glyph {
 .host-foot {
     display: flex;
     flex-direction: row;
+    flex: 0 0 auto;
     justify-content: flex-end;
     margin-top: auto;
+}
+
+.on-host .window-face {
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* Keep HOST GAME pinned above the footer on short windows by letting the
+   settings well shrink and scroll. */
+.on-host .well {
+    display: block;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.on-host .well scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.on-host .well scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
 }
 
 .host-drop {
@@ -3517,10 +3543,12 @@ hint-glyph {
     nav-down: #host-opening-cancel;
 }
 
-/* On a narrow window the fields and the switch give up width, so their rows
-   keep within the window. */
+/* On a narrow window the fields and the switches give up width, so their
+   rows keep within the window. The wider column fits the Rules labels and
+   matches HOST GAME below it. */
 .on-host .setting-field {
     flex: 0 1 auto;
+    width: 228dp;
     min-width: 0;
 }
 
@@ -3536,11 +3564,21 @@ hint-glyph {
 
 #host-wormnat2 {
     nav-up: #host-password;
+    nav-down: #host-rules;
+}
+
+#host-rules {
+    nav-up: #host-wormnat2;
+    nav-down: #host-open;
+}
+
+#host-turn-mode {
+    nav-up: #host-rules;
     nav-down: #host-open;
 }
 
 #host-open {
-    nav-up: #host-wormnat2;
+    nav-up: #host-rules;
     nav-left: none;
     nav-right: none;
     nav-down: none;
@@ -3548,11 +3586,20 @@ hint-glyph {
 
 /* On the local network there is no WormNAT2 switch to stop at. */
 .host-local #host-password {
-    nav-down: #host-open;
+    nav-down: #host-rules;
 }
 
-.host-local #host-open {
+.host-local #host-rules {
     nav-up: #host-password;
+}
+
+/* WORMHEAD rules shows Turn mode between Rules and HOST GAME. */
+.host-wormhead-rules #host-rules {
+    nav-down: #host-turn-mode;
+}
+
+.host-wormhead-rules #host-open {
+    nav-up: #host-turn-mode;
 }
 
 /* The lobby: its four panels on the page at once, side by side between the

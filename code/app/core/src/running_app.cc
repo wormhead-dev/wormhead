@@ -2189,6 +2189,16 @@ void RunningApp::handle_ui_requests() {
             continue;
         }
 
+        if (const auto wormhead_rules = host_rules_chosen(action)) {
+            host_game_.choose_rules(*wormhead_rules, ui_);
+            continue;
+        }
+
+        if (const auto turn_mode = turn_mode_chosen(action)) {
+            host_game_.choose_turn_mode(*turn_mode, ui_);
+            continue;
+        }
+
         if (const auto password = password_action(action)) {
             if (password->typed) {
                 joined_game_.type_password(*password->typed);
