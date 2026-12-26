@@ -1618,20 +1618,32 @@ void Match::advance(std::uint64_t now_ms, controls::Devices& devices) {
     // own timer does.
     if (playing.online) {
         playing.online->service(now_ms);
-        if (!playing.end && playing.online->simultaneous() &&
-            playing.online->round_phase() == protocol::session::RoundPhase::HOST_LOST) {
-            if (playing.stage) {
-                if (const auto discarded = finish_recording_stage(); !discarded) {
-                    spdlog::warn("could not end the recording stage after losing the host: {}", discarded.error());
+        if (!playing.end && playing.online->simultaneous()) {
+            if (playing.online->round_phase() == protocol::session::RoundPhase::HOST_LOST) {
+                if (playing.stage) {
+                    if (const auto discarded = finish_recording_stage(); !discarded) {
+                        spdlog::warn("could not end the recording stage after losing the host: {}", discarded.error());
+                    }
                 }
+
+                playing.end_play_out();
+                playing.close_escape_menu();
+                playing.end = MatchEnd::HOST_LOST;
+                playing.follow_end();
+                spdlog::info("the host was lost during a simultaneous round at step {}", playing.steps);
+                return;
             }
 
-            playing.end_play_out();
-            playing.close_escape_menu();
-            playing.end = MatchEnd::HOST_LOST;
-            playing.follow_end();
-            spdlog::info("the host was lost during a simultaneous round at step {}", playing.steps);
-            return;
+            if (playing.stage) {
+                if (const auto completed = playing.online->take_completed_round()) {
+                    if (const auto discarded = finish_recording_stage(); !discarded) {
+                        spdlog::warn("could not end the recording stage for completed round: {}", discarded.error());
+                    }
+
+                    playing.start_online_play_out(*completed);
+                    return;
+                }
+            }
         }
     }
 
@@ -1939,13 +1951,18 @@ std::expected<void, std::string> Match::submit_online_round(const RoundInput& in
     return playing.online->submit_round(input, nonce);
 }
 
-std::expected<void, std::string> Match::close_online_round() {
+std::expected<void, std::string> Match::close_online_round(std::optional<std::uint64_t> now_ms) {
     Playing& playing = *playing_;
     if (!playing.online || !playing.online->simultaneous()) {
         return std::unexpected("the match does not use simultaneous online rounds");
     }
 
-    return playing.online->close_round();
+    const std::uint64_t closed_at = now_ms.value_or(playing.now_ms);
+    if (now_ms) {
+        playing.now_ms = *now_ms;
+    }
+
+    return playing.online->close_round(closed_at);
 }
 
 const std::vector<protocol::session::RoundFault>& Match::last_round_faults() const {

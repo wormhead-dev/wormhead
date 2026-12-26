@@ -922,7 +922,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig_explicit_stall.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
     now_ms = 12000;
-    REQUIRE(rig_explicit_stall.matches[0]->close_online_round().has_value());
+    REQUIRE(rig_explicit_stall.matches[0]->close_online_round(now_ms).has_value());
     rig_explicit_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     CHECK(rig_explicit_stall.matches[0]->last_round_faults().empty());
@@ -934,6 +934,43 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     CHECK(rig_explicit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(rig_explicit_stall.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+
+    // Conversely, a 12-second stall that occurs AFTER explicit close_online_round()
+    // is charged to the reveal deadline and times out immediately at 12,000 ms.
+    SimultaneousRig rig_post_close_stall(2);
+    now_ms = 0;
+    REQUIRE(rig_post_close_stall.matches[1]->submit_online_round(empty_peer, nonce_for(8)));
+    rig_post_close_stall.matches[1]->advance(now_ms, idle);
+    rig_post_close_stall.wires[0].pump();
+    rig_post_close_stall.matches[0]->advance(now_ms, idle);
+    REQUIRE(rig_post_close_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    REQUIRE(rig_post_close_stall.matches[0]->close_online_round(std::uint64_t{0}).has_value());
+    now_ms = 12000;
+    rig_post_close_stall.matches[0]->advance(now_ms, idle);
+    CHECK(rig_post_close_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(rig_post_close_stall.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+}
+
+TEST_CASE("omitted client exits RecordingStage automatically when the online round completes",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(2);
+    std::uint64_t now_ms = 0;
+
+    REQUIRE(rig.matches[1]->start_recording_stage().has_value());
+    REQUIRE(rig.matches[1]->recording_stage());
+    REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
+    REQUIRE(rig.matches[0]->close_online_round(now_ms).has_value());
+
+    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+         ++tick) {
+        rig.advance_all(now_ms);
+    }
+
+    CHECK_FALSE(rig.matches[1]->recording_stage());
+    CHECK(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[1]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
 TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled recipients after limit",
