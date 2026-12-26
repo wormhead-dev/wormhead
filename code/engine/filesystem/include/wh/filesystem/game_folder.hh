@@ -60,6 +60,11 @@ public:
     // same file or folder on disk (including through links or case aliases).
     [[nodiscard]] bool same_file(std::string_view first, std::string_view second) const;
 
+    // Whether `target`'s staging file (its resolved path plus ".new", matching
+    // replace() and save()) aliases `other`, including through links or when
+    // either path does not yet exist.
+    [[nodiscard]] bool staging_aliases(std::string_view target, std::string_view other) const;
+
     // Every entry name in `relative` (files, folders and links, including
     // dangling links) matching `name` ignoring case, in the system's narrow
     // encoding and in order ignoring case; empty when `relative` is not a
@@ -113,6 +118,7 @@ public:
 
 private:
     [[nodiscard]] std::optional<std::filesystem::path> find(std::string_view relative) const;
+    [[nodiscard]] std::optional<std::filesystem::path> planned_path(std::string_view relative) const;
 
     std::filesystem::path root_;
 };

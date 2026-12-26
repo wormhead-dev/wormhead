@@ -422,9 +422,9 @@ TEST_CASE("a corrupt or oversized .wscx reports an error instead of dropping the
     std::vector<std::uint8_t> truncated = *valid;
     truncated.pop_back();
     std::vector<std::uint8_t> bad_range = *valid;
-    bad_range[4] = 9;
+    bad_range.at(4) = 9;
     std::vector<std::uint8_t> wrong_length = *valid;
-    wrong_length[2] = 3;
+    wrong_length.at(2) = 3;
     wrong_length.pop_back();
 
     game.put("a.wsc", builtin_file(2));

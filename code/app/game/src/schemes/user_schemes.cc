@@ -79,13 +79,15 @@ std::string shown_path(std::string_view name, std::string_view extension) {
     return filesystem::utf8_file_name(relative).value_or(relative);
 }
 
-std::vector<std::string> matching_rules_files(const filesystem::GameFolder& folder, std::string_view name) {
-    return folder.matching_entries(USER_SCHEMES, std::format("{}{}", name, RULES_EXTENSION));
+std::vector<std::string> matching_named_files(const filesystem::GameFolder& folder, std::string_view name,
+                                              std::string_view extension) {
+    return folder.matching_entries(USER_SCHEMES, std::format("{}{}", name, extension));
 }
 
 std::string entry_path(std::string_view entry) { return std::format("{}\\{}", USER_SCHEMES, entry); }
 
-std::string ambiguous_rules_error(std::string_view name, std::span<const std::string> matches) {
+std::string ambiguous_files_error(std::string_view name, std::string_view extension,
+                                  std::span<const std::string> matches) {
     std::string listed;
     for (const std::string& match : matches) {
         if (!listed.empty()) {
@@ -95,7 +97,7 @@ std::string ambiguous_rules_error(std::string_view name, std::span<const std::st
         listed += filesystem::utf8_file_name(match).value_or(match);
     }
 
-    return std::format("{} has more than one matching file: {}", shown_path(name, RULES_EXTENSION), listed);
+    return std::format("{} has more than one matching file: {}", shown_path(name, extension), listed);
 }
 
 std::string aliased_files_error(std::string_view name) {
@@ -188,7 +190,7 @@ std::expected<MatchScheme, std::string> read_scheme_file(const filesystem::GameF
 
     assets::WormheadRules rules;
     if (rules_matches.size() > 1) {
-        return std::unexpected(ambiguous_rules_error(name, rules_matches));
+        return std::unexpected(ambiguous_files_error(name, RULES_EXTENSION, rules_matches));
     }
 
     if (rules_matches.size() == 1) {
@@ -252,7 +254,7 @@ std::vector<UserScheme> read_user_schemes(const std::filesystem::path& game_fold
         }
 
         std::string name = entry.substr(0, entry.size() - EXTENSION.size());
-        auto scheme = read_scheme_file(folder, name, matching_rules_files(folder, name));
+        auto scheme = read_scheme_file(folder, name, matching_named_files(folder, name, RULES_EXTENSION));
         schemes.push_back(UserScheme{.file = std::move(name), .scheme = std::move(scheme)});
     }
 
@@ -307,27 +309,30 @@ std::expected<void, std::string> save_user_scheme(const std::filesystem::path& g
     const std::vector<std::uint8_t> file = assets::write_scheme(body);
 
     const filesystem::GameFolder folder(game_folder);
-    const std::vector<std::string> entries = folder.entries(USER_SCHEMES, filesystem::EntryKind::FILES);
-    const std::vector<std::string> rules_matches = matching_rules_files(folder, name);
-    if (rules_matches.size() > 1) {
-        return std::unexpected(ambiguous_rules_error(name, rules_matches));
+    const std::vector<std::string> scheme_matches = matching_named_files(folder, name, EXTENSION);
+    if (scheme_matches.size() > 1) {
+        return std::unexpected(ambiguous_files_error(name, EXTENSION, scheme_matches));
     }
 
-    const std::string scheme_path = relative_path(name, EXTENSION);
+    const std::vector<std::string> rules_matches = matching_named_files(folder, name, RULES_EXTENSION);
+    if (rules_matches.size() > 1) {
+        return std::unexpected(ambiguous_files_error(name, RULES_EXTENSION, rules_matches));
+    }
+
+    const std::string scheme_path =
+        scheme_matches.size() == 1 ? entry_path(scheme_matches.front()) : relative_path(name, EXTENSION);
     const std::string rules_path =
         rules_matches.size() == 1 ? entry_path(rules_matches.front()) : relative_path(name, RULES_EXTENSION);
     if (folder.same_file(scheme_path, rules_path)) {
         return std::unexpected(aliased_files_error(name));
     }
 
-    const std::string scheme_staging = scheme_path + ".new";
-    const std::string rules_staging = rules_path + ".new";
-    if (folder.same_file(scheme_path, scheme_staging) || folder.same_file(rules_path, scheme_staging) ||
-        folder.same_file(scheme_path, rules_staging) || folder.same_file(rules_path, rules_staging)) {
+    if (folder.staging_aliases(scheme_path, scheme_path) || folder.staging_aliases(scheme_path, rules_path) ||
+        folder.staging_aliases(rules_path, scheme_path) || folder.staging_aliases(rules_path, rules_path)) {
         return std::unexpected(aliased_staging_error(name));
     }
 
-    const bool existed = has_entry(entries, name, EXTENSION);
+    const bool existed = scheme_matches.size() == 1;
     std::optional<std::vector<std::uint8_t>> previous_scheme;
     if (existed) {
         auto snapshot = folder.read_bounded(scheme_path, MOST_SCHEME_BYTES);
@@ -382,15 +387,19 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
         return {};
     }
 
-    const std::vector<std::string> rules_matches = matching_rules_files(folder, name);
+    const std::vector<std::string> rules_matches = matching_named_files(folder, name, RULES_EXTENSION);
     if (rules_matches.size() > 1) {
-        return std::unexpected(ambiguous_rules_error(name, rules_matches));
+        return std::unexpected(ambiguous_files_error(name, RULES_EXTENSION, rules_matches));
     }
 
     const std::string rules_path =
         rules_matches.size() == 1 ? entry_path(rules_matches.front()) : relative_path(name, RULES_EXTENSION);
     if (folder.same_file(scheme_path, rules_path)) {
         return std::unexpected(aliased_files_error(name));
+    }
+
+    if (folder.staging_aliases(rules_path, scheme_path) || folder.staging_aliases(rules_path, rules_path)) {
+        return std::unexpected(aliased_staging_error(name));
     }
 
     std::optional<std::vector<std::uint8_t>> previous_rules;
@@ -418,11 +427,6 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
     if (const auto removed = folder.remove(scheme_path); !removed) {
         const std::string primary = write_failure(shown_path(name, EXTENSION), "deleted", removed.error());
         if (previous_rules) {
-            const std::string rules_staging = rules_path + ".new";
-            if (folder.same_file(scheme_path, rules_staging) || folder.same_file(rules_path, rules_staging)) {
-                return std::unexpected(std::format("{}; {}", primary, aliased_staging_error(name)));
-            }
-
             if (const auto restored = folder.save(rules_path, *previous_rules); !restored) {
                 const std::string rules_shown = shown_path(name, RULES_EXTENSION);
                 return std::unexpected(std::format("{}; restoring {} also failed: {}", primary, rules_shown,

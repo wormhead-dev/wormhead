@@ -420,6 +420,55 @@ bool GameFolder::same_file(std::string_view first, std::string_view second) cons
     return std::filesystem::equivalent(*first_path, *second_path, error);
 }
 
+std::optional<std::filesystem::path> GameFolder::planned_path(std::string_view relative) const {
+    if (const auto at = find(relative)) {
+        return at;
+    }
+
+    const std::size_t split = relative.find_last_of("\\/");
+    const std::string_view name = split == std::string_view::npos ? relative : relative.substr(split + 1);
+    if (!plain_component(name)) {
+        return std::nullopt;
+    }
+
+    const std::filesystem::path parent =
+        split == std::string_view::npos ? root_ : find(relative.substr(0, split)).value_or(std::filesystem::path());
+    std::error_code error;
+    if (parent.empty() || !std::filesystem::is_directory(parent, error)) {
+        return std::nullopt;
+    }
+
+    return parent / std::filesystem::path(std::string(name));
+}
+
+bool GameFolder::staging_aliases(std::string_view target, std::string_view other) const {
+    const auto target_path = planned_path(target);
+    const auto other_path = planned_path(other);
+    if (!target_path || !other_path) {
+        return false;
+    }
+
+    std::error_code error;
+    std::filesystem::path staging = *target_path;
+    if (std::filesystem::is_symlink(*target_path, error)) {
+        staging = std::filesystem::canonical(*target_path, error);
+        if (error) {
+            return false;
+        }
+    }
+
+    staging += ".new";
+    if (std::filesystem::equivalent(staging, *other_path, error)) {
+        return true;
+    }
+
+    std::error_code staging_error;
+    std::error_code other_error;
+    const std::filesystem::path canonical_staging = std::filesystem::weakly_canonical(staging, staging_error);
+    const std::filesystem::path canonical_other = std::filesystem::weakly_canonical(*other_path, other_error);
+    return !canonical_staging.empty() && canonical_staging == canonical_other;
+}
+
 std::vector<std::string> GameFolder::matching_entries(std::string_view relative, std::string_view name) const {
     std::vector<std::string> matches;
     const auto folder = find(relative);

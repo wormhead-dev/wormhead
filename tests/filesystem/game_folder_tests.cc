@@ -558,3 +558,52 @@ TEST_CASE("matching_entries returns files and folders matching a name ignoring c
     CHECK(folder.matching_entries("user\\schemes", "MINE.WSCX") == std::vector<std::string>{"Mine.wscx"});
     CHECK(folder.matching_entries("user\\schemes", "Other.wscx").empty());
 }
+
+TEST_CASE("staging_aliases detects hard links to a target's staging path and ignores distinct paths", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\Mine.wsc", BYTES);
+    write(temp, "User\\Schemes\\Other.wsc", OTHER_BYTES);
+
+    CHECK_FALSE(folder.staging_aliases("User\\..", "User\\Schemes\\Mine.wsc"));
+    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Mine.wsc", "NoFolder\\Mine.wsc"));
+    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Mine.wsc\\Inside.wsc", "User\\Schemes\\Mine.wsc"));
+    CHECK_FALSE(folder.staging_aliases("Top.bin", "User\\Schemes\\Mine.wsc"));
+    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Mine.wsc", "User\\Schemes\\Other.wsc"));
+
+    std::error_code linked;
+    std::filesystem::create_hard_link(temp.root() / "User" / "Schemes" / "Mine.wsc",
+                                      temp.root() / "User" / "Schemes" / "Mine.wscx.new", linked);
+    REQUIRE_FALSE(linked);
+    CHECK(folder.staging_aliases("User\\Schemes\\Mine.wscx", "User\\Schemes\\Mine.wsc"));
+}
+
+TEST_CASE("staging_aliases follows symlinked targets and detects dangling staging links", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\Mine.wsc", BYTES);
+    write(temp, "Shared\\Rules.wscx", OTHER_BYTES);
+    const std::filesystem::path schemes = temp.root() / "User" / "Schemes";
+    const std::filesystem::path link = schemes / "Mine.wscx";
+    std::error_code linked;
+    std::filesystem::create_symlink(temp.root() / "Shared" / "Rules.wscx", link, linked);
+    if (linked) {
+        SKIP("no links can be made here: " << linked.message());
+    }
+
+    // Target symlink resolves to Shared/Rules.wscx, so its staging path is Shared/Rules.wscx.new.
+    std::filesystem::create_symlink(schemes / "Mine.wsc", temp.root() / "Shared" / "Rules.wscx.new");
+    CHECK(folder.staging_aliases("User\\Schemes\\Mine.wscx", "User\\Schemes\\Mine.wsc"));
+
+    // A dangling staging link aimed at a not-yet-existing sibling is detected.
+    std::filesystem::create_symlink(schemes / "Future.wsc", schemes / "Future.wscx.new");
+    CHECK(folder.staging_aliases("User\\Schemes\\Future.wscx", "User\\Schemes\\Future.wsc"));
+
+    // A dangling target symlink cannot resolve its staging path.
+    std::filesystem::create_symlink(temp.root() / "Shared" / "Gone.wscx", schemes / "Dangling.wscx");
+    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Dangling.wscx", "User\\Schemes\\Mine.wsc"));
+
+    // A symlink loop in the staging path fails resolution instead of matching.
+    std::filesystem::create_symlink(schemes / "Loop.wscx.new", schemes / "Loop.wscx.new");
+    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Loop.wscx", "User\\Schemes\\Mine.wsc"));
+}
