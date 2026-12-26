@@ -1,0 +1,10 @@
+
+[match]
+jump= Left, Gamepad.LeftX-, t,Shift+V
+[camera]
+camera_lock = Home
+camera_scroll_lock =e
+[cursor]
+direction_left = Right
+cursor_fast=Ctrl+Alt+Insert,Alt+Insert, t, Alt+t,Ctrl+NoAlt+t, Gamepad.LeftX-,t, Gamepad.LeftX-,NoAlt+Insert,t,t,N, Alt+I, A, Ctrl+N,Left, Gamepad.LeftX-,Insert,t,t, i
+

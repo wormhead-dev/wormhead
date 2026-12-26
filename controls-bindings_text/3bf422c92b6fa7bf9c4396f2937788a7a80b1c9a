@@ -1,0 +1,4 @@
+[match]
+jump = Return,Gamepad.DpadLeft
+[chat]
+text_paste=Shift+NoCtrl+NoAlt+Insert,NoSh

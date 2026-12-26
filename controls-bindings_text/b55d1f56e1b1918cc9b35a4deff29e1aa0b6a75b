@@ -1,0 +1,6 @@
+#Ý>eys
+[match]
+jump =  Left, Gamepad.LeftX-,NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert,NoAlt+Return, Alt+Insert, Alt+Insert, NoShift+Ctrl+Insert, Ctrl+NoAlt+Insert, NoShift+C, Gamepad.LeftX-,t, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Alt+Return, Left, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Left, Gamepad.LeftX-,t, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+NoAlt+Insert, NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Gamepad.LeftX-,NoAlt+Insert,t,Ctrl+Key#7E
+[game]
+open_chat=NoAlt+Insert, NoShift+Ctrl+Alt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert,Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Return, Left, Gamepad.LeftX-,Insert,t,Ctrl+NoAlt+Insert, NoShift+Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+Insert, NoShift+Ctrl+NoAlt+Insert
+#Al-

@@ -1,0 +1,14 @@
+[Mission]
+MissionNumber=1
+Winn
+[Teams]
+TeamsInMission=2erOound=3
+[Event0001]
+TypeOfEvent=1
+T7
+EventEnd=1
+[Sequence0001]
+Tn_AmmeOfEvent=14
+EventEnd=1
+Event=15
+Ev=1

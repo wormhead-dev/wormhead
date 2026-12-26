@@ -1,0 +1,3 @@
+#ys
+[match]
+jump =n,Gamepad.LeftX-,Alt+Insert,Shift+Ctrl+NoAlt+Insert,Alt+Insert, NoShift+Ctrl+NoAlt+Insert,Ctrl+NoAlt+Insert,NoShift+Ctrl+Alt+I, NoShift+Ctrl+Alt+Insert

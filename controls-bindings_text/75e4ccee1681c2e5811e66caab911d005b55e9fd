@@ -1,0 +1,4 @@
+[match]
+jump=Return,KpEnter,Gamepad.South
+fire=p,Left
+walk_left=Left,Gamepad.LeftX-,t

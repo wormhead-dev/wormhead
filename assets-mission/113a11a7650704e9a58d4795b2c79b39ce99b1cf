@@ -1,0 +1,14 @@
+[Mission]
+MissionNumber=1
+WinningCondiion]
+Name=5
+[Options0
+RoundTime=­99
+[Teams]
+TeamsInMission=2
+OfEvent=9
+[Sequence0002]
+TypeOfEvent=1aepmmo=2
+[Sequence0033]
+TypeOfEvent=14
+EventEnd=1

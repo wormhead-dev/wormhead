@@ -1,0 +1,12 @@
+[menu]
+minimize=e
+pause_menu = Escape
+[cursor]
+direction_left= L
+shape_next =R
+cursoR_fast = LeftShift
+[match]
+jump= Gamepad.south
+fire =Left
+walk_left =Left
+7

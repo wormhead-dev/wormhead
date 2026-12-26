@@ -1,0 +1,6 @@
+[chaT]
+text_paste=t, C,C
+[match]
+jump=R,K,t
+walk_left=t,G,t
+[

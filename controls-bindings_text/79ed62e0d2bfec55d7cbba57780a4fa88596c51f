@@ -1,0 +1,3 @@
+#Ýes
+[match]
+jump =Left, Gamepad.LeftX-,Alt+Insert, Alt+Insert,NoShift+NoAlt+Insert,Ctrl+Alt+Insert,NoAlt+Return, Left, Gamepad.LeftX-,NoAlt+Insert, Ctrl+N, Gamepad.LeftX-,Insert,Ctrl+Alt+Insert,Shift+Ctrl+Return, Left,Gamepad.LeftX-,I

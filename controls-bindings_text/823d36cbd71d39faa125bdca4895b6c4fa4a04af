@@ -1,0 +1,7 @@
+[match]
+jump=Gamepad.South
+fire=t
+walk_left=Gamepad.DpadLeft
+[chat]
+text_paste=Gamepad.South
+f

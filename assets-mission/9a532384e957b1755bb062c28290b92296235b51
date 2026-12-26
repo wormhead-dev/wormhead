@@ -1,0 +1,11 @@
+[Mission]
+MissionNumber=1
+WinningCondition=3
+[Descn]
+Name_Añm1
+[Enviroment]
+LandFile=deamingCo	
+[HumanTeam]
+NumberOfWorms=8
+Ammo_BazMissi3
+D

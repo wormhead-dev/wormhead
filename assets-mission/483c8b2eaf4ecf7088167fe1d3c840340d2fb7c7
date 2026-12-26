@@ -1,0 +1,16 @@
+[Mission]
+MissionNumber=1
+Win99
+[Teams]
+TeamsInMission=2rms=2or_Fixedn=31
+Worm1_dXP
+[Enviroment]
+LandFile=dat
+TypeOfDventmo=2
+[Sequence0003]
+TypeOfEvent=15
+EventEnd=1
+fEvent=2Retries=1
+Plic...........entvent=1
+dPlaceWeap_Amm
+o=2
