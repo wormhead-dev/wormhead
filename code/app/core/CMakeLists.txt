@@ -134,6 +134,8 @@ add_library(wh-app-core STATIC
     src/screens/porthole.hh
     src/screens/screen.hh
     src/screens/screen_request.hh
+    src/screens/simultaneous_round_loop.cc
+    src/screens/simultaneous_round_loop.hh
     src/screens/stage_place.cc
     src/screens/stage_place.hh
     src/screens/stage_view.cc

@@ -114,7 +114,14 @@ std::expected<MatchScreen, std::string> MatchScreen::create(game::Match&& match,
 
 void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
     zoom_.advance(now_ms);
+    if (!match_.simultaneous()) {
+        match_.advance(now_ms, devices);
+        return;
+    }
+
+    round_loop_.before_advance(match_, now_ms);
     match_.advance(now_ms, devices);
+    round_loop_.after_advance(match_, now_ms);
 }
 
 void MatchScreen::set_bindings(const controls::BindingSet& bindings) {
