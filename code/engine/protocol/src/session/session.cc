@@ -348,8 +348,10 @@ std::int32_t Session::max_inbound_fill() const {
 std::int32_t Session::max_round_inbound_fill() const {
     std::int32_t highest = 0;
 
+    // Count non-present peers too: client_receive() still accepts relayed
+    // ROUND messages after MASK clears a peer's bit.
     for (std::size_t peer = 0; peer < peer_count_; ++peer) {
-        if (present(peer) && peer != local_) {
+        if (peer != local_) {
             highest = std::max(highest, peers_[peer].round_inbound.fill());
         }
     }

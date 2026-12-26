@@ -339,7 +339,21 @@ void RoundExchange::mark_peer_left(std::size_t peer, RoundPeerFault fault) {
 }
 
 void RoundExchange::check_progress() {
-    if (phase_ == RoundPhase::COMMITTING && session_.host()) {
+    if (phase_ == RoundPhase::COMMITTING) {
+        if (!session_.host()) {
+            if (!session_.playing(0)) {
+                for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+                    if (peer != session_.local() && !announced_left_[peer]) {
+                        mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
+                    }
+                }
+
+                phase_ = RoundPhase::COMPLETE;
+            }
+
+            return;
+        }
+
         ++phase_ticks_;
         const bool all_committed = [&] {
             for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
