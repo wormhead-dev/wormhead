@@ -2530,3 +2530,114 @@ TEST_CASE("slow recipient overflow during REVEALING preserves its already-verifi
     CHECK(host_ex.result().left_peers.empty());
     CHECK(fast_ex.result() == host_ex.result());
 }
+
+TEST_CASE("committed slow peer overflowing on CLOSE_LIST sends one PEER_LEFT and keeps healthy client in sync",
+          "[round][exchange]") {
+    Wire fast_wire;
+    Wire slow_wire;
+    session::Session host(
+        session::Setup::make({.peers = 3,
+                              .local = 0,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&fast_wire.host_end, &slow_wire.host_end})
+            .value());
+    session::Session fast(
+        session::Setup::make({.peers = 3,
+                              .local = 1,
+                              .logic_version = WORMHEAD_VERSION,
+                              .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                             {&fast_wire.client_end})
+            .value());
+    session::RoundExchange host_ex(host);
+    session::RoundExchange fast_ex(fast);
+    slow_wire.host_end.backlog = 4096;
+
+    // Advance peer 2's outbound count to exactly ROUND_MAX_PENDING_OUTBOUND_MESSAGES (256)
+    // using 2-message (empty close list) and 3-message (host-only) rounds.
+    std::uint32_t rnd = 0;
+    for (; rnd < 500 && host_ex.pending_outbound() < session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES; ++rnd) {
+        host_ex.start_round(rnd);
+        fast_ex.start_round(rnd);
+        const std::size_t remaining = session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES - host_ex.pending_outbound();
+        if (remaining == 3) {
+            REQUIRE(host_ex.submit_local(make_nonce(static_cast<std::uint8_t>(rnd)), make_team_payload(rnd, 1, 2, 1ULL))
+                        .has_value());
+        }
+        static_cast<void>(host_ex.close_round());
+        for (int step = 0; step < 10 && (host_ex.phase() != session::RoundPhase::COMPLETE ||
+                                         fast_ex.phase() != session::RoundPhase::COMPLETE);
+             ++step) {
+            host.service();
+            host_ex.tick();
+            fast.service();
+            fast_ex.tick();
+        }
+        REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
+        REQUIRE(fast_ex.phase() == session::RoundPhase::COMPLETE);
+    }
+    REQUIRE(host.present(2));
+    REQUIRE(host_ex.pending_outbound() == session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES);
+
+    // On rnd, peer 2 commits, then close_round() overflows peer 2 precisely on CLOSE_LIST.
+    host_ex.start_round(rnd);
+    fast_ex.start_round(rnd);
+    const auto p2 = make_team_payload(rnd, 3, 2, 4ULL);
+    const auto p2_bytes = session::encode_round_payload(p2, {.expected_round = rnd, .sender_slot = 2}).value();
+    const auto p2_hash = session::round_commit_hash(rnd, 2, make_nonce(77), p2_bytes);
+    REQUIRE(host_ex.submit_local(make_nonce(1), make_team_payload(rnd, 1, 2, 1ULL)).has_value());
+    REQUIRE(fast_ex.submit_local(make_nonce(2), make_team_payload(rnd, 2, 2, 2ULL)).has_value());
+    fast_ex.tick();
+    // Count PEER_LEFT messages sent to healthy client 1 during rnd.
+    fast_wire.host_end.sent.clear();
+    slow_wire.host_end.inbox.push_back(session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0},
+                                                       session::encode_commit({.round = rnd, .hash = p2_hash})));
+    host.service();
+    host_ex.tick();
+    REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+    CHECK_FALSE(host.present(2));
+
+    for (int step = 0; step < 20 && (host_ex.phase() != session::RoundPhase::COMPLETE ||
+                                     fast_ex.phase() != session::RoundPhase::COMPLETE);
+         ++step) {
+        fast.service();
+        fast_ex.tick();
+        host.service();
+        host_ex.tick();
+    }
+    REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
+    REQUIRE(fast_ex.phase() == session::RoundPhase::COMPLETE);
+    std::size_t peer_left_count = 0;
+    for (const auto& bytes : fast_wire.host_end.sent) {
+        const auto header = session::read_header(bytes);
+        if (header && header->type == session::PacketType::ROUND) {
+            const auto msg = session::decode_round_message(std::span(bytes).subspan(session::HEADER_SIZE), 3);
+            if (msg && std::holds_alternative<session::PeerLeftMessage>(*msg)) {
+                ++peer_left_count;
+            }
+        }
+    }
+    CHECK(peer_left_count == 1);
+    CHECK(host_ex.result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}});
+    CHECK(fast_ex.result() == host_ex.result());
+}
+
+TEST_CASE("three-peer client broadcast storage drains to zero across rounds", "[round][exchange]") {
+    Mesh mesh(3);
+    for (std::uint32_t rnd = 0; rnd < 3; ++rnd) {
+        mesh.start_all(rnd);
+        for (std::size_t slot = 0; slot < 3; ++slot) {
+            REQUIRE(mesh.exchanges[slot]
+                        ->submit_local(make_nonce(static_cast<std::uint8_t>(std::size_t{rnd} * 10 + slot)),
+                                       make_team_payload(rnd, static_cast<std::uint8_t>(slot + 1), 10, 1ULL << slot))
+                        .has_value());
+        }
+        mesh.pump(16);
+        REQUIRE(mesh.all_complete());
+        for (const auto& ex : mesh.exchanges) {
+            CHECK(ex->broadcast_size() == 0);
+            CHECK(ex->pending_outbound() == 0);
+        }
+    }
+}

@@ -116,6 +116,8 @@ public:
 
     [[nodiscard]] std::size_t pending_outbound() const;
 
+    [[nodiscard]] std::size_t broadcast_size() const { return broadcast_.size(); }
+
     // Available once phase() == COMPLETE.
     [[nodiscard]] RoundResult result() const;
 

@@ -37,11 +37,11 @@ RoundExchange::RoundExchange(Session& session, RoundExchangeOptions options)
 }
 
 std::size_t RoundExchange::pending_outbound() const {
+    const std::size_t begin = session_.host() ? 1 : 0;
+    const std::size_t end = session_.host() ? peers_.size() : 1;
     std::size_t total = 0;
-    for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
-        if (peer != session_.local()) {
-            total += peers_[peer].pending_count;
-        }
+    for (std::size_t peer = begin; peer < end; ++peer) {
+        total += peers_[peer].pending_count;
     }
 
     return total;
@@ -261,10 +261,12 @@ void RoundExchange::prune_broadcast() {
         return;
     }
 
+    const std::size_t begin = session_.host() ? 1 : 0;
+    const std::size_t end = session_.host() ? peers_.size() : 1;
     const std::uint64_t end_seq = base_seq_ + broadcast_.size();
     std::uint64_t min_seq = end_seq;
-    for (std::size_t target = 0; target < peers_.size(); ++target) {
-        if (target != session_.local() && session_.present(target)) {
+    for (std::size_t target = begin; target < end; ++target) {
+        if (session_.present(target)) {
             min_seq = std::min(min_seq, peers_[target].next_seq);
         }
     }
@@ -284,12 +286,10 @@ void RoundExchange::enqueue_relay(std::size_t sender, std::span<const std::uint8
 }
 
 void RoundExchange::drain_pending() {
+    const std::size_t begin = session_.host() ? 1 : 0;
+    const std::size_t end = session_.host() ? peers_.size() : 1;
     const std::uint64_t end_seq = base_seq_ + broadcast_.size();
-    for (std::size_t target = 0; target < peers_.size(); ++target) {
-        if (target == session_.local()) {
-            continue;
-        }
-
+    for (std::size_t target = begin; target < end; ++target) {
         PeerSlot& slot = peers_[target];
         if (!session_.present(target)) {
             slot.next_seq = end_seq;
@@ -641,8 +641,10 @@ void RoundExchange::enter_revealing(const CloseListMessage& close_list) {
     }
 
     for (const CloseEntry& entry : accepted_) {
-        peers_[entry.peer].state = PeerState::WAITING_REVEAL;
-        peers_[entry.peer].hash = entry.hash;
+        if (peers_[entry.peer].state != PeerState::LEFT) {
+            peers_[entry.peer].state = PeerState::WAITING_REVEAL;
+            peers_[entry.peer].hash = entry.hash;
+        }
     }
 
     const std::size_t local = session_.local();
