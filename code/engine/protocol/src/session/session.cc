@@ -316,15 +316,15 @@ bool Session::has_pending_round_delivery() const {
 }
 
 bool Session::push_round_to(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body) {
-    std::vector<std::uint8_t> block(1 + body.size());
+    std::array<std::uint8_t, FRAME_CAPACITY + 1> block{};
     block[0] = sender;
     std::ranges::copy(body, block.begin() + 1);
-    return peers_[target].round_outbound.push(block);
+    return peers_[target].round_outbound.push(std::span<const std::uint8_t>{block.data(), 1 + body.size()});
 }
 
 bool Session::queue_round_to(std::size_t target, std::size_t sender, std::span<const std::uint8_t> body) {
     if (!round_channel_ || target >= peer_count_ || target == local_ || (!host() && target != 0) || !present(target) ||
-        sender >= peer_count_ || body.empty() || body.size() > frame_capacity_) {
+        sender >= peer_count_ || body.empty() || body.size() > std::min(frame_capacity_, FRAME_CAPACITY)) {
         return false;
     }
 
@@ -332,7 +332,7 @@ bool Session::queue_round_to(std::size_t target, std::size_t sender, std::span<c
 }
 
 bool Session::queue_round_except(std::size_t sender, std::size_t exclude, std::span<const std::uint8_t> body) {
-    if (!round_channel_ || body.empty() || body.size() > frame_capacity_) {
+    if (!round_channel_ || body.empty() || body.size() > std::min(frame_capacity_, FRAME_CAPACITY)) {
         return false;
     }
 
