@@ -482,7 +482,12 @@ std::size_t Engine::replay_steps(LiveInput& input) {
 }
 
 std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay) {
-    input.display_ticks = options_.tick_messages ? std::exchange(ticks_, 0) : 0;
+    if (options_.fixed_display_ticks) {
+        ticks_ = 0;
+        input.display_ticks = options_.tick_messages ? *options_.fixed_display_ticks : 0;
+    } else {
+        input.display_ticks = options_.tick_messages ? std::exchange(ticks_, 0) : 0;
+    }
     input.engine_frame_held = false;
     const bool recording = options_.records && match_.transient.sync.replaying == 0;
     StepListener listener(options_.observer, recording ? &recorded_ : nullptr, session());

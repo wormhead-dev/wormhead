@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -103,6 +104,10 @@ struct EngineOptions {
     // Off for the recordings of WA.exe's matches before format 7, which carry
     // what the ticks did between the steps instead.
     bool tick_messages = true;
+    // When set, every step receives this exact display tick count instead of
+    // consuming wall-clock ticks (keeps simultaneous online play-out checksums
+    // independent of display cadence).
+    std::optional<std::int32_t> fixed_display_ticks{};
 };
 
 }  // namespace wh::match_engine
