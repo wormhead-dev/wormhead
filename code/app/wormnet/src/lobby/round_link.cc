@@ -25,17 +25,33 @@ void RoundLink::lose() {
     }
 }
 
-bool RoundLink::carry(network::TcpStream& connection, network::StreamState state) {
+bool RoundLink::carry(network::TcpStream& connection) {
+    if (link_.closes_transport()) {
+        connection.abort();
+        return false;
+    }
+
+    network::StreamState state = connection.update();
+    if (link_.round_transport()) {
+        // A full 65,531-byte reveal is 67,223 bytes on the wire while one
+        // TcpStream::update() reads at most MAX_READ_PER_UPDATE (65,536) bytes.
+        constexpr int MOST_ROUND_READ_PASSES = 2;
+        for (int pass = 1; pass < MOST_ROUND_READ_PASSES && state == network::StreamState::OPEN; ++pass) {
+            const std::vector<std::uint8_t> chunk = connection.take_received();
+            link_.push(chunk);
+            if (chunk.size() < network::TcpStream::MAX_READ_PER_UPDATE) {
+                break;
+            }
+
+            state = connection.update();
+        }
+    }
+
     link_.push(connection.take_received());
     if (state == network::StreamState::CLOSED || state == network::StreamState::FAILED) {
         const bool now = !lost_;
         lose();
         return now;
-    }
-
-    if (link_.closes_transport()) {
-        connection.abort();
-        return false;
     }
 
     // What the socket still holds counts in the session's backlog, which

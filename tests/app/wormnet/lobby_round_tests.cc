@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -34,6 +35,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -933,4 +935,191 @@ TEST_CASE("HostedRound::carry aborts a dropped backpressured link before flushin
         return client_ex.phase() == session::RoundPhase::HOST_LOST;
     }));
     CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("dropping a writable round link discards queued bytes on both host and client", "[wormnet]") {
+    constexpr std::array<std::uint8_t, 16> MARKER = {0x5A, 0xA5, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+                                                     0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE};
+    const auto saw_marker = [&](const std::vector<std::uint8_t>& bytes) {
+        return !std::ranges::search(bytes, MARKER).empty();
+    };
+
+    SECTION("host drops link via HostedRound::carry") {
+        Game game;
+        REQUIRE(game.start());
+        const LobbyRound* const hosted_round = game.hosted.round();
+        const LobbyRound* const joined_round = game.joined.round();
+        REQUIRE(hosted_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        if (hosted_round == nullptr || joined_round == nullptr) {
+            return;
+        }
+
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+        session::RoundExchange host_ex(*host);
+        session::RoundExchange client_ex(*client);
+        host_ex.start_round(0);
+        client_ex.start_round(0);
+        REQUIRE(hosted_round->links.front()->send_backlog() == 0);
+        REQUIRE(hosted_round->links.front()->send(MARKER).has_value());
+        REQUIRE(host->set_peer_state(1, session::LeaveReason::LEFT));
+        game.hosted.update(game.now);
+
+        std::vector<std::uint8_t> received;
+        bool lost = false;
+        REQUIRE(game.run([&] {
+            while (const auto packet = joined_round->links.front()->receive(session::FRAME_CAPACITY)) {
+                received.insert(received.end(), packet->begin(), packet->end());
+            }
+            if (!joined_round->links.front()->connected()) {
+                lost = true;
+            }
+            return lost;
+        }));
+        CHECK_FALSE(saw_marker(received));
+    }
+
+    SECTION("client drops link via JoinedLobby::update") {
+        Game game;
+        REQUIRE(game.start());
+        const LobbyRound* const hosted_round = game.hosted.round();
+        const LobbyRound* const joined_round = game.joined.round();
+        REQUIRE(hosted_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        if (hosted_round == nullptr || joined_round == nullptr) {
+            return;
+        }
+
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+        session::RoundExchange host_ex(*host);
+        session::RoundExchange client_ex(*client);
+        host_ex.start_round(0);
+        client_ex.start_round(0);
+        REQUIRE(joined_round->links.front()->send_backlog() == 0);
+        REQUIRE(joined_round->links.front()->send(MARKER).has_value());
+        REQUIRE(client->set_peer_state(0, session::LeaveReason::LEFT));
+        game.joined.update(game.now);
+
+        std::vector<std::uint8_t> received;
+        bool lost = false;
+        REQUIRE(game.run([&] {
+            while (const auto packet = hosted_round->links.front()->receive(session::FRAME_CAPACITY)) {
+                received.insert(received.end(), packet->begin(), packet->end());
+            }
+            if (!hosted_round->links.front()->connected()) {
+                lost = true;
+            }
+            return lost;
+        }));
+        CHECK_FALSE(saw_marker(received));
+    }
+}
+
+TEST_CASE("a single HostedRound::carry drains a full 65531-byte reveal before stall timeout", "[wormnet]") {
+    constexpr std::size_t NEAR_LIMIT = 65531;
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchangeOptions options;
+    options.reveal_timeout_ticks = 500;
+    options.team_owners[1] = 1;
+    session::RoundExchange host_ex(*host, options);
+    session::RoundExchange client_ex(*client, options);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+
+    session::RoundTeamInput team{.team = 2, .frame_count = 1500, .frames = {}};
+    std::uint16_t frame_index = 0;
+    const auto size_of = [&] {
+        return session::encode_round_payload({.round = 0, .teams = {team}}, {.expected_round = 0, .sender_slot = 1})
+            .value()
+            .size();
+    };
+    while (size_of() + 72 <= NEAR_LIMIT) {
+        session::RoundActionFrame frame;
+        frame.frame_index = frame_index++;
+        frame.elapsed = frame_index + 1;
+        frame.step_state = frame_index % 5;
+        frame.pan_threshold = static_cast<std::int32_t>(frame_index * 17U);
+        frame.motion_dx = static_cast<std::int32_t>(frame_index * 3U);
+        frame.motion_dy = -static_cast<std::int32_t>(frame_index * 2U);
+        frame.held = {0x0102030405060708ULL ^ (std::size_t{frame_index} * 0x1111ULL),
+                      std::uint64_t{1} << (frame_index % 40)};
+        frame.repeated = {std::uint64_t{1} << (frame_index % 60), 0};
+        team.frames.push_back(frame);
+    }
+    const std::size_t min_start = team.frames.size();
+    while (size_of() < NEAR_LIMIT) {
+        session::RoundActionFrame frame;
+        frame.frame_index = frame_index++;
+        frame.online = true;
+        team.frames.push_back(frame);
+    }
+    const std::size_t overshoot = size_of() - NEAR_LIMIT;
+    for (std::size_t adj = 0; adj < overshoot; ++adj) {
+        team.frames.pop_back();
+        team.frames.at(min_start + adj).online = false;
+        team.frames.at(min_start + adj).elapsed = 1;
+    }
+    const session::RoundPayload payload{.round = 0, .teams = {std::move(team)}};
+    const auto payload_bytes = session::encode_round_payload(payload, {.expected_round = 0, .sender_slot = 1}).value();
+    REQUIRE(payload_bytes.size() == NEAR_LIMIT);
+    const session::RoundNonce nonce = {0x42};
+    const auto chunks = session::chunk_round_reveal(0, nonce, payload_bytes).value();
+    REQUIRE(chunks.size() == session::ROUND_MAX_CHUNKS);
+
+    REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
+    REQUIRE(client_ex.submit_local(nonce, payload).has_value());
+    client_ex.tick();
+    REQUIRE(game.run([&] {
+        host->service();
+        client->service();
+        host_ex.tick();
+        return host_ex.phase() == session::RoundPhase::REVEALING;
+    }));
+
+    // Write all 69 reveal chunks (> 65,536 wire bytes) from the client into
+    // loopback TCP without running the host yet, simulating a 12-second stall.
+    std::size_t wire_bytes = 0;
+    for (const auto& chunk : chunks) {
+        const auto wire_packet = session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk);
+        wire_bytes += wire_packet.size() + framing::HEADER_SIZE;
+        REQUIRE(joined_round->links.front()->send(wire_packet).has_value());
+    }
+    REQUIRE(wire_bytes > wh::network::TcpStream::MAX_READ_PER_UPDATE);
+    for (int step = 0; step < 32 && joined_round->links.front()->send_backlog() > 0; ++step) {
+        game.joined.update(game.now);
+        game.now += FRAME;
+    }
+    REQUIRE(joined_round->links.front()->send_backlog() == 0);
+    // Give loopback time to deliver all segments into the host's receive
+    // buffer before the host performs its single carry() pass.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    // One HostedRound::carry() must drain > 65,536 bytes so the pre-deadline
+    // poll loop accepts the full reveal before charging a 600-tick stall.
+    game.hosted.update(game.now);
+    for (int pass = 0; pass < 16 && host_ex.phase() == session::RoundPhase::REVEALING; ++pass) {
+        const bool had = host->poll_round_now();
+        host_ex.tick(0);
+        if (!had) {
+            break;
+        }
+    }
+    if (host_ex.phase() == session::RoundPhase::REVEALING) {
+        host_ex.tick(600);
+    }
+    CHECK(host_ex.phase() == session::RoundPhase::COMPLETE);
+    CHECK(host_ex.result().left_peers.empty());
 }

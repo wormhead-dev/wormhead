@@ -78,12 +78,7 @@ std::vector<std::size_t> HostedRound::carry(Connections& players) {
             continue;
         }
 
-        if (peer.link->closes_transport()) {
-            player->abort();
-            continue;
-        }
-
-        if (peer.link->carry(*player, player->update())) {
+        if (peer.link->carry(*player)) {
             broke.push_back(peer.slot);
         }
     }

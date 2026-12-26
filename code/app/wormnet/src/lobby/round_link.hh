@@ -31,10 +31,11 @@ public:
 
     [[nodiscard]] bool closes_transport() const { return link_.closes_transport(); }
 
-    // A frame of the round on `connection`, which update() left in `state`:
-    // what came goes to the session, and what it sends goes out; a closed or
-    // broken connection loses the link. Whether it lost it now.
-    bool carry(network::TcpStream& connection, network::StreamState state);
+    // A frame of the round on `connection`: aborts before updating if the
+    // session closed a round-channel link, pulls buffered bytes (up to two
+    // read passes for round-channel links), sends outgoing bytes, and reports
+    // whether the connection was lost now.
+    bool carry(network::TcpStream& connection);
 
     // The round is played and its session gone: what the session sent last
     // goes out on `connection`, before the lobby's messages, and the stream
