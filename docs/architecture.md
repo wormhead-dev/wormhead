@@ -158,7 +158,7 @@ gate's `format` part checks it.
 | Target | Namespace | What it is | Links |
 |---|---|---|---|
 | `wh-app-utils` | `wh::utils` | Small helpers: UTF-8 and Windows-1252 text, paths, background work | nothing |
-| `wh-app-windows` | `wh::windows` | Windows' own APIs. Built on Windows only | Win32 (`user32`, `ws2_32`) |
+| `wh-app-windows` | `wh::windows` | Windows' own APIs. Built on Windows only | Win32 (`bcrypt`, `user32`, `ws2_32`) |
 | `wh-app-network` | `wh::network` | Non-blocking IPv4 TCP and UDP sockets, moved on once a frame | `wh-app-windows` on Windows |
 | `wh-app-wormnet` | `wh::wormnet` | What the app does on WormNET and the local network: `wh-protocol`'s conversations over the app's sockets. WormNET's lists and the proxy in `server/`, a hosted or joined game's lobby in `lobby/`, the game list, a hosted game and the local network's games at the top | `wh-app-network`, `wh-app-utils`, `wh-protocol`, `wh-match-setup` |
 | `wh-app-sdl` | `wh::sdl` | Everything SDL: the window and cursor (`window/`), the monitors (`screens/`), the GPU device (`gpu/`), events, gamepads, text and the clipboard (`input/`), folders and picture files (`files/`), the audio stream | SDL3, SDL3_image, `wh-app-utils`, spdlog; `wh-app-windows` on Windows |

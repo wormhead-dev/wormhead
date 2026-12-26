@@ -16,7 +16,8 @@
 
 // NOLINTNEXTLINE(portability-restrict-system-includes): this library is the app's way into Windows
 #include <windows.h>
-// NOLINTNEXTLINE(portability-restrict-system-includes): this library is the app's way into Windows
+
+// Must follow <windows.h>.
 #include <bcrypt.h>
 
 namespace wh::windows {
