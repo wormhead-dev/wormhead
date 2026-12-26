@@ -146,15 +146,17 @@ private:
         std::vector<std::vector<std::uint8_t>> buffered_chunks;
         std::optional<RoundPayload> payload;
         RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
-        std::deque<PendingMessage> pending_outbound;
-        std::size_t pending_outbound_bytes = 0;
+        std::uint64_t next_seq = 0;
+        std::size_t pending_count = 0;
+        std::size_t pending_bytes = 0;
         std::deque<FutureMessage> future_inbound;
         std::size_t future_bytes = 0;
     };
 
     [[nodiscard]] RoundValidation rules_for(std::size_t peer) const;
-    [[nodiscard]] bool queue_peer_outbound(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body);
+    void enqueue_broadcast(std::uint8_t sender, std::span<const std::uint8_t> body);
     void notify_overflowed(std::span<const std::size_t> overflowed);
+    void prune_broadcast();
     void enqueue_own(const std::vector<std::uint8_t>& body);
     void enqueue_relay(std::size_t sender, std::span<const std::uint8_t> body);
     void drain_pending();
@@ -182,6 +184,8 @@ private:
     std::vector<std::uint8_t> local_encoded_;
     sha256::Digest local_hash_{};
     std::vector<CloseEntry> accepted_;
+    std::deque<PendingMessage> broadcast_;
+    std::uint64_t base_seq_ = 0;
     std::vector<PeerSlot> peers_;
     std::vector<bool> announced_left_;
 };
