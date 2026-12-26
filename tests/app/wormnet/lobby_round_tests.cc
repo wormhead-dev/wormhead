@@ -885,11 +885,48 @@ TEST_CASE("aborting a backpressured round link during lobby handoff disconnects 
         }
         REQUIRE(hosted_round->links.front()->send_backlog() > 0);
         REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+        CHECK_FALSE(hosted_round->links.front()->connected());
     }
 
     game.hosted.round_played({.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = 0, .counted = true}, ROLLED_SEED,
                              game.now);
 
+    REQUIRE(game.run([&] {
+        client->service();
+        client_ex.tick();
+        return client_ex.phase() == session::RoundPhase::HOST_LOST;
+    }));
+    CHECK_FALSE(joined_round->links.front()->connected());
+}
+
+TEST_CASE("HostedRound::carry aborts a dropped backpressured link before flushing", "[wormnet]") {
+    Game game;
+    REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
+
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchange host_ex(*host);
+    session::RoundExchange client_ex(*client);
+    host_ex.start_round(0);
+    client_ex.start_round(0);
+
+    const std::vector<std::uint8_t> filler(std::size_t{64} * 1024, 0xA5);
+    for (int batch = 0; batch < 128 && hosted_round->links.front()->send_backlog() == 0; ++batch) {
+        REQUIRE(hosted_round->links.front()->send(filler).has_value());
+        game.hosted.update(game.now);
+    }
+    REQUIRE(hosted_round->links.front()->send_backlog() > 0);
+    REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+    CHECK_FALSE(hosted_round->links.front()->connected());
+    // Active carry aborts the socket before round_played() is called.
+    game.hosted.update(game.now);
     REQUIRE(game.run([&] {
         client->service();
         client_ex.tick();

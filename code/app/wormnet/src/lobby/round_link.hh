@@ -29,6 +29,8 @@ public:
 
     [[nodiscard]] bool lost() const { return lost_; }
 
+    [[nodiscard]] bool closes_transport() const { return link_.closes_transport(); }
+
     // A frame of the round on `connection`, which update() left in `state`:
     // what came goes to the session, and what it sends goes out; a closed or
     // broken connection loses the link. Whether it lost it now.
