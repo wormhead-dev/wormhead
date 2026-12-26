@@ -289,10 +289,18 @@ public:
     [[nodiscard]] bool live() const;
     // Whether it plays a round of an online match (start_online).
     [[nodiscard]] bool online() const;
+    // Whether this machine hosts the online match (start_online).
+    [[nodiscard]] bool online_host() const;
+    // This machine's first living team (1..6), or 0 for a spectator or a
+    // player with no living team.
+    [[nodiscard]] std::int32_t online_local_team() const;
+    // Number of held-action frames recorded in the active recording stage.
+    [[nodiscard]] std::size_t recording_stage_frames() const;
     // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
     [[nodiscard]] bool simultaneous() const;
     [[nodiscard]] std::uint32_t round_number() const;
     [[nodiscard]] std::uint16_t max_round_frames() const;
+    [[nodiscard]] bool online_round_submitted() const;
     [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,

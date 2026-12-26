@@ -787,3 +787,50 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
         CHECK_FALSE(match->playing_out());
     }
 }
+
+TEST_CASE("RecordingStage skips eliminated local teams when selecting the team to record", "[game][recording]") {
+    SyntheticGame game;
+    wh::testing::install_match_files(game);
+    const LocalChoices chosen = choices(2);
+    const wh::assets::BuiltinSchemes builtins = wh::testing::folder_builtin_schemes(game.folder().root());
+    wh::match_setup::LiveChoices live;
+    std::ranges::copy(chosen.scheme.bytes(), live.scheme.begin());
+    live.builtin_scheme = static_cast<std::int8_t>(chosen.scheme.builtin());
+    live.teams.assign(chosen.teams.teams().begin(), chosen.teams.teams().end());
+    live.map_thm = wh::assets::write_generated_thm(wh::game::map_header(chosen.map).value());
+    live.rolling_seed = chosen.rolling_seed;
+    auto request = wh::match_setup::live_request(live, builtins);
+    REQUIRE(request.has_value());
+    auto set_up =
+        wh::match_setup::set_up_match(request->request, request->land, game.folder(), wh::match_setup::GfxArchive::GFX);
+    REQUIRE(set_up.has_value());
+
+    wh::sim::MatchState& state = set_up->built->state;
+    for (auto& node : state.objects) {
+        if (auto* team = std::get_if<wh::sim::Team>(&node.kind)) {
+            team->block.player = state.settings.local_player;
+        }
+    }
+    REQUIRE(wh::game::RecordingStage::local_team(state) == 1);
+
+    // Eliminate team 1 while team 2 stays alive: RecordingStage selects and records team 2.
+    state.data.teams.teams.at(0).eliminated = 1;
+    CHECK(wh::game::RecordingStage::local_team(state) == 2);
+
+    auto resources = wh::game::MatchResources::load(game.folder(), wh::assets::BASE_LANGUAGE,
+                                                    std::move(set_up->land_dat), set_up->built->settings, WIDTH);
+    REQUIRE(resources.has_value());
+    wh::game::MatchWorld world(**resources, set_up->built->settings, state, WIDTH, HEIGHT, {},
+                               wh::game::DrawBackend::CPU);
+    wh::controls::MatchInput live_input(
+        wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
+    auto stage = wh::game::RecordingStage::start(
+        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
+        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
+    REQUIRE(stage.has_value());
+    CHECK(stage.value()->team() == 2);
+
+    // When every local team is eliminated, no team is selected.
+    state.data.teams.teams.at(1).eliminated = 1;
+    CHECK_FALSE(wh::game::RecordingStage::local_team(state).has_value());
+}

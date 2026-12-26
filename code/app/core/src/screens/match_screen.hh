@@ -3,6 +3,7 @@
 
 #include <screens/match_zoom.hh>
 #include <screens/screen_request.hh>
+#include <screens/simultaneous_round_loop.hh>
 #include <screens/wheel_notches.hh>
 #include <screens/world_picture.hh>
 
@@ -113,6 +114,16 @@ public:
 
     [[nodiscard]] const game::Match& match() const { return match_; }
 
+    // Milliseconds remaining on an active simultaneous round clock at `now_ms`,
+    // or none when no recording clock is running.
+    [[nodiscard]] std::optional<std::uint64_t> simultaneous_round_remaining_ms(std::uint64_t now_ms) const {
+        return round_loop_.round_remaining_ms(now_ms);
+    }
+
+    // Whether this machine is waiting on other peers' commits or reveals in a
+    // simultaneous online round.
+    [[nodiscard]] bool waiting_for_others() const { return round_loop_.waiting_for_others(); }
+
     // An online round's end, its session gone (game::Match::finish_online).
     [[nodiscard]] std::optional<game::OnlineRoundEnd> finish_online(std::uint32_t random) {
         return match_.finish_online(random);
@@ -175,6 +186,7 @@ private:
                                                                const game::MatchFrame& frame);
 
     game::Match match_;
+    SimultaneousRoundLoop round_loop_;
     WorldPicture picture_;
     // WA's HUD while the match is zoomed in: at the screen's own pixels, over
     // the world's picture.

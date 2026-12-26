@@ -54,6 +54,7 @@ add_executable(wh-app-core-tests
     screens/menu_screen_tests.cc
     screens/menu_world_tests.cc
     screens/porthole_tests.cc
+    screens/simultaneous_round_loop_tests.cc
     screens/stage_place_tests.cc
     screens/stage_view_tests.cc
     screens/wheel_notches_tests.cc

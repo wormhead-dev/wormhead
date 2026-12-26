@@ -39,8 +39,8 @@ public:
     RecordingStage& operator=(const RecordingStage&) = delete;
     ~RecordingStage();
 
-    // The first team the match's local player plays, 1..6; none when the
-    // match has no local team.
+    // The first living team the match's local player plays, 1..6; none when
+    // the match has no living local team.
     [[nodiscard]] static std::optional<std::int32_t> local_team(const sim::MatchState& match);
 
     // One displayed frame's input before its due engine steps: samples the

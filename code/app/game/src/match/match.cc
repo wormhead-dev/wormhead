@@ -1926,6 +1926,21 @@ bool Match::live() const { return playing_->keys != nullptr; }
 
 bool Match::online() const { return playing_->online != nullptr; }
 
+bool Match::online_host() const { return playing_->online != nullptr && playing_->online->session().host(); }
+
+std::int32_t Match::online_local_team() const {
+    const Playing& playing = *playing_;
+    if (!playing.online) {
+        return 0;
+    }
+
+    return RecordingStage::local_team(playing.engine.match()).value_or(0);
+}
+
+std::size_t Match::recording_stage_frames() const {
+    return playing_->stage ? playing_->stage->log().frames.size() : std::size_t{0};
+}
+
 bool Match::simultaneous() const { return playing_->online != nullptr && playing_->online->simultaneous(); }
 
 std::uint32_t Match::round_number() const { return playing_->online ? playing_->online->round_number() : 0; }
@@ -1933,6 +1948,8 @@ std::uint32_t Match::round_number() const { return playing_->online ? playing_->
 std::uint16_t Match::max_round_frames() const {
     return playing_->online ? playing_->online->max_round_frames() : std::uint16_t{0};
 }
+
+bool Match::online_round_submitted() const { return playing_->online && playing_->online->round_submitted(); }
 
 protocol::session::RoundPhase Match::online_round_phase() const {
     return playing_->online ? playing_->online->round_phase() : protocol::session::RoundPhase::IDLE;

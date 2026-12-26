@@ -17,7 +17,8 @@ std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& ma
     for (const auto& node : match.objects) {
         const auto* team = std::get_if<sim::Team>(&node.kind);
         if (!node.removed && team != nullptr && team->block.player == match.settings.local_player &&
-            team->block.team >= 1 && team->block.team <= 6) {
+            team->block.team >= 1 && team->block.team <= 6 &&
+            match.data.teams.teams.at(static_cast<std::size_t>(team->block.team - 1)).eliminated == 0) {
             return team->block.team;
         }
     }
