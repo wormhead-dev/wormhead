@@ -251,7 +251,10 @@ void OnlinePlay::service(std::uint64_t now_ms) {
         next = std::max(next, due + 1 - MOST_SERVICE_TICKS);
     }
 
+    const protocol::session::RoundPhase phase_before = round_phase();
+    const std::uint32_t round_before = round_number_;
     std::uint64_t service_ticks = 0;
+    bool phase_changed = false;
     for (; next <= due; ++next) {
         session_->service();
         ++service_ticks;
@@ -264,8 +267,15 @@ void OnlinePlay::service(std::uint64_t now_ms) {
                 }
             }
 
-            // Advance round deadlines strictly on the 50 Hz service ticks.
-            round_exchange_->tick(1);
+            // Advance round deadlines strictly on the 50 Hz service ticks; do
+            // not charge pre-transition stall ticks to a newly entered phase.
+            if (phase_changed) {
+                round_exchange_->tick(0);
+            } else {
+                round_exchange_->tick(1);
+                phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
+            }
+
             if (draining_final_) {
                 advance_final_drain(1);
             }
@@ -275,7 +285,10 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     if (round_exchange_ && elapsed_ticks > service_ticks) {
         const auto extra = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(elapsed_ticks - service_ticks, std::numeric_limits<std::uint32_t>::max()));
-        round_exchange_->tick(extra);
+        if (!phase_changed) {
+            round_exchange_->tick(extra);
+        }
+
         if (draining_final_) {
             advance_final_drain(extra);
         }
