@@ -99,6 +99,7 @@ Session::Session(Setup setup)
 
     for (Link* link : links_) {
         link->set_channel(framing::Channel::GAME);
+        link->set_round_transport(false);
     }
 }
 
@@ -285,7 +286,7 @@ std::int32_t Session::outbound_fill() const {
 void Session::enable_round_channel() {
     round_channel_ = true;
     for (Link* link : links_) {
-        link->enable_round_transport();
+        link->set_round_transport(true);
     }
 }
 

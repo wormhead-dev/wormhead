@@ -140,13 +140,25 @@ TEST_CASE("a round-channel stream link closes transport on session drop while a 
     CHECK_FALSE(standard_link.closes_transport());
 
     session::StreamLink round_link;
-    session::Session round_session(
+    {
+        session::Session round_session(
+            session::Setup::make(
+                {.peers = 2, .local = 0, .logic_version = 500, .peer_versions = {500, 500}, .frame_capacity = 1017},
+                {&round_link})
+                .value());
+        round_session.enable_round_channel();
+        CHECK_FALSE(round_link.closes_transport());
+        REQUIRE(round_session.set_peer_state(1, session::LeaveReason::LEFT));
+        CHECK(round_link.closes_transport());
+    }
+
+    // Reusing the same link in a standard session resets the round-transport flag.
+    session::Session reused_session(
         session::Setup::make(
             {.peers = 2, .local = 0, .logic_version = 500, .peer_versions = {500, 500}, .frame_capacity = 1017},
             {&round_link})
             .value());
-    round_session.enable_round_channel();
     CHECK_FALSE(round_link.closes_transport());
-    REQUIRE(round_session.set_peer_state(1, session::LeaveReason::LEFT));
-    CHECK(round_link.closes_transport());
+    static_cast<void>(reused_session.set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK_FALSE(round_link.closes_transport());
 }

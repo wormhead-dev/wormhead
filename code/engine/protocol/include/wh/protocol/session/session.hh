@@ -90,9 +90,9 @@ public:
     // The channel the link frames on.
     virtual void set_channel(framing::Channel channel) = 0;
 
-    // Marks the link as carrying WORMHEAD's opt-in round channel so transport
-    // adapters can close the underlying socket when the session drops it.
-    virtual void enable_round_transport() {}
+    // Marks whether the link carries WORMHEAD's opt-in round channel so
+    // transport adapters close the underlying socket only while it does.
+    virtual void set_round_transport(bool /*enabled*/) {}
 };
 
 // A peer's status: what the status queries read.

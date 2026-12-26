@@ -72,7 +72,7 @@ public:
 
     void set_channel(framing::Channel channel) override { receiver_.set_channel(channel); }
 
-    void enable_round_transport() override { close_on_drop_ = true; }
+    void set_round_transport(bool enabled) override { close_on_drop_ = enabled; }
 
 private:
     void take_replies();
