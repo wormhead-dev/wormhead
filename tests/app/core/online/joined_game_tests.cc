@@ -19,6 +19,7 @@
 
 #include <wh/app/settings.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/menu/menu_page.hh>
 #include <wh/network/endpoint.hh>
@@ -325,6 +326,29 @@ TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player aw
     REQUIRE(joining.run({&pond}, joined, [&] { return pond.players().size() == 2; }));
     CHECK(joined.joined());
     CHECK(joining.toasts.size() == 1);
+}
+
+TEST_CASE("a game advertising simultaneous turns is turned away until MatchScreen drives simultaneous rounds",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    Joining joining;
+    HostedLobbyOptions options = joining.local_game("Royale");
+    const auto simultaneous = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                                .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
+    REQUIRE(simultaneous.has_value());
+    options.lobby.wormhead_rules = *simultaneous;
+    HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
+    JoinedGame joined;
+    REQUIRE_FALSE(joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
+    REQUIRE(joining.run({&hosted}, joined, [&] { return !joining.toasts.empty(); }));
+    CHECK(joining.toasts ==
+          std::vector<Toast::Words>{{.heading = "You couldn't join",
+                                     .name = "Royale",
+                                     .reason = "This version of WORMHEAD can't play the game's rules."}});
+    CHECK(hosted.players().size() == 1);
 }
 
 TEST_CASE("a game its host closes puts the player out of it, on a toast", "[app]") {
