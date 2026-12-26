@@ -810,6 +810,78 @@ TEST_CASE("a silent WORMHEAD joiner gets WRONG_PROTOCOL at the greeting deadline
     CHECK(wh::protocol::test::messages_of(received).size() == 2);
 }
 
+TEST_CASE("HostedLobby updates WORMHEAD rules for joined players and refuses WA lobbies", "[wormnet]") {
+    const std::vector<std::uint8_t> initial{1};
+    const std::vector<std::uint8_t> updated{1, 2, 3};
+
+    SECTION("a WA compatibility lobby refuses rules updates") {
+        Hosting hosting;
+        HostedLobby hosted(hosting.local_game(), hosting.schemes, hosting.now);
+        CHECK_FALSE(hosted.set_wormhead_rules(updated));
+        REQUIRE(hosting.run(hosted, [&] { return hosted.lobby() != nullptr; }));
+        CHECK_FALSE(hosted.set_wormhead_rules(updated));
+        CHECK(open_lobby(hosted).wormhead_rules().empty());
+    }
+
+    SECTION("a WORMHEAD lobby delivers updated rules and clears ready flags over loopback") {
+        Hosting hosting;
+        HostedLobbyOptions options = hosting.local_game();
+        options.lobby.wormhead_rules = initial;
+        HostedLobby hosted(std::move(options), hosting.schemes, hosting.now);
+        CHECK_FALSE(hosted.set_wormhead_rules(updated));
+
+        TcpStream peer(std::string(THIS_MACHINE), hosting.game_port);
+        lobby::Client client({.nick = "Ewa",
+                              .game_id = std::string(wh::protocol::lan::GAME_ID),
+                              .password = std::nullopt,
+                              .flag = 1,
+                              .version = {},
+                              .seed = 7,
+                              .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }},
+                             hosting.schemes, hosting.now);
+        bool connected = false;
+        const auto pump = [&] {
+            hosting.frame(hosted);
+            const wh::network::StreamState state = peer.update();
+            if (state == wh::network::StreamState::OPEN && !connected) {
+                connected = true;
+                client.connected(hosting.now);
+            }
+            if (const std::vector<std::uint8_t> bytes = peer.take_received(); !bytes.empty()) {
+                client.received(bytes, hosting.now);
+            }
+            client.tick(hosting.now);
+            if (const std::vector<std::uint8_t> bytes = client.take_outgoing(); !bytes.empty()) {
+                peer.send(bytes);
+            }
+        };
+        REQUIRE(until([&] {
+            pump();
+            return client.step() == lobby::Step::LOBBY;
+        }));
+        CHECK(client.wormhead_rules() == initial);
+
+        REQUIRE(open_lobby(hosted).bring_team(0, stored_team("Robaki")));
+        REQUIRE(hosted.press_ready());
+        REQUIRE(until([&] {
+            pump();
+            return client.rows()[0][lobby::row::READY] != 0;
+        }));
+
+        CHECK(hosted.set_wormhead_rules(updated));
+        CHECK(open_lobby(hosted).wormhead_rules() == updated);
+        CHECK(open_lobby(hosted).rows()[0][lobby::row::READY] == 0);
+        REQUIRE(until([&] {
+            pump();
+            return client.wormhead_rules() == updated;
+        }));
+        CHECK(client.rows()[0][lobby::row::READY] == 0);
+
+        hosted.close();
+        CHECK_FALSE(hosted.set_wormhead_rules(initial));
+    }
+}
+
 TEST_CASE("a lobby with a password is listed as one, and every player is asked for it", "[wormnet]") {
     Hosting hosting;
     HostedLobbyOptions options = hosting.wormnet_game();
