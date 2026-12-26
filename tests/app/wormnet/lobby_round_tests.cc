@@ -750,20 +750,21 @@ TEST_CASE("a player's row shows its lost connection, that it left, and whether i
 TEST_CASE("a timed-out peer is disconnected through RoundLink so the client enters HOST_LOST", "[wormnet]") {
     Game game;
     REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
 
-    session::Session host(
-        session::Setup::make({.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
-                             game.hosted.round()->links)
-            .value());
-    session::Session client(
-        session::Setup::make({.peers = 2, .local = 1, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
-                             game.joined.round()->links)
-            .value());
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
 
     session::RoundExchangeOptions options;
     options.reveal_timeout_ticks = 3;
-    session::RoundExchange host_ex(host, options);
-    session::RoundExchange client_ex(client, options);
+    session::RoundExchange host_ex(*host, options);
+    session::RoundExchange client_ex(*client, options);
     host_ex.start_round(0);
     client_ex.start_round(0);
     REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
@@ -773,79 +774,83 @@ TEST_CASE("a timed-out peer is disconnected through RoundLink so the client ente
     // enters REVEALING.
     client_ex.tick();
     REQUIRE(game.run([&] {
-        host.service();
-        client.service();
+        host->service();
+        client->service();
         host_ex.tick();
         return host_ex.phase() == session::RoundPhase::REVEALING;
     }));
     // Withhold the client's reveal (do not tick client_ex) until timeout closes
     // the host link and TCP close reaches the client via RoundLink::carry().
     REQUIRE(game.run([&] {
-        host.service();
-        client.service();
+        host->service();
+        client->service();
         host_ex.tick();
-        return !client.playing(0);
+        return !client->playing(0);
     }));
     client_ex.tick();
     CHECK(client_ex.phase() == session::RoundPhase::HOST_LOST);
     CHECK(host_ex.phase() == session::RoundPhase::COMPLETE);
     CHECK(host_ex.result().left_peers ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
-    CHECK_FALSE(game.hosted.round()->links.front()->connected());
-    CHECK_FALSE(game.joined.round()->links.front()->connected());
+    CHECK_FALSE(hosted_round->links.front()->connected());
+    CHECK_FALSE(joined_round->links.front()->connected());
 }
 
 TEST_CASE("a standard WA session closing a RoundLink leaves the TCP transport open", "[wormnet]") {
     Game game;
     REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
 
-    session::Session host(
-        session::Setup::make({.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
-                             game.hosted.round()->links)
-            .value());
-    REQUIRE_FALSE(host.round_channel());
-    REQUIRE(host.set_peer_state(1, session::LeaveReason::LEFT));
-    CHECK_FALSE(game.hosted.round()->links.front()->connected());
+    const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+    REQUIRE_FALSE(host->round_channel());
+    REQUIRE(host->set_peer_state(1, session::LeaveReason::LEFT));
+    CHECK_FALSE(hosted_round->links.front()->connected());
     // Pump several frames; the client's transport stays open without round-channel opt-in.
     for (int frame = 0; frame < 10; ++frame) {
         game.frame_at(game.now);
     }
-    CHECK(game.joined.round()->links.front()->connected());
+    CHECK(joined_round->links.front()->connected());
 }
 
 TEST_CASE("closing a round link during lobby handoff disconnects the TCP client without an extra carry", "[wormnet]") {
     Game game;
     REQUIRE(game.start());
+    const LobbyRound* const hosted_round = game.hosted.round();
+    const LobbyRound* const joined_round = game.joined.round();
+    REQUIRE(hosted_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    if (hosted_round == nullptr || joined_round == nullptr) {
+        return;
+    }
 
-    session::Session client(
-        session::Setup::make({.peers = 2, .local = 1, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
-                             game.joined.round()->links)
-            .value());
-    session::RoundExchange client_ex(client);
+    const std::unique_ptr<session::Session> client = session_of(*joined_round, 1);
+    session::RoundExchange client_ex(*client);
     client_ex.start_round(0);
     REQUIRE(client_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
     {
-        session::Session host(
-            session::Setup::make(
-                {.peers = 2, .local = 0, .logic_version = VERSION, .peer_versions = {VERSION, VERSION}},
-                game.hosted.round()->links)
-                .value());
-        session::RoundExchange host_ex(host);
+        const std::unique_ptr<session::Session> host = session_of(*hosted_round, 0);
+        session::RoundExchange host_ex(*host);
         host_ex.start_round(0);
         REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
 
         // Drop peer 1 on the host (as final-drain timeout does) and hand the
         // connection back to the lobby immediately without another carry() call.
-        REQUIRE(host.set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
+        REQUIRE(host->set_peer_state(1, session::LeaveReason::BACKLOG_RAN_OUT));
     }
 
     game.hosted.round_played({.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = 0, .counted = true}, ROLLED_SEED,
                              game.now);
 
     REQUIRE(game.run([&] {
-        client.service();
+        client->service();
         client_ex.tick();
         return client_ex.phase() == session::RoundPhase::HOST_LOST;
     }));
-    CHECK_FALSE(game.joined.round()->links.front()->connected());
+    CHECK_FALSE(joined_round->links.front()->connected());
 }
