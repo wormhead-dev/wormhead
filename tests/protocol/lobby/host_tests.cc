@@ -2536,6 +2536,349 @@ TEST_CASE("a lobby::Client joins a game with WORMHEAD rules", "[lobby][host]") {
     CHECK(lobby.host.step(slot) == SlotStep::LOBBY);
 }
 
+TEST_CASE("a WA compatibility lobby refuses WORMHEAD rules updates and sends nothing", "[lobby][host]") {
+    Lobby lobby;
+    const std::size_t slot = lobby.joined("Worm");
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    lobby.host.press_ready();
+    lobby.clear();
+
+    CHECK_FALSE(lobby.host.set_wormhead_rules(hex("01 02")));
+    CHECK(lobby.host.wormhead_rules().empty());
+    CHECK(lobby.host.rows()[0][lobby::row::READY] == 1);
+    CHECK(lobby.to(slot).empty());
+}
+
+TEST_CASE("a WORMHEAD lobby rejects invalid rules updates and leaves state unchanged", "[lobby][host]") {
+    const Bytes initial = hex("01");
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = initial;
+
+    SECTION("empty or oversized rules") {
+        Lobby lobby(options);
+        const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+        lobby.from(slot, join("Worm"));
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+        lobby.from(slot, player_info("Worm"));
+        REQUIRE(lobby.host.step(slot) == SlotStep::LOBBY);
+        REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+        lobby.host.press_ready();
+        lobby.clear();
+
+        CHECK_FALSE(lobby.host.set_wormhead_rules({}));
+        CHECK_FALSE(lobby.host.set_wormhead_rules(Bytes(lobby::MAX_MESSAGE_SIZE, 1)));
+        CHECK(lobby.host.wormhead_rules() == initial);
+        CHECK(lobby.host.rows()[0][lobby::row::READY] == 1);
+        CHECK(lobby.to(slot).empty());
+    }
+
+    SECTION("a locked scheme") {
+        options.scheme_locked = true;
+        Lobby lobby(options);
+        CHECK_FALSE(lobby.host.set_wormhead_rules(hex("01 02")));
+        CHECK(lobby.host.wormhead_rules() == initial);
+    }
+
+    SECTION("outside the lobby stage") {
+        Lobby lobby(options);
+        REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+        REQUIRE(lobby.host.start(5));
+        CHECK_FALSE(lobby.host.set_wormhead_rules(hex("01 02")));
+        CHECK(lobby.host.wormhead_rules() == initial);
+
+        lobby.host.round_played({.end = RoundEnd::NEXT_ROUND, .winner_alliance = -1, .counted = false});
+        CHECK_FALSE(lobby.host.set_wormhead_rules(hex("01 02")));
+        CHECK(lobby.host.wormhead_rules() == initial);
+
+        lobby.host.end_game();
+        CHECK_FALSE(lobby.host.set_wormhead_rules(hex("01 02")));
+        CHECK(lobby.host.wormhead_rules() == initial);
+    }
+}
+
+TEST_CASE("a WORMHEAD lobby updates rules, clears ready flags, and keeps mid-handshake joiners current",
+          "[lobby][host]") {
+    const Bytes initial = hex("01");
+    const Bytes updated = hex("01 02 03");
+    lobby::HostOptions options = host_options();
+    options.password = "secret";
+    options.wormhead_rules = initial;
+    Lobby lobby(options);
+
+    const auto join_to_lobby = [&lobby, &initial](std::string_view nick) {
+        const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+        lobby.from(slot, join(nick));
+        REQUIRE(lobby.to(slot) == std::vector<Bytes>{lobby::wormhead_greeting(initial).value()});
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+        REQUIRE(lobby.to(slot) == std::vector<Bytes>{lobby::bare(Opcode::PASSWORD_REQUIRED)});
+        lobby.from(slot, lobby::password_answer("secret"));
+        REQUIRE(lobby.to(slot) == std::vector<Bytes>{lobby::accepted(500)});
+        lobby.from(slot, player_info(nick));
+        REQUIRE(lobby.host.step(slot) == SlotStep::LOBBY);
+        lobby.clear();
+        return slot;
+    };
+
+    const std::size_t joined = join_to_lobby("Joined");
+    const auto joined_row = static_cast<std::size_t>(lobby.host.row_of(joined));
+    const std::size_t lost = join_to_lobby("Lost");
+    lobby.host.connection_lost(lost);
+
+    // Prepare three mid-handshake slots in GREETED, PASSWORD, and ACCEPTED.
+    const std::size_t greeted = lobby.host.accept(LOOPBACK).value();
+    lobby.from(greeted, join("Greeted"));
+    REQUIRE(lobby.to(greeted) == std::vector<Bytes>{lobby::wormhead_greeting(initial).value()});
+    REQUIRE(lobby.host.step(greeted) == SlotStep::GREETED);
+
+    const std::size_t waiting_password = lobby.host.accept(LOOPBACK).value();
+    lobby.from(waiting_password, join("Pwd"));
+    lobby.from(waiting_password, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    static_cast<void>(lobby.to(waiting_password));
+    REQUIRE(lobby.host.step(waiting_password) == SlotStep::PASSWORD);
+
+    const std::size_t waiting_info = lobby.host.accept(LOOPBACK).value();
+    lobby.from(waiting_info, join("Info"));
+    lobby.from(waiting_info, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    lobby.from(waiting_info, lobby::password_answer("secret"));
+    static_cast<void>(lobby.to(waiting_info));
+    REQUIRE(lobby.host.step(waiting_info) == SlotStep::ACCEPTED);
+
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    lobby.host.press_ready();
+    lobby.from(joined, lobby::ready_flag({.ready = 1, .row = lobby.host.row_of(joined)}));
+    lobby.clear();
+    REQUIRE(lobby.host.rows()[0][lobby::row::READY] == 1);
+    REQUIRE(lobby.host.rows()[joined_row][lobby::row::READY] == 1);
+
+    // Equal rules are a no-op: no wire traffic and ready flags stay set.
+    CHECK(lobby.host.set_wormhead_rules(initial));
+    CHECK(lobby.host.rows()[0][lobby::row::READY] == 1);
+    CHECK(lobby.host.rows()[joined_row][lobby::row::READY] == 1);
+    CHECK(lobby.to(joined).empty());
+
+    // Changing rules broadcasts to joined slots only and clears ready flags.
+    CHECK(lobby.host.set_wormhead_rules(updated));
+    CHECK(lobby.host.wormhead_rules() == updated);
+    CHECK(lobby.host.rows()[0][lobby::row::READY] == 0);
+    CHECK(lobby.host.rows()[joined_row][lobby::row::READY] == 0);
+    CHECK(lobby.to(joined) == std::vector<Bytes>{lobby::wormhead_rules_update(updated).value()});
+    CHECK(lobby.to(lost).empty());
+    CHECK(lobby.to(greeted).empty());
+    CHECK(lobby.to(waiting_password).empty());
+    CHECK(lobby.to(waiting_info).empty());
+
+    // Each mid-handshake slot receives the updated rules on welcome().
+    lobby.from(greeted, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    CHECK(lobby.to(greeted) == std::vector<Bytes>{lobby::bare(Opcode::PASSWORD_REQUIRED)});
+    lobby.from(greeted, lobby::password_answer("secret"));
+    static_cast<void>(lobby.to(greeted));
+    lobby.from(greeted, player_info("Greeted"));
+    const auto greeted_welcome = lobby.to(greeted);
+    CHECK(std::ranges::count(greeted_welcome, lobby::wormhead_rules_update(updated).value()) == 1);
+
+    lobby.from(waiting_password, lobby::password_answer("secret"));
+    static_cast<void>(lobby.to(waiting_password));
+    lobby.from(waiting_password, player_info("Pwd"));
+    const auto password_welcome = lobby.to(waiting_password);
+    CHECK(std::ranges::count(password_welcome, lobby::wormhead_rules_update(updated).value()) == 1);
+
+    lobby.from(waiting_info, player_info("Info"));
+    const auto info_welcome = lobby.to(waiting_info);
+    CHECK(std::ranges::count(info_welcome, lobby::wormhead_rules_update(updated).value()) == 1);
+
+    // A player joining after the change receives the new rules in its greeting.
+    lobby.host.connection_lost(lost);
+    lobby.host.pass(ALL_SENT);
+    const std::size_t fresh = lobby.host.accept(LOOPBACK).value();
+    lobby.from(fresh, join("Fresh"));
+    CHECK(lobby.to(fresh) == std::vector<Bytes>{lobby::wormhead_greeting(updated).value()});
+}
+
+TEST_CASE("a lobby::Client updates WORMHEAD rules mid-lobby and leaves if an update is unplayable", "[lobby][host]") {
+    const Bytes initial = hex("57 48 01");
+    const Bytes playable = hex("57 48 02");
+    const Bytes unplayable = hex("57 48 03");
+    lobby::HostOptions options = host_options();
+    options.password = "secret";
+    options.wormhead_rules = initial;
+    Lobby lobby(options);
+
+    const auto make_client = [&lobby, &unplayable](std::string_view nick) {
+        return lobby::Client(
+            {.nick = std::string(nick),
+             .game_id = "extern",
+             .password = "secret",
+             .flag = 1,
+             .version = {},
+             .seed = 7,
+             .plays_wormhead_rules =
+                 [unplayable](std::span<const std::uint8_t> rules) { return !std::ranges::equal(rules, unplayable); }},
+            lobby.schemes, 0);
+    };
+    const auto settle = [&lobby](lobby::Client& client, std::size_t slot) {
+        for (int round = 0; round < 8; ++round) {
+            lobby.host.received(slot, client.take_outgoing());
+            lobby.host.pass(ALL_SENT);
+            client.received(lobby.host.take_outgoing(slot), 1);
+        }
+    };
+
+    lobby::Client joined = make_client("Joined");
+    const std::size_t joined_slot = lobby.host.accept(LOOPBACK).value();
+    joined.connected(0);
+    settle(joined, joined_slot);
+    REQUIRE(joined.step() == lobby::Step::LOBBY);
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    lobby.host.press_ready();
+    settle(joined, joined_slot);
+    REQUIRE(joined.press_ready());
+    settle(joined, joined_slot);
+    REQUIRE(joined.own_ready());
+    REQUIRE(lobby.host.rows()[1][lobby::row::READY] == 1);
+
+    // A client waiting for its player info receives the update in welcome().
+    lobby::Client pending = make_client("Pending");
+    const std::size_t pending_slot = lobby.host.accept(LOOPBACK).value();
+    pending.connected(0);
+    lobby.host.received(pending_slot, pending.take_outgoing());
+    pending.received(lobby.host.take_outgoing(pending_slot), 1);
+    lobby.host.received(pending_slot, pending.take_outgoing());
+    pending.received(lobby.host.take_outgoing(pending_slot), 1);
+    lobby.host.received(pending_slot, pending.take_outgoing());
+    pending.received(lobby.host.take_outgoing(pending_slot), 1);
+    REQUIRE(lobby.host.step(pending_slot) == SlotStep::ACCEPTED);
+
+    REQUIRE(lobby.host.set_wormhead_rules(playable));
+    settle(joined, joined_slot);
+    settle(pending, pending_slot);
+    // Updating to playable rules lets both clients acknowledge, ready up, and start.
+    CHECK(joined.step() == lobby::Step::LOBBY);
+    CHECK(joined.wormhead_rules() == playable);
+    CHECK_FALSE(joined.own_ready());
+    CHECK(pending.step() == lobby::Step::LOBBY);
+    CHECK(pending.wormhead_rules() == playable);
+    lobby.host.press_ready();
+    REQUIRE(joined.press_ready());
+    REQUIRE(pending.press_ready());
+    settle(joined, joined_slot);
+    settle(pending, pending_slot);
+    CHECK(lobby.host.start_plan().can_start());
+
+    // Updating to unplayable rules disconnects the client cleanly.
+    REQUIRE(lobby.host.set_wormhead_rules(unplayable));
+    settle(joined, joined_slot);
+    CHECK(joined.end() == lobby::End::UNPLAYABLE_RULES);
+    CHECK(joined.wormhead_rules() == playable);
+}
+
+TEST_CASE("a WORMHEAD lobby requires ordered acknowledgements before ready or start", "[lobby][host]") {
+    const Bytes rules_a = hex("01");
+    const Bytes rules_b = hex("02");
+    const Bytes rules_c = hex("03");
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = rules_a;
+    Lobby lobby(options);
+
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    lobby.from(slot, join("Worm"));
+    lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    lobby.from(slot, player_info("Worm"));
+    REQUIRE(lobby.host.step(slot) == SlotStep::LOBBY);
+    const std::int32_t row = lobby.host.row_of(slot);
+    const auto row_index = static_cast<std::size_t>(row);
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    lobby.clear();
+
+    SECTION("an in-flight ready under old rules is ignored until the update is acknowledged") {
+        REQUIRE(lobby.host.set_wormhead_rules(rules_b));
+        lobby.host.press_ready();
+        lobby.clear();
+
+        // An unacknowledging or older peer cannot become ready or start.
+        lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+        CHECK(lobby.host.rows()[row_index][lobby::row::READY] == 0);
+        CHECK(lobby.to(slot).empty());
+        CHECK(lobby.host.start_plan().readiness == Readiness::CANNOT_START);
+        CHECK_FALSE(lobby.host.start(7));
+
+        // Unreadying is still accepted and echoed.
+        lobby.from(slot, lobby::ready_flag({.ready = 0, .row = row}));
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::ready_flag({.ready = 0, .row = row})});
+
+        // Malformed acknowledgements do not clear the pending update.
+        Bytes bad_ack = lobby::bare(Opcode::WORMHEAD_RULES_ANSWER);
+        bad_ack.push_back(0);
+        lobby.from(slot, bad_ack);
+        lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+        CHECK(lobby.host.rows()[row_index][lobby::row::READY] == 0);
+
+        // Once acknowledged, a fresh ready is accepted and the match can start.
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+        // An extra acknowledgement is ignored without underflow.
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+        lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+        CHECK(lobby.host.rows()[row_index][lobby::row::READY] == 1);
+        CHECK(lobby.host.start(7));
+    }
+
+    SECTION("rapid updates require matching acknowledgements before ready or start") {
+        REQUIRE(lobby.host.set_wormhead_rules(rules_b));
+        REQUIRE(lobby.host.set_wormhead_rules(rules_c));
+        lobby.host.press_ready();
+        lobby.clear();
+
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+        lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+        CHECK(lobby.host.rows()[row_index][lobby::row::READY] == 0);
+        CHECK(lobby.to(slot).empty());
+        CHECK_FALSE(lobby.host.start(7));
+
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+        lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+        CHECK(lobby.host.rows()[row_index][lobby::row::READY] == 1);
+        CHECK(lobby.host.start(7));
+    }
+
+    SECTION("a lost unacknowledged peer does not block the remaining players") {
+        REQUIRE(lobby.host.set_wormhead_rules(rules_b));
+        lobby.host.connection_lost(slot);
+        lobby.host.press_ready();
+        CHECK_FALSE(lobby.host.start(7));
+        lobby.host.pass(ALL_SENT);
+        CHECK(lobby.host.start(7));
+    }
+}
+
+TEST_CASE("a mid-handshake joiner receiving updated rules in welcome must acknowledge them", "[lobby][host]") {
+    const Bytes initial = hex("01");
+    const Bytes updated = hex("02");
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = initial;
+    Lobby lobby(options);
+
+    const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+    lobby.from(slot, join("Worm"));
+    lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+    REQUIRE(lobby.host.step(slot) == SlotStep::ACCEPTED);
+
+    REQUIRE(lobby.host.set_wormhead_rules(updated));
+    lobby.from(slot, player_info("Worm"));
+    REQUIRE(lobby.host.step(slot) == SlotStep::LOBBY);
+    REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+    lobby.host.press_ready();
+    lobby.clear();
+
+    const std::int32_t row = lobby.host.row_of(slot);
+    lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+    CHECK(lobby.host.rows()[static_cast<std::size_t>(row)][lobby::row::READY] == 0);
+    CHECK_FALSE(lobby.host.start(7));
+
+    lobby.from(slot, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+    lobby.from(slot, lobby::ready_flag({.ready = 1, .row = row}));
+    CHECK(lobby.host.rows()[static_cast<std::size_t>(row)][lobby::row::READY] == 1);
+    CHECK(lobby.host.start(7));
+}
+
 TEST_CASE("a lobby::Client plays a match with the host", "[lobby][host]") {
     Lobby lobby;
     lobby::Client client({.nick = "Me", .game_id = "extern", .password = {}, .flag = 1, .version = {}, .seed = 3},

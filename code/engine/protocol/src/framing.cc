@@ -90,6 +90,8 @@ std::expected<std::size_t, ReceiveError> Receiver::pending_length() {
 }
 
 std::expected<std::vector<std::uint8_t>, ReceiveError> Receiver::receive(std::size_t capacity) {
+    dropped_prefix_size_ = 0;
+
     if (channel_ == Channel::LOBBY && !kept_.empty()) {
         const auto& message = kept_.front();
         const std::size_t length = length_field(message);
@@ -110,6 +112,11 @@ std::expected<std::vector<std::uint8_t>, ReceiveError> Receiver::receive(std::si
 
     const std::size_t length = *pending;
     if (capacity < length) {
+        if (length >= HEADER_SIZE + dropped_prefix_.size()) {
+            dropped_prefix_ = {stream_[HEADER_SIZE], stream_[HEADER_SIZE + 1]};
+            dropped_prefix_size_ = dropped_prefix_.size();
+        }
+
         drop(length);
         return std::unexpected(ReceiveError::TOO_LARGE);
     }

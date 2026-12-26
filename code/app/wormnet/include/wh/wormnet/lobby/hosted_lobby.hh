@@ -94,6 +94,13 @@ public:
     [[nodiscard]] const protocol::lobby::HostedScheme& scheme() const;
     [[nodiscard]] std::string map_name() const;
 
+    // Updates the lobby's WORMHEAD rules while open in the lobby stage,
+    // clearing ready flags and sending the new rules to joined players. False
+    // before the game opens, after close, outside the lobby stage, when the
+    // scheme is locked, for a WA compatibility lobby, or for empty or
+    // oversized rules.
+    bool set_wormhead_rules(std::vector<std::uint8_t> rules);
+
     // The host says `text`, typed in UTF-8, to every player, as the host's
     // chat box sends a line: from the nick its row shows. Nothing before the
     // game opens and after the host leaves.

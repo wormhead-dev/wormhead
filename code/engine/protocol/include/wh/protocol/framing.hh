@@ -20,6 +20,7 @@
 // come out of take_replies(); the caller owns the transport.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -74,8 +75,15 @@ public:
     // The body of the next message. `capacity` is compared with the total
     // length including the header, as WA.exe does. A kept lobby message that
     // is too large stays kept; a message from the stream that is too large is
-    // dropped.
+    // dropped and its first two payload bytes, if present, are saved for
+    // dropped_prefix().
     std::expected<std::vector<std::uint8_t>, ReceiveError> receive(std::size_t capacity);
+
+    // Up to two payload bytes of the oversized frame dropped by the most
+    // recent receive() call (empty otherwise). Valid until the next receive().
+    [[nodiscard]] std::span<const std::uint8_t> dropped_prefix() const {
+        return std::span(dropped_prefix_).first(dropped_prefix_size_);
+    }
 
     // The replies produced so far (pongs and wrong-channel notices), in order,
     // for the caller to send on the same connection.
@@ -92,6 +100,8 @@ private:
     std::vector<std::uint8_t> stream_;                // received, not yet consumed
     std::deque<std::vector<std::uint8_t>> kept_;      // whole lobby messages, header included
     std::vector<std::vector<std::uint8_t>> replies_;
+    std::array<std::uint8_t, 2> dropped_prefix_{};
+    std::size_t dropped_prefix_size_ = 0;
 };
 
 }  // namespace wh::protocol::framing

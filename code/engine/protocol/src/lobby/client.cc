@@ -150,8 +150,16 @@ void Client::drain(Milliseconds now) {
         if (!message) {
             // A kept lobby message too large for the receive stays kept, so
             // nothing after it can be read; a too large message from the
-            // stream was dropped, and the next one may fit.
+            // stream was dropped, and the next one may fit. In a joined
+            // WORMHEAD lobby, an oversized WORMHEAD_RULES update cannot be
+            // ignored without risking stale rules on start.
             if (message.error() == framing::ReceiveError::NO_MESSAGE || receiver_.kept_count() != 0) {
+                break;
+            }
+
+            if (step_ == Step::LOBBY && !wormhead_rules_.empty() &&
+                opcode_of(receiver_.dropped_prefix()) == Opcode::WORMHEAD_RULES) {
+                finish(End::INVALID_DATA);
                 break;
             }
 
@@ -679,9 +687,35 @@ void Client::lobby_message(std::span<const std::uint8_t> message) {
             team_pending_ = -1;
             team_refused_ = true;
         }
+    } else if (*opcode == Opcode::WORMHEAD_RULES) {
+        take_wormhead_rules(message);
     } else {
         base_message(message, *opcode);
     }
+}
+
+// WORMHEAD's own: a mid-lobby update to a WORMHEAD game's rules. A WA
+// compatibility lobby leaves it alone so it never becomes a WORMHEAD game.
+void Client::take_wormhead_rules(std::span<const std::uint8_t> message) {
+    if (wormhead_rules_.empty()) {
+        return;
+    }
+
+    const auto rules = read_wormhead_rules(message);
+    if (!rules) {
+        finish(End::INVALID_DATA);
+        return;
+    }
+
+    if (!options_.plays_wormhead_rules(*rules)) {
+        finish(End::UNPLAYABLE_RULES);
+        return;
+    }
+
+    wormhead_rules_ = *rules;
+    ready_sent_ = false;
+    clear_ready();
+    send(bare(Opcode::WORMHEAD_RULES_ANSWER));
 }
 
 // The end screen's own messages, then the base's.

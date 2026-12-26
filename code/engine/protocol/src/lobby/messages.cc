@@ -17,6 +17,38 @@ constexpr std::size_t HEADER_SIZE = 4;
 constexpr std::size_t OPCODE_SIZE = 2;
 constexpr std::size_t MAX_GREETING_SIZE = MAX_MESSAGE_SIZE - framing::HEADER_SIZE;
 
+Parsed<std::vector<std::uint8_t>> encode_wormhead_rules(Opcode opcode, std::span<const std::uint8_t> rules) {
+    if (rules.empty()) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    if (rules.size() > MAX_GREETING_SIZE - HEADER_SIZE) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    std::vector<std::uint8_t> message(HEADER_SIZE + rules.size());
+    ByteWriter(message).u16(static_cast<std::uint16_t>(opcode));
+    std::ranges::copy(rules, std::next(message.begin(), static_cast<std::ptrdiff_t>(HEADER_SIZE)));
+    return message;
+}
+
+Parsed<std::vector<std::uint8_t>> decode_wormhead_rules(std::span<const std::uint8_t> message) {
+    if (message.size() <= HEADER_SIZE) {
+        return std::unexpected(MessageError::TOO_SHORT);
+    }
+
+    if (message.size() > MAX_GREETING_SIZE) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    if (ByteReader(message.subspan(OPCODE_SIZE)).u16() != 0) {
+        return std::unexpected(MessageError::OUT_OF_RANGE);
+    }
+
+    const auto rules = message.subspan(HEADER_SIZE);
+    return std::vector<std::uint8_t>(rules.begin(), rules.end());
+}
+
 constexpr std::uint32_t RAND_MULTIPLIER = 214013;
 constexpr std::uint32_t RAND_INCREMENT = 2531011;
 constexpr unsigned RAND_SHIFT = 16;
@@ -941,34 +973,19 @@ std::vector<std::uint8_t> chat(std::string_view line) {
 std::vector<std::uint8_t> bare(Opcode opcode) { return blank(opcode, OPCODE_SIZE); }
 
 Parsed<std::vector<std::uint8_t>> wormhead_greeting(std::span<const std::uint8_t> rules) {
-    if (rules.empty()) {
-        return std::unexpected(MessageError::TOO_SHORT);
-    }
-
-    if (rules.size() > MAX_GREETING_SIZE - HEADER_SIZE) {
-        return std::unexpected(MessageError::OUT_OF_RANGE);
-    }
-
-    auto message = blank(Opcode::WORMHEAD_GREETING, HEADER_SIZE + rules.size());
-    std::ranges::copy(rules, std::next(message.begin(), static_cast<std::ptrdiff_t>(HEADER_SIZE)));
-    return message;
+    return encode_wormhead_rules(Opcode::WORMHEAD_GREETING, rules);
 }
 
 Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message) {
-    if (message.size() <= HEADER_SIZE) {
-        return std::unexpected(MessageError::TOO_SHORT);
-    }
+    return decode_wormhead_rules(message);
+}
 
-    if (message.size() > MAX_GREETING_SIZE) {
-        return std::unexpected(MessageError::OUT_OF_RANGE);
-    }
+Parsed<std::vector<std::uint8_t>> wormhead_rules_update(std::span<const std::uint8_t> rules) {
+    return encode_wormhead_rules(Opcode::WORMHEAD_RULES, rules);
+}
 
-    if (ByteReader(message.subspan(OPCODE_SIZE)).u16() != 0) {
-        return std::unexpected(MessageError::OUT_OF_RANGE);
-    }
-
-    const auto rules = message.subspan(HEADER_SIZE);
-    return std::vector<std::uint8_t>(rules.begin(), rules.end());
+Parsed<std::vector<std::uint8_t>> read_wormhead_rules(std::span<const std::uint8_t> message) {
+    return decode_wormhead_rules(message);
 }
 
 // The end screen's and the match-over screen's word messages, the client's and

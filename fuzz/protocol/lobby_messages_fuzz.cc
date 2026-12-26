@@ -158,5 +158,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         require(lobby::read_wormhead_greeting(lobby::wormhead_greeting(*rules).value()) == *rules);
     }
 
+    if (const auto rules = lobby::read_wormhead_rules(message)) {
+        require(lobby::read_wormhead_rules(lobby::wormhead_rules_update(*rules).value()) == *rules);
+    }
+
     return 0;
 }

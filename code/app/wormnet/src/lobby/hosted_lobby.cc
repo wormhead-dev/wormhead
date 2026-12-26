@@ -177,6 +177,10 @@ std::string HostedLobby::map_name() const {
     return map.named ? utf8_from_wire(lobby::map_text(*map.named)) : std::string();
 }
 
+bool HostedLobby::set_wormhead_rules(std::vector<std::uint8_t> rules) {
+    return lobby_ && lobby_->set_wormhead_rules(std::move(rules));
+}
+
 void HostedLobby::say(std::string_view text) {
     if (!lobby_) {
         return;

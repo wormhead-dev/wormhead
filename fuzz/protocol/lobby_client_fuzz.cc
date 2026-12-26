@@ -66,7 +66,8 @@ void check_outgoing(std::span<const std::uint8_t> bytes) {
                 (opcode == lobby::Opcode::RETURNED && size == 8) || (opcode == lobby::Opcode::QUITTING && size == 8) ||
                 (opcode == lobby::Opcode::ROUND_WINNER && size == 8) ||
                 (opcode == lobby::Opcode::MATCH_WINNER && size == 8) ||
-                (opcode == lobby::Opcode::WORMHEAD_ANSWER && size == 2));
+                (opcode == lobby::Opcode::WORMHEAD_ANSWER && size == 2) ||
+                (opcode == lobby::Opcode::WORMHEAD_RULES_ANSWER && size == 2));
         }
 
         at += length;
@@ -186,8 +187,14 @@ std::vector<std::uint8_t> host_message(std::uint8_t pick, std::uint8_t detail) {
         }
 
         return lobby::map_file(std::vector<std::uint8_t>(detail));
-    case 16:
-        return lobby::wormhead_greeting(std::vector<std::uint8_t>(1U + detail % 4U, detail)).value();
+    case 16: {
+        const std::vector<std::uint8_t> rules(1U + detail % 4U, detail);
+        if ((detail & 0x80) != 0) {
+            return lobby::wormhead_rules_update(rules).value();
+        }
+
+        return lobby::wormhead_greeting(rules).value();
+    }
     default:
         return lobby::map_file(std::vector<std::uint8_t>(detail));
     }
@@ -307,6 +314,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         require(!ended || client.step() == lobby::Step::ENDED);
         ended = client.step() == lobby::Step::ENDED;
         require(ended == (client.end() != lobby::End::NONE));
+        require(client.wormhead_rules().empty() || (script[0] & 12) == 12);
         require(client.map().file.size() <= lobby::MAX_MAP_FILE);
         require(!client.map().oversized || client.map().file.empty());
 

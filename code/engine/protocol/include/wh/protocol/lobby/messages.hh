@@ -76,9 +76,12 @@ enum class Opcode : std::uint16_t {
     TEAM_COLOUR_GROUP = 50,
     // WORMHEAD's own, which no WA.exe sends or reads (docs/roadmap/
     // battle-royale.md): a game with WORMHEAD rules greets a joining player
-    // with them, and wormhead answers.
+    // with them, wormhead answers, mid-lobby rule updates carry them again,
+    // and clients acknowledge each applied update with WORMHEAD_RULES_ANSWER.
     WORMHEAD_GREETING = 0x5748,
     WORMHEAD_ANSWER = 0x5749,
+    WORMHEAD_RULES = 0x574A,
+    WORMHEAD_RULES_ANSWER = 0x574B,
 };
 
 // The most a client reads of one message, header included (the receive buffer
@@ -514,5 +517,11 @@ using ReturnedRows = std::array<std::uint8_t, PLAYER_ROWS>;
 // headers. The answer is WORMHEAD_ANSWER alone (bare).
 [[nodiscard]] Parsed<std::vector<std::uint8_t>> wormhead_greeting(std::span<const std::uint8_t> rules);
 [[nodiscard]] Parsed<std::vector<std::uint8_t>> read_wormhead_greeting(std::span<const std::uint8_t> message);
+
+// WORMHEAD_RULES: {opcode, 0, the rules}, sent when the host changes a
+// WORMHEAD lobby's rules after players joined. Same header and size limits as
+// WORMHEAD_GREETING.
+[[nodiscard]] Parsed<std::vector<std::uint8_t>> wormhead_rules_update(std::span<const std::uint8_t> rules);
+[[nodiscard]] Parsed<std::vector<std::uint8_t>> read_wormhead_rules(std::span<const std::uint8_t> message);
 
 }  // namespace wh::protocol::lobby

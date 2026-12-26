@@ -557,6 +557,183 @@ TEST_CASE("a WORMHEAD greeting is refused after another greeting or a password p
     CHECK(session.sent().empty());
 }
 
+TEST_CASE("a joined WORMHEAD lobby applies playable rules updates and clears ready flags", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t> rules) { return rules.size() <= 3; }});
+    session.client.connected(0);
+    session.host(lobby::wormhead_greeting(hex("01")).value());
+    session.host(lobby::accepted(500));
+    session.host(lobby::player_list(player_list()));
+    session.host(lobby::team_message({.slot = 0, .team = team_data("Host team", 0)}));
+    session.host(lobby::builtin_scheme(5));
+    session.sent();
+    REQUIRE(session.client.step() == Step::LOBBY);
+
+    session.host(lobby::ready_flag({.ready = 1, .row = 0}));
+    session.ready_up();
+    REQUIRE(session.client.own_ready());
+    REQUIRE(session.client.rows()[0][lobby::row::READY] != 0);
+
+    // Simulate a READY press still in flight when WORMHEAD_RULES arrives.
+    REQUIRE(session.client.press_ready());
+    session.sent();
+
+    session.host(lobby::wormhead_rules_update(hex("01 02 03")).value());
+    CHECK(session.client.step() == Step::LOBBY);
+    CHECK(session.client.wormhead_rules() == hex("01 02 03"));
+    CHECK_FALSE(session.client.own_ready());
+    CHECK(session.client.rows()[0][lobby::row::READY] == 0);
+    CHECK(session.client.can_press_ready());
+    CHECK(session.sent() == std::vector<Bytes>{lobby::bare(Opcode::WORMHEAD_RULES_ANSWER)});
+}
+
+TEST_CASE("a joined WORMHEAD lobby leaves when a rules update is unplayable or malformed", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t> rules) { return rules.size() == 1; }});
+    session.client.connected(0);
+    session.host(lobby::wormhead_greeting(hex("01")).value());
+    session.host(lobby::accepted(500));
+    session.host(lobby::player_list(player_list()));
+    session.host(lobby::builtin_scheme(5));
+    session.sent();
+    REQUIRE(session.client.step() == Step::LOBBY);
+
+    SECTION("unplayable rules") {
+        session.host(lobby::wormhead_rules_update(hex("01 02")).value());
+        CHECK(session.client.end() == End::UNPLAYABLE_RULES);
+    }
+
+    SECTION("malformed header") {
+        session.host(hex("4A 57 FF FF 01"));
+        CHECK(session.client.end() == End::INVALID_DATA);
+    }
+
+    SECTION("empty rules") {
+        session.host(hex("4A 57 00 00"));
+        CHECK(session.client.end() == End::INVALID_DATA);
+    }
+
+    CHECK(session.client.wormhead_rules() == hex("01"));
+    CHECK(session.sent().empty());
+}
+
+TEST_CASE("a WA compatibility lobby ignores unexpected WORMHEAD rules updates", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
+    session.join();
+    session.host(lobby::ready_flag({.ready = 1, .row = 0}));
+    session.ready_up();
+    session.host(lobby::wormhead_rules_update(hex("01 02")).value());
+
+    CHECK(session.client.step() == Step::LOBBY);
+    CHECK(session.client.wormhead_rules().empty());
+    CHECK(session.client.own_ready());
+    CHECK(session.client.rows()[0][lobby::row::READY] != 0);
+}
+
+TEST_CASE("a joining client ignores an unexpected WORMHEAD rules update", "[lobby][client]") {
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
+    session.client.connected(0);
+    session.sent();
+    session.host(lobby::wormhead_rules_update(hex("01 02")).value());
+
+    CHECK(session.client.step() == Step::JOINING);
+    CHECK(session.client.wormhead_rules().empty());
+    CHECK(session.sent().empty());
+}
+
+TEST_CASE("a joined WORMHEAD lobby ends on an oversized WORMHEAD_RULES frame before reading a following start",
+          "[lobby][client]") {
+    constexpr std::size_t OVERSIZED_BODY = lobby::MAX_MESSAGE_SIZE - wh::protocol::framing::HEADER_SIZE + 1;
+    Bytes oversized_rules(OVERSIZED_BODY, 0x01);
+    oversized_rules[0] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(Opcode::WORMHEAD_RULES) & 0xFFU);
+    oversized_rules[1] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(Opcode::WORMHEAD_RULES) >> 8U);
+    oversized_rules[2] = 0;
+    oversized_rules[3] = 0;
+
+    Bytes oversized_map(OVERSIZED_BODY, 0x00);
+    oversized_map[0] = static_cast<std::uint8_t>(Opcode::MAP_FILE);
+    oversized_map[1] = 0;
+
+    const lobby::JoinOptions wormhead_options{
+        .nick = "Me",
+        .game_id = "42",
+        .password = std::nullopt,
+        .flag = 1,
+        .version = {},
+        .seed = SEED,
+        .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }};
+
+    SECTION("joined WORMHEAD lobby drops oversized WORMHEAD_RULES and ignores trailing start") {
+        Session session(wormhead_options);
+        session.client.connected(0);
+        session.host(lobby::wormhead_greeting(hex("01")).value());
+        session.host(lobby::accepted(500));
+        session.host(lobby::player_list(player_list()));
+        session.host(lobby::builtin_scheme(5));
+        session.sent();
+        REQUIRE(session.client.step() == Step::LOBBY);
+
+        session.client.received(framed(oversized_rules), 1);
+        session.host(lobby::start_game({.seed = 9, .logic_version = 500}), 1);
+        CHECK(session.client.end() == End::INVALID_DATA);
+        CHECK(session.client.wormhead_rules() == hex("01"));
+        CHECK_FALSE(session.client.start().has_value());
+        CHECK(session.sent().empty());
+    }
+
+    SECTION("joined WORMHEAD lobby ignores oversized frames for other opcodes") {
+        Session session(wormhead_options);
+        session.client.connected(0);
+        session.host(lobby::wormhead_greeting(hex("01")).value());
+        session.host(lobby::accepted(500));
+        session.host(lobby::player_list(player_list()));
+        session.host(lobby::builtin_scheme(5));
+        REQUIRE(session.client.step() == Step::LOBBY);
+
+        session.client.received(framed(oversized_map), 1);
+        CHECK(session.client.step() == Step::LOBBY);
+        CHECK(session.client.wormhead_rules() == hex("01"));
+    }
+
+    SECTION("joined WA compatibility lobby ignores oversized WORMHEAD_RULES") {
+        Session session;
+        session.join();
+        session.client.received(framed(oversized_rules), 1);
+        CHECK(session.client.step() == Step::LOBBY);
+        CHECK(session.client.wormhead_rules().empty());
+    }
+
+    SECTION("joining WORMHEAD client ignores oversized WORMHEAD_RULES") {
+        Session session(wormhead_options);
+        session.client.connected(0);
+        session.client.received(framed(oversized_rules), 1);
+        CHECK(session.client.step() == Step::JOINING);
+        CHECK(session.client.wormhead_rules().empty());
+    }
+}
+
 TEST_CASE("a connection that does not come up", "[lobby][client]") {
     Session session;
     session.client.connect_failed();
