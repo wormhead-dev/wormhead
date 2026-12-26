@@ -56,7 +56,7 @@ void RoundExchange::drop_undelivered_peers() {
         return;
     }
 
-    const std::uint64_t end_seq = base_seq_ + broadcast_.size();
+    const std::size_t end_seq = base_seq_ + broadcast_.size();
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         if (peer == session_.local() || !session_.present(peer)) {
             continue;
@@ -193,7 +193,7 @@ void RoundExchange::enqueue_broadcast(std::uint8_t sender, std::span<const std::
     const std::size_t max_bytes =
         session_.host() ? std::max(ROUND_MAX_PENDING_OUTBOUND_BYTES, peers_.size() * ROUND_MAX_REVEAL_WIRE_BYTES)
                         : ROUND_MAX_PENDING_OUTBOUND_BYTES;
-    const std::uint64_t end_seq = base_seq_ + broadcast_.size();
+    const std::size_t end_seq = base_seq_ + broadcast_.size();
     bool any_recipient = false;
     std::vector<std::size_t> overflowed;
 
@@ -263,8 +263,8 @@ void RoundExchange::prune_broadcast() {
 
     const std::size_t begin = session_.host() ? 1 : 0;
     const std::size_t end = session_.host() ? peers_.size() : 1;
-    const std::uint64_t end_seq = base_seq_ + broadcast_.size();
-    std::uint64_t min_seq = end_seq;
+    const std::size_t end_seq = base_seq_ + broadcast_.size();
+    std::size_t min_seq = end_seq;
     for (std::size_t target = begin; target < end; ++target) {
         if (session_.present(target)) {
             min_seq = std::min(min_seq, peers_[target].next_seq);
@@ -288,7 +288,7 @@ void RoundExchange::enqueue_relay(std::size_t sender, std::span<const std::uint8
 void RoundExchange::drain_pending() {
     const std::size_t begin = session_.host() ? 1 : 0;
     const std::size_t end = session_.host() ? peers_.size() : 1;
-    const std::uint64_t end_seq = base_seq_ + broadcast_.size();
+    const std::size_t end_seq = base_seq_ + broadcast_.size();
     for (std::size_t target = begin; target < end; ++target) {
         PeerSlot& slot = peers_[target];
         if (!session_.present(target)) {
@@ -299,7 +299,7 @@ void RoundExchange::drain_pending() {
         }
 
         while (slot.next_seq < end_seq) {
-            const PendingMessage& next = broadcast_[static_cast<std::size_t>(slot.next_seq - base_seq_)];
+            const PendingMessage& next = broadcast_[slot.next_seq - base_seq_];
             if (next.sender == target) {
                 ++slot.next_seq;
                 continue;
