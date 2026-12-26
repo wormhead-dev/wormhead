@@ -9,10 +9,8 @@
 #include <sys/types.h>
 #else
 #include <algorithm>
-#include <array>
 #include <cstring>
-#include <fstream>
-#include <ios>
+#include <random>
 #endif
 
 #include <cstddef>
@@ -50,27 +48,20 @@ bool fill_system_random_bytes(std::span<std::uint8_t> out) {
 
     return true;
 #else
-    std::ifstream urandom("/dev/urandom", std::ios::binary);
-    if (!urandom) {
-        return false;
-    }
-
-    std::array<char, 256> buffer{};
-    std::size_t offset = 0;
-    while (offset < out.size()) {
-        const std::size_t chunk = std::min(out.size() - offset, buffer.size());
-        urandom.read(buffer.data(), static_cast<std::streamsize>(chunk));
-        const std::streamsize got = urandom.gcount();
-        if (got <= 0) {
-            return false;
+    try {
+        std::random_device device;
+        std::size_t offset = 0;
+        while (offset < out.size()) {
+            const unsigned int value = device();
+            const std::size_t chunk = std::min(out.size() - offset, sizeof(value));
+            std::memcpy(out.data() + offset, &value, chunk);
+            offset += chunk;
         }
 
-        const auto count = static_cast<std::size_t>(got);
-        std::memcpy(out.data() + offset, buffer.data(), count);
-        offset += count;
+        return true;
+    } catch (...) {
+        return false;
     }
-
-    return true;
 #endif
 }
 
