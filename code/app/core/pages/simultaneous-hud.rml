@@ -1,0 +1,19 @@
+<rml>
+<head>
+<title>Simultaneous round HUD</title>
+<link type="text/rcss" href="base.rcss"/>
+<link type="text/rcss" href="simultaneous-hud.rcss"/>
+</head>
+<!--
+Compact status banner over a simultaneous online round, from the data model
+"simultaneous_hud" (src/overlays/simultaneous_hud.cc): the recording
+countdown while this machine records its round input, or "Waiting for the
+others" while waiting for peers before play-out. Takes no input and never
+shows for standard WA 3.8.1 online, offline, or replay matches.
+-->
+<body class="simultaneous-hud-page" data-model="simultaneous_hud">
+<div id="simultaneous-hud-place">
+<div id="simultaneous-hud" data-class-waiting="waiting"><span id="simultaneous-hud-text">{{ text }}</span></div>
+</div>
+</body>
+</rml>

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <overlays/match_mark.hh>
+#include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
 #include <running_app.hh>
@@ -179,6 +180,14 @@ struct wh::app::test::AppAccess {
     }
 
     [[nodiscard]] static const MatchMark& match_mark(const App& app) { return app.running_->match_mark_; }
+
+    [[nodiscard]] static const SimultaneousHud& simultaneous_hud(const App& app) {
+        return app.running_->simultaneous_hud_;
+    }
+
+    static void follow_simultaneous_hud(App& app, MatchScreen* match, std::uint64_t now_ms) {
+        app.running_->follow_simultaneous_hud(match, now_ms);
+    }
 
     [[nodiscard]] static ResetStep reset_step(const App& app) { return app.running_->reset_step(); }
 

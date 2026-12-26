@@ -22,6 +22,7 @@ add_executable(wh-app-core-tests
     online/online_match_tests.cc
     online/refusal_text_tests.cc
     overlays/match_mark_tests.cc
+    overlays/simultaneous_hud_tests.cc
     overlays/toast_tests.cc
     pages/add_team_page_tests.cc
     pages/controls_page_tests.cc

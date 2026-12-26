@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace wh::app {
 
@@ -142,6 +143,16 @@ std::optional<std::uint64_t> SimultaneousRoundLoop::round_remaining_ms(std::uint
 
     const std::uint64_t elapsed = elapsed_ms(now_ms, round_start_ms_);
     return elapsed >= round_duration_ms_ ? std::uint64_t{0} : round_duration_ms_ - elapsed;
+}
+
+std::vector<protocol::session::RoundFault> SimultaneousRoundLoop::take_new_round_faults(const game::Match& match) {
+    const std::optional<std::uint32_t> fault_round = match.last_round_faults_round();
+    if (!match.simultaneous() || !fault_round || fault_round == announced_fault_round_) {
+        return {};
+    }
+
+    announced_fault_round_ = fault_round;
+    return match.last_round_faults();
 }
 
 void SimultaneousRoundLoop::clear() {

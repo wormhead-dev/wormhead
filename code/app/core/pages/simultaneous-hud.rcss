@@ -1,0 +1,39 @@
+/* The simultaneous round HUD's look (pages/simultaneous-hud.rml): a subtle
+   pill at the top centre of the screen, clear of the top-right match mark and
+   WA's HUD along the foot. A click goes through it. Its own sheet, since no
+   menu page is shown under it. The colours are the menu's: night #120C2C,
+   sunset #F08A4B, fuse #FFC531, cream #FFF4DF, muted #BDB0D6. */
+
+body.simultaneous-hud-page {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    pointer-events: none;
+}
+
+#simultaneous-hud-place {
+    position: absolute;
+    top: 10dp;
+    left: 0;
+    right: 0;
+    text-align: center;
+}
+
+#simultaneous-hud {
+    display: inline-block;
+    padding: 5dp 14dp;
+    border-radius: 12dp;
+    border: 2dp #F08A4B;
+    background-color: #120C2CD9;
+    font-family: "JetBrains Mono";
+    font-weight: bold;
+    font-size: 13dp;
+    line-height: 17dp;
+    white-space: nowrap;
+    color: #FFC531;
+}
+
+#simultaneous-hud.waiting {
+    border-color: #BDB0D6;
+    color: #FFF4DF;
+}

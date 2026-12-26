@@ -64,6 +64,7 @@
 #include <wh/match_setup/game_schemes.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/menu/menu_page.hh>
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/rmlui/page_layer.hh>
 #include <wh/rmlui/shown_text.hh>
 #include <wh/sdl/clock.hh>
@@ -116,12 +117,14 @@ constexpr std::array FONT_FILES = {"fonts/Nunito-Bold.ttf", "fonts/LilitaOne-Reg
 // Next to the executable, as the menu's pages are.
 constexpr const char* TOAST_PAGE = "pages/toast.rml";
 constexpr const char* MATCH_MARK_PAGE = "pages/match-mark.rml";
+constexpr const char* SIMULTANEOUS_HUD_PAGE = "pages/simultaneous-hud.rml";
 constexpr const char* PLEASE_WAIT_PAGE = "pages/please-wait.rml";
 constexpr const char* LOADING_SPINNER_PAGE = "pages/loading-spinner.rml";
 // A match on this machine needs two teams, as the Game page says.
 constexpr std::size_t MATCH_LEAST_TEAMS = 2;
 // Why a match stopped where the sim did a step it doesn't do yet.
 constexpr std::string_view UNPORTED_REASON = "Something happened in it that WORMHEAD doesn't play yet.";
+constexpr std::string_view HOST_LOST_REASON = "The round with the host ended early. It wasn't counted.";
 
 // `reason` as a sentence, from a capital letter.
 std::string sentence(std::string_view reason) {
@@ -333,6 +336,7 @@ RunningApp::RunningApp(sdl::Video&& video, sdl::Gamepads&& gamepads, sdl::Window
     , pages_folder_(pages_folder)
     , toast_(pages_folder / TOAST_PAGE)
     , match_mark_(pages_folder / MATCH_MARK_PAGE)
+    , simultaneous_hud_(pages_folder / SIMULTANEOUS_HUD_PAGE)
     , please_wait_("please-wait", pages_folder / PLEASE_WAIT_PAGE, rmlui::PageLayer::DIALOG)
     , loading_spinner_("loading-spinner", pages_folder / LOADING_SPINNER_PAGE, rmlui::PageLayer::OVERLAY)
     , sound_(std::move(sound)) {}
@@ -440,6 +444,10 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
     }
 
     if (const auto model = Toast::add_model(*ui); !model) {
+        return std::unexpected(model.error());
+    }
+
+    if (const auto model = SimultaneousHud::add_model(*ui); !model) {
         return std::unexpected(model.error());
     }
 
@@ -608,6 +616,9 @@ void RunningApp::follow_screen() {
     // ends.
     const auto* shown = std::get_if<MatchScreen>(&screen_);
     const auto* loading = std::get_if<LoadingScreen>(&screen_);
+    if (shown == nullptr || !shown->match().simultaneous() || shown->match().end()) {
+        simultaneous_hud_.follow(ui_, {});
+    }
     sound_.set_menu_shown(std::holds_alternative<MenuScreen>(screen_) || (loading != nullptr && loading->modern()));
     sound_.hear_match(shown != nullptr ? shown->match().sound() : loading != nullptr ? loading->sound() : nullptr);
     please_wait_.follow(ui_, loading != nullptr && loading->shows_please_wait());
@@ -734,6 +745,36 @@ void RunningApp::follow_escape_menu(MatchScreen& match) {
 
     if (const auto volume = match.take_volume()) {
         set_volume(Settings::Sound::Volume::GAME_VOLUME, *volume);
+    }
+}
+
+void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_ms) {
+    if (match == nullptr || !match->match().simultaneous()) {
+        simultaneous_hud_.follow(ui_, {});
+        return;
+    }
+
+    const std::optional<game::MatchEnd> end = match->match().end();
+    if (end) {
+        simultaneous_hud_.follow(ui_, {});
+    } else {
+        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(now_ms),
+                                       .waiting = match->waiting_for_others()});
+    }
+
+    if (end == game::MatchEnd::HOST_LOST) {
+        return;
+    }
+
+    if (const std::vector<protocol::session::RoundFault> faults = match->take_new_round_faults(); !faults.empty()) {
+        std::vector<RoundFaultNotice> notices;
+        notices.reserve(faults.size());
+        for (const protocol::session::RoundFault& fault : faults) {
+            notices.push_back(
+                {.peer = fault.peer, .name = match->match().online_peer_name(fault.peer), .fault = fault.fault});
+        }
+
+        toast_.show(ui_, round_fault_toast(notices));
     }
 }
 
@@ -1447,6 +1488,7 @@ void RunningApp::end_round() {
 
     auto& left = std::get<MatchScreen>(screen_);
     const bool unported = left.match().end() == game::MatchEnd::UNPORTED_STEP;
+    const bool host_lost = left.match().simultaneous() && left.match().end() == game::MatchEnd::HOST_LOST;
     std::optional<Toast::Words> said;
     if (std::optional<game::OnlineRoundEnd> end = left.finish_online(sdl::random_bits())) {
         if (const auto last = online_.count(end->over, std::move(end->played))) {
@@ -1455,6 +1497,8 @@ void RunningApp::end_round() {
 
         if (unported) {
             said = refuse_round(std::string(UNPORTED_REASON));
+        } else if (host_lost) {
+            said = refuse_round(std::string(HOST_LOST_REASON));
         } else {
             said = lobby_game().round_played(*end, ui_);
         }
@@ -1625,7 +1669,9 @@ void RunningApp::advance(std::uint64_t now_ms) {
         match->scroll(game_input_.devices(), now_ms);
         match->advance(now_ms, game_input_.devices());
         follow_escape_menu(*match);
+        follow_simultaneous_hud(match, now_ms);
     } else if (auto* shown = std::get_if<MenuScreen>(&screen_)) {
+        simultaneous_hud_.follow(ui_, {});
         shown->advance(now_ms);
         if (const auto sample = shown->take_sample_due()) {
             play_team_sample(*shown, *sample);
@@ -1636,6 +1682,8 @@ void RunningApp::advance(std::uint64_t now_ms) {
         if (!shown->team_edit() && sound_.sample_playing()) {
             sound_.stop_sample();
         }
+    } else {
+        simultaneous_hud_.follow(ui_, {});
     }
 
     if (auto* staged = std::get_if<MenuScreen>(&screen_)) {
