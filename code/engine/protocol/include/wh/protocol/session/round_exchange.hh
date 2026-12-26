@@ -10,17 +10,18 @@
 //      on commit_timeout_ticks, or via close_round(), broadcasting one
 //      CLOSE_LIST. Any peer omitted plays with empty input.
 //   2. REVEALING: listed peers send chunked reveals paced through Session's
-//      0x1000 outbound queue and 75% backlog limit. The host buffers and
-//      validates each peer's chunks, payload and SHA-256 digest before
+//      per-peer 0x1000 outbound queues and 75% backlog limit. The host buffers
+//      and validates each peer's chunks, payload and SHA-256 digest before
 //      relaying; any listed peer whose reveal is invalid, mismatched, timed
 //      out or missing due to disconnect is marked as having left (and dropped
-//      by the host with a PEER_LEFT broadcast so surviving peers agree). The
-//      host also announces peers that disconnected outside REVEALING once
-//      before the next CLOSE_LIST.
+//      by the host with a PEER_LEFT broadcast). Once all listed peers are
+//      resolved, the host broadcasts ROUND_FINAL; clients enter COMPLETE only
+//      after validating ROUND_FINAL and enter HOST_LOST on any invalid host
+//      message or contradiction.
 //   3. COMPLETE: result() exposes the exact close list, verified payloads and
 //      left peers for RoundPlayback.
 //   4. HOST_LOST: terminal uncounted disconnect on a client when the host is
-//      lost or advances past ROUND_FUTURE_WINDOW.
+//      lost, inconsistent, or advances past ROUND_FUTURE_WINDOW.
 #pragma once
 
 #include <wh/protocol/session/round_messages.hh>
@@ -37,6 +38,10 @@
 namespace wh::protocol::session {
 
 inline constexpr std::uint32_t ROUND_FUTURE_WINDOW = 8;
+inline constexpr std::size_t ROUND_MAX_FUTURE_MESSAGES_PER_PEER = 256;
+inline constexpr std::size_t ROUND_MAX_FUTURE_BYTES_PER_PEER = 2 * ROUND_MAX_PAYLOAD_SIZE;
+inline constexpr std::size_t ROUND_MAX_PENDING_OUTBOUND_MESSAGES = 256;
+inline constexpr std::size_t ROUND_MAX_PENDING_OUTBOUND_BYTES = 2 * ROUND_MAX_PAYLOAD_SIZE;
 
 enum class RoundPhase : std::uint8_t {
     IDLE,
@@ -90,8 +95,18 @@ public:
     // Host-only: closes COMMITTING with all peers that have committed so far.
     bool close_round();
 
-    // Advances pacing, inbound dispatch, disconnects and timeouts once.
-    void tick();
+    // Advances pacing, inbound dispatch, disconnects and timeouts by
+    // `elapsed_ticks` service ticks (default 1).
+    void tick(std::uint32_t elapsed_ticks = 1);
+
+    // Flushes any queued outbound round messages without advancing deadlines.
+    void flush_outbound();
+
+    // True while outbound round messages or peer link backlogs remain unsent.
+    [[nodiscard]] bool delivery_pending() const;
+
+    // Host-only: removes peers whose final round delivery is still pending.
+    void drop_undelivered_peers();
 
     [[nodiscard]] RoundPhase phase() const { return phase_; }
 
@@ -118,6 +133,12 @@ private:
         std::vector<std::uint8_t> body;
     };
 
+    struct FutureMessage {
+        std::uint32_t round = 0;
+        RoundMessage decoded;
+        std::vector<std::uint8_t> raw;
+    };
+
     struct PeerSlot {
         PeerState state = PeerState::NONE;
         sha256::Digest hash{};
@@ -126,25 +147,34 @@ private:
         std::optional<RoundPayload> payload;
         RoundPeerFault fault = RoundPeerFault::INVALID_REVEAL;
         std::deque<PendingMessage> pending_outbound;
+        std::size_t pending_outbound_bytes = 0;
+        std::deque<FutureMessage> future_inbound;
+        std::size_t future_bytes = 0;
     };
 
     [[nodiscard]] RoundValidation rules_for(std::size_t peer) const;
+    [[nodiscard]] bool queue_peer_outbound(std::size_t target, std::uint8_t sender, std::span<const std::uint8_t> body);
+    void notify_overflowed(std::span<const std::size_t> overflowed);
     void enqueue_own(const std::vector<std::uint8_t>& body);
     void enqueue_relay(std::size_t sender, std::span<const std::uint8_t> body);
     void drain_pending();
     void consume_inbound();
+    [[nodiscard]] bool process_decoded(std::size_t peer, const RoundMessage& decoded, std::span<const std::uint8_t> raw,
+                                       std::optional<RoundFinalMessage>& deferred_final);
     void handle_message(std::size_t sender, const RoundMessage& message, std::span<const std::uint8_t> raw);
     void handle_reveal_chunk(std::size_t sender, const RevealChunkMessage& chunk, std::span<const std::uint8_t> raw);
+    void apply_round_final(const RoundFinalMessage& final_msg);
     void enter_revealing(const CloseListMessage& close_list);
     void enter_host_lost();
     void mark_peer_left(std::size_t peer, RoundPeerFault fault);
-    void check_progress();
+    void check_progress(std::uint32_t elapsed_ticks);
     void finish_if_ready();
 
     Session& session_;
     RoundExchangeOptions options_;
     RoundPhase phase_ = RoundPhase::IDLE;
     std::uint32_t round_ = 0;
+    std::uint32_t highest_host_round_ = 0;
     std::uint32_t phase_ticks_ = 0;
     bool local_submitted_ = false;
     RoundNonce local_nonce_{};
