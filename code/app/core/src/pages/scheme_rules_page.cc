@@ -19,6 +19,7 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,12 +40,114 @@ constexpr std::string_view GROUP_ACTION = "rules:group:";
 constexpr std::string_view WEAPONS_TITLE = "WEAPONS";
 constexpr std::string_view WORMHEAD_KEY = "wormhead";
 constexpr std::string_view WORMHEAD_TITLE = "WORMHEAD";
-constexpr std::string_view WORMHEAD_TURN_MODE_ACTION = "turn-mode";
-constexpr std::string_view WORMHEAD_TURN_MODE_KEY = "wormhead-turn-mode";
-constexpr std::string_view WORMHEAD_TURN_MODE_HELP =
-    "Sequential: teams take turns one at a time. Simultaneous: every team plays in the same turn window (online "
-    "WORMHEAD lobbies only).";
+constexpr std::string_view WORMHEAD_FIRST_ID = "wormhead-game-mode";
 constexpr std::string_view RULE_ID = "rule-";
+
+struct WormheadRuleName {
+    WormheadRule rule;
+    std::string_view action;
+    std::string_view value;
+    std::string_view title;
+    std::string_view help;
+    bool conditional = false;
+};
+
+constexpr std::array<WormheadRuleName, 15> WORMHEAD_RULE_NAMES{{
+    {.rule = WormheadRule::GAME_MODE,
+     .action = "game-mode",
+     .value = "wormhead_game_mode",
+     .title = "Game mode",
+     .help = "Standard: last team or alliance standing wins. Race: reach the finish zone first (not playable yet)."},
+    {.rule = WormheadRule::TURN_MODE,
+     .action = "turn-mode",
+     .value = "wormhead_turn_mode",
+     .title = "Turn mode",
+     .help = "Sequential: teams take turns one at a time. Simultaneous: every team plays in the same turn window "
+             "(online WORMHEAD lobbies only)."},
+    {.rule = WormheadRule::TURN_END,
+     .action = "turn-end",
+     .value = "wormhead_turn_end",
+     .title = "Turn end",
+     .help = "Settle: the next turn waits for physics to finish. Immediate: it starts after the last input frame (not "
+             "playable yet)."},
+    {.rule = WormheadRule::GHOST_WORMS,
+     .action = "ghost-worms",
+     .value = "wormhead_ghost_worms",
+     .title = "Ghost worms",
+     .help = "On: worms pass through other worms instead of colliding (not playable yet)."},
+    {.rule = WormheadRule::CRATE_BEFORE_ATTACK,
+     .action = "crate-before-attack",
+     .value = "wormhead_crate_before_attack",
+     .title = "Crate before attack",
+     .help = "Requires picking up a matching crate before attacking. Weapon includes utility crates and donor cards "
+             "(not playable yet)."},
+    {.rule = WormheadRule::ATTACK_FROM_ROPE,
+     .action = "attack-from-rope",
+     .value = "wormhead_attack_from_rope",
+     .title = "Attack from rope",
+     .help = "On: attacks must be fired from the ninja rope (not playable yet)."},
+    {.rule = WormheadRule::ATTACK_TARGET,
+     .action = "attack-target",
+     .value = "wormhead_attack_target",
+     .title = "Attack target",
+     .help = "Restricts which enemy team may be hurt: Leader (KTL) or Not last (ABL) (not playable yet)."},
+    {.rule = WormheadRule::FOG_OF_WAR,
+     .action = "fog-of-war",
+     .value = "wormhead_fog_of_war",
+     .title = "Fog of war",
+     .help = "On: hides parts of the map beyond each worm's sight (not playable yet)."},
+    {.rule = WormheadRule::FOG_RADIUS,
+     .action = "fog-radius",
+     .value = "wormhead_fog_radius",
+     .title = "Fog radius",
+     .help = "How far each worm sees through fog of war, in pixels.",
+     .conditional = true},
+    {.rule = WormheadRule::FOG_CELL_SIZE,
+     .action = "fog-cell-size",
+     .value = "wormhead_fog_cell_size",
+     .title = "Fog cell size",
+     .help = "Size of each fog of war visibility cell, in pixels.",
+     .conditional = true},
+    {.rule = WormheadRule::FOG_LINE_OF_SIGHT,
+     .action = "fog-line-of-sight",
+     .value = "wormhead_fog_line_of_sight",
+     .title = "Fog line of sight",
+     .help = "On: land blocks a worm's sight through fog of war.",
+     .conditional = true},
+    {.rule = WormheadRule::RISING_WATER,
+     .action = "rising-water",
+     .value = "wormhead_rising_water",
+     .title = "Rising water",
+     .help = "On: raises the water level on a turn schedule before sudden death (not playable yet)."},
+    {.rule = WormheadRule::WATER_FIRST_TURN,
+     .action = "water-first-turn",
+     .value = "wormhead_water_first_turn",
+     .title = "Water first turn",
+     .help = "Completed turns before the water rises for the first time.",
+     .conditional = true},
+    {.rule = WormheadRule::WATER_INTERVAL,
+     .action = "water-interval",
+     .value = "wormhead_water_interval",
+     .title = "Water interval",
+     .help = "How many turns pass between each water rise.",
+     .conditional = true},
+    {.rule = WormheadRule::WATER_RISE,
+     .action = "water-rise",
+     .value = "wormhead_water_rise",
+     .title = "Water rise",
+     .help = "How many pixels the water rises each time.",
+     .conditional = true},
+}};
+
+constexpr std::array<std::string_view, 2> GAME_MODE_NAMES{"Standard", "Race"};
+constexpr std::array<std::string_view, 2> TURN_END_NAMES{"Immediate", "Settle"};
+constexpr std::array<std::string_view, 4> CRATE_BEFORE_ATTACK_NAMES{"Off", "Any", "Weapon", "Health"};
+constexpr std::array<std::string_view, 3> ATTACK_TARGET_NAMES{"Off", "Leader (KTL)", "Not last (ABL)"};
+constexpr std::array<std::int32_t, 8> FOG_RADIUS_STEPS{240, 320, 480, 640, 800, 960, 1280, 1600};
+constexpr std::array<std::int32_t, 4> FOG_CELL_SIZE_STEPS{4, 8, 16, 32};
+constexpr std::array<std::int32_t, 10> WATER_FIRST_TURN_STEPS{0, 1, 2, 4, 8, 12, 16, 20, 25, 30};
+constexpr std::array<std::int32_t, 7> WATER_INTERVAL_STEPS{1, 2, 3, 4, 5, 8, 10};
+constexpr std::array<std::int32_t, 9> WATER_RISE_STEPS{5, 10, 15, 20, 30, 40, 50, 75, 100};
 
 struct RuleName {
     SchemeRule rule;
@@ -245,6 +348,82 @@ std::optional<match_setup::StepWay> way_named(std::string_view name) {
     return std::nullopt;
 }
 
+template <typename Enum, std::size_t COUNT>
+Enum step_enum_round(Enum current, match_setup::StepWay way) {
+    const auto index = std::min(static_cast<std::size_t>(std::to_underlying(current)), COUNT - 1);
+    const std::size_t next = way == match_setup::StepWay::UP ? (index + 1) % COUNT : (index + COUNT - 1) % COUNT;
+    return static_cast<Enum>(next);
+}
+
+template <std::size_t COUNT>
+std::int32_t step_preset_round(std::int32_t current, const std::array<std::int32_t, COUNT>& steps,
+                               match_setup::StepWay way) {
+    if (way == match_setup::StepWay::UP) {
+        const auto next = std::ranges::find_if(steps, [current](std::int32_t value) { return value > current; });
+        return next == steps.end() ? steps.front() : *next;
+    }
+
+    const auto prev = std::ranges::find_if(std::ranges::reverse_view(steps),
+                                           [current](std::int32_t value) { return value < current; });
+    return prev == steps.rend() ? steps.back() : *prev;
+}
+
+std::string turns_text(std::int32_t turns) { return std::format("{} {}", turns, turns == 1 ? "turn" : "turns"); }
+
+std::string wormhead_rule_text(const assets::WormheadRules& rules, WormheadRule rule) {
+    const assets::WormheadFogOfWarRule fog = rules.fog_of_war.value_or(assets::WormheadFogOfWarRule{});
+    const assets::WormheadRisingWaterRule water = rules.rising_water.value_or(assets::WormheadRisingWaterRule{});
+    switch (rule) {
+    case WormheadRule::GAME_MODE:
+        return std::string(GAME_MODE_NAMES.at(std::to_underlying(rules.game_mode)));
+    case WormheadRule::TURN_MODE:
+        return std::string(wormhead_turn_mode_text(rules.turn_mode));
+    case WormheadRule::TURN_END:
+        return std::string(TURN_END_NAMES.at(std::to_underlying(rules.turn_end)));
+    case WormheadRule::GHOST_WORMS:
+        return std::string(OFF_ON.at(rules.ghost_worms ? 1 : 0));
+    case WormheadRule::CRATE_BEFORE_ATTACK:
+        return std::string(CRATE_BEFORE_ATTACK_NAMES.at(std::to_underlying(rules.community.crate_before_attack)));
+    case WormheadRule::ATTACK_FROM_ROPE:
+        return std::string(OFF_ON.at(rules.community.require_attack_from_rope ? 1 : 0));
+    case WormheadRule::ATTACK_TARGET:
+        return std::string(ATTACK_TARGET_NAMES.at(std::to_underlying(rules.community.attack_target)));
+    case WormheadRule::FOG_OF_WAR:
+        return std::string(OFF_ON.at(rules.fog_of_war.has_value() ? 1 : 0));
+    case WormheadRule::FOG_RADIUS:
+        return std::format("{} px", fog.radius);
+    case WormheadRule::FOG_CELL_SIZE:
+        return std::format("{} px", fog.cell_size);
+    case WormheadRule::FOG_LINE_OF_SIGHT:
+        return std::string(OFF_ON.at(fog.line_of_sight ? 1 : 0));
+    case WormheadRule::RISING_WATER:
+        return std::string(OFF_ON.at(rules.rising_water.has_value() ? 1 : 0));
+    case WormheadRule::WATER_FIRST_TURN:
+        return turns_text(water.first_turn);
+    case WormheadRule::WATER_INTERVAL:
+        return turns_text(water.interval);
+    case WormheadRule::WATER_RISE:
+        break;
+    }
+
+    return std::format("{} px", water.rise_pixels);
+}
+
+bool wormhead_rule_shown(const assets::WormheadRules& rules, WormheadRule rule) {
+    switch (rule) {
+    case WormheadRule::FOG_RADIUS:
+    case WormheadRule::FOG_CELL_SIZE:
+    case WormheadRule::FOG_LINE_OF_SIGHT:
+        return rules.fog_of_war.has_value();
+    case WormheadRule::WATER_FIRST_TURN:
+    case WormheadRule::WATER_INTERVAL:
+    case WormheadRule::WATER_RISE:
+        return rules.rising_water.has_value();
+    default:
+        return true;
+    }
+}
+
 }  // namespace
 
 std::string rule_text(SchemeRule rule, std::int32_t shown) {
@@ -307,13 +486,10 @@ rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RulesSect
                                       bool show_wormhead) {
     const std::string_view group_key =
         std::holds_alternative<RuleGroup>(section) ? group_of(std::get<RuleGroup>(section)).key : WORMHEAD_KEY;
-    const std::string turn_mode =
-        show_wormhead ? std::string(wormhead_turn_mode_text(scheme.wormhead_rules().turn_mode)) : std::string();
     rmlui::PageValues values{
         {"group", std::string(group_key)},
         {"scheme_name", scheme.name()},
         {"back_hint", std::string(over_lobby ? "Back to the lobby" : "Back to Match setup")},
-        {"wormhead_turn_mode", turn_mode},
     };
     rmlui::PageRows cards;
     for (const RuleName& name : RULE_NAMES) {
@@ -327,12 +503,22 @@ rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RulesSect
         values.emplace(std::format("{}_shown", name.value), match_setup::scheme_rule_shown(scheme.bytes(), name.rule));
     }
 
-    if (show_wormhead) {
-        cards.push_back({{"key", std::string(WORMHEAD_TURN_MODE_KEY)},
-                         {"group", "WORMHEAD RULES"},
-                         {"title", "Turn mode"},
-                         {"help", std::string(WORMHEAD_TURN_MODE_HELP)},
-                         {"value", turn_mode}});
+    const assets::WormheadRules& wormhead = scheme.wormhead_rules();
+    for (const WormheadRuleName& name : WORMHEAD_RULE_NAMES) {
+        std::string text = show_wormhead ? wormhead_rule_text(wormhead, name.rule) : std::string();
+        if (show_wormhead) {
+            cards.push_back({{"key", std::format("wormhead-{}", name.action)},
+                             {"group", "WORMHEAD RULES"},
+                             {"title", std::string(name.title)},
+                             {"help", std::string(name.help)},
+                             {"value", text}});
+        }
+
+        values.emplace(std::string(name.value), std::move(text));
+        if (name.conditional) {
+            values.emplace(std::format("{}_shown", name.value),
+                           show_wormhead && wormhead_rule_shown(wormhead, name.rule));
+        }
     }
 
     values.emplace("cards", std::move(cards));
@@ -375,6 +561,13 @@ std::expected<void, std::string> add_scheme_rules_model(rmlui::UI& ui) {
 
 void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, RulesSection section, bool over_lobby,
                        bool show_wormhead) {
+    const std::string_view active_key =
+        std::holds_alternative<RuleGroup>(section) ? group_of(std::get<RuleGroup>(section)).key : WORMHEAD_KEY;
+    for (const GroupName& named : GROUP_NAMES) {
+        ui.set_page_class(std::format("rules-{}", named.key), named.key == active_key);
+    }
+
+    ui.set_page_class(std::format("rules-{}", WORMHEAD_KEY), active_key == WORMHEAD_KEY);
     for (const auto& [name, value] : scheme_rules_values(scheme, section, over_lobby, show_wormhead)) {
         if (const auto set = ui.set_value(SCHEME_RULES_MODEL, name, value); !set) {
             spdlog::error("the scheme's rules can't show {}: {}", name, set.error());
@@ -393,7 +586,7 @@ void show_scheme_tabs(rmlui::UI& ui, SchemeTab shown, bool show_wormhead) {
 std::string first_rule_id(RulesSection section) {
     const auto* group = std::get_if<RuleGroup>(&section);
     if (group == nullptr) {
-        return std::string(WORMHEAD_TURN_MODE_KEY);
+        return std::string(WORMHEAD_FIRST_ID);
     }
 
     const auto first = std::ranges::find(match_setup::SCHEME_RULES, *group, match_setup::rule_group);
@@ -432,20 +625,88 @@ std::optional<WormheadRuleStep> wormhead_rule_step(std::string_view action) {
     }
 
     const auto way = way_named(named.substr(colon + 1));
-    if (!way || named.substr(0, colon) != WORMHEAD_TURN_MODE_ACTION) {
+    const auto rule = std::ranges::find(WORMHEAD_RULE_NAMES, named.substr(0, colon), &WormheadRuleName::action);
+    if (!way || rule == WORMHEAD_RULE_NAMES.end()) {
         return std::nullopt;
     }
 
-    return WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = *way};
+    return WormheadRuleStep{.rule = rule->rule, .way = *way};
 }
 
-void step_wormhead_rule(game::MatchScheme& scheme, WormheadRule rule, match_setup::StepWay /*way*/) {
+void step_wormhead_rule(game::MatchScheme& scheme, WormheadRule rule, match_setup::StepWay way) {
     assets::WormheadRules rules = scheme.wormhead_rules();
     switch (rule) {
+    case WormheadRule::GAME_MODE:
+        rules.game_mode = step_enum_round<assets::WormheadGameMode, GAME_MODE_NAMES.size()>(rules.game_mode, way);
+        break;
     case WormheadRule::TURN_MODE:
-        rules.turn_mode = rules.turn_mode == assets::WormheadTurnMode::SEQUENTIAL
-                              ? assets::WormheadTurnMode::SIMULTANEOUS
-                              : assets::WormheadTurnMode::SEQUENTIAL;
+        rules.turn_mode = step_enum_round<assets::WormheadTurnMode, 2>(rules.turn_mode, way);
+        break;
+    case WormheadRule::TURN_END:
+        rules.turn_end = step_enum_round<assets::WormheadTurnEndPolicy, TURN_END_NAMES.size()>(rules.turn_end, way);
+        break;
+    case WormheadRule::GHOST_WORMS:
+        rules.ghost_worms = !rules.ghost_worms;
+        break;
+    case WormheadRule::CRATE_BEFORE_ATTACK:
+        rules.community.crate_before_attack =
+            step_enum_round<assets::WormheadCrateBeforeAttack, CRATE_BEFORE_ATTACK_NAMES.size()>(
+                rules.community.crate_before_attack, way);
+        break;
+    case WormheadRule::ATTACK_FROM_ROPE:
+        rules.community.require_attack_from_rope = !rules.community.require_attack_from_rope;
+        break;
+    case WormheadRule::ATTACK_TARGET:
+        rules.community.attack_target = step_enum_round<assets::WormheadAttackTargetRule, ATTACK_TARGET_NAMES.size()>(
+            rules.community.attack_target, way);
+        break;
+    case WormheadRule::FOG_OF_WAR:
+        rules.fog_of_war = rules.fog_of_war ? std::nullopt : std::optional(assets::WormheadFogOfWarRule{});
+        break;
+    case WormheadRule::FOG_RADIUS:
+        if (!rules.fog_of_war) {
+            return;
+        }
+
+        rules.fog_of_war->radius = step_preset_round(rules.fog_of_war->radius, FOG_RADIUS_STEPS, way);
+        break;
+    case WormheadRule::FOG_CELL_SIZE:
+        if (!rules.fog_of_war) {
+            return;
+        }
+
+        rules.fog_of_war->cell_size = step_preset_round(rules.fog_of_war->cell_size, FOG_CELL_SIZE_STEPS, way);
+        break;
+    case WormheadRule::FOG_LINE_OF_SIGHT:
+        if (!rules.fog_of_war) {
+            return;
+        }
+
+        rules.fog_of_war->line_of_sight = !rules.fog_of_war->line_of_sight;
+        break;
+    case WormheadRule::RISING_WATER:
+        rules.rising_water = rules.rising_water ? std::nullopt : std::optional(assets::WormheadRisingWaterRule{});
+        break;
+    case WormheadRule::WATER_FIRST_TURN:
+        if (!rules.rising_water) {
+            return;
+        }
+
+        rules.rising_water->first_turn = step_preset_round(rules.rising_water->first_turn, WATER_FIRST_TURN_STEPS, way);
+        break;
+    case WormheadRule::WATER_INTERVAL:
+        if (!rules.rising_water) {
+            return;
+        }
+
+        rules.rising_water->interval = step_preset_round(rules.rising_water->interval, WATER_INTERVAL_STEPS, way);
+        break;
+    case WormheadRule::WATER_RISE:
+        if (!rules.rising_water) {
+            return;
+        }
+
+        rules.rising_water->rise_pixels = step_preset_round(rules.rising_water->rise_pixels, WATER_RISE_STEPS, way);
         break;
     }
 

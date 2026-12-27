@@ -4821,7 +4821,7 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
     group_key(Key::Q);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
-    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
     group_key(Key::Q);
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     CHECK(MenuScreen::focused(ui) == "weapon-0");
@@ -4832,14 +4832,22 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     group_key(Key::E);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
-    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
     group_key(Key::E);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
     CHECK(screen.take_sounds() == std::vector(7, wh::ui::Sound::CLICK));
 
-    // Stepping Turn mode updates Match setup's scheme and marks it user-defined.
+    // Down from Game mode reaches Turn mode, and stepping it updates Match
+    // setup's scheme and marks it user-defined. Enabling Fog of war and Rising
+    // water reveals their sub-rules, and keyboard navigation walks every row.
     group_key(Key::Q);
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(key(Key::UP).empty());
+    CHECK(MenuScreen::focused(ui) == "tab-game");
+    CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(key(Key::DOWN).empty());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     const std::string turn_mode_before = shown_words(ui, "menu", "wormhead-turn-mode").value_or("");
     CHECK_THAT(turn_mode_before, Catch::Matchers::ContainsSubstring("Sequential"));
@@ -4850,6 +4858,43 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK_THAT(turn_mode_after, Catch::Matchers::ContainsSubstring("Simultaneous"));
     CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:turn-mode:down"});
     CHECK(screen.choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
+
+    // Enable Fog of war and Rising water, then navigate through all 15 rows
+    // across all three islands inside the scrollable rules container at
+    // 640x480.
+    CHECK(screen.apply_action("wormhead:fog-of-war:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.apply_action("wormhead:rising-water:up", ui) == ScreenRequest::NONE);
+    ui.update({.width = 640, .height = 480});
+    CHECK(MenuScreen::focus(ui, "wormhead-game-mode"));
+    ui.update({.width = 640, .height = 480});
+    constexpr std::array<std::string_view, 14> NEXT_ROWS{{
+        "wormhead-turn-mode",
+        "wormhead-turn-end",
+        "wormhead-ghost-worms",
+        "wormhead-crate-before-attack",
+        "wormhead-attack-from-rope",
+        "wormhead-attack-target",
+        "wormhead-fog-of-war",
+        "wormhead-fog-radius",
+        "wormhead-fog-cell-size",
+        "wormhead-fog-line-of-sight",
+        "wormhead-rising-water",
+        "wormhead-water-first-turn",
+        "wormhead-water-interval",
+        "wormhead-water-rise",
+    }};
+    for (const std::string_view expected : NEXT_ROWS) {
+        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
+        ui.update({.width = 640, .height = 480});
+        CHECK(MenuScreen::focused(ui) == expected);
+    }
+    const auto scroll_box = ui.box("menu", "rules-scroll");
+    const auto last_row = ui.box("menu", "wormhead-water-rise");
+    REQUIRE(scroll_box.has_value());
+    REQUIRE(last_row.has_value());
+    CAPTURE(scroll_box->top, scroll_box->height, last_row->top, last_row->height);
+    CHECK(last_row->top >= scroll_box->top);
+    CHECK(last_row->top + last_row->height <= scroll_box->top + scroll_box->height);
 
     // Across 640x480, 800x600, 1024x768, and 1280x720 the section tray with
     // all eight tabs stays single-line, inside the window margin, and strictly

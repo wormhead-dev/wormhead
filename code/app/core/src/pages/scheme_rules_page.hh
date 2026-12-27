@@ -33,16 +33,37 @@ inline constexpr RulesSection WORMHEAD_SECTION = WormheadSection{};
 // (match_setup::shown_scheme_rule): "45 s", "15 min", "Random", "20 %"...
 [[nodiscard]] std::string rule_text(match_setup::SchemeRule rule, std::int32_t shown);
 
+// The WORMHEAD rules on the WORMHEAD tab, in page order.
+enum class WormheadRule : std::uint8_t {
+    GAME_MODE,
+    TURN_MODE,
+    TURN_END,
+    GHOST_WORMS,
+    CRATE_BEFORE_ATTACK,
+    ATTACK_FROM_ROPE,
+    ATTACK_TARGET,
+    FOG_OF_WAR,
+    FOG_RADIUS,
+    FOG_CELL_SIZE,
+    FOG_LINE_OF_SIGHT,
+    RISING_WATER,
+    WATER_FIRST_TURN,
+    WATER_INTERVAL,
+    WATER_RISE,
+};
+
 // The text the WORMHEAD Turn mode stepper shows.
 [[nodiscard]] std::string_view wormhead_turn_mode_text(assets::WormheadTurnMode mode);
 
 // What the page shows of `scheme` with `section` lit: `group` ("game",
 // "time", "crates", "objects", "sudden-death", "general" or "wormhead"),
 // `scheme_name`, `back_hint`, each WA rule's text by its name (`worm_energy`,
-// `no_crate_chance`...) with `<name>_shown`, and `wormhead_turn_mode` (empty
-// unless `show_wormhead` is true). `cards` tells about each shown rule, for
-// the card and the footer: its `key` (as `about` names it), its `group`'s
-// name, its `title`, `help`, what it does, and its `value`, its text.
+// `no_crate_chance`...) with `<name>_shown`, each WORMHEAD rule's text
+// (`wormhead_game_mode`, `wormhead_turn_mode`..., empty unless `show_wormhead`
+// is true), and the `<name>_shown` flags for the fog-of-war and rising-water
+// sub-rules. `cards` tells about each shown rule, for the card and the footer:
+// its `key` (as `about` names it), its `group`'s name, its `title`, `help`,
+// what it does, and its `value`, its text.
 [[nodiscard]] rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RulesSection section,
                                                     bool over_lobby = false, bool show_wormhead = false);
 
@@ -97,11 +118,6 @@ struct RuleStep {
 // "no-crate-chance"...), then ":up" or ":down". None for any other action.
 [[nodiscard]] std::optional<RuleStep> rule_step(std::string_view action);
 
-// A WORMHEAD rule on the WORMHEAD tab.
-enum class WormheadRule : std::uint8_t {
-    TURN_MODE,
-};
-
 struct WormheadRuleStep {
     WormheadRule rule;
     match_setup::StepWay way;
@@ -109,8 +125,9 @@ struct WormheadRuleStep {
     bool operator==(const WormheadRuleStep&) const = default;
 };
 
-// The WORMHEAD step an action asks for: "wormhead:turn-mode:up" or ":down".
-// None for any other action.
+// The WORMHEAD step an action asks for: "wormhead:", the rule's name
+// ("game-mode", "turn-mode", "fog-radius"...), then ":up" or ":down". None for
+// any other action.
 [[nodiscard]] std::optional<WormheadRuleStep> wormhead_rule_step(std::string_view action);
 
 // Applies one step of a WORMHEAD rule to `scheme`.

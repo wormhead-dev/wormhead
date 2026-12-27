@@ -2705,12 +2705,59 @@ hint-glyph {
     font-family: "JetBrains Mono";
 }
 
-.scheme-rules .tab {
-    nav-down: auto;
+.scheme-rules.rules-game .tab {
+    nav-down: #rule-worm-energy;
+}
+
+.scheme-rules.rules-time .tab {
+    nav-down: #rule-round-time;
+}
+
+.scheme-rules.rules-crates .tab {
+    nav-down: #rule-weapon-crates;
+}
+
+.scheme-rules.rules-objects .tab {
+    nav-down: #rule-objects;
+}
+
+.scheme-rules.rules-sudden-death .tab {
+    nav-down: #rule-sudden-death;
+}
+
+.scheme-rules.rules-general .tab {
+    nav-down: #rule-automatic-replays;
+}
+
+.scheme-rules.rules-wormhead .tab {
+    nav-down: #wormhead-game-mode;
+}
+
+.rules-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10dp;
+    overflow-y: auto;
+}
+
+.rules-scroll .well {
+    flex: 0 0 auto;
+}
+
+.rules-scroll scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.rules-scroll scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
 }
 
 #rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays,
-#wormhead-turn-mode {
+#wormhead-game-mode {
     nav-up: #tab-game;
 }
 
@@ -2770,6 +2817,10 @@ hint-glyph {
 
     .scheme-rules .setting {
         padding: 0 10dp;
+    }
+
+    .rules-scroll {
+        gap: 6dp;
     }
 }
 

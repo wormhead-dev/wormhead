@@ -2940,6 +2940,7 @@ TEST_CASE(
     key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
     REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
     key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
     key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
     CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
     CHECK(menu_of(app).choices().scheme.name() == "[ User defined ]");
@@ -2984,6 +2985,7 @@ TEST_CASE(
     key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
     REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
     key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
     key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
     CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
     key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
@@ -2997,6 +2999,79 @@ TEST_CASE(
     CHECK(logged(logs, "saved the scheme Sim") == 2);
     CHECK(std::filesystem::exists(schemes / "Sim.wsc"));
     CHECK_FALSE(std::filesystem::exists(schemes / "Sim.wscx"));
+
+    // Configure every WORMHEAD option, save as "FullRules", step away and back,
+    // and verify the full .wscx round-trip.
+    key_on(app, SDL_SCANCODE_UP, SDLK_UP);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
+    key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    // Game mode -> Race, Turn mode -> Simultaneous, Turn end -> Immediate,
+    // Ghost worms -> On, Crate before attack -> Any, Attack from rope -> On,
+    // Attack target -> Leader (KTL), Fog of war -> On (radius 1280, cell 4,
+    // LOS Off), Rising water -> On (first turn 20, interval 2, rise 30).
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Game mode
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Turn mode
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Turn end
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Ghost worms
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Crate before attack
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Attack from rope
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Attack target
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Fog of war
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Fog radius
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);  // Fog cell size
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Fog line of sight
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Rising water
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Water first turn
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Water interval
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);  // Water rise
+
+    const wh::assets::WormheadRules expected_full{
+        .game_mode = wh::assets::WormheadGameMode::RACE,
+        .turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+        .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE,
+        .ghost_worms = true,
+        .community = {.crate_before_attack = wh::assets::WormheadCrateBeforeAttack::ANY,
+                      .require_attack_from_rope = true,
+                      .attack_target = wh::assets::WormheadAttackTargetRule::LEADER},
+        .fog_of_war = wh::assets::WormheadFogOfWarRule{.radius = 1280, .cell_size = 4, .line_of_sight = false},
+        .rising_water = wh::assets::WormheadRisingWaterRule{.first_turn = 20, .interval = 2, .rise_pixels = 30}};
+    REQUIRE(menu_of(app).choices().scheme.wormhead_rules() == expected_full);
+
+    key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    REQUIRE(menu_of(app).page() == MenuPage::MATCH_SETUP);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    push_text("FullRules");
+    app.handle_events();
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(logged(logs, "saved the scheme FullRules") == 1);
+    CHECK(std::filesystem::exists(schemes / "FullRules.wsc"));
+    CHECK(std::filesystem::exists(schemes / "FullRules.wscx"));
+
+    for (int row = 0; row < 9; ++row) {
+        key_on(app, SDL_SCANCODE_UP, SDLK_UP);
+    }
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    CHECK(menu_of(app).choices().scheme.name() == "Sim");
+    CHECK(menu_of(app).choices().scheme.wormhead_rules() == wh::assets::WormheadRules{});
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    CHECK(menu_of(app).choices().scheme.name() == "FullRules");
+    CHECK(menu_of(app).choices().scheme.wormhead_rules() == expected_full);
 }
 
 TEST_CASE("a recording that doesn't play stays on the Replays page, and a toast says why", "[app]") {

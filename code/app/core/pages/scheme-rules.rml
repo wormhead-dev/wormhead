@@ -30,6 +30,7 @@ weapons, on the group chosen.
 <div class="window-drop beside-card rules-drop" data-model="rules">
 <div class="window-face">
 <div class="window-head"><div class="window-title">{{ scheme_name }}</div></div>
+<div id="rules-scroll" class="rules-scroll">
 <div class="well">
 <div class="setting" data-if="group == 'game' &amp;&amp; worm_energy_shown" focus-lights="">
 <div class="setting-text">Worm energy</div>
@@ -248,11 +249,128 @@ weapons, on the group chosen.
 </div>
 </div>
 <div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Game mode</div>
+<div id="wormhead-game-mode" class="face stepper" focus-shows="rules.about=wormhead-game-mode" action="wormhead:game-mode:up" action-hint="Change" step-left="wormhead:game-mode:down" step-right="wormhead:game-mode:up">
+<div class="step-arrow" action="wormhead:game-mode:down">‹</div>
+<div class="step-value">{{ wormhead_game_mode }}</div>
+<div class="step-arrow" action="wormhead:game-mode:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
 <div class="setting-text">Turn mode</div>
 <div id="wormhead-turn-mode" class="face stepper" focus-shows="rules.about=wormhead-turn-mode" action="wormhead:turn-mode:up" action-hint="Change" step-left="wormhead:turn-mode:down" step-right="wormhead:turn-mode:up">
 <div class="step-arrow" action="wormhead:turn-mode:down">‹</div>
 <div class="step-value">{{ wormhead_turn_mode }}</div>
 <div class="step-arrow" action="wormhead:turn-mode:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Turn end</div>
+<div id="wormhead-turn-end" class="face stepper" focus-shows="rules.about=wormhead-turn-end" action="wormhead:turn-end:up" action-hint="Change" step-left="wormhead:turn-end:down" step-right="wormhead:turn-end:up">
+<div class="step-arrow" action="wormhead:turn-end:down">‹</div>
+<div class="step-value">{{ wormhead_turn_end }}</div>
+<div class="step-arrow" action="wormhead:turn-end:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Ghost worms</div>
+<div id="wormhead-ghost-worms" class="face stepper" focus-shows="rules.about=wormhead-ghost-worms" action="wormhead:ghost-worms:up" action-hint="Change" step-left="wormhead:ghost-worms:down" step-right="wormhead:ghost-worms:up">
+<div class="step-arrow" action="wormhead:ghost-worms:down">‹</div>
+<div class="step-value">{{ wormhead_ghost_worms }}</div>
+<div class="step-arrow" action="wormhead:ghost-worms:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Crate before attack</div>
+<div id="wormhead-crate-before-attack" class="face stepper" focus-shows="rules.about=wormhead-crate-before-attack" action="wormhead:crate-before-attack:up" action-hint="Change" step-left="wormhead:crate-before-attack:down" step-right="wormhead:crate-before-attack:up">
+<div class="step-arrow" action="wormhead:crate-before-attack:down">‹</div>
+<div class="step-value">{{ wormhead_crate_before_attack }}</div>
+<div class="step-arrow" action="wormhead:crate-before-attack:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Attack from rope</div>
+<div id="wormhead-attack-from-rope" class="face stepper" focus-shows="rules.about=wormhead-attack-from-rope" action="wormhead:attack-from-rope:up" action-hint="Change" step-left="wormhead:attack-from-rope:down" step-right="wormhead:attack-from-rope:up">
+<div class="step-arrow" action="wormhead:attack-from-rope:down">‹</div>
+<div class="step-value">{{ wormhead_attack_from_rope }}</div>
+<div class="step-arrow" action="wormhead:attack-from-rope:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Attack target</div>
+<div id="wormhead-attack-target" class="face stepper" focus-shows="rules.about=wormhead-attack-target" action="wormhead:attack-target:up" action-hint="Change" step-left="wormhead:attack-target:down" step-right="wormhead:attack-target:up">
+<div class="step-arrow" action="wormhead:attack-target:down">‹</div>
+<div class="step-value">{{ wormhead_attack_target }}</div>
+<div class="step-arrow" action="wormhead:attack-target:up">›</div>
+</div>
+</div>
+</div>
+<div class="well" data-if="group == 'wormhead'">
+<div class="setting" focus-lights="">
+<div class="setting-text">Fog of war</div>
+<div id="wormhead-fog-of-war" class="face stepper" focus-shows="rules.about=wormhead-fog-of-war" action="wormhead:fog-of-war:up" action-hint="Change" step-left="wormhead:fog-of-war:down" step-right="wormhead:fog-of-war:up">
+<div class="step-arrow" action="wormhead:fog-of-war:down">‹</div>
+<div class="step-value">{{ wormhead_fog_of_war }}</div>
+<div class="step-arrow" action="wormhead:fog-of-war:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_fog_radius_shown" focus-lights="">
+<div class="setting-text">Fog radius</div>
+<div id="wormhead-fog-radius" class="face stepper" focus-shows="rules.about=wormhead-fog-radius" action="wormhead:fog-radius:up" action-hint="Change" step-left="wormhead:fog-radius:down" step-right="wormhead:fog-radius:up">
+<div class="step-arrow" action="wormhead:fog-radius:down">‹</div>
+<div class="step-value">{{ wormhead_fog_radius }}</div>
+<div class="step-arrow" action="wormhead:fog-radius:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_fog_cell_size_shown" focus-lights="">
+<div class="setting-text">Fog cell size</div>
+<div id="wormhead-fog-cell-size" class="face stepper" focus-shows="rules.about=wormhead-fog-cell-size" action="wormhead:fog-cell-size:up" action-hint="Change" step-left="wormhead:fog-cell-size:down" step-right="wormhead:fog-cell-size:up">
+<div class="step-arrow" action="wormhead:fog-cell-size:down">‹</div>
+<div class="step-value">{{ wormhead_fog_cell_size }}</div>
+<div class="step-arrow" action="wormhead:fog-cell-size:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_fog_line_of_sight_shown" focus-lights="">
+<div class="setting-text">Fog line of sight</div>
+<div id="wormhead-fog-line-of-sight" class="face stepper" focus-shows="rules.about=wormhead-fog-line-of-sight" action="wormhead:fog-line-of-sight:up" action-hint="Change" step-left="wormhead:fog-line-of-sight:down" step-right="wormhead:fog-line-of-sight:up">
+<div class="step-arrow" action="wormhead:fog-line-of-sight:down">‹</div>
+<div class="step-value">{{ wormhead_fog_line_of_sight }}</div>
+<div class="step-arrow" action="wormhead:fog-line-of-sight:up">›</div>
+</div>
+</div>
+</div>
+<div class="well" data-if="group == 'wormhead'">
+<div class="setting" focus-lights="">
+<div class="setting-text">Rising water</div>
+<div id="wormhead-rising-water" class="face stepper" focus-shows="rules.about=wormhead-rising-water" action="wormhead:rising-water:up" action-hint="Change" step-left="wormhead:rising-water:down" step-right="wormhead:rising-water:up">
+<div class="step-arrow" action="wormhead:rising-water:down">‹</div>
+<div class="step-value">{{ wormhead_rising_water }}</div>
+<div class="step-arrow" action="wormhead:rising-water:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_water_first_turn_shown" focus-lights="">
+<div class="setting-text">Water first turn</div>
+<div id="wormhead-water-first-turn" class="face stepper" focus-shows="rules.about=wormhead-water-first-turn" action="wormhead:water-first-turn:up" action-hint="Change" step-left="wormhead:water-first-turn:down" step-right="wormhead:water-first-turn:up">
+<div class="step-arrow" action="wormhead:water-first-turn:down">‹</div>
+<div class="step-value">{{ wormhead_water_first_turn }}</div>
+<div class="step-arrow" action="wormhead:water-first-turn:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_water_interval_shown" focus-lights="">
+<div class="setting-text">Water interval</div>
+<div id="wormhead-water-interval" class="face stepper" focus-shows="rules.about=wormhead-water-interval" action="wormhead:water-interval:up" action-hint="Change" step-left="wormhead:water-interval:down" step-right="wormhead:water-interval:up">
+<div class="step-arrow" action="wormhead:water-interval:down">‹</div>
+<div class="step-value">{{ wormhead_water_interval }}</div>
+<div class="step-arrow" action="wormhead:water-interval:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="wormhead_water_rise_shown" focus-lights="">
+<div class="setting-text">Water rise</div>
+<div id="wormhead-water-rise" class="face stepper" focus-shows="rules.about=wormhead-water-rise" action="wormhead:water-rise:up" action-hint="Change" step-left="wormhead:water-rise:down" step-right="wormhead:water-rise:up">
+<div class="step-arrow" action="wormhead:water-rise:down">‹</div>
+<div class="step-value">{{ wormhead_water_rise }}</div>
+<div class="step-arrow" action="wormhead:water-rise:up">›</div>
+</div>
 </div>
 </div>
 </div>

@@ -73,11 +73,14 @@ std::string field_text(const PageField& field) { return std::get<std::string>(fi
 TEST_CASE("the scheme's rules show a built-in as WA's game options window shows it", "[app]") {
     const MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     const PageValues values = scheme_rules_values(scheme, RuleGroup::GAME);
-    CHECK(values.size() == 5 + (2 * wh::match_setup::SCHEME_RULES.size()));
+    CHECK(values.size() == 25 + (2 * wh::match_setup::SCHEME_RULES.size()));
     CHECK(values.at("group") == text("game"));
     CHECK(values.at("scheme_name") == text("Intermediate"));
     CHECK(values.at("back_hint") == text("Back to Match setup"));
+    CHECK(values.at("wormhead_game_mode") == text(""));
     CHECK(values.at("wormhead_turn_mode") == text(""));
+    CHECK(values.at("wormhead_fog_radius_shown") == PageValue{false});
+    CHECK(values.at("wormhead_water_rise_shown") == PageValue{false});
     CHECK(scheme_rules_values(scheme, RuleGroup::GAME, true).at("back_hint") == text("Back to the lobby"));
     CHECK(values.at("worm_energy") == text("100"));
     CHECK(values.at("wins") == text("2"));
@@ -254,29 +257,59 @@ TEST_CASE("each group's first rule names its row", "[app]") {
     CHECK(first_rule_id(RuleGroup::OBJECTS) == "rule-objects");
     CHECK(first_rule_id(RuleGroup::SUDDEN_DEATH) == "rule-sudden-death");
     CHECK(first_rule_id(RuleGroup::GENERAL) == "rule-automatic-replays");
-    CHECK(first_rule_id(WORMHEAD_SECTION) == "wormhead-turn-mode");
+    CHECK(first_rule_id(WORMHEAD_SECTION) == "wormhead-game-mode");
 }
 
-TEST_CASE("the WORMHEAD tab exposes Turn mode when enabled and stays hidden when disabled", "[app]") {
+TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stays hidden when disabled", "[app]") {
+    using wh::assets::WormheadAttackTargetRule;
+    using wh::assets::WormheadCrateBeforeAttack;
+    using wh::assets::WormheadFogOfWarRule;
+    using wh::assets::WormheadGameMode;
+    using wh::assets::WormheadRisingWaterRule;
+    using wh::assets::WormheadTurnEndPolicy;
+
     MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     CHECK(wormhead_turn_mode_text(WormheadTurnMode::SEQUENTIAL) == "Sequential");
     CHECK(wormhead_turn_mode_text(WormheadTurnMode::SIMULTANEOUS) == "Simultaneous");
 
     const PageValues hidden = scheme_rules_values(scheme, RuleGroup::GAME, true, false);
+    CHECK(hidden.at("wormhead_game_mode") == text(""));
     CHECK(hidden.at("wormhead_turn_mode") == text(""));
+    CHECK(hidden.at("wormhead_fog_radius_shown") == PageValue{false});
+    CHECK(hidden.at("wormhead_water_first_turn_shown") == PageValue{false});
     CHECK(std::get<PageRows>(hidden.at("cards")).size() == wh::match_setup::SCHEME_RULES.size());
 
     const PageValues shown = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
     CHECK(shown.at("group") == text("wormhead"));
+    CHECK(shown.at("wormhead_game_mode") == text("Standard"));
     CHECK(shown.at("wormhead_turn_mode") == text("Sequential"));
+    CHECK(shown.at("wormhead_turn_end") == text("Settle"));
+    CHECK(shown.at("wormhead_ghost_worms") == text("Off"));
+    CHECK(shown.at("wormhead_crate_before_attack") == text("Off"));
+    CHECK(shown.at("wormhead_attack_from_rope") == text("Off"));
+    CHECK(shown.at("wormhead_attack_target") == text("Off"));
+    CHECK(shown.at("wormhead_fog_of_war") == text("Off"));
+    CHECK(shown.at("wormhead_fog_radius_shown") == PageValue{false});
+    CHECK(shown.at("wormhead_fog_cell_size_shown") == PageValue{false});
+    CHECK(shown.at("wormhead_fog_line_of_sight_shown") == PageValue{false});
+    CHECK(shown.at("wormhead_rising_water") == text("Off"));
+    CHECK(shown.at("wormhead_water_first_turn_shown") == PageValue{false});
+    CHECK(shown.at("wormhead_water_interval_shown") == PageValue{false});
+    CHECK(shown.at("wormhead_water_rise_shown") == PageValue{false});
+
     const auto& cards = std::get<PageRows>(shown.at("cards"));
-    REQUIRE(cards.size() == wh::match_setup::SCHEME_RULES.size() + 1);
-    const PageFields& turn_mode_card = cards.back();
-    CHECK(field_text(turn_mode_card.at("key")) == "wormhead-turn-mode");
-    CHECK(field_text(turn_mode_card.at("group")) == "WORMHEAD RULES");
-    CHECK(field_text(turn_mode_card.at("title")) == "Turn mode");
-    CHECK(field_text(turn_mode_card.at("help")).find("online WORMHEAD lobbies") != std::string::npos);
-    CHECK(field_text(turn_mode_card.at("value")) == "Sequential");
+    REQUIRE(cards.size() == wh::match_setup::SCHEME_RULES.size() + 15);
+    const std::size_t first_card = wh::match_setup::SCHEME_RULES.size();
+    for (std::size_t i = first_card; i < cards.size(); ++i) {
+        const PageFields& card = cards.at(i);
+        CAPTURE(field_text(card.at("key")));
+        CHECK(field_text(card.at("group")) == "WORMHEAD RULES");
+        CHECK_FALSE(field_text(card.at("title")).empty());
+        CHECK(field_text(card.at("help")).ends_with('.'));
+        const std::string action_name = field_text(card.at("key")).substr(std::string_view("wormhead-").size());
+        CHECK(wormhead_rule_step(std::format("wormhead:{}:up", action_name)).has_value());
+    }
+    CHECK(field_text(cards.at(first_card + 1).at("help")).find("online WORMHEAD lobbies") != std::string::npos);
 
     const auto tabs = scheme_tab_sections(WORMHEAD_TAB, true);
     const auto& rows = std::get<PageRows>(tabs.at("sections"));
@@ -286,26 +319,130 @@ TEST_CASE("the WORMHEAD tab exposes Turn mode when enabled and stays hidden when
     CHECK(rows.back().at("shown") == PageField{true});
     CHECK(rows.at(RULE_GROUPS.size()).at("shown") == PageField{false});
 
-    CHECK(wormhead_rule_step("wormhead:turn-mode:up") ==
-          WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:game-mode:up") ==
+          WormheadRuleStep{.rule = WormheadRule::GAME_MODE, .way = StepWay::UP});
     CHECK(wormhead_rule_step("wormhead:turn-mode:down") ==
           WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = StepWay::DOWN});
+    CHECK(wormhead_rule_step("wormhead:turn-end:up") ==
+          WormheadRuleStep{.rule = WormheadRule::TURN_END, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:ghost-worms:up") ==
+          WormheadRuleStep{.rule = WormheadRule::GHOST_WORMS, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:crate-before-attack:up") ==
+          WormheadRuleStep{.rule = WormheadRule::CRATE_BEFORE_ATTACK, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:attack-from-rope:up") ==
+          WormheadRuleStep{.rule = WormheadRule::ATTACK_FROM_ROPE, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:attack-target:up") ==
+          WormheadRuleStep{.rule = WormheadRule::ATTACK_TARGET, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:fog-of-war:up") ==
+          WormheadRuleStep{.rule = WormheadRule::FOG_OF_WAR, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:fog-radius:up") ==
+          WormheadRuleStep{.rule = WormheadRule::FOG_RADIUS, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:fog-cell-size:down") ==
+          WormheadRuleStep{.rule = WormheadRule::FOG_CELL_SIZE, .way = StepWay::DOWN});
+    CHECK(wormhead_rule_step("wormhead:fog-line-of-sight:up") ==
+          WormheadRuleStep{.rule = WormheadRule::FOG_LINE_OF_SIGHT, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:rising-water:up") ==
+          WormheadRuleStep{.rule = WormheadRule::RISING_WATER, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:water-first-turn:up") ==
+          WormheadRuleStep{.rule = WormheadRule::WATER_FIRST_TURN, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:water-interval:up") ==
+          WormheadRuleStep{.rule = WormheadRule::WATER_INTERVAL, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:water-rise:down") ==
+          WormheadRuleStep{.rule = WormheadRule::WATER_RISE, .way = StepWay::DOWN});
     CHECK_FALSE(wormhead_rule_step("wormhead:turn-mode:left"));
     CHECK_FALSE(wormhead_rule_step("wormhead:unknown:up"));
     CHECK_FALSE(wormhead_rule_step("rule:turn-mode:up"));
 
-    step_wormhead_rule(scheme, WormheadRule::TURN_MODE, StepWay::UP);
-    CHECK(scheme.wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
-    CHECK(scheme.wormhead_rules().game_mode == wh::assets::WormheadGameMode::STANDARD);
-    CHECK(scheme.wormhead_rules().turn_end == wh::assets::WormheadTurnEndPolicy::SETTLE);
-    CHECK(scheme.name() == "[ User defined ]");
-    const PageValues simultaneous = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
-    CHECK(simultaneous.at("wormhead_turn_mode") == text("Simultaneous"));
-    CHECK(field_text(std::get<PageRows>(simultaneous.at("cards")).back().at("value")) == "Simultaneous");
-
-    step_wormhead_rule(scheme, WormheadRule::TURN_MODE, StepWay::DOWN);
+    // Stepping conditional sub-rules while their parent is Off is a no-op.
+    step_wormhead_rule(scheme, WormheadRule::FOG_RADIUS, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_CELL_SIZE, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_LINE_OF_SIGHT, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_FIRST_TURN, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_INTERVAL, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_RISE, StepWay::UP);
     CHECK(scheme.wormhead_rules() == WormheadRules{});
 
+    // Step every top-level rule and sub-rule on.
+    step_wormhead_rule(scheme, WormheadRule::GAME_MODE, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::TURN_MODE, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::TURN_END, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::GHOST_WORMS, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::CRATE_BEFORE_ATTACK, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::ATTACK_FROM_ROPE, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::ATTACK_TARGET, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_OF_WAR, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_RADIUS, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_CELL_SIZE, StepWay::DOWN);
+    step_wormhead_rule(scheme, WormheadRule::FOG_LINE_OF_SIGHT, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::RISING_WATER, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_FIRST_TURN, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_INTERVAL, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::WATER_RISE, StepWay::UP);
+
+    CHECK(scheme.wormhead_rules() ==
+          WormheadRules{.game_mode = WormheadGameMode::RACE,
+                        .turn_mode = WormheadTurnMode::SIMULTANEOUS,
+                        .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
+                        .ghost_worms = true,
+                        .community = {.crate_before_attack = WormheadCrateBeforeAttack::ANY,
+                                      .require_attack_from_rope = true,
+                                      .attack_target = WormheadAttackTargetRule::LEADER},
+                        .fog_of_war = WormheadFogOfWarRule{.radius = 1280, .cell_size = 4, .line_of_sight = false},
+                        .rising_water = WormheadRisingWaterRule{.first_turn = 20, .interval = 2, .rise_pixels = 30}});
+    CHECK(scheme.name() == "[ User defined ]");
+
+    const PageValues active = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
+    CHECK(active.at("wormhead_game_mode") == text("Race"));
+    CHECK(active.at("wormhead_turn_mode") == text("Simultaneous"));
+    CHECK(active.at("wormhead_turn_end") == text("Immediate"));
+    CHECK(active.at("wormhead_ghost_worms") == text("On"));
+    CHECK(active.at("wormhead_crate_before_attack") == text("Any"));
+    CHECK(active.at("wormhead_attack_from_rope") == text("On"));
+    CHECK(active.at("wormhead_attack_target") == text("Leader (KTL)"));
+    CHECK(active.at("wormhead_fog_of_war") == text("On"));
+    CHECK(active.at("wormhead_fog_radius_shown") == PageValue{true});
+    CHECK(active.at("wormhead_fog_radius") == text("1280 px"));
+    CHECK(active.at("wormhead_fog_cell_size_shown") == PageValue{true});
+    CHECK(active.at("wormhead_fog_cell_size") == text("4 px"));
+    CHECK(active.at("wormhead_fog_line_of_sight_shown") == PageValue{true});
+    CHECK(active.at("wormhead_fog_line_of_sight") == text("Off"));
+    CHECK(active.at("wormhead_rising_water") == text("On"));
+    CHECK(active.at("wormhead_water_first_turn_shown") == PageValue{true});
+    CHECK(active.at("wormhead_water_first_turn") == text("20 turns"));
+    CHECK(active.at("wormhead_water_interval_shown") == PageValue{true});
+    CHECK(active.at("wormhead_water_interval") == text("2 turns"));
+    CHECK(active.at("wormhead_water_rise_shown") == PageValue{true});
+    CHECK(active.at("wormhead_water_rise") == text("30 px"));
+
+    // Verify enum cycling and wrap-around for multi-value rules.
+    step_wormhead_rule(scheme, WormheadRule::CRATE_BEFORE_ATTACK, StepWay::UP);
+    CHECK(scheme.wormhead_rules().community.crate_before_attack == WormheadCrateBeforeAttack::WEAPON);
+    step_wormhead_rule(scheme, WormheadRule::CRATE_BEFORE_ATTACK, StepWay::UP);
+    CHECK(scheme.wormhead_rules().community.crate_before_attack == WormheadCrateBeforeAttack::HEALTH);
+    step_wormhead_rule(scheme, WormheadRule::CRATE_BEFORE_ATTACK, StepWay::UP);
+    CHECK(scheme.wormhead_rules().community.crate_before_attack == WormheadCrateBeforeAttack::OFF);
+
+    step_wormhead_rule(scheme, WormheadRule::ATTACK_TARGET, StepWay::UP);
+    CHECK(scheme.wormhead_rules().community.attack_target == WormheadAttackTargetRule::NOT_LAST);
+    step_wormhead_rule(scheme, WormheadRule::ATTACK_TARGET, StepWay::UP);
+    CHECK(scheme.wormhead_rules().community.attack_target == WormheadAttackTargetRule::OFF);
+
+    // Turning Fog of war and Rising water off resets them to nullopt.
+    step_wormhead_rule(scheme, WormheadRule::FOG_OF_WAR, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::RISING_WATER, StepWay::UP);
+    CHECK_FALSE(scheme.wormhead_rules().fog_of_war.has_value());
+    CHECK_FALSE(scheme.wormhead_rules().rising_water.has_value());
+
+    // Custom off-preset integer values step to the nearest preset cleanly.
+    WormheadRules custom = scheme.wormhead_rules();
+    custom.fog_of_war = WormheadFogOfWarRule{.radius = 500, .cell_size = 10, .line_of_sight = true};
+    scheme.set_wormhead_rules(custom);
+    step_wormhead_rule(scheme, WormheadRule::FOG_RADIUS, StepWay::UP);
+    step_wormhead_rule(scheme, WormheadRule::FOG_CELL_SIZE, StepWay::DOWN);
+    CHECK(scheme.wormhead_rules().fog_of_war->radius == 640);
+    CHECK(scheme.wormhead_rules().fog_of_war->cell_size == 8);
+
+    // Verify every WORMHEAD row in scheme-rules.rml matches its card.
     const auto base = wh::sdl::base_folder();
     REQUIRE(base.has_value());
     std::ifstream file(*base / "pages" / "scheme-rules.rml");
@@ -313,11 +450,23 @@ TEST_CASE("the WORMHEAD tab exposes Turn mode when enabled and stays hidden when
     std::stringstream page;
     page << file.rdbuf();
     const std::string rml = page.str();
-    CHECK(
-        rml.find(
-            R"re(<div id="wormhead-turn-mode" class="face stepper" focus-shows="rules.about=wormhead-turn-mode")re") !=
-        std::string::npos);
-    CHECK(rml.find(R"re(action="wormhead:turn-mode:up")re") != std::string::npos);
-    CHECK(rml.find(R"re(step-left="wormhead:turn-mode:down")re") != std::string::npos);
-    CHECK(rml.find(R"re(step-right="wormhead:turn-mode:up")re") != std::string::npos);
+    const std::regex wormhead_row(
+        R"re(<div class="setting-text">([^<]+)</div>\n<div id="(wormhead-[a-z-]+)" class="face stepper" focus-shows="rules\.about=(wormhead-[a-z-]+)" action="wormhead:([a-z-]+):up" action-hint="Change" step-left="wormhead:([a-z-]+):down" step-right="wormhead:([a-z-]+):up">)re");
+    std::map<std::string, std::string, std::less<>> rml_rows;
+    for (auto found = std::sregex_iterator(rml.begin(), rml.end(), wormhead_row); found != std::sregex_iterator();
+         ++found) {
+        CHECK((*found)[2] == (*found)[3]);
+        CHECK((*found)[4] == (*found)[5]);
+        CHECK((*found)[4] == (*found)[6]);
+        CHECK((*found)[2] == std::format("wormhead-{}", (*found)[4].str()));
+        rml_rows.emplace((*found)[2], (*found)[1]);
+    }
+    CHECK(rml_rows.size() == 15);
+    for (std::size_t i = first_card; i < cards.size(); ++i) {
+        const PageFields& card = cards.at(i);
+        const std::string key = field_text(card.at("key"));
+        CAPTURE(key);
+        REQUIRE(rml_rows.contains(key));
+        CHECK(rml_rows.at(key) == field_text(card.at("title")));
+    }
 }
