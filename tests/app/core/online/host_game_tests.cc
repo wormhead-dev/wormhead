@@ -2810,7 +2810,8 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
         }));
 
         wh::game::MatchScheme edited = game.scheme();
-        edited.set_wormhead_rules(WormheadRules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE});
+        const WormheadRules rules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+        edited.set_wormhead_rules(rules);
         game.set_scheme(edited, hosting.ui);
         CHECK_FALSE(game.take_scheme_notice().has_value());
         CHECK(game.scheme().wormhead_rules().turn_mode == mode);
@@ -2834,23 +2835,33 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
         const auto* const joined_round = joined.round();
         REQUIRE(host_round != nullptr);
         REQUIRE(joined_round != nullptr);
-        const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
-                                                               .links = host_round->links,
+        const auto encoded = wh::assets::write_wormhead_rules(rules);
+        REQUIRE(encoded.has_value());
+        CHECK(host_round->choices.wormhead_rules == *encoded);
+        CHECK(joined_round->choices.wormhead_rules == *encoded);
+
+        // Sessions borrow the lobby's links and must release them before teardown.
+        {
+            auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                             .links = host_round->links,
+                                                             .before = std::nullopt,
+                                                             .rounds_before = host_round->rounds_before},
+                                                            match_game.folder().root(), folder_builtins,
+                                                            wh::controls::default_bindings());
+            auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                               .links = joined_round->links,
                                                                .before = std::nullopt,
-                                                               .rounds_before = host_round->rounds_before},
+                                                               .rounds_before = joined_round->rounds_before},
                                                               match_game.folder().root(), folder_builtins,
                                                               wh::controls::default_bindings());
-        const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
-                                                                 .links = joined_round->links,
-                                                                 .before = std::nullopt,
-                                                                 .rounds_before = joined_round->rounds_before},
-                                                                match_game.folder().root(), folder_builtins,
-                                                                wh::controls::default_bindings());
-        REQUIRE(host_match.has_value());
-        REQUIRE(client_match.has_value());
-        const bool expected_simultaneous = mode == WormheadTurnMode::SIMULTANEOUS;
-        CHECK(host_match.value().simultaneous() == expected_simultaneous);
-        CHECK(client_match.value().simultaneous() == expected_simultaneous);
+            REQUIRE(host_match.has_value());
+            REQUIRE(client_match.has_value());
+            const bool expected_simultaneous = mode == WormheadTurnMode::SIMULTANEOUS;
+            CHECK(host_match.value().simultaneous() == expected_simultaneous);
+            CHECK(client_match.value().simultaneous() == expected_simultaneous);
+            CHECK(host_match->save_recording() == std::nullopt);
+            CHECK(client_match->save_recording() == std::nullopt);
+        }
 
         std::ignore = game.round_played({}, hosting.ui);
         std::ignore = joined.round_played({}, hosting.ui);

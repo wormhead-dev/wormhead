@@ -1308,11 +1308,15 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
                  choices.teams.teams().size(), local_map_text(choices.map), choices.scheme.name());
     auto heard_with =
         sound_loaded(request->request, set_up->built->settings, filesystem::GameFolder(game_folder), steps);
-    RoundLog log({.request = request->request,
-                  .map_block = map_block(request->request.map, std::move(live.map_thm)),
-                  .started = sdl::utc_seconds().value_or(0),
-                  .kind = RecordingKind::OFFLINE,
-                  .before = rounds_before});
+    // WAgame headers cannot store the Immediate turn-end rule.
+    std::optional<RoundLog> log;
+    if (!sim::immediate_turn_end(set_up->built->state)) {
+        log.emplace(RoundLog::Round{.request = request->request,
+                                    .map_block = map_block(request->request.map, std::move(live.map_thm)),
+                                    .started = sdl::utc_seconds().value_or(0),
+                                    .kind = RecordingKind::OFFLINE,
+                                    .before = rounds_before});
+    }
 
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat),
@@ -1366,18 +1370,16 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     spdlog::info("{} of an online match starts, for player {} of {}",
                  round.before ? "a later round" : "the first round", round.choices.local_slot,
                  set_up->built->state.settings.participant_count);
-    const bool is_simultaneous = play->simultaneous();
-    // Every machine records its own copy of a standard online round. Omit the
-    // automatic .WAgame log for simultaneous rounds because WAgame headers do
-    // not store wormhead_rules and would reload under standard turn rules.
-    std::optional<RoundLog> log =
-        is_simultaneous ? std::nullopt
-                        : std::optional<RoundLog>(RoundLog(
-                              {.request = launch->live.request,
-                               .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                               .started = sdl::utc_seconds().value_or(0),
-                               .kind = RecordingKind::ONLINE,
-                               .before = round.rounds_before}));
+    // WAgame headers cannot store Simultaneous turns or the Immediate turn-end rule.
+    std::optional<RoundLog> log;
+    if (!play->simultaneous() && !sim::immediate_turn_end(set_up->built->state)) {
+        log.emplace(
+            RoundLog::Round{.request = launch->live.request,
+                            .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
+                            .started = sdl::utc_seconds().value_or(0),
+                            .kind = RecordingKind::ONLINE,
+                            .before = round.rounds_before});
+    }
     auto playing = std::make_unique<Playing>(std::move(set_up->built->state), set_up->built->settings,
                                              set_up->start_checksum, game_folder, std::move(set_up->land_dat), nullptr,
                                              bindings, std::move(log), std::move(play));

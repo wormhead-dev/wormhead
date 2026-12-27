@@ -332,8 +332,8 @@ TEST_CASE("a game advertising simultaneous turns with settle or immediate is joi
         SKIP("no video driver or GPU device");
     }
 
-    for (const auto [name, policy] : {std::pair{"Settle", wh::assets::WormheadTurnEndPolicy::SETTLE},
-                                      std::pair{"Immediate", wh::assets::WormheadTurnEndPolicy::IMMEDIATE}}) {
+    for (const auto& [name, policy] : {std::pair{"Settle", wh::assets::WormheadTurnEndPolicy::SETTLE},
+                                       std::pair{"Immediate", wh::assets::WormheadTurnEndPolicy::IMMEDIATE}}) {
         CAPTURE(name);
         Joining joining;
         HostedLobbyOptions options = joining.local_game(name);
