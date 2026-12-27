@@ -11,9 +11,8 @@ its name and its password, each saying each change as it is typed. An empty
 password lets anyone join. In a room, the WormNAT2 switch says whether the
 players come through the proxy or straight to this computer's `port`
 (`wormnat2`); the app keeps it in the settings. Rules chooses between WA
-compatibility and WORMHEAD rules (`wormhead_rules`); under WORMHEAD rules,
-Turn mode chooses between Sequential and Simultaneous
-(`turn_mode_simultaneous`). HOST GAME opens the game, and the lobby with it.
+compatibility and WORMHEAD rules (`wormhead_rules`). HOST GAME opens the
+game, and the lobby with it.
 The card on the right, and the help under the page, tell about the lit
 control, which sets `about` as it takes the focus. The page opens with the
 focus on HOST GAME, so the game opens with the name it offers at one press.
@@ -71,18 +70,6 @@ cancels.
 <div class="step-arrow" data-class-end="wormhead_rules" data-attr-action="wormhead_rules ? '' : 'host:rules:wormhead'" data-attr-sound="wormhead_rules ? 'refused' : 'click'">›</div>
 </div>
 </div>
-<div class="setting" focus-lights="" data-if="wormhead_rules">
-<div class="setting-text">
-<div>Turn mode</div>
-<div id="host-turn-sequential-note" class="note" data-if="!turn_mode_simultaneous">One team plays after another</div>
-<div id="host-turn-simultaneous-note" class="note" data-if="turn_mode_simultaneous">Every team acts in the same turn</div>
-</div>
-<div id="host-turn-mode" class="face stepper setting-field" focus-shows="host.about=turn-mode" data-attr-action="turn_mode_simultaneous ? 'host:turn-mode:sequential' : 'host:turn-mode:simultaneous'" data-attr-step-left="turn_mode_simultaneous ? 'host:turn-mode:sequential' : ''" data-attr-step-right="turn_mode_simultaneous ? '' : 'host:turn-mode:simultaneous'">
-<div class="step-arrow" data-class-end="!turn_mode_simultaneous" data-attr-action="turn_mode_simultaneous ? 'host:turn-mode:sequential' : ''" data-attr-sound="turn_mode_simultaneous ? 'click' : 'refused'">‹</div>
-<div class="step-value">{{ turn_mode_simultaneous ? 'SIMULTANEOUS' : 'SEQUENTIAL' }}</div>
-<div class="step-arrow" data-class-end="turn_mode_simultaneous" data-attr-action="turn_mode_simultaneous ? '' : 'host:turn-mode:simultaneous'" data-attr-sound="turn_mode_simultaneous ? 'refused' : 'click'">›</div>
-</div>
-</div>
 </div>
 <div class="host-foot">
 <div class="drop big-drop host-drop"><div id="host-open" class="face play-face" action="host:open" action-hint="Host the game" sound="click" focus-shows="host.about=open"><div>HOST GAME</div></div></div>
@@ -109,11 +96,6 @@ cancels.
 <div class="about-title">Rules</div>
 <div class="about-text">WA compatibility hosts byte for byte as Worms Armageddon 3.8.1 does, so original WA 3.8.1 players can join.</div>
 <div class="about-text">WORMHEAD rules greets joining players with this game's WORMHEAD rule block. Original WA 3.8.1 players cannot answer it and are turned away.</div>
-</div>
-<div id="host-about-turn-mode" data-if="about == 'turn-mode'">
-<div class="about-title">Turn mode</div>
-<div class="about-text">Sequential gives one team a turn after another, as in Worms Armageddon.</div>
-<div class="about-text">Simultaneous lets every team in play act in the same turn window and settles physics before the next turn.</div>
 </div>
 <div data-if="about == 'open'">
 <div class="about-title">Host game</div>
@@ -147,7 +129,6 @@ cancels.
 <div class="help" data-if="!opening &amp;&amp; about == 'password'">Type a password, or leave it empty.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'wormnat2'">Through WormNET's proxy, or straight to this computer.</div>
 <div id="host-help-rules" class="help" data-if="!opening &amp;&amp; about == 'rules'">WA compatibility for WA 3.8.1, or WORMHEAD rules.</div>
-<div id="host-help-turn-mode" class="help" data-if="!opening &amp;&amp; about == 'turn-mode'">Sequential turns, or simultaneous turns with settle.</div>
 <div class="help" data-if="!opening &amp;&amp; about == 'open'">Your game opens, and its lobby shows the players who join.</div>
 <div id="host-opening-help" class="help" data-if="opening">A moment: the game is opening.</div>
 <div class="hint action-hint" action-hint-target=""><hint-glyph key="accept"/><div action-hint-label=""></div></div>
