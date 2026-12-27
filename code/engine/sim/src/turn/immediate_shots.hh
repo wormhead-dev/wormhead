@@ -9,6 +9,9 @@ namespace wh::sim {
 
 void start_immediate_shot(MatchState& match, std::int32_t team, std::int32_t worm);
 void keep_immediate_shot_object(MatchState& match, ObjectId object);
+void forget_immediate_shot_object(MatchState& match, ObjectId object);
+// A new effective push replaces the previous source of the worm's fall.
+void transfer_immediate_knockback(MatchState& match, ObjectId worm);
 void close_immediate_shot_turns(MatchState& match);
 void finish_immediate_shots(MatchState& match);
 void finish_immediate_round_shots(MatchState& match);

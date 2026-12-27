@@ -3,6 +3,7 @@
 
 #include <match/draws.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -30,10 +31,6 @@ using math::wrapping_sub;
 // One of the three ows, by a draw's low byte.
 ids::SpeechCategory ow_line(std::uint32_t drawn) {
     return static_cast<ids::SpeechCategory>(std::to_underlying(ids::SpeechCategory::OW1) + (drawn & 0xFFU) % 3);
-}
-
-bool impact_state(WormState state) {
-    return (state >= WormState::SLIDING && state <= WormState::TUMBLING) || state == WormState::TUMBLING_NEW;
 }
 
 void stop_moving(EntityBlock& block) {
@@ -192,6 +189,7 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
 
             if (damage >= 1) {
                 if (match.data.random.score_spending_blocked == 0) {
+                    const ImmediateShotScope source(match, delivery.self());
                     spend_health(worm, damage, false, static_cast<std::int32_t>(match.data.frame.movement_speed),
                                  delivery);
                 }

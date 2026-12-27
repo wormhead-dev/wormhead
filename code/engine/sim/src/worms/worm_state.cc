@@ -5,6 +5,7 @@
 #include <match/draws.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/launch.hh>
 #include <world/collision.hh>
 #include <world/entity_sound.hh>
@@ -18,6 +19,7 @@
 #include <worms/worm_fire_punch.hh>
 #include <worms/worm_jet_pack.hh>
 #include <worms/worm_kamikaze.hh>
+#include <worms/worm_physics.hh>
 #include <worms/worm_rope.hh>
 #include <worms/worm_sound.hh>
 #include <worms/worm_teleport.hh>
@@ -502,6 +504,10 @@ void set_state(Worm& worm, WormState state, MatchDelivery& delivery) {
         break;
     }
 
+    if ((impact_state(previous) || previous == WormState::KNOCKED) && !impact_state(current) &&
+        current != WormState::KNOCKED) {
+        forget_immediate_shot_object(match, self);
+    }
     store_state(worm, current, match);
 
     switch (previous) {

@@ -9,7 +9,8 @@
 namespace wh::sim {
 
 // An Immediate turn can end with attacks still in play. Keep each shot with
-// its originating worm's turn, including any objects that can still hit.
+// its originating worm's turn. The objects include weapons that can still hit
+// and victims that can still take damage from the resulting knockback.
 struct ImmediateShot {
     std::uint32_t id = 0;
     bool hit = false;

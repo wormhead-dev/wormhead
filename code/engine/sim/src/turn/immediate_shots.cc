@@ -93,6 +93,21 @@ void keep_immediate_shot_object(MatchState& match, ObjectId object) {
     }
 }
 
+void forget_immediate_shot_object(MatchState& match, ObjectId object) {
+    for (auto& turn : match.immediate_shots.turns) {
+        for (auto& shot : turn.shots) {
+            if (std::erase(shot.objects, object) != 0) {
+                return;
+            }
+        }
+    }
+}
+
+void transfer_immediate_knockback(MatchState& match, ObjectId worm) {
+    forget_immediate_shot_object(match, worm);
+    keep_immediate_shot_object(match, worm);
+}
+
 void close_immediate_shot_turns(MatchState& match) {
     for (auto& turn : match.immediate_shots.turns) {
         turn.closed = true;

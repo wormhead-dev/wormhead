@@ -5262,8 +5262,6 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     CHECK(immediate.state.transient.lines.head != immediate.state.transient.lines.tail);
     immediate.manager().turn.retreat_expired = 1;
     immediate.manager().turn.worm_turn_ended = 1;
-    immediate.manager().turn.fired = 1;
-    immediate.manager().turn.damage_dealt = 0;
     immediate.team(1).block.busy = 1;
     immediate.state.data.frame.physics_countdown = 12;
     update(immediate);
@@ -5274,8 +5272,10 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     // Next update starts team 2 despite physics_countdown, busy, and the
     // queued turn-start line, without queueing a premature "missed" line.
     immediate.state.data.frame.physics_countdown = 12;
+    immediate.manager().frame.team_count = 2;
     immediate.manager().frame.panel_shown = 0;
     immediate.record(1, 1).pending_damage = 1;
+    immediate.worm(1, 1).block.damage_taken = 1;
     immediate.manager().turn.water_rise_pending = 0;
     immediate.manager().turn.drop_pending = 0;
     immediate.state.settings.hurt_keeps_turn = false;
@@ -5290,8 +5290,7 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     CHECK(immediate.state.data.frame.physics_countdown == 12);
     tell(immediate, MessageId::WALK_LEFT, {2});
     CHECK(immediate.worm(2, 1).block.left_held == 1u);
-    CHECK(immediate.record(1, 1).shots_fired == 1u);
-    CHECK(immediate.record(1, 1).shots_missed == 1u);
+    CHECK(immediate.record(1, 1).pending_damage == 0u);
     // Team 2's TURN_START_LIST replaced team 1's line (clear = 1), no extra
     // reaction line was appended.
     CHECK(immediate.state.transient.lines.head == 1u);
@@ -5329,6 +5328,7 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     // Next update starts window 2 immediately while physics, busy, and the
     // queued turn-start line are still present.
     match.state.data.frame.physics_countdown = 12;
+    match.manager().frame.team_count = 2;
     match.manager().turn.water_rise_pending = 0;
     match.manager().turn.drop_pending = 0;
     match.state.settings.hurt_keeps_turn = false;

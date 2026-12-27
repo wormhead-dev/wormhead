@@ -10,6 +10,10 @@
 
 namespace wh::sim {
 
+inline bool impact_state(WormState state) {
+    return (state >= WormState::SLIDING && state <= WormState::TUMBLING) || state == WormState::TUMBLING_NEW;
+}
+
 // Another entity ran into the worm.
 std::int32_t worm_respond_to_hit(Worm& worm, ObjectId moving, HitSide direction, MatchDelivery& delivery);
 

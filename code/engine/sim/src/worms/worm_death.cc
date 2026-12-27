@@ -12,6 +12,7 @@
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entity_sound.hh>
@@ -249,7 +250,10 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
         set_state(worm, WormState::FLYING, delivery);
     }
 
+    const Fixed before_x = entity.speed_x;
+    const Fixed before_y = entity.speed_y;
     receive_as_entity(worm.entity, message, delivery);
+    const bool pushed = before_x != entity.speed_x || before_y != entity.speed_y;
     std::int32_t hit = entity.impulse_total;
     entity.impulse_total = 0;
 
@@ -278,6 +282,9 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
     const std::int32_t speed =
         math::wrapping_add(math::wrapping_abs(entity.speed_y.raw()), math::wrapping_abs(speed_x));
     set_state(worm, speed >= TUMBLING_SPEED ? WormState::TUMBLING : WormState::FLYING, delivery);
+    if (pushed) {
+        transfer_immediate_knockback(match, delivery.self());
+    }
 
     if (speed_x < -FACING_SPEED) {
         worm.block.facing = -1;
@@ -340,7 +347,10 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
         break;
     }
 
+    const Fixed before_x = entity.speed_x;
+    const Fixed before_y = entity.speed_y;
     receive_as_entity(worm.entity, message, delivery);
+    const bool pushed = before_x != entity.speed_x || before_y != entity.speed_y;
     std::int32_t hit = push.damage;
     if (hit != 0) {
         block.recent_hits = math::wrapping_add(block.recent_hits, hit);
@@ -395,6 +405,9 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
                   : push.kind == PushKind::ARROW ? WormState::TUMBLING
                                                  : WormState::FLYING,
                   delivery);
+        if (pushed) {
+            transfer_immediate_knockback(match, delivery.self());
+        }
     }
 
     if (hit == 0 && push.kind != PushKind::AXE) {
