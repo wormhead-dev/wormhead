@@ -5278,7 +5278,12 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     immediate.record(1, 1).pending_damage = 1;
     immediate.manager().turn.water_rise_pending = 0;
     immediate.manager().turn.drop_pending = 0;
+    immediate.state.settings.hurt_keeps_turn = false;
+    immediate.manager().turn.poison_pending = 1;
+    immediate.worm(2, 1).block.poison = 10;
     update(immediate);
+    CHECK(immediate.record(2, 1).health == 90);
+    CHECK(immediate.record(2, 1).pending_damage == 0u);
     CHECK(immediate.manager().turn.team == 2u);
     CHECK(immediate.team(2).block.has_turn == 1);
     CHECK(immediate.team(1).block.busy == 1);
@@ -5326,7 +5331,12 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     match.state.data.frame.physics_countdown = 12;
     match.manager().turn.water_rise_pending = 0;
     match.manager().turn.drop_pending = 0;
+    match.state.settings.hurt_keeps_turn = false;
+    match.manager().turn.poison_pending = 1;
+    match.worm(2, 1).block.poison = 10;
     update(match);
+    CHECK(match.record(2, 1).health == 90);
+    CHECK(match.record(2, 1).pending_damage == 0u);
     CHECK(match.manager().turn.team == 1u);
     CHECK(simultaneous_turn(match.state));
     CHECK(active(match, 1));

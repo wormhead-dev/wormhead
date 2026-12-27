@@ -344,6 +344,11 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         if (!immediate) {
             return true;
         }
+        // The next worm must not treat poison from between turns as a hit
+        // during its own turn.
+        if (damage_to_show(manager, match)) {
+            show_damage(manager, delivery);
+        }
     }
 
     if (turn.water_rise_pending != 0 &&
