@@ -21,6 +21,7 @@
 #include <screens/stage_place.hh>
 #include <screens/stage_view.hh>
 
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/import_picture.hh>
 #include <wh/assets/pictures/rgb_picture.hh>
@@ -734,9 +735,12 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
         }
 
         game::MatchScheme& scheme = active_scheme();
+        const assets::WormheadRules before = scheme.wormhead_rules();
         step_wormhead_rule(scheme, step->rule, step->way);
-        show_scheme_rules(ui, scheme, rules_section_, menu_.holds_lobby(), shows_wormhead_tab());
-        return ScreenRequest::NONE;
+        const bool over_lobby = menu_.holds_lobby();
+        show_scheme_rules(ui, scheme, rules_section_, over_lobby, shows_wormhead_tab());
+        return over_lobby && scheme.wormhead_rules() != before ? ScreenRequest::CHANGE_LOBBY_SCHEME
+                                                               : ScreenRequest::NONE;
     }
 
     if (action == START_MATCH_ACTION) {
@@ -1926,6 +1930,29 @@ void MenuScreen::follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI&
         show_scheme_rules(ui, lobby_scheme_, rules_section_, true, shows_wormhead_tab());
     } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
         show_scheme_weapons(ui, lobby_scheme_, weapon_value_, weapon_lit_, true);
+    }
+}
+
+void MenuScreen::follow_lobby_wormhead(bool wormhead, rmlui::UI& ui) {
+    if (lobby_wormhead_ == wormhead) {
+        return;
+    }
+
+    lobby_wormhead_ = wormhead;
+    if (!menu_.holds_lobby()) {
+        return;
+    }
+
+    const bool show_wormhead = shows_wormhead_tab();
+    if (!show_wormhead && rules_section_ == WORMHEAD_SECTION) {
+        rules_section_ = match_setup::RuleGroup::GAME;
+    }
+
+    if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
+        show_scheme_rules(ui, lobby_scheme_, rules_section_, true, show_wormhead);
+        show_scheme_tabs(ui, scheme_tab_of(rules_section_), show_wormhead);
+    } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
+        show_scheme_tabs(ui, WEAPONS_TAB, show_wormhead);
     }
 }
 

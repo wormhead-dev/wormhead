@@ -124,12 +124,15 @@ public:
     // The lobby's scheme stepped through the built-ins `builtins` and `files`,
     // the player's scheme files: every player is sent the scheme and every
     // ready flag clears. The names of the files that couldn't be read, passed
-    // over; nothing outside the lobby. If the chosen file carried WORMHEAD
-    // rules, they are dropped here and take_scheme_notice() reports them.
+    // over; nothing outside the lobby. In a WA compatibility lobby, WORMHEAD
+    // rules from a file are dropped and take_scheme_notice() reports them. In
+    // a WORMHEAD lobby, playable WORMHEAD rules are sent to every player with
+    // WORMHEAD_RULES; unplayable ones keep the lobby's previous rules and
+    // take_scheme_notice() reports them.
     [[nodiscard]] std::vector<std::string> step_scheme(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
                                                        std::span<const game::UserScheme> files, rmlui::UI& ui);
-    // Notice from the last step_scheme() when it ignored WORMHEAD rules from
-    // a user scheme file; none once taken.
+    // Notice from the last step_scheme() or set_scheme() when WORMHEAD rules
+    // were ignored or couldn't be played online yet; none once taken.
     [[nodiscard]] std::optional<Toast::Words> take_scheme_notice();
     // One of the scheme's six quick options stepped in the lobby, going round
     // at the ends: every player is sent the option and every ready flag clears.
@@ -137,7 +140,10 @@ public:
     void step_quick_option(match_setup::QuickOption option, match_setup::StepWay way, rmlui::UI& ui);
     // The lobby's scheme set to `scheme`, as after editing its rules or
     // weapons: every player is sent the scheme and every ready flag clears.
-    // Nothing outside the lobby.
+    // Nothing outside the lobby. In a WA compatibility lobby, any WORMHEAD
+    // rules are dropped. In a WORMHEAD lobby, playable WORMHEAD rule changes
+    // are sent with WORMHEAD_RULES; unplayable ones leave the lobby's scheme
+    // unchanged and take_scheme_notice() reports them.
     void set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
     // The host chose `map` from the Map library, in the lobby: every player is
     // sent its name and every ready flag clears, as WA.exe's host does as a map
@@ -214,6 +220,9 @@ public:
     // before the lobby opens, and whether it is open so its lobby shows.
     [[nodiscard]] bool opening() const;
     [[nodiscard]] bool opened() const;
+    // Whether the open hosted game is a WORMHEAD lobby (non-empty WORMHEAD
+    // rules), false in WA compatibility lobbies and when no lobby is open.
+    [[nodiscard]] bool wormhead_lobby() const;
 
 private:
     // Host a game for the place chosen.
@@ -255,8 +264,10 @@ private:
     // Defaults to WA compatibility so hosted games stay byte-identical WA
     // 3.8.1 until WORMHEAD rules are chosen.
     bool wormhead_rules_ = false;
-    // The game hosted, by its name, and how many players its lobby takes.
+    // The game hosted, by its name, whether it opened with WORMHEAD rules, and
+    // how many players its lobby takes.
     std::unique_ptr<wormnet::HostedLobby> lobby_;
+    bool lobby_wormhead_ = false;
     std::string name_;
     // The lobby's scheme, kept here too so a user scheme file's name stays on
     // the host's screen and stepping through User\Schemes continues from it.

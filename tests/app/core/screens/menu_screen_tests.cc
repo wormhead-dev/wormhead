@@ -8696,6 +8696,72 @@ TEST_CASE(
     CHECK(logs.warnings().empty());
 }
 
+TEST_CASE(
+    "a hosted WORMHEAD lobby shows the WORMHEAD tab, sends CHANGE_LOBBY_SCHEME on Turn mode edits, and hides it "
+    "again for WA compatibility",
+    "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    const CapturedLogs logs;
+    MenuScreen screen = lobby_screen(ui);
+
+    const std::vector<wh::wormnet::LobbyPlayer> players{{.nick = "Ola", .host = true, .ready = false}};
+    wh::rmlui::PageValues values;
+    wh::app::LobbyHosting hosting;
+    hosting.status = wh::wormnet::HostedStatus::OPEN;
+    const wh::app::LobbyShown shown{.name = "Ola's game",
+                                    .room = "#AnythingGoes",
+                                    .host = "Ola",
+                                    .players = players,
+                                    .teams = {},
+                                    .can_add = true,
+                                    .chat = {},
+                                    .scheme = wh::protocol::lobby::HostedScheme{},
+                                    .map = "Junk",
+                                    .side = hosting};
+    wh::app::show_lobby(ui, shown, values);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const wh::game::MatchScheme offline_before = screen.choices().scheme;
+    const wh::game::MatchScheme lobby_scheme(wh::assets::test::made_builtin_schemes());
+    screen.follow_lobby_wormhead(true, ui);
+    screen.follow_lobby_scheme(lobby_scheme, ui);
+
+    CHECK(screen.apply_action("match:rules", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    REQUIRE(screen.page() == MenuPage::SCHEME_RULES);
+    REQUIRE(screen.holds_lobby());
+    CHECK_THAT(shown_words(ui, "menu", "section-line").value_or(""), ContainsSubstring("WORMHEAD"));
+
+    // Q wraps from Game to the WORMHEAD tab; stepping Turn mode asks the app
+    // to broadcast the lobby scheme change without altering local Match setup.
+    CHECK(screen.apply_input(KeyChanged{.key = Key::Q, .down = true}, ui));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(screen.apply_action("wormhead:fog-radius:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.lobby_scheme() == lobby_scheme);
+    CHECK(screen.apply_action("wormhead:turn-mode:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.lobby_scheme().wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+    CHECK(screen.choices().scheme == offline_before);
+    CHECK_THAT(shown_words(ui, "menu", "wormhead-turn-mode").value_or(""), ContainsSubstring("Simultaneous"));
+
+    // Switching back to a WA compatibility lobby while on the WORMHEAD tab
+    // falls back to Game and hides the tab again.
+    screen.follow_lobby_wormhead(false, ui);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(shown_words(ui, "menu", "section-line").value_or("").contains("WORMHEAD"));
+    CHECK(screen.apply_action("rules:group:wormhead", ui) == ScreenRequest::NONE);
+    CHECK(screen.apply_action("wormhead:turn-mode:down", ui) == ScreenRequest::NONE);
+    CHECK(screen.lobby_scheme().wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+    CHECK(logs.warnings().empty());
+}
+
 namespace {
 
 // After the first round of an offline match of two teams, the first team
