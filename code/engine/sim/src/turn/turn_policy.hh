@@ -104,8 +104,9 @@ public:
     virtual void end_attack_scope(MatchState& match, AttackScopeState& state) const = 0;
 };
 
-// The policy `match`'s active rules select: simultaneous only under the
-// WORMHEAD active-rules turn mode and SETTLE policy, otherwise sequential.
+// The policy `match`'s active rules select: simultaneous under WORMHEAD's
+// active-rules SIMULTANEOUS turn mode (for either SETTLE or IMMEDIATE turn
+// end), otherwise sequential.
 [[nodiscard]] const TurnPolicy& turn_policy(const MatchState& match);
 
 [[nodiscard]] const TurnPolicy& sequential_policy();

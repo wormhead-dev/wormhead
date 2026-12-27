@@ -25,6 +25,7 @@
 #include <wh/sim/messages/weapon_choice.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/messages/weapon_used.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <cstdint>
 #include <optional>
@@ -235,7 +236,7 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
             }
         });
 
-        if (!busy) {
+        if (!busy || immediate_turn_end(match)) {
             hold_physics(match, 12);
             end_turn(manager, delivery);
             turn.turn_end_phase = 1;
@@ -317,7 +318,7 @@ void SequentialTurnPolicy::advance_turn(Manager& manager, MatchDelivery& deliver
         match.unported.note("the scheme's setup queue");
     }
 
-    if (match.data.frame.physics_countdown != 0) {
+    if (match.data.frame.physics_countdown != 0 && !(turn.team == 0 && immediate_turn_end(match))) {
         return;
     }
 

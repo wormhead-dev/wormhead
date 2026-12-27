@@ -218,19 +218,28 @@ TEST_CASE("a simultaneous window starts only when its rules are active and no wo
     CHECK_FALSE(plain.state.simultaneous_turns.has_value());
     CHECK(plain.team(2).block.has_turn == 0);
 
-    // A sequential rule, or simultaneous turns that do not settle, stay on WA's path.
-    for (const WormheadRules& rules :
-         {WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE},
-          WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}}) {
-        TestMatch other({1, 1});
-        other.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
-        other.state.settings.fixed_wind = true;
-        other.state.wormhead_rules = rules;
-        start(other, 1);
-        CHECK_FALSE(simultaneous_active(other.state));
-        CHECK_FALSE(other.state.simultaneous_turns.has_value());
-        CHECK(other.team(2).block.has_turn == 0);
-    }
+    // Sequential rules keep simultaneous mode inactive with no side state.
+    TestMatch sequential_immediate({1, 1});
+    sequential_immediate.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    sequential_immediate.state.settings.fixed_wind = true;
+    sequential_immediate.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(sequential_immediate, 1);
+    CHECK_FALSE(simultaneous_active(sequential_immediate.state));
+    CHECK_FALSE(sequential_immediate.state.simultaneous_turns.has_value());
+    CHECK(sequential_immediate.team(2).block.has_turn == 0);
+
+    // Simultaneous turns with IMMEDIATE still run simultaneous windows.
+    TestMatch simultaneous_immediate({1, 1});
+    simultaneous_immediate.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    simultaneous_immediate.state.settings.fixed_wind = true;
+    simultaneous_immediate.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(simultaneous_immediate, 1);
+    CHECK(simultaneous_active(simultaneous_immediate.state));
+    CHECK(immediate_turn_end(simultaneous_immediate.state));
+    CHECK(simultaneous_immediate.state.simultaneous_turns.has_value());
+    CHECK(simultaneous_immediate.team(2).block.has_turn == 1);
 
     // Worms waiting to be placed keep WA's one-team placement turn.
     TestMatch placing = simultaneous_match({1, 1});
@@ -5164,4 +5173,148 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
 
     start_window(sequential);
     CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
+}
+
+TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy projectiles continue",
+          "[simultaneous turns]") {
+    const auto make_match = [](WormheadTurnEndPolicy policy) {
+        TestMatch match({1, 1});
+        match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+        match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+        match.state.settings.fixed_wind = true;
+        match.state.settings.turn_seconds = 30;
+        match.state.wormhead_rules = WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = policy};
+        ManagerTurnBlock& turn = match.manager().turn;
+        turn.scheduler_team_count = 2;
+        turn.cursors.teams[0] = 1;
+        turn.cursors.teams[1] = 2;
+        turn.cursors.alliance = 1;
+        return match;
+    };
+
+    // SETTLE waits for busy projectiles and physics_countdown before advancing.
+    TestMatch settle = make_match(WormheadTurnEndPolicy::SETTLE);
+    start(settle, 1);
+    settle.manager().turn.retreat_expired = 1;
+    settle.manager().turn.worm_turn_ended = 1;
+    settle.team(1).block.busy = 1;
+    settle.state.data.frame.physics_countdown = 12;
+    update(settle);
+    CHECK(settle.manager().turn.team == 1u);
+    CHECK(settle.team(1).block.has_turn == 1);
+    settle.team(1).block.busy = 0;
+    update(settle);
+    CHECK(settle.manager().turn.team == 0u);
+    CHECK(settle.manager().turn.turn_end_phase == 1u);
+    update(settle);
+    CHECK(settle.manager().turn.team == 0u);
+
+    // IMMEDIATE ends the turn even while busy, skips status-line and reaction
+    // delays, and starts the next team's turn while physics_countdown stays
+    // nonzero.
+    TestMatch immediate = make_match(WormheadTurnEndPolicy::IMMEDIATE);
+    start(immediate, 1);
+    CHECK(immediate_turn_end(immediate.state));
+    CHECK_FALSE(simultaneous_active(immediate.state));
+    CHECK_FALSE(immediate.state.simultaneous_turns.has_value());
+    // Team 1's opening turn-start line is still queued in the line buffer.
+    CHECK(immediate.state.transient.lines.head != immediate.state.transient.lines.tail);
+    immediate.manager().turn.retreat_expired = 1;
+    immediate.manager().turn.worm_turn_ended = 1;
+    immediate.manager().turn.fired = 1;
+    immediate.manager().turn.damage_dealt = 0;
+    immediate.team(1).block.busy = 1;
+    immediate.state.data.frame.physics_countdown = 12;
+    update(immediate);
+    CHECK(immediate.manager().turn.team == 0u);
+    CHECK(immediate.manager().turn.turn_end_phase == 1u);
+    CHECK(immediate.team(1).block.has_turn == 0);
+
+    // Next update starts team 2 despite physics_countdown, busy, and the
+    // queued turn-start line, without queueing a premature "missed" line.
+    immediate.state.data.frame.physics_countdown = 12;
+    immediate.manager().turn.poison_pending = 0;
+    immediate.manager().turn.water_rise_pending = 0;
+    immediate.manager().turn.drop_pending = 0;
+    update(immediate);
+    CHECK(immediate.manager().turn.team == 2u);
+    CHECK(immediate.team(2).block.has_turn == 1);
+    CHECK(immediate.team(1).block.busy == 1);
+    CHECK(immediate.state.data.frame.physics_countdown == 12);
+    CHECK(immediate.record(1, 1).shots_fired == 1u);
+    CHECK(immediate.record(1, 1).shots_missed == 1u);
+    // Team 2's TURN_START_LIST replaced team 1's line (clear = 1), no extra
+    // reaction line was appended.
+    CHECK(immediate.state.transient.lines.head == 1u);
+    CHECK(immediate.state.transient.lines.tail == 0u);
+
+    // Damage from the in-flight shot landing during team 2's turn still kills
+    // team 1 and round_over still ends the round cleanly.
+    immediate.record(1, 1).health = 0;
+    immediate.record(1, 1).control_state = WormState::DEAD;
+    tell(immediate, MessageId::END_TURN, {2});
+    CHECK(immediate.manager().turn.team == 0u);
+    immediate.state.data.frame.physics_countdown = 12;
+    for (int step = 0; step < 5 && immediate.manager().turn.round_over == 0u; ++step) {
+        update(immediate);
+    }
+    CHECK(immediate.manager().turn.round_over == 1u);
+}
+
+TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy effects continue",
+          "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(match, 1);
+
+    CHECK(immediate_turn_end(match.state));
+    CHECK(simultaneous_active(match.state));
+    CHECK(simultaneous_settled(match.state));
+    // Window 1's opening turn-start line is still queued in the line buffer.
+    CHECK(match.state.transient.lines.head != match.state.transient.lines.tail);
+
+    match.state.data.frame.physics_countdown = 12;
+    match.state.transient.lose_control_timer = 12;
+    match.team(1).block.busy = 1;
+    match.team(2).block.walking_shots = 1;
+    match.team(2).block.detonators_out = 1;
+    CHECK(simultaneous_settled(match.state));
+
+    // A team whose retreat expired ends its turn immediately even while busy.
+    match.state.simultaneous_turns.value().teams[0].retreat_expired = 1;
+    match.state.simultaneous_turns.value().teams[1].retreat_expired = 1;
+    update(match);
+    CHECK_FALSE(simultaneous_turn(match.state));
+    CHECK(match.manager().turn.team == 0u);
+    CHECK(match.manager().turn.turn_end_phase == 1u);
+
+    // Next update starts window 2 immediately while physics, busy, and the
+    // queued turn-start line are still present.
+    match.state.data.frame.physics_countdown = 12;
+    match.manager().turn.poison_pending = 0;
+    match.manager().turn.water_rise_pending = 0;
+    match.manager().turn.drop_pending = 0;
+    update(match);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK(simultaneous_turn(match.state));
+    CHECK(active(match, 1));
+    CHECK(active(match, 2));
+    CHECK(match.team(1).block.busy == 1);
+    CHECK(match.state.data.frame.physics_countdown == 12);
+
+    // A shot landing during window 2 damages and eliminates team 2, and
+    // round_over still ends the round cleanly.
+    match.state.data.teams.teams[1].worms[0].health = 20;
+    tell(match, MessageId::HEALTH_LOST, {2, 1, 20, 1});
+    match.record(2, 1).health = 0;
+    match.record(2, 1).control_state = WormState::DEAD;
+    match.state.simultaneous_turns.value().teams[0].retreat_expired = 1;
+    update(match);
+    CHECK(match.manager().turn.team == 0u);
+    match.state.data.frame.physics_countdown = 12;
+    for (int step = 0; step < 5 && match.manager().turn.round_over == 0u; ++step) {
+        update(match);
+    }
+    CHECK(match.manager().turn.round_over == 1u);
 }

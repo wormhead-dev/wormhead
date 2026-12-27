@@ -72,6 +72,10 @@ void show_damage(Manager& manager, MatchDelivery& delivery);
 // The dead worm furthest left blows up (message COLLAPSE).
 void blow_up_dead_worm(Manager& manager, MatchDelivery& delivery);
 
+// Finishes the turn's shot statistics and clears pending reaction marks
+// without queueing a status line.
+void finish_turn_stats(Manager& manager, MatchState& match);
+
 // The speech of the turn's end: a worm's queued reaction, the turn's
 // outcome, a standing team at the round's end. Each returns whether it said
 // something.

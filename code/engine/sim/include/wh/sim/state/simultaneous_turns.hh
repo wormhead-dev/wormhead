@@ -104,10 +104,14 @@ struct SimultaneousTurnState {
 // state. The first simultaneous window does this itself.
 void enable_simultaneous_turns(MatchState& match);
 
-// Whether `match` plays by WORMHEAD's simultaneous turns with the SETTLE
-// turn-end policy: the WORMHEAD logic version, active WORMHEAD rules, and
-// that turn mode and policy. A WA match, a game without active rules and a
-// sequential game all stay on WA's path.
+// Whether `match` uses WORMHEAD's IMMEDIATE turn-end policy: the WORMHEAD
+// logic version, active WORMHEAD rules, and `turn_end == IMMEDIATE`.
+[[nodiscard]] bool immediate_turn_end(const MatchState& match);
+
+// Whether `match` plays by WORMHEAD's simultaneous turns (with either SETTLE
+// or IMMEDIATE turn-end policy): the WORMHEAD logic version, active WORMHEAD
+// rules, and `turn_mode == SIMULTANEOUS`. A WA match, a game without active
+// rules and a sequential game all stay on WA's path.
 [[nodiscard]] bool simultaneous_active(const MatchState& match);
 
 // Whether a simultaneous turn window is under way: active, with at least one
@@ -120,10 +124,10 @@ void enable_simultaneous_turns(MatchState& match);
 // Whether `team` may still choose its worm in the current window.
 [[nodiscard]] bool may_choose_worm(const MatchState& match, std::uint32_t team);
 
-// Whether a finished simultaneous window has settled: the physics and the
-// losing-control countdown are at rest, and no team has a weapon's effects
-// still running (TeamBlock::busy, walking shots or detonators). True outside
-// simultaneous play.
+// Whether a finished simultaneous window has settled: always true for
+// IMMEDIATE turn end and outside simultaneous play; for SETTLE, the physics
+// and the losing-control countdown are at rest, and no team has a weapon's
+// effects still running (TeamBlock::busy, walking shots or detonators).
 [[nodiscard]] bool simultaneous_settled(const MatchState& match);
 
 // The simultaneous side state's part of the match checksum: the bytes of

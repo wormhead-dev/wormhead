@@ -28,6 +28,7 @@
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/messages/turn_time_extended.hh>
 #include <wh/sim/messages/water_rise.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
 #include <array>
@@ -309,13 +310,17 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
 
-    if (say_queued_reaction(manager, delivery)) {
-        return true;
-    }
+    if (immediate_turn_end(match)) {
+        finish_turn_stats(manager, match);
+    } else {
+        if (say_queued_reaction(manager, delivery)) {
+            return true;
+        }
 
-    if (react_to_turn(manager, delivery)) {
-        hold_physics(match, 100);
-        return true;
+        if (react_to_turn(manager, delivery)) {
+            hold_physics(match, 100);
+            return true;
+        }
     }
 
     turn_policy(match).clear_damage_source(match);
@@ -445,8 +450,9 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     // WA.exe waits here for the line queue; every line said since the
-    // turn's update looked at it has returned (0x5605xx).
-    assert(no_lines_queued(match));
+    // turn's update looked at it has returned (0x5605xx). IMMEDIATE starts
+    // the next turn without waiting for an earlier turn's status line to fade.
+    assert(immediate_turn_end(match) || no_lines_queued(match));
 
     if (!worm_awaits_placement(match)) {
         if (turn.event_queue_index < settings.event_queue_count) {
@@ -543,7 +549,7 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    if (!no_lines_queued(match)) {
+    if (!immediate_turn_end(match) && !no_lines_queued(match)) {
         return;
     }
 

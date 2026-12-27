@@ -115,7 +115,7 @@ void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::
             }
         });
 
-        if (!busy) {
+        if (!busy || immediate_turn_end(match)) {
             hold_physics(match, 12);
             end_simultaneous_team(manager, delivery, team);
         }

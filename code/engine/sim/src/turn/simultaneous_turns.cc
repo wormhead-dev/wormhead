@@ -158,13 +158,12 @@ void set_source_to_shot(MatchState& match, std::uint32_t team, std::uint32_t sho
 
 void enable_simultaneous_turns(MatchState& match) { match.simultaneous_turns.emplace(); }
 
-bool simultaneous_active(const MatchState& match) {
-    if (!active_rules(match)) {
-        return false;
-    }
+bool immediate_turn_end(const MatchState& match) {
+    return active_rules(match) && match.wormhead_rules.value().turn_end == WormheadTurnEndPolicy::IMMEDIATE;
+}
 
-    const WormheadRules& rules = match.wormhead_rules.value();
-    return rules.turn_mode == WormheadTurnMode::SIMULTANEOUS && rules.turn_end == WormheadTurnEndPolicy::SETTLE;
+bool simultaneous_active(const MatchState& match) {
+    return active_rules(match) && match.wormhead_rules.value().turn_mode == WormheadTurnMode::SIMULTANEOUS;
 }
 
 bool simultaneous_turn(const MatchState& match) {
@@ -214,7 +213,7 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed) {
 }
 
 bool simultaneous_settled(const MatchState& match) {
-    if (!simultaneous_active(match)) {
+    if (!simultaneous_active(match) || immediate_turn_end(match)) {
         return true;
     }
 
