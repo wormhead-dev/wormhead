@@ -124,9 +124,13 @@ public:
     // The lobby's scheme stepped through the built-ins `builtins` and `files`,
     // the player's scheme files: every player is sent the scheme and every
     // ready flag clears. The names of the files that couldn't be read, passed
-    // over; nothing outside the lobby.
+    // over; nothing outside the lobby. If the chosen file carried WORMHEAD
+    // rules, they are dropped here and take_scheme_notice() reports them.
     [[nodiscard]] std::vector<std::string> step_scheme(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
                                                        std::span<const game::UserScheme> files, rmlui::UI& ui);
+    // Notice from the last step_scheme() when it ignored WORMHEAD rules from
+    // a user scheme file; none once taken.
+    [[nodiscard]] std::optional<Toast::Words> take_scheme_notice();
     // One of the scheme's six quick options stepped in the lobby, going round
     // at the ends: every player is sent the option and every ready flag clears.
     // Nothing outside the lobby.
@@ -257,6 +261,7 @@ private:
     // The lobby's scheme, kept here too so a user scheme file's name stays on
     // the host's screen and stepping through User\Schemes continues from it.
     game::MatchScheme scheme_;
+    std::optional<Toast::Words> scheme_notice_;
     // The seed picked for the lobby's map as the host chose it.
     std::optional<std::uint32_t> map_seed_;
     // The last map file the host made in this game, as it made it.

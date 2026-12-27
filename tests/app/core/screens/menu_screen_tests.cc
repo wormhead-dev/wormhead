@@ -4851,27 +4851,41 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:turn-mode:down"});
     CHECK(screen.choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
 
-    // At 640x480 the section tray with all eight tabs stays inside the window
-    // and clear of the "Scheme" title (left 28dp, ~84dp wide) without wrapping
-    // vertically.
-    ui.update({.width = 640, .height = 480});
-    const auto tray = ui.box("menu", "section-line");
-    REQUIRE(tray.has_value());
-    CAPTURE(tray->left, tray->width, tray->height);
-    CHECK(tray->left >= 130.0F);
-    CHECK(tray->left + tray->width <= 612.0F);
-    CHECK(tray->height <= 42.0F);
+    // Across 640x480, 800x600, 1024x768, and 1280x720 the section tray with
+    // all eight tabs stays single-line, inside the window margin, and strictly
+    // to the right of the "Scheme" title on both SCHEME_RULES and
+    // SCHEME_WEAPONS.
+    constexpr std::array<std::pair<int, int>, 4> RESOLUTIONS{{
+        {640, 480},
+        {800, 600},
+        {1024, 768},
+        {1280, 720},
+    }};
+    for (const auto& [width, height] : RESOLUTIONS) {
+        ui.update({.width = width, .height = height});
+        const auto title = ui.box("menu", "scheme-title");
+        const auto tray = ui.box("menu", "section-line");
+        REQUIRE(title.has_value());
+        REQUIRE(tray.has_value());
+        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
+        CHECK(title->left + title->width + 10 <= tray->left);
+        CHECK(tray->left + tray->width <= width - 28);
+        CHECK(tray->height <= 42);
+    }
 
-    // Same on the Weapons page.
     group_key(Key::Q);
     REQUIRE(screen.page() == MenuPage::SCHEME_WEAPONS);
-    ui.update({.width = 640, .height = 480});
-    const auto weapons_tray = ui.box("menu", "section-line");
-    REQUIRE(weapons_tray.has_value());
-    CAPTURE(weapons_tray->left, weapons_tray->width, weapons_tray->height);
-    CHECK(weapons_tray->left >= 130.0F);
-    CHECK(weapons_tray->left + weapons_tray->width <= 612.0F);
-    CHECK(weapons_tray->height <= 42.0F);
+    for (const auto& [width, height] : RESOLUTIONS) {
+        ui.update({.width = width, .height = height});
+        const auto title = ui.box("menu", "scheme-title");
+        const auto tray = ui.box("menu", "section-line");
+        REQUIRE(title.has_value());
+        REQUIRE(tray.has_value());
+        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
+        CHECK(title->left + title->width + 10 <= tray->left);
+        CHECK(tray->left + tray->width <= width - 28);
+        CHECK(tray->height <= 42);
+    }
 
     rules.check_no_warnings();
 }

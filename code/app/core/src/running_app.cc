@@ -2585,6 +2585,10 @@ void RunningApp::step_lobby_scheme(match_setup::StepWay way) {
 
     const std::vector<game::UserScheme> files = game::read_user_schemes(game_folder_);
     tell_passed_schemes(files, host_game_.step_scheme(*builtins, way, files, ui_));
+    if (const auto notice = host_game_.take_scheme_notice()) {
+        toast_.show(ui_, *notice);
+    }
+
     if (auto* menu = std::get_if<MenuScreen>(&screen_)) {
         menu->follow_lobby_scheme(host_game_.scheme(), ui_);
     }

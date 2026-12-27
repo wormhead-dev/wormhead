@@ -138,6 +138,10 @@ body {
     font-effect: outline(2dp #1E1420);
 }
 
+.scheme-rules .page-title, .scheme-weapons .page-title {
+    display: inline-block;
+}
+
 #section-line {
     position: absolute;
     right: 28dp;
@@ -173,6 +177,25 @@ body {
     border: 2dp #1E1420;
     background-color: #FFF4DF;
     color: #1E1420;
+}
+
+/* On a narrower window the scheme's eight tabs close up sooner so they keep
+   clear of the page's title at 800dp and up to 900dp. */
+@media (max-width: 900dp) {
+    .scheme-rules .sections, .scheme-weapons .sections {
+        gap: 2dp;
+        padding: 4dp;
+    }
+
+    .scheme-rules .section, .scheme-weapons .section {
+        padding: 2dp 5dp;
+        font-size: 11dp;
+        white-space: nowrap;
+    }
+
+    .scheme-rules .section.shown, .scheme-weapons .section.shown {
+        padding: 0 3dp;
+    }
 }
 
 /* On a narrow window the sections close up, so the scheme's tabs keep

@@ -24,7 +24,7 @@ weapons, on the group chosen.
 <body template="menu" class="on-game scheme-rules" open-focus="rule-worm-energy">
 <div class="page-head">
 <div class="page-name">
-<div class="page-title">Scheme</div>
+<div id="scheme-title" class="page-title">Scheme</div>
 </div>
 </div>
 <div class="window-drop beside-card rules-drop" data-model="rules">

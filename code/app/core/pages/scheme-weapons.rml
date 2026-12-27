@@ -25,7 +25,7 @@ page opens on the first tile.
 <body template="menu" class="on-game scheme-weapons" open-focus="weapon-0">
 <div class="page-head">
 <div class="page-name">
-<div class="page-title">Scheme</div>
+<div id="scheme-title" class="page-title">Scheme</div>
 </div>
 </div>
 <div class="window-drop tiles-drop" data-model="weapons">
