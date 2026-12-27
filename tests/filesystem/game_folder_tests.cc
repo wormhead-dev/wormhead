@@ -606,7 +606,46 @@ TEST_CASE("staging_aliases follows symlinked targets and detects dangling stagin
     std::filesystem::create_symlink(temp.root() / "Shared" / "Gone.wscx", schemes / "Dangling.wscx");
     CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Dangling.wscx", "User\\Schemes\\Mine.wsc"));
 
-    // A symlink loop in the staging path fails resolution instead of matching.
+    // A symlink loop in the staging path cannot resolve, so fail closed.
     std::filesystem::create_symlink(schemes / "Loop.wscx.new", schemes / "Loop.wscx.new");
-    CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Loop.wscx", "User\\Schemes\\Mine.wsc"));
+    CHECK(folder.staging_aliases("User\\Schemes\\Loop.wscx", "User\\Schemes\\Mine.wsc"));
+}
+
+TEST_CASE("move_entry renames an entry without overwriting an existing destination", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\Mine.wscx", BYTES);
+    write(temp, "User\\Schemes\\Taken.wscx", OTHER_BYTES);
+
+    const auto missing = folder.move_entry("User\\Schemes\\Missing.wscx", "User\\Schemes\\Backup.wscx");
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error() == std::errc::no_such_file_or_directory);
+
+    const auto invalid = folder.move_entry("User\\Schemes\\Mine.wscx", "User\\..");
+    REQUIRE_FALSE(invalid.has_value());
+    CHECK(invalid.error() == std::errc::invalid_argument);
+
+    const auto exists = folder.move_entry("User\\Schemes\\Mine.wscx", "User\\Schemes\\Taken.wscx");
+    REQUIRE_FALSE(exists.has_value());
+    CHECK(exists.error() == std::errc::file_exists);
+    CHECK(folder.read("User\\Schemes\\Mine.wscx") == BYTES);
+    CHECK(folder.read("User\\Schemes\\Taken.wscx") == OTHER_BYTES);
+
+    REQUIRE(folder.move_entry("user\\schemes\\MINE.WSCX", "User\\Schemes\\Mine.wscx.del").has_value());
+    CHECK_FALSE(folder.read("User\\Schemes\\Mine.wscx"));
+    CHECK(folder.read("User\\Schemes\\Mine.wscx.del") == BYTES);
+
+#if defined(__linux__)
+    const GameFolder proc("/proc/self");
+    const auto held = proc.move_entry("comm", "comm.del");
+    REQUIRE_FALSE(held.has_value());
+    CHECK(held.error());
+#elif defined(_WIN32)
+    std::ifstream held(temp.root() / "User" / "Schemes" / "Mine.wscx.del", std::ios::binary);
+    REQUIRE(held.is_open());
+    const auto blocked = folder.move_entry("User\\Schemes\\Mine.wscx.del", "User\\Schemes\\Mine.wscx");
+    REQUIRE_FALSE(blocked.has_value());
+    CHECK(blocked.error());
+    CHECK(folder.read("User\\Schemes\\Mine.wscx.del") == BYTES);
+#endif
 }

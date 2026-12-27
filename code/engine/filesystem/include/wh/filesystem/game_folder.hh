@@ -108,6 +108,10 @@ public:
     // std::errc::is_a_directory, which stays.
     [[nodiscard]] std::expected<void, std::error_code> remove(std::string_view relative) const;
 
+    // Moves the existing entry at `from` to `to` without following a link at
+    // `from` or replacing an existing entry at `to`.
+    [[nodiscard]] std::expected<void, std::error_code> move_entry(std::string_view from, std::string_view to) const;
+
     // The names of the files or folders in the folder at `relative`, as
     // WA.exe's narrow listing sees them and read() matches them: in the
     // system's narrow encoding, leaving out a name it can't hold. In order

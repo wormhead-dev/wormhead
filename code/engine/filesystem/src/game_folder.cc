@@ -477,7 +477,8 @@ bool GameFolder::staging_aliases(std::string_view target, std::string_view other
         staging = linked.is_absolute() ? linked : staging.parent_path() / linked;
     }
 
-    return false;
+    // Fail closed when a symlink chain or loop does not resolve within MAX_LINK_HOPS.
+    return true;
 }
 
 std::vector<std::string> GameFolder::matching_entries(std::string_view relative, std::string_view name) const {
@@ -629,6 +630,28 @@ std::expected<void, std::error_code> GameFolder::remove(std::string_view relativ
 
     // A file another program took away first is gone all the same.
     std::filesystem::remove(*at, error);
+    return error ? std::expected<void, std::error_code>(std::unexpected(error))
+                 : std::expected<void, std::error_code>();
+}
+
+std::expected<void, std::error_code> GameFolder::move_entry(std::string_view from, std::string_view to) const {
+    const auto source = find(from);
+    if (!source) {
+        return std::unexpected(std::make_error_code(std::errc::no_such_file_or_directory));
+    }
+
+    const auto target = planned_path(to);
+    if (!target) {
+        return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
+
+    std::error_code error;
+    if (std::filesystem::exists(std::filesystem::symlink_status(*target, error))) {
+        return std::unexpected(std::make_error_code(std::errc::file_exists));
+    }
+
+    error.clear();
+    std::filesystem::rename(*source, *target, error);
     return error ? std::expected<void, std::error_code>(std::unexpected(error))
                  : std::expected<void, std::error_code>();
 }
