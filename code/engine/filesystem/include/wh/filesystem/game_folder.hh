@@ -29,6 +29,11 @@ enum class ReadError : std::uint8_t {
     TOO_LARGE,
 };
 
+enum class MoveTarget : std::uint8_t {
+    SHARED,   // destination may be created concurrently; POSIX fallback uses linkat + unlink
+    PRIVATE,  // destination is a freshly reserved private slot; POSIX fallback uses O_EXCL + rename
+};
+
 // A name on disk as WA.exe's narrow names hold it: ASCII only, none for
 // another (a name the system's narrow encoding need not keep).
 [[nodiscard]] std::optional<std::string> ascii_file_name(const std::filesystem::path& path);
@@ -121,8 +126,8 @@ public:
 
     // Moves `from` to `to` matching each final entry name exactly (its parent
     // folder matched ignoring case), without following links or replacing `to`.
-    [[nodiscard]] std::expected<void, std::error_code> move_exact_entry(std::string_view from,
-                                                                        std::string_view to) const;
+    [[nodiscard]] std::expected<void, std::error_code> move_exact_entry(std::string_view from, std::string_view to,
+                                                                        MoveTarget mode = MoveTarget::SHARED) const;
 
     // The names of the files or folders in the folder at `relative`, as
     // WA.exe's narrow listing sees them and read() matches them: in the
@@ -134,7 +139,7 @@ public:
 
 private:
     [[nodiscard]] std::optional<std::filesystem::path> find(std::string_view relative) const;
-    [[nodiscard]] std::optional<std::filesystem::path> exact_path(std::string_view relative) const;
+    [[nodiscard]] std::optional<std::filesystem::path> exact_path(std::string_view relative, bool allow_colon) const;
     [[nodiscard]] std::optional<std::filesystem::path> planned_path(std::string_view relative) const;
 
     std::filesystem::path root_;

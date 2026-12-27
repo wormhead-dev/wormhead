@@ -196,7 +196,8 @@ int flush_to_disk(int file) { return _commit(file); }
 
 int close_file(int file) { return _close(file); }
 
-bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target) {
+bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target, MoveTarget mode) {
+    (void)mode;
     // _wrename (from <io.h>) refuses to replace an existing destination and
     // sets errno to EEXIST for both files and directories.
     return ::_wrename(source.c_str(), target.c_str()) == 0;
@@ -219,7 +220,8 @@ int flush_to_disk(int file) { return ::fsync(file); }
 int close_file(int file) { return ::close(file); }
 
 bool link_and_unlink_no_replace(const std::filesystem::path& source, const std::filesystem::path& target) {
-    if (::link(source.c_str(), target.c_str()) != 0) {
+    // linkat with flags 0 never follows a symlink at source, matching renameat2.
+    if (::linkat(AT_FDCWD, source.c_str(), AT_FDCWD, target.c_str(), 0) != 0) {
         return false;
     }
 
@@ -233,19 +235,46 @@ bool link_and_unlink_no_replace(const std::filesystem::path& source, const std::
     return true;
 }
 
-bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target) {
+bool reserve_and_rename(const std::filesystem::path& source, const std::filesystem::path& target) {
+    constexpr mode_t BACKUP_MODE = 0600;
+    const int reserved = ::open(target.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, BACKUP_MODE);
+    if (reserved < 0) {
+        return false;
+    }
+
+    if (::close(reserved) != 0) {
+        const int failed = errno;
+        ::unlink(target.c_str());
+        errno = failed;
+        return false;
+    }
+
+    std::error_code error;
+    std::filesystem::rename(source, target, error);
+    if (error) {
+        ::unlink(target.c_str());
+        errno = error.value();
+        return false;
+    }
+
+    return true;
+}
+
+bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target, MoveTarget mode) {
 #if defined(__linux__)
     if (::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, target.c_str(), RENAME_NOREPLACE) == 0) {
         return true;
     }
 
     if (errno == EINVAL || errno == ENOSYS) {
-        return link_and_unlink_no_replace(source, target);
+        return mode == MoveTarget::PRIVATE ? reserve_and_rename(source, target)
+                                           : link_and_unlink_no_replace(source, target);
     }
 
     return false;
 #else
-    return link_and_unlink_no_replace(source, target);
+    return mode == MoveTarget::PRIVATE ? reserve_and_rename(source, target)
+                                       : link_and_unlink_no_replace(source, target);
 #endif
 }
 #endif
@@ -318,6 +347,14 @@ std::expected<void, std::error_code> swap_in(const std::filesystem::path& file, 
 // one).
 bool plain_component(std::string_view part) {
     return !part.empty() && part != "." && part != ".." && !part.contains(':');
+}
+
+bool existing_component(std::string_view part) {
+#if defined(_WIN32)
+    return plain_component(part);
+#else
+    return !part.empty() && part != "." && part != "..";
+#endif
 }
 
 }  // namespace
@@ -461,10 +498,10 @@ bool GameFolder::same_file(std::string_view first, std::string_view second) cons
     return std::filesystem::equivalent(*first_path, *second_path, error);
 }
 
-std::optional<std::filesystem::path> GameFolder::exact_path(std::string_view relative) const {
+std::optional<std::filesystem::path> GameFolder::exact_path(std::string_view relative, bool allow_colon) const {
     const std::size_t split = relative.find_last_of("\\/");
     const std::string_view name = split == std::string_view::npos ? relative : relative.substr(split + 1);
-    if (!plain_component(name)) {
+    if (allow_colon ? !existing_component(name) : !plain_component(name)) {
         return std::nullopt;
     }
 
@@ -483,7 +520,7 @@ std::optional<std::filesystem::path> GameFolder::planned_path(std::string_view r
         return at;
     }
 
-    return exact_path(relative);
+    return exact_path(relative, false);
 }
 
 bool GameFolder::staging_aliases(std::string_view target, std::string_view other) const {
@@ -670,13 +707,14 @@ std::expected<void, std::error_code> GameFolder::save(std::string_view relative,
 
 namespace {
 
-std::expected<void, std::error_code> remove_at(const std::filesystem::path& at) {
-    std::error_code error;
-    if (std::filesystem::is_directory(std::filesystem::symlink_status(at, error))) {
+std::expected<void, std::error_code> remove_status(const std::filesystem::path& at,
+                                                   std::filesystem::file_status status) {
+    if (std::filesystem::is_directory(status)) {
         return std::unexpected(std::make_error_code(std::errc::is_a_directory));
     }
 
     // A file another program took away first is gone all the same.
+    std::error_code error;
     std::filesystem::remove(at, error);
     return error ? std::expected<void, std::error_code>(std::unexpected(error))
                  : std::expected<void, std::error_code>();
@@ -690,21 +728,32 @@ std::expected<void, std::error_code> GameFolder::remove(std::string_view relativ
         return std::unexpected(std::make_error_code(std::errc::no_such_file_or_directory));
     }
 
-    return remove_at(*at);
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::symlink_status(*at, error);
+    if (error && error != std::errc::no_such_file_or_directory) {
+        return std::unexpected(error);
+    }
+
+    return remove_status(*at, status);
 }
 
 std::expected<void, std::error_code> GameFolder::remove_exact_entry(std::string_view relative) const {
-    const auto at = exact_path(relative);
+    const auto at = exact_path(relative, true);
     if (!at) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
 
     std::error_code error;
-    if (!std::filesystem::exists(std::filesystem::symlink_status(*at, error))) {
+    const std::filesystem::file_status status = std::filesystem::symlink_status(*at, error);
+    if (error) {
+        return std::unexpected(error);
+    }
+
+    if (!std::filesystem::exists(status)) {
         return std::unexpected(std::make_error_code(std::errc::no_such_file_or_directory));
     }
 
-    return remove_at(*at);
+    return remove_status(*at, status);
 }
 
 std::expected<void, std::error_code> GameFolder::move_entry(std::string_view from, std::string_view to) const {
@@ -718,21 +767,22 @@ std::expected<void, std::error_code> GameFolder::move_entry(std::string_view fro
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
 
-    if (!rename_no_replace(*source, *target)) {
+    if (!rename_no_replace(*source, *target, MoveTarget::SHARED)) {
         return std::unexpected(last_error());
     }
 
     return {};
 }
 
-std::expected<void, std::error_code> GameFolder::move_exact_entry(std::string_view from, std::string_view to) const {
-    const auto source = exact_path(from);
-    const auto target = exact_path(to);
+std::expected<void, std::error_code> GameFolder::move_exact_entry(std::string_view from, std::string_view to,
+                                                                  MoveTarget mode) const {
+    const auto source = exact_path(from, true);
+    const auto target = exact_path(to, true);
     if (!source || !target) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
 
-    if (!rename_no_replace(*source, *target)) {
+    if (!rename_no_replace(*source, *target, mode)) {
         return std::unexpected(last_error());
     }
 
