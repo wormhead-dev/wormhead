@@ -8,8 +8,9 @@ Every rule of Match setup's or the lobby's scheme, a group at a time, from the
 data model "rules" (made by the app, pages/scheme_rules_page.cc). The title
 line's sections are the scheme's tabs: the groups (Game, Time, Crates, Objects,
 Sudden death and General), then Weapons, the scheme's weapons
-(pages/scheme-weapons.rml), which Q and E and the triggers go through, going
-round, as does a click on one; `group` names the group shown. Each rule is a
+(pages/scheme-weapons.rml), and outside online lobbies WORMHEAD, its WORMHEAD
+rules, which Q and E and the triggers go through, going round, as does a click
+on one; `group` names the group shown. Each rule is a
 stepper that Left and Right step, going round at the ends, as does a press
 of either arrow; a press of the stepper steps it up. A rule shows while
 `<rule>_shown` says its control shows for the scheme: the chance with its
@@ -244,6 +245,14 @@ weapons, on the group chosen.
 <div class="step-arrow" action="rule:automatic-replays:down">‹</div>
 <div class="step-value">{{ automatic_replays }}</div>
 <div class="step-arrow" action="rule:automatic-replays:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting-text">Turn mode</div>
+<div id="wormhead-turn-mode" class="face stepper" focus-shows="rules.about=wormhead-turn-mode" action="wormhead:turn-mode:up" action-hint="Change" step-left="wormhead:turn-mode:down" step-right="wormhead:turn-mode:up">
+<div class="step-arrow" action="wormhead:turn-mode:down">‹</div>
+<div class="step-value">{{ wormhead_turn_mode }}</div>
+<div class="step-arrow" action="wormhead:turn-mode:up">›</div>
 </div>
 </div>
 </div>

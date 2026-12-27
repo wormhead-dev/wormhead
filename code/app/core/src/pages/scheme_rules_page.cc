@@ -3,6 +3,7 @@
 
 #include <pages/sections_page.hh>
 
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace wh::app {
 
@@ -30,9 +32,18 @@ using match_setup::RuleGroup;
 using match_setup::SchemeRule;
 
 constexpr std::string_view RULE_ACTION = "rule:";
+constexpr std::string_view WORMHEAD_ACTION = "wormhead:";
 constexpr std::string_view GROUP_ACTION = "rules:group:";
-// The scheme's weapons, the tab after its rules' groups.
+// The scheme's weapons, after WA's rule groups, and WORMHEAD rules after
+// WEAPONS when enabled.
 constexpr std::string_view WEAPONS_TITLE = "WEAPONS";
+constexpr std::string_view WORMHEAD_KEY = "wormhead";
+constexpr std::string_view WORMHEAD_TITLE = "WORMHEAD";
+constexpr std::string_view WORMHEAD_TURN_MODE_ACTION = "turn-mode";
+constexpr std::string_view WORMHEAD_TURN_MODE_KEY = "wormhead-turn-mode";
+constexpr std::string_view WORMHEAD_TURN_MODE_HELP =
+    "Sequential: teams take turns one at a time. Simultaneous: every team plays in the same turn window (online "
+    "WORMHEAD lobbies only).";
 constexpr std::string_view RULE_ID = "rule-";
 
 struct RuleName {
@@ -288,11 +299,21 @@ std::string rule_text(SchemeRule rule, std::int32_t shown) {
     return std::to_string(shown);
 }
 
-rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RuleGroup group, bool over_lobby) {
+std::string_view wormhead_turn_mode_text(assets::WormheadTurnMode mode) {
+    return mode == assets::WormheadTurnMode::SIMULTANEOUS ? "Simultaneous" : "Sequential";
+}
+
+rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RulesSection section, bool over_lobby,
+                                      bool show_wormhead) {
+    const std::string_view group_key =
+        std::holds_alternative<RuleGroup>(section) ? group_of(std::get<RuleGroup>(section)).key : WORMHEAD_KEY;
+    const std::string turn_mode =
+        show_wormhead ? std::string(wormhead_turn_mode_text(scheme.wormhead_rules().turn_mode)) : std::string();
     rmlui::PageValues values{
-        {"group", std::string(group_of(group).key)},
+        {"group", std::string(group_key)},
         {"scheme_name", scheme.name()},
         {"back_hint", std::string(over_lobby ? "Back to the lobby" : "Back to Match setup")},
+        {"wormhead_turn_mode", turn_mode},
     };
     rmlui::PageRows cards;
     for (const RuleName& name : RULE_NAMES) {
@@ -306,21 +327,43 @@ rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RuleGroup
         values.emplace(std::format("{}_shown", name.value), match_setup::scheme_rule_shown(scheme.bytes(), name.rule));
     }
 
+    if (show_wormhead) {
+        cards.push_back({{"key", std::string(WORMHEAD_TURN_MODE_KEY)},
+                         {"group", "WORMHEAD RULES"},
+                         {"title", "Turn mode"},
+                         {"help", std::string(WORMHEAD_TURN_MODE_HELP)},
+                         {"value", turn_mode}});
+    }
+
     values.emplace("cards", std::move(cards));
     return values;
 }
 
-rmlui::PageValues scheme_tab_sections(SchemeTab shown) {
+SchemeTab scheme_tab_of(RulesSection section) {
+    if (const auto* group = std::get_if<RuleGroup>(&section)) {
+        return *group;
+    }
+
+    return WORMHEAD_TAB;
+}
+
+rmlui::PageValues scheme_tab_sections(SchemeTab shown, bool show_wormhead) {
     rmlui::PageRows rows;
     for (const GroupName& named : GROUP_NAMES) {
         rows.push_back({{"title", std::string(named.title)},
                         {"action", std::format("{}{}", GROUP_ACTION, named.key)},
-                        {"shown", named.group == shown}});
+                        {"shown", shown == SchemeTab(named.group)}});
     }
 
     rows.push_back({{"title", std::string(WEAPONS_TITLE)},
                     {"action", std::string(menu::OPEN_SCHEME_WEAPONS)},
                     {"shown", shown == WEAPONS_TAB}});
+    if (show_wormhead) {
+        rows.push_back({{"title", std::string(WORMHEAD_TITLE)},
+                        {"action", std::format("{}{}", GROUP_ACTION, WORMHEAD_KEY)},
+                        {"shown", shown == WORMHEAD_TAB}});
+    }
+
     return {{"sections", std::move(rows)}, {"has_sections", true}};
 }
 
@@ -330,24 +373,30 @@ std::expected<void, std::string> add_scheme_rules_model(rmlui::UI& ui) {
     return ui.add_model(SCHEME_RULES_MODEL, values);
 }
 
-void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, RuleGroup group, bool over_lobby) {
-    for (const auto& [name, value] : scheme_rules_values(scheme, group, over_lobby)) {
+void show_scheme_rules(rmlui::UI& ui, const game::MatchScheme& scheme, RulesSection section, bool over_lobby,
+                       bool show_wormhead) {
+    for (const auto& [name, value] : scheme_rules_values(scheme, section, over_lobby, show_wormhead)) {
         if (const auto set = ui.set_value(SCHEME_RULES_MODEL, name, value); !set) {
             spdlog::error("the scheme's rules can't show {}: {}", name, set.error());
         }
     }
 }
 
-void show_scheme_tabs(rmlui::UI& ui, SchemeTab shown) {
-    for (const auto& [name, value] : scheme_tab_sections(shown)) {
+void show_scheme_tabs(rmlui::UI& ui, SchemeTab shown, bool show_wormhead) {
+    for (const auto& [name, value] : scheme_tab_sections(shown, show_wormhead)) {
         if (const auto set = ui.set_value(SECTIONS_MODEL, name, value); !set) {
             spdlog::error("the title line can't show the scheme's {}: {}", name, set.error());
         }
     }
 }
 
-std::string first_rule_id(RuleGroup group) {
-    const auto first = std::ranges::find(match_setup::SCHEME_RULES, group, match_setup::rule_group);
+std::string first_rule_id(RulesSection section) {
+    const auto* group = std::get_if<RuleGroup>(&section);
+    if (group == nullptr) {
+        return std::string(WORMHEAD_TURN_MODE_KEY);
+    }
+
+    const auto first = std::ranges::find(match_setup::SCHEME_RULES, *group, match_setup::rule_group);
     return std::format("{}{}", RULE_ID, name_of(*first).action);
 }
 
@@ -371,6 +420,38 @@ std::optional<RuleStep> rule_step(std::string_view action) {
     return RuleStep{.rule = rule->rule, .way = *way};
 }
 
+std::optional<WormheadRuleStep> wormhead_rule_step(std::string_view action) {
+    if (!action.starts_with(WORMHEAD_ACTION)) {
+        return std::nullopt;
+    }
+
+    const std::string_view named = action.substr(WORMHEAD_ACTION.size());
+    const std::size_t colon = named.find(':');
+    if (colon == std::string_view::npos) {
+        return std::nullopt;
+    }
+
+    const auto way = way_named(named.substr(colon + 1));
+    if (!way || named.substr(0, colon) != WORMHEAD_TURN_MODE_ACTION) {
+        return std::nullopt;
+    }
+
+    return WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = *way};
+}
+
+void step_wormhead_rule(game::MatchScheme& scheme, WormheadRule rule, match_setup::StepWay /*way*/) {
+    assets::WormheadRules rules = scheme.wormhead_rules();
+    switch (rule) {
+    case WormheadRule::TURN_MODE:
+        rules.turn_mode = rules.turn_mode == assets::WormheadTurnMode::SEQUENTIAL
+                              ? assets::WormheadTurnMode::SIMULTANEOUS
+                              : assets::WormheadTurnMode::SEQUENTIAL;
+        break;
+    }
+
+    scheme.set_wormhead_rules(rules);
+}
+
 std::optional<RuleGroup> rules_group_chosen(std::string_view action) {
     if (!action.starts_with(GROUP_ACTION)) {
         return std::nullopt;
@@ -382,6 +463,18 @@ std::optional<RuleGroup> rules_group_chosen(std::string_view action) {
     }
 
     return group->group;
+}
+
+std::optional<RulesSection> rules_section_chosen(std::string_view action) {
+    if (const auto group = rules_group_chosen(action)) {
+        return *group;
+    }
+
+    if (action.starts_with(GROUP_ACTION) && action.substr(GROUP_ACTION.size()) == WORMHEAD_KEY) {
+        return WORMHEAD_SECTION;
+    }
+
+    return std::nullopt;
 }
 
 }  // namespace wh::app

@@ -35,6 +35,7 @@
 #include <wh/app/game_files.hh>
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/program/program_version.hh>
 #include <wh/controls/actions/binding_set.hh>
@@ -1055,6 +1056,20 @@ void RunningApp::start_match() {
     }
 
     const MatchChoices& choices = menu->choices();
+    const game::PlayedRound* last = menu->rounds() && offline_ ? offline_->last() : nullptr;
+    const bool next_round = last != nullptr;
+    if (!next_round) {
+        if (choices.scheme.wormhead_rules().turn_mode == assets::WormheadTurnMode::SIMULTANEOUS) {
+            refuse("simultaneous turns are only for online WORMHEAD lobbies.");
+            return;
+        }
+
+        if (choices.scheme.has_wormhead_rules()) {
+            refuse("this scheme's WORMHEAD rules are not playable in local matches.");
+            return;
+        }
+    }
+
     if (choices.teams.teams().size() < MATCH_LEAST_TEAMS) {
         refuse("a match needs two teams or more: add them under Teams.");
         return;
@@ -1063,8 +1078,6 @@ void RunningApp::start_match() {
     // Between the rounds of an offline match its next round goes on from the
     // last, on the choices of its first; else the match Match setup shows
     // starts, and its map is a new one until Match setup has rolled one.
-    const game::PlayedRound* last = menu->rounds() && offline_ ? offline_->last() : nullptr;
-    const bool next_round = last != nullptr;
     if (!next_round) {
         offline_.emplace(game::LocalChoices{.scheme = choices.scheme,
                                             .teams = choices.teams,

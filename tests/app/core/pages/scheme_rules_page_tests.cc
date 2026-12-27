@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <pages/scheme_rules_page.hh>
 
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
@@ -33,11 +34,22 @@ using wh::app::first_rule_id;
 using wh::app::rule_step;
 using wh::app::rule_text;
 using wh::app::rules_group_chosen;
+using wh::app::rules_section_chosen;
 using wh::app::RuleStep;
 using wh::app::scheme_rules_values;
+using wh::app::scheme_tab_of;
 using wh::app::scheme_tab_sections;
 using wh::app::SchemeTab;
+using wh::app::step_wormhead_rule;
 using wh::app::WEAPONS_TAB;
+using wh::app::wormhead_rule_step;
+using wh::app::WORMHEAD_SECTION;
+using wh::app::WORMHEAD_TAB;
+using wh::app::wormhead_turn_mode_text;
+using wh::app::WormheadRule;
+using wh::app::WormheadRuleStep;
+using wh::assets::WormheadRules;
+using wh::assets::WormheadTurnMode;
 using wh::game::MatchScheme;
 using wh::match_setup::RULE_GROUPS;
 using wh::match_setup::RuleGroup;
@@ -61,10 +73,11 @@ std::string field_text(const PageField& field) { return std::get<std::string>(fi
 TEST_CASE("the scheme's rules show a built-in as WA's game options window shows it", "[app]") {
     const MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     const PageValues values = scheme_rules_values(scheme, RuleGroup::GAME);
-    CHECK(values.size() == 4 + (2 * wh::match_setup::SCHEME_RULES.size()));
+    CHECK(values.size() == 5 + (2 * wh::match_setup::SCHEME_RULES.size()));
     CHECK(values.at("group") == text("game"));
     CHECK(values.at("scheme_name") == text("Intermediate"));
     CHECK(values.at("back_hint") == text("Back to Match setup"));
+    CHECK(values.at("wormhead_turn_mode") == text(""));
     CHECK(scheme_rules_values(scheme, RuleGroup::GAME, true).at("back_hint") == text("Back to the lobby"));
     CHECK(values.at("worm_energy") == text("100"));
     CHECK(values.at("wins") == text("2"));
@@ -224,8 +237,14 @@ TEST_CASE("a rule's stepper names the rule and the way", "[app]") {
 TEST_CASE("a group is chosen by its name", "[app]") {
     CHECK(rules_group_chosen("rules:group:sudden-death") == RuleGroup::SUDDEN_DEATH);
     CHECK(rules_group_chosen("rules:group:general") == RuleGroup::GENERAL);
+    CHECK_FALSE(rules_group_chosen("rules:group:wormhead"));
     CHECK_FALSE(rules_group_chosen("rules:group:weapons"));
     CHECK_FALSE(rules_group_chosen("section:general"));
+    CHECK(rules_section_chosen("rules:group:general") == wh::app::RulesSection(RuleGroup::GENERAL));
+    CHECK(rules_section_chosen("rules:group:wormhead") == WORMHEAD_SECTION);
+    CHECK_FALSE(rules_section_chosen("rules:group:weapons"));
+    CHECK(scheme_tab_of(RuleGroup::GAME) == SchemeTab(RuleGroup::GAME));
+    CHECK(scheme_tab_of(WORMHEAD_SECTION) == WORMHEAD_TAB);
 }
 
 TEST_CASE("each group's first rule names its row", "[app]") {
@@ -235,4 +254,70 @@ TEST_CASE("each group's first rule names its row", "[app]") {
     CHECK(first_rule_id(RuleGroup::OBJECTS) == "rule-objects");
     CHECK(first_rule_id(RuleGroup::SUDDEN_DEATH) == "rule-sudden-death");
     CHECK(first_rule_id(RuleGroup::GENERAL) == "rule-automatic-replays");
+    CHECK(first_rule_id(WORMHEAD_SECTION) == "wormhead-turn-mode");
+}
+
+TEST_CASE("the WORMHEAD tab exposes Turn mode when enabled and stays hidden when disabled", "[app]") {
+    MatchScheme scheme(wh::assets::test::made_builtin_schemes());
+    CHECK(wormhead_turn_mode_text(WormheadTurnMode::SEQUENTIAL) == "Sequential");
+    CHECK(wormhead_turn_mode_text(WormheadTurnMode::SIMULTANEOUS) == "Simultaneous");
+
+    const PageValues hidden = scheme_rules_values(scheme, RuleGroup::GAME, true, false);
+    CHECK(hidden.at("wormhead_turn_mode") == text(""));
+    CHECK(std::get<PageRows>(hidden.at("cards")).size() == wh::match_setup::SCHEME_RULES.size());
+
+    const PageValues shown = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
+    CHECK(shown.at("group") == text("wormhead"));
+    CHECK(shown.at("wormhead_turn_mode") == text("Sequential"));
+    const auto& cards = std::get<PageRows>(shown.at("cards"));
+    REQUIRE(cards.size() == wh::match_setup::SCHEME_RULES.size() + 1);
+    const PageFields& turn_mode_card = cards.back();
+    CHECK(field_text(turn_mode_card.at("key")) == "wormhead-turn-mode");
+    CHECK(field_text(turn_mode_card.at("group")) == "WORMHEAD RULES");
+    CHECK(field_text(turn_mode_card.at("title")) == "Turn mode");
+    CHECK(field_text(turn_mode_card.at("help")).find("online WORMHEAD lobbies") != std::string::npos);
+    CHECK(field_text(turn_mode_card.at("value")) == "Sequential");
+
+    const auto tabs = scheme_tab_sections(WORMHEAD_TAB, true);
+    const auto& rows = std::get<PageRows>(tabs.at("sections"));
+    REQUIRE(rows.size() == RULE_GROUPS.size() + 2);
+    CHECK(field_text(rows.back().at("title")) == "WORMHEAD");
+    CHECK(field_text(rows.back().at("action")) == "rules:group:wormhead");
+    CHECK(rows.back().at("shown") == PageField{true});
+    CHECK(rows.at(RULE_GROUPS.size()).at("shown") == PageField{false});
+
+    CHECK(wormhead_rule_step("wormhead:turn-mode:up") ==
+          WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = StepWay::UP});
+    CHECK(wormhead_rule_step("wormhead:turn-mode:down") ==
+          WormheadRuleStep{.rule = WormheadRule::TURN_MODE, .way = StepWay::DOWN});
+    CHECK_FALSE(wormhead_rule_step("wormhead:turn-mode:left"));
+    CHECK_FALSE(wormhead_rule_step("wormhead:unknown:up"));
+    CHECK_FALSE(wormhead_rule_step("rule:turn-mode:up"));
+
+    step_wormhead_rule(scheme, WormheadRule::TURN_MODE, StepWay::UP);
+    CHECK(scheme.wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+    CHECK(scheme.wormhead_rules().game_mode == wh::assets::WormheadGameMode::STANDARD);
+    CHECK(scheme.wormhead_rules().turn_end == wh::assets::WormheadTurnEndPolicy::SETTLE);
+    CHECK(scheme.name() == "[ User defined ]");
+    const PageValues simultaneous = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
+    CHECK(simultaneous.at("wormhead_turn_mode") == text("Simultaneous"));
+    CHECK(field_text(std::get<PageRows>(simultaneous.at("cards")).back().at("value")) == "Simultaneous");
+
+    step_wormhead_rule(scheme, WormheadRule::TURN_MODE, StepWay::DOWN);
+    CHECK(scheme.wormhead_rules() == WormheadRules{});
+
+    const auto base = wh::sdl::base_folder();
+    REQUIRE(base.has_value());
+    std::ifstream file(*base / "pages" / "scheme-rules.rml");
+    REQUIRE(file);
+    std::stringstream page;
+    page << file.rdbuf();
+    const std::string rml = page.str();
+    CHECK(
+        rml.find(
+            R"re(<div id="wormhead-turn-mode" class="face stepper" focus-shows="rules.about=wormhead-turn-mode")re") !=
+        std::string::npos);
+    CHECK(rml.find(R"re(action="wormhead:turn-mode:up")re") != std::string::npos);
+    CHECK(rml.find(R"re(step-left="wormhead:turn-mode:down")re") != std::string::npos);
+    CHECK(rml.find(R"re(step-right="wormhead:turn-mode:up")re") != std::string::npos);
 }

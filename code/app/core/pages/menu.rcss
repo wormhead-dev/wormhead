@@ -175,7 +175,7 @@ body {
     color: #1E1420;
 }
 
-/* On a narrow window the sections close up, so the scheme's seven keep
+/* On a narrow window the sections close up, so the scheme's tabs keep
    clear of the page's title. */
 @media (max-width: 760dp) {
     .sections {
@@ -190,6 +190,23 @@ body {
 
     .section.shown {
         padding: 0 3dp;
+    }
+}
+
+@media (max-width: 700dp) {
+    .scheme-rules .sections, .scheme-weapons .sections {
+        gap: 1dp;
+        padding: 3dp 4dp;
+    }
+
+    .scheme-rules .section, .scheme-weapons .section {
+        padding: 2dp 3dp;
+        font-size: 10dp;
+        white-space: nowrap;
+    }
+
+    .scheme-rules .section.shown, .scheme-weapons .section.shown {
+        padding: 0 1dp;
     }
 }
 
@@ -2669,7 +2686,8 @@ hint-glyph {
     nav-down: auto;
 }
 
-#rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays {
+#rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays,
+#wormhead-turn-mode {
     nav-up: #tab-game;
 }
 

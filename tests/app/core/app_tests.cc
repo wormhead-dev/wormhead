@@ -2918,6 +2918,87 @@ TEST_CASE("Match setup's scheme steps through the game folder's scheme files, an
     CHECK(logged(logs, "the scheme Broken is passed over: ") == 1);
 }
 
+TEST_CASE(
+    "Match setup's WORMHEAD Turn mode saves and reloads through .wscx, clears .wscx when reset to Sequential, and "
+    "blocks local PLAY when Simultaneous",
+    "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    const std::filesystem::path schemes = game.game.folder().root() / "User" / "Schemes";
+    App app = hidden_app(game.settings());
+    const wh::testing::CapturedLogs logs;
+    to_match_setup(app);
+
+    // Open All rules, press Q to wrap to the WORMHEAD tab, and step Turn mode
+    // to Simultaneous.
+    for (int row = 0; row < 8; ++row) {
+        key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    }
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
+    key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+    CHECK(menu_of(app).choices().scheme.name() == "[ User defined ]");
+
+    // Back to Match setup and save as "Sim".
+    key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    REQUIRE(menu_of(app).page() == MenuPage::MATCH_SETUP);
+
+    // Local PLAY refuses Simultaneous turns and stays on Match setup.
+    key_on(app, SDL_SCANCODE_F5, SDLK_F5);
+    CHECK(std::holds_alternative<MenuScreen>(AppAccess::screen(app)));
+    CHECK(menu_of(app).page() == MenuPage::MATCH_SETUP);
+    CHECK(AppAccess::toast(app).shown());
+    CHECK(logged(logs, "the match doesn't start: simultaneous turns are only for online WORMHEAD lobbies.") == 1);
+
+    // Down from All rules to SAVE AS, save as "Sim".
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    push_text("Sim");
+    app.handle_events();
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(logged(logs, "saved the scheme Sim") == 1);
+    CHECK(std::filesystem::exists(schemes / "Sim.wsc"));
+    CHECK(std::filesystem::exists(schemes / "Sim.wscx"));
+
+    // Step to a built-in scheme (resets Turn mode to Sequential), then step
+    // back to "Sim" (reloads Simultaneous from Sim.wscx).
+    for (int row = 0; row < 9; ++row) {
+        key_on(app, SDL_SCANCODE_UP, SDLK_UP);
+    }
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    CHECK(menu_of(app).choices().scheme.name() == "Beginner");
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    CHECK(menu_of(app).choices().scheme.name() == "Sim");
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+
+    // Switch Turn mode back to Sequential and overwrite "Sim": .wscx goes.
+    for (int row = 0; row < 8; ++row) {
+        key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    }
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
+    key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
+    key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    REQUIRE(menu_of(app).page() == MenuPage::MATCH_SETUP);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    push_text("Sim");
+    app.handle_events();
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(logged(logs, "saved the scheme Sim") == 2);
+    CHECK(std::filesystem::exists(schemes / "Sim.wsc"));
+    CHECK_FALSE(std::filesystem::exists(schemes / "Sim.wscx"));
+}
+
 TEST_CASE("a recording that doesn't play stays on the Replays page, and a toast says why", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
