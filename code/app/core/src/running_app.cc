@@ -64,6 +64,7 @@
 #include <wh/game/teams/team_store.hh>
 #include <wh/match_setup/game_schemes.hh>
 #include <wh/match_setup/live_request.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/menu/menu_page.hh>
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/rmlui/page_layer.hh>
@@ -1059,6 +1060,7 @@ void RunningApp::start_match() {
     const MatchChoices& choices = menu->choices();
     const game::PlayedRound* last = menu->rounds() && offline_ ? offline_->last() : nullptr;
     const bool next_round = last != nullptr;
+    std::vector<std::uint8_t> wormhead_rules;
     if (!next_round) {
         if (choices.scheme.wormhead_rules().turn_mode == assets::WormheadTurnMode::SIMULTANEOUS) {
             refuse("simultaneous turns are only for online WORMHEAD lobbies.");
@@ -1066,8 +1068,13 @@ void RunningApp::start_match() {
         }
 
         if (choices.scheme.has_wormhead_rules()) {
-            refuse("this scheme's WORMHEAD rules are not playable in local matches.");
-            return;
+            const auto encoded = assets::write_wormhead_rules(choices.scheme.wormhead_rules());
+            if (!encoded || !match_setup::plays_wormhead_rules(*encoded)) {
+                refuse("this scheme's WORMHEAD rules are not playable in local matches.");
+                return;
+            }
+
+            wormhead_rules = *encoded;
         }
     }
 
@@ -1083,7 +1090,8 @@ void RunningApp::start_match() {
         offline_.emplace(game::LocalChoices{.scheme = choices.scheme,
                                             .teams = choices.teams,
                                             .map = choices.map.value_or(game::seeded_map(sdl::random_bits())),
-                                            .rolling_seed = sdl::random_bits()});
+                                            .rolling_seed = sdl::random_bits(),
+                                            .wormhead_rules = std::move(wormhead_rules)});
     }
 
     const OfflineMatch& offline = offline_.value();

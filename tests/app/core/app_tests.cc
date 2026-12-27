@@ -9151,3 +9151,59 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
     }
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
 }
+
+TEST_CASE("local Match setup launches Sequential Immediate and still refuses unimplemented WORMHEAD rules", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    save_teams(game, {"Robaki", "Krety"});
+    App app = hidden_app(game.settings());
+    const wh::testing::CapturedLogs logs;
+    to_match_setup(app);
+
+    // Open All rules -> WORMHEAD tab -> enable Ghost worms (still unplayable).
+    for (int row = 0; row < 8; ++row) {
+        key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    }
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
+    key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    // Rows: Game mode (0), Turn mode (1), Turn end (2), Ghost worms (3).
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().ghost_worms);
+    key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    REQUIRE(menu_of(app).page() == MenuPage::MATCH_SETUP);
+
+    key_on(app, SDL_SCANCODE_F5, SDLK_F5);
+    CHECK(std::holds_alternative<MenuScreen>(AppAccess::screen(app)));
+    CHECK(AppAccess::toast(app).shown());
+    CHECK(logged(logs, "the match doesn't start: this scheme's WORMHEAD rules are not playable in local matches.") ==
+          1);
+
+    // Clear Ghost worms and switch Turn end to Immediate (Sequential + Immediate).
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    REQUIRE(menu_of(app).page() == MenuPage::SCHEME_RULES);
+    key_on(app, SDL_SCANCODE_Q, SDLK_Q);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    key_on(app, SDL_SCANCODE_DOWN, SDLK_DOWN);
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    const wh::assets::WormheadRules wanted{.turn_mode = wh::assets::WormheadTurnMode::SEQUENTIAL,
+                                           .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE};
+    CHECK(menu_of(app).choices().scheme.wormhead_rules() == wanted);
+    key_on(app, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
+    REQUIRE(menu_of(app).page() == MenuPage::MATCH_SETUP);
+
+    // Add two teams and launch the Sequential + Immediate match.
+    add_two_teams(app);
+    key_on(app, SDL_SCANCODE_F5, SDLK_F5);
+    AppAccess::finish_loading(app);
+    REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    CHECK_FALSE(std::get<MatchScreen>(AppAccess::screen(app)).match().simultaneous());
+}

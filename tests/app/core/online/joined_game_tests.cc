@@ -303,8 +303,7 @@ TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player aw
 
     Joining joining;
     HostedLobbyOptions options = joining.local_game("Garden");
-    // A valid block with simultaneous turns and IMMEDIATE: active rules this
-    // build can't play.
+    // A valid block with ghost worms enabled: active rules this build can't play.
     options.lobby.wormhead_rules = {1, 1, 4, 0, 1, 0, 1};
     HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
     JoinedGame joined;
@@ -328,23 +327,28 @@ TEST_CASE("a game whose WORMHEAD rules this build can't play turns the player aw
     CHECK(joining.toasts.size() == 1);
 }
 
-TEST_CASE("a game advertising simultaneous turns with settle is joined", "[app]") {
+TEST_CASE("a game advertising simultaneous turns with settle or immediate is joined", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
-    Joining joining;
-    HostedLobbyOptions options = joining.local_game("Royale");
-    const auto simultaneous = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
-                                                                .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
-    REQUIRE(simultaneous.has_value());
-    options.lobby.wormhead_rules = *simultaneous;
-    HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
-    JoinedGame joined;
-    REQUIRE_FALSE(joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
-    REQUIRE(joining.run({&hosted}, joined, [&] { return hosted.players().size() == 2; }));
-    CHECK(joined.joined());
-    CHECK(joining.toasts.empty());
+    for (const auto [name, policy] : {std::pair{"Settle", wh::assets::WormheadTurnEndPolicy::SETTLE},
+                                      std::pair{"Immediate", wh::assets::WormheadTurnEndPolicy::IMMEDIATE}}) {
+        CAPTURE(name);
+        Joining joining;
+        HostedLobbyOptions options = joining.local_game(name);
+        const auto simultaneous = wh::assets::write_wormhead_rules(
+            {.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = policy});
+        REQUIRE(simultaneous.has_value());
+        options.lobby.wormhead_rules = *simultaneous;
+        HostedLobby hosted(HostedLobbyOptions(options), joining.schemes, 0);
+        JoinedGame joined;
+        REQUIRE_FALSE(
+            joined.join(Joining::listed(options, std::nullopt), "Ewa", joining.builtins, ANY_SEED, joining.ui));
+        REQUIRE(joining.run({&hosted}, joined, [&] { return hosted.players().size() == 2; }));
+        CHECK(joined.joined());
+        CHECK(joining.toasts.empty());
+    }
 }
 
 TEST_CASE("a game its host closes puts the player out of it, on a toast", "[app]") {

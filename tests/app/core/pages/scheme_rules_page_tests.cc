@@ -310,6 +310,9 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
         CHECK(wormhead_rule_step(std::format("wormhead:{}:up", action_name)).has_value());
     }
     CHECK(field_text(cards.at(first_card + 1).at("help")).find("online WORMHEAD lobbies") != std::string::npos);
+    CHECK(field_text(cards.at(first_card + 2).at("help")).find("not playable yet") == std::string::npos);
+    CHECK(field_text(cards.at(first_card + 2).at("help")).find("Settle:") != std::string::npos);
+    CHECK(field_text(cards.at(first_card + 2).at("help")).find("Immediate:") != std::string::npos);
 
     const auto tabs = scheme_tab_sections(WORMHEAD_TAB, true);
     const auto& rows = std::get<PageRows>(tabs.at("sections"));
