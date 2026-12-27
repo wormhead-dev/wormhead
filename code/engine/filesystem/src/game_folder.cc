@@ -252,14 +252,23 @@ bool reserve_and_rename(const std::filesystem::path& source, const std::filesyst
         return false;
     }
 
+    struct stat original{};
+    const bool has_original = ::lstat(source.c_str(), &original) == 0;
     std::error_code error;
     std::filesystem::rename(source, target, error);
     if (error) {
-        // Only remove target if it is still the placeholder we created, so a
-        // rename that succeeded before returning an error never loses source.
+        // Distinguish a rename that completed before reporting an error from
+        // one that left our placeholder behind, without touching unrelated files.
         struct stat current{};
-        if (has_placeholder && ::lstat(target.c_str(), &current) == 0 && current.st_dev == placeholder.st_dev &&
-            current.st_ino == placeholder.st_ino) {
+        const bool has_current = ::lstat(target.c_str(), &current) == 0;
+        const auto matches = [&current](const struct stat& entry) {
+            return current.st_dev == entry.st_dev && current.st_ino == entry.st_ino;
+        };
+        if (has_current && has_original && matches(original)) {
+            return true;
+        }
+
+        if (has_current && has_placeholder && matches(placeholder)) {
             ::unlink(target.c_str());
         }
 
