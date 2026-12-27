@@ -3486,8 +3486,7 @@ hint-glyph {
 /* Host a game: the room on the window's head, in mono as the WormNET page
    names it; HOST GAME at the window's foot on the right. Down from the tabs
    is the name's field, and from there the password's, the WormNAT2 switch
-   in a room, the Rules switch, the Turn mode switch under WORMHEAD rules,
-   and HOST GAME. */
+   in a room, the Rules switch, and HOST GAME. */
 .room-note {
     font-family: "JetBrains Mono";
     color: #F08A4B;
@@ -3572,11 +3571,6 @@ hint-glyph {
     nav-down: #host-open;
 }
 
-#host-turn-mode {
-    nav-up: #host-rules;
-    nav-down: #host-open;
-}
-
 #host-open {
     nav-up: #host-rules;
     nav-left: none;
@@ -3591,15 +3585,6 @@ hint-glyph {
 
 .host-local #host-rules {
     nav-up: #host-password;
-}
-
-/* WORMHEAD rules shows Turn mode between Rules and HOST GAME. */
-.host-wormhead-rules #host-rules {
-    nav-down: #host-turn-mode;
-}
-
-.host-wormhead-rules #host-open {
-    nav-up: #host-turn-mode;
 }
 
 /* The lobby: its four panels on the page at once, side by side between the

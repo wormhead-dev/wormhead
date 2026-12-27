@@ -118,16 +118,12 @@ protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
 
 // The WORMHEAD rules block for a hosted game: empty in WA compatibility mode
 // so the lobby stays byte-identical WA 3.8.1 on the wire.
-std::optional<std::vector<std::uint8_t>> host_rules_block(bool wormhead_rules, assets::WormheadTurnMode turn_mode) {
+std::optional<std::vector<std::uint8_t>> host_rules_block(bool wormhead_rules) {
     if (!wormhead_rules) {
         return std::vector<std::uint8_t>{};
     }
 
-    const assets::WormheadRules rules{
-        .game_mode = assets::WormheadGameMode::STANDARD,
-        .turn_mode = turn_mode,
-        .turn_end = assets::WormheadTurnEndPolicy::SETTLE,
-    };
+    const assets::WormheadRules rules{};
     const auto encoded = assets::write_wormhead_rules(rules);
     if (!encoded) {
         spdlog::error("couldn't encode the game's WORMHEAD rules (problem {})", std::to_underlying(encoded.error()));
@@ -170,22 +166,7 @@ void HostGame::choose_wormnat2(bool wormnat2, rmlui::UI& ui) {
 }
 
 void HostGame::choose_rules(bool wormhead_rules, rmlui::UI& ui) {
-    const bool turn_mode_lit = wormhead_rules_ && !wormhead_rules && MenuScreen::focused(ui) == HOST_TURN_MODE_ID;
     wormhead_rules_ = wormhead_rules;
-    show_choices(ui);
-    if (turn_mode_lit) {
-        ui.refresh();
-        if (!MenuScreen::focus(ui, HOST_RULES_ID)) {
-            spdlog::warn("Host a game's Rules switch takes no focus");
-        }
-        if (const auto set = ui.set_value(HOST_GAME_MODEL, "about", std::string("rules")); !set) {
-            spdlog::error("Host a game can't show about: {}", set.error());
-        }
-    }
-}
-
-void HostGame::choose_turn_mode(assets::WormheadTurnMode turn_mode, rmlui::UI& ui) {
-    turn_mode_ = turn_mode;
     show_choices(ui);
 }
 
@@ -200,7 +181,7 @@ void HostGame::cancel(rmlui::UI& ui) {
 
 void HostGame::open(std::string_view player, const std::filesystem::path& game_folder,
                     const assets::BuiltinSchemes& builtins, std::uint32_t random, rmlui::UI& ui) {
-    const std::optional<std::vector<std::uint8_t>> rules = host_rules_block(wormhead_rules_, turn_mode_);
+    const std::optional<std::vector<std::uint8_t>> rules = host_rules_block(wormhead_rules_);
     if (!rules) {
         return;
     }
@@ -241,10 +222,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     // An empty field asks no password.
     options.lobby.password = password_.empty() ? std::nullopt : std::optional(password_);
     options.lobby.wormhead_rules = *rules;
-    const std::string_view rules_note = !wormhead_rules_ ? std::string_view{}
-                                        : turn_mode_ == assets::WormheadTurnMode::SIMULTANEOUS
-                                            ? std::string_view(", WORMHEAD rules (simultaneous)")
-                                            : std::string_view(", WORMHEAD rules (sequential)");
+    const std::string_view rules_note = wormhead_rules_ ? std::string_view(", WORMHEAD rules") : std::string_view{};
     spdlog::info("the game {} opens {}{}{}", name_, where(), place_.room && !wormnat2_ ? ", hosted directly" : "",
                  rules_note);
     lobby_ = std::make_unique<wormnet::HostedLobby>(std::move(options), *schemes_, static_cast<std::int64_t>(now_ms_));
@@ -771,7 +749,6 @@ void HostGame::show_choices(rmlui::UI& ui) {
                     .wormnat2 = wormnat2_,
                     .port = hosting_.game_at.port,
                     .wormhead_rules = wormhead_rules_,
-                    .turn_mode = turn_mode_,
                     .opening = status ? std::optional(HostOpening{.name = name_, .status = *status}) : std::nullopt});
 }
 
