@@ -174,7 +174,7 @@ std::expected<std::string, std::string> move_rules_backup(const filesystem::Game
     // length), retrying atomically only when a slot is already taken.
     for (std::size_t attempt = 0;; ++attempt) {
         std::string backup = entry_path(std::format(".wh-del-{}.tmp", attempt));
-        const auto moved = folder.move_entry(rules_path, backup);
+        const auto moved = folder.move_exact_entry(rules_path, backup);
         if (moved) {
             return backup;
         }
@@ -430,10 +430,10 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
         backup_path = std::move(*moved);
     }
 
-    if (const auto removed = folder.remove(scheme_path); !removed) {
+    if (const auto removed = folder.remove_exact_entry(scheme_path); !removed) {
         const std::string primary = write_failure(shown_path(name, EXTENSION), "deleted", removed.error());
         if (backup_path) {
-            if (const auto restored = folder.move_entry(*backup_path, rules_path); !restored) {
+            if (const auto restored = folder.move_exact_entry(*backup_path, rules_path); !restored) {
                 const std::string rules_shown = shown_path(name, RULES_EXTENSION);
                 return std::unexpected(std::format("{}; restoring {} also failed: {}", primary, rules_shown,
                                                    write_failure(rules_shown, "written", restored.error())));
@@ -444,7 +444,7 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
     }
 
     if (backup_path) {
-        if (const auto removed_backup = folder.remove(*backup_path); !removed_backup) {
+        if (const auto removed_backup = folder.remove_exact_entry(*backup_path); !removed_backup) {
             return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", removed_backup.error()));
         }
     }

@@ -589,10 +589,12 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     game.put(long_name + ".wsc", builtin_file(2));
     game.put(long_name + ".wscx", *encoded_rules);
     game.put(".wh-del-0.tmp", builtin_file(1));
+    game.put(".WH-DEL-0.TMP", builtin_file(3));
     REQUIRE(wh::game::delete_user_scheme(game.folder.root(), long_name));
     CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), long_name));
     CHECK_FALSE(std::filesystem::exists(game.schemes / (long_name + ".wscx")));
     CHECK(game.bytes_of(".wh-del-0.tmp") == builtin_file(1));
+    CHECK(game.bytes_of(".WH-DEL-0.TMP") == builtin_file(3));
     CHECK_FALSE(std::filesystem::exists(game.schemes / ".wh-del-1.tmp"));
 #endif
 }
