@@ -609,6 +609,39 @@ TEST_CASE("RoundPlayback keeps pre-leave peers for frame 0 initial surrenders an
     CHECK_FALSE(playback.keys(match.state).peers.present.at(1));
 }
 
+TEST_CASE("online Immediate only releases Fire on a verified frame", "[game][online][simultaneous]") {
+    using wh::controls::Action;
+    using wh::controls::ActionFrame;
+    using wh::controls::testing::InputMatch;
+    namespace sim = wh::sim;
+
+    InputMatch match(2);
+    match.team(1).block.weapon = sim::Weapon::BAZOOKA;
+    ActionFrame held;
+    held.held.set(Action::FIRE);
+    RoundInput host{.team = 1, .frames = {.frames = {held}}};
+    RoundInput guest{.team = 2, .frames = {.frames = {{}, {}, {}}}};
+
+    const bool verified_release = GENERATE(false, true);
+    if (verified_release) {
+        host.frames.frames.emplace_back();
+    }
+
+    wh::game::RoundPlayback playback(match.state, {host, guest}, 1, 0, 0, true);
+    const auto first = playback.produce(match.state);
+    REQUIRE(std::ranges::contains(first, sim::MessageId::FIRE, &sim::Command::id));
+    match.set_state(sim::WormState::CHARGING);
+    match.record().turn_running = 1;
+    REQUIRE_FALSE(playback.done());
+
+    const auto second = playback.produce(match.state);
+    CHECK(std::ranges::contains(second, sim::MessageId::FIRE_RELEASED, &sim::Command::id) == verified_release);
+    CHECK_FALSE(playback.done());
+    const auto third = playback.produce(match.state);
+    CHECK_FALSE(std::ranges::contains(third, sim::MessageId::FIRE_RELEASED, &sim::Command::id));
+    CHECK(playback.done());
+}
+
 TEST_CASE("Escape menu during simultaneous wait offers only Quit, closes on transitions and finishes Quit fade",
           "[game][online][simultaneous]") {
     SimultaneousRig rig(2);
@@ -1477,6 +1510,11 @@ TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[g
     SimultaneousRig rig(2, 10, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
     std::uint64_t now_ms = 0;
     const std::size_t full_turn = rig.matches[0]->max_round_frames();
+    // Both authoritative simulations have already taken the opening step.
+    // A recording's first frame can drive the worm in round zero too.
+    CHECK(rig.matches[0]->steps() == 1);
+    CHECK(rig.matches[1]->steps() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
     const auto play = [&](std::uint32_t round, const RoundInput& host, const RoundInput& guest) {
         const std::size_t before = rig.matches[0]->steps();
         const std::size_t recorded = std::max(host.frames.size(), guest.frames.size());
@@ -1499,24 +1537,28 @@ TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[g
         // The freshly opened turn has consumed none of the verified frames.
         // An empty recording still closes its turn and opens another.
         CHECK(rig.matches[0]->steps() > before + recorded);
-        if (round != 0) {
-            CHECK(rig.matches[0]->steps() <= before + recorded + 2);
-        }
+        CHECK(rig.matches[0]->steps() <= before + recorded + 2);
     };
 
-    const RoundInput first_host = rig.record(0, Key::LEFT, now_ms, 5);
+    const RoundInput first_host = rig.record(0, Key::LEFT, now_ms, full_turn);
     const RoundInput first_guest = rig.record(1, Key::RIGHT, now_ms, 220);
-    now_ms += first_guest.frames.size() * FRAME_MS;
+    REQUIRE(first_host.frames.size() == full_turn);
+    now_ms += full_turn * FRAME_MS;
     play(0, first_host, first_guest);
+
+    const RoundInput short_host = rig.record(0, Key::LEFT, now_ms, 5);
+    const RoundInput short_guest = rig.record(1, Key::RIGHT, now_ms, 220);
+    now_ms += short_guest.frames.size() * FRAME_MS;
+    play(1, short_host, short_guest);
 
     const RoundInput host = rig.record(0, Key::RIGHT, now_ms, full_turn);
     const RoundInput guest = rig.record(1, Key::LEFT, now_ms, 17);
     REQUIRE(host.frames.size() == full_turn);
     now_ms += full_turn * FRAME_MS;
-    play(1, host, guest);
-    play(2, {.team = 1, .frames = {}}, {.team = 2, .frames = {}});
+    play(2, host, guest);
+    play(3, {.team = 1, .frames = {}}, {.team = 2, .frames = {}});
     const RoundInput last_host = rig.record(0, Key::LEFT, now_ms, 17);
     const RoundInput last_guest = rig.record(1, Key::RIGHT, now_ms, 31);
     now_ms += last_guest.frames.size() * FRAME_MS;
-    play(3, last_host, last_guest);
+    play(4, last_host, last_guest);
 }

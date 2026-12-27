@@ -26,9 +26,10 @@ public:
     // team's player. `local_team` is this machine's team for cursor input;
     // `round` picks the team that goes first, kept for every frame of this
     // round and advanced by the caller for the next round. `panel_line_height`
-    // is font 15's line height for each team's weapon panel.
+    // is font 15's line height for each team's weapon panel. With
+    // `verified_only`, a team stops supplying controls at the end of its log.
     RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                  std::size_t round = 0, std::int32_t panel_line_height = 0);
+                  std::size_t round = 0, std::int32_t panel_line_height = 0, bool verified_only = false);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;
@@ -86,6 +87,7 @@ private:
     std::int32_t local_team_ = 0;
     std::size_t round_ = 0;
     std::size_t frame_ = 0;
+    bool verified_only_ = false;
 };
 
 }  // namespace wh::game

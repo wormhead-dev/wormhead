@@ -1165,7 +1165,8 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     timing.drop_left();
     play_out_finished = false;
     closing_window.reset();
-    playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height);
+    playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height,
+                                               sim::immediate_turn_end(engine.match()));
     playback->set_initial_commands(std::move(initial));
     playback->set_peers(online_peers, peers_before_leave);
     heard.extra = playback.get();
@@ -1551,6 +1552,30 @@ std::expected<void, std::string> Match::show(std::int32_t width, std::int32_t he
     // The music's playlist, drawn as WA's front end draws it.
     if (playing.sound) {
         playing.sound->start_music(sound::music_playlist([] { return sdl::random_bits(); }));
+    }
+
+    if (simultaneous() && sim::immediate_turn_end(playing.engine.match())) {
+        // Run the opening steps before cloning a stage or playing input.
+        // A crate can delay the first turn. Stop as soon as a team can act,
+        // including when it needs to place a worm.
+        const sim::MatchState& state = playing.engine.match();
+        RoundPlayback opening(state, {}, 0);
+        opening.set_peers(playing.online_peers);
+        while (state.data.frame.turn_team == 0) {
+            const sim::RoundEndQuery round_end = sim::round_end_query(state);
+            if (round_end.decided || round_end.seen_over ||
+                playing.engine.phase() != match_engine::EnginePhase::PLAYING) {
+                break;
+            }
+
+            const std::size_t steps = playing.engine.frame(opening);
+            playing.steps += steps;
+            if (playing.stops_unported() || steps == 0) {
+                break;
+            }
+        }
+
+        playing.engine.set_live_input(playing.keys.get());
     }
 
     return {};

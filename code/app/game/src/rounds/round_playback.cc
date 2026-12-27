@@ -28,9 +28,10 @@ const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_numbe
 }  // namespace
 
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                             std::size_t round, std::int32_t panel_line_height)
+                             std::size_t round, std::int32_t panel_line_height, bool verified_only)
     : local_team_(local_team)
-    , round_(round) {
+    , round_(round)
+    , verified_only_(verified_only) {
     for (const RoundInput& entry : inputs) {
         const sim::Team* team = find_team(match, entry.team);
         const std::optional<std::int32_t> player = team != nullptr ? std::optional(team->block.player) : std::nullopt;
@@ -59,6 +60,10 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
     const std::size_t first = round_ % teams_.size();
     for (std::size_t offset = 0; offset < teams_.size(); ++offset) {
         Team& team = teams_.at((first + offset) % teams_.size());
+        if (verified_only_ && team.input.done()) {
+            continue;
+        }
+
         std::vector<sim::Command> made = team.input.produce(match);
         std::ranges::move(made, std::back_inserter(commands));
     }
@@ -73,6 +78,12 @@ sim::LocalInput RoundPlayback::keys(const sim::MatchState& match) {
     for (Team& team : teams_) {
         if (team.number != local_team_) {
             continue;
+        }
+
+        // Keep the cursor of the frame just produced, including the last
+        // verified one. A team that has already skipped a frame has no cursor.
+        if (verified_only_ && team.input.frame_index() < frame_) {
+            break;
         }
 
         // Ask the recorded input for the current frame so the cursor is
