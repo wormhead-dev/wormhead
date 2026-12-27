@@ -1000,6 +1000,7 @@ void RunningApp::join_at(std::size_t row) {
         return;
     }
 
+    menu->follow_lobby_wormhead(false, ui_);
     carry_out(menu->apply_action(menu::OPEN_LOBBY, ui_));
 }
 
@@ -1605,6 +1606,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
 
     if (running_ && on_host && host_game_.opened()) {
         if (auto* opening_menu = std::get_if<MenuScreen>(&screen_)) {
+            opening_menu->follow_lobby_wormhead(host_game_.wormhead_lobby(), ui_);
             opening_menu->follow_lobby_scheme(host_game_.scheme(), ui_);
             opening_menu->open_hosted_lobby(ui_);
             lobby_kept = true;
@@ -1625,6 +1627,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         holding->follow_lobby_teams(lobby_game().teams(), ui_);
         holding->follow_lobby_map(
             LobbyMap{.name = host_game_.map_name(), .seed = host_game_.map_seed(), .own = host_game_.own_map()});
+        holding->follow_lobby_wormhead(!joined_game_.joined() && host_game_.wormhead_lobby(), ui_);
         if (!joined_game_.joined()) {
             holding->follow_lobby_scheme(host_game_.scheme(), ui_);
         }
@@ -2307,6 +2310,7 @@ void RunningApp::handle_ui_requests() {
 
             host_game_.open(settings_.player.name, game_folder_, *builtins, sdl::random_bits(), ui_);
             if (host_game_.opened()) {
+                menu->follow_lobby_wormhead(host_game_.wormhead_lobby(), ui_);
                 menu->follow_lobby_scheme(host_game_.scheme(), ui_);
                 menu->open_hosted_lobby(ui_);
             } else if (host_game_.opening()) {
@@ -2430,6 +2434,10 @@ void RunningApp::carry_out(ScreenRequest request) {
     case ScreenRequest::CHANGE_LOBBY_SCHEME:
         if (auto* menu = std::get_if<MenuScreen>(&screen_)) {
             host_game_.set_scheme(menu->lobby_scheme(), ui_);
+            if (const auto notice = host_game_.take_scheme_notice()) {
+                toast_.show(ui_, *notice);
+            }
+
             menu->follow_lobby_scheme(host_game_.scheme(), ui_);
         }
 

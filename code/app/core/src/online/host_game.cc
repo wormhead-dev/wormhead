@@ -116,14 +116,46 @@ protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
     return hosted;
 }
 
-// Returns `scheme` with any WORMHEAD rules cleared while preserving its file
-// identity or built-in/stepped flags so lobby scheme stepping keeps its place.
-game::MatchScheme without_wormhead_rules(const game::MatchScheme& scheme) {
+// Returns `scheme` with `rules` replaced while preserving its file identity
+// or built-in/stepped flags so lobby scheme stepping keeps its place.
+game::MatchScheme with_wormhead_rules(const game::MatchScheme& scheme, const assets::WormheadRules& rules) {
     if (scheme.file()) {
-        return game::MatchScheme::from_file(*scheme.file(), scheme.bytes());
+        return game::MatchScheme::from_file(*scheme.file(), scheme.bytes(), rules);
     }
 
-    return game::MatchScheme(scheme.builtin(), scheme.quick_options_stepped(), scheme.bytes());
+    return game::MatchScheme(scheme.builtin(), scheme.quick_options_stepped(), scheme.bytes(), rules);
+}
+
+// Returns `scheme` with any WORMHEAD rules cleared while preserving its file
+// identity or built-in/stepped flags so lobby scheme stepping keeps its place.
+game::MatchScheme without_wormhead_rules(const game::MatchScheme& scheme) { return with_wormhead_rules(scheme, {}); }
+
+bool same_hosted_scheme(const protocol::lobby::HostedScheme& left, const protocol::lobby::HostedScheme& right) {
+    return left.builtin == right.builtin && left.modified == right.modified && left.body == right.body &&
+           left.oldest_version == right.oldest_version;
+}
+
+Toast::Words unplayable_rules_notice(std::string_view scheme_name) {
+    return Toast::Words{
+        .heading = "WORMHEAD rules aren't playable yet",
+        .name = std::string(scheme_name),
+        .reason = "Only Standard mode with Sequential or Simultaneous turns (Settle) can be played online yet."};
+}
+
+// Encodes `rules` for a WORMHEAD lobby when this build can play them; nullopt
+// otherwise.
+std::optional<std::vector<std::uint8_t>> playable_rules_block(const assets::WormheadRules& rules) {
+    const auto encoded = assets::write_wormhead_rules(rules);
+    if (!encoded) {
+        spdlog::error("couldn't encode the game's WORMHEAD rules (problem {})", std::to_underlying(encoded.error()));
+        return std::nullopt;
+    }
+
+    if (!match_setup::plays_wormhead_rules(*encoded)) {
+        return std::nullopt;
+    }
+
+    return *encoded;
 }
 
 // The WORMHEAD rules block for a hosted game: empty in WA compatibility mode
@@ -133,19 +165,12 @@ std::optional<std::vector<std::uint8_t>> host_rules_block(bool wormhead_rules) {
         return std::vector<std::uint8_t>{};
     }
 
-    const assets::WormheadRules rules{};
-    const auto encoded = assets::write_wormhead_rules(rules);
+    const auto encoded = playable_rules_block(assets::WormheadRules{});
     if (!encoded) {
-        spdlog::error("couldn't encode the game's WORMHEAD rules (problem {})", std::to_underlying(encoded.error()));
-        return std::nullopt;
-    }
-
-    if (!match_setup::plays_wormhead_rules(*encoded)) {
         spdlog::error("the selected WORMHEAD rules can't be played by this version");
-        return std::nullopt;
     }
 
-    return *encoded;
+    return encoded;
 }
 
 }  // namespace
@@ -237,6 +262,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     spdlog::info("the game {} opens {}{}{}", name_, where(), place_.room && !wormnat2_ ? ", hosted directly" : "",
                  rules_note);
     lobby_ = std::make_unique<wormnet::HostedLobby>(std::move(options), *schemes_, static_cast<std::int64_t>(now_ms_));
+    lobby_wormhead_ = !rules->empty();
     open_told_ = false;
     failure_told_ = false;
     line_.clear();
@@ -380,9 +406,43 @@ std::vector<std::string> HostGame::step_scheme(const assets::BuiltinSchemes& bui
     scheme_notice_.reset();
     game::MatchScheme next = scheme_;
     std::vector<std::string> passed = next.step(builtins, way, files);
-    const bool dropped_rules = next.has_wormhead_rules();
-    if (dropped_rules) {
-        next = without_wormhead_rules(next);
+    if (!wormhead_lobby()) {
+        const bool dropped_rules = next.has_wormhead_rules();
+        if (dropped_rules) {
+            next = without_wormhead_rules(next);
+        }
+
+        if (!host->set_scheme(hosted_scheme(next))) {
+            return {};
+        }
+
+        scheme_ = std::move(next);
+        spdlog::info("the game {} plays by the scheme {}", name_, scheme_.name());
+        if (dropped_rules) {
+            const std::string scheme_name = scheme_.name();
+            spdlog::warn("the game {} ignores WORMHEAD rules from the scheme {}", name_, scheme_name);
+            scheme_notice_ = Toast::Words{.heading = "WORMHEAD rules aren't used",
+                                          .name = scheme_name,
+                                          .reason = "This lobby uses only the scheme's WA rules for now."};
+        }
+
+        show(ui);
+        return passed;
+    }
+
+    std::optional<std::vector<std::uint8_t>> rules = playable_rules_block(next.wormhead_rules());
+    bool unplayable = false;
+    if (!rules) {
+        unplayable = true;
+        next = with_wormhead_rules(next, scheme_.wormhead_rules());
+        rules = playable_rules_block(next.wormhead_rules());
+        if (!rules) {
+            return {};
+        }
+    }
+
+    if (*rules != host->wormhead_rules() && !lobby_->set_wormhead_rules(*rules)) {
+        return {};
     }
 
     if (!host->set_scheme(hosted_scheme(next))) {
@@ -391,12 +451,11 @@ std::vector<std::string> HostGame::step_scheme(const assets::BuiltinSchemes& bui
 
     scheme_ = std::move(next);
     spdlog::info("the game {} plays by the scheme {}", name_, scheme_.name());
-    if (dropped_rules) {
+    if (unplayable) {
         const std::string scheme_name = scheme_.name();
-        spdlog::warn("the game {} ignores WORMHEAD rules from the scheme {}", name_, scheme_name);
-        scheme_notice_ = Toast::Words{.heading = "WORMHEAD rules aren't used",
-                                      .name = scheme_name,
-                                      .reason = "This lobby uses only the scheme's WA rules for now."};
+        spdlog::warn("the game {} keeps its previous WORMHEAD rules: {} can't be played online yet", name_,
+                     scheme_name);
+        scheme_notice_ = unplayable_rules_notice(scheme_name);
     }
 
     show(ui);
@@ -429,12 +488,39 @@ void HostGame::set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
         return;
     }
 
-    game::MatchScheme next = scheme.has_wormhead_rules() ? without_wormhead_rules(scheme) : scheme;
-    if (!host->set_scheme(hosted_scheme(next))) {
+    scheme_notice_.reset();
+    if (!wormhead_lobby()) {
+        game::MatchScheme next = scheme.has_wormhead_rules() ? without_wormhead_rules(scheme) : scheme;
+        if (!host->set_scheme(hosted_scheme(next))) {
+            return;
+        }
+
+        scheme_ = std::move(next);
+        show(ui);
         return;
     }
 
-    scheme_ = std::move(next);
+    const std::optional<std::vector<std::uint8_t>> rules = playable_rules_block(scheme.wormhead_rules());
+    if (!rules) {
+        const std::string scheme_name = scheme.name();
+        spdlog::warn("the game {} keeps its previous WORMHEAD rules: {} can't be played online yet", name_,
+                     scheme_name);
+        scheme_notice_ = unplayable_rules_notice(scheme_name);
+        show(ui);
+        return;
+    }
+
+    const bool rules_changed = *rules != host->wormhead_rules();
+    if (rules_changed && !lobby_->set_wormhead_rules(*rules)) {
+        return;
+    }
+
+    const protocol::lobby::HostedScheme hosted = hosted_scheme(scheme);
+    if ((!rules_changed || !same_hosted_scheme(host->scheme(), hosted)) && !host->set_scheme(hosted)) {
+        return;
+    }
+
+    scheme_ = scheme;
     show(ui);
 }
 
@@ -554,6 +640,7 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     const auto now = static_cast<std::int64_t>(now_ms);
     if (lobby_ && lobby_->game().status() == wormnet::HostedStatus::FAILED) {
         std::optional<Toast::Words> said = fail_toast();
+        lobby_wormhead_ = false;
         if (lobby_->game().telling_wormnet()) {
             closing_.push_back(std::move(lobby_));
         } else {
@@ -583,6 +670,7 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     const wormnet::HostedGame& game = lobby_->game();
     if (game.status() == wormnet::HostedStatus::FAILED) {
         std::optional<Toast::Words> said = fail_toast();
+        lobby_wormhead_ = false;
         if (game.telling_wormnet()) {
             closing_.push_back(std::move(lobby_));
         } else {
@@ -686,6 +774,17 @@ bool HostGame::between_rounds() const {
 bool HostGame::opening() const { return lobby_ && lobby_->game().opening(); }
 
 bool HostGame::opened() const { return lobby_ && lobby_->game().status() == wormnet::HostedStatus::OPEN; }
+
+bool HostGame::wormhead_lobby() const {
+    if (!lobby_ || !lobby_wormhead_) {
+        return false;
+    }
+
+    // HostedGame transitions from OPEN to STARTED on the first start() and
+    // stays STARTED after back_to_lobby() so the game remains off the lists.
+    const wormnet::HostedStatus status = lobby_->game().status();
+    return status == wormnet::HostedStatus::OPEN || status == wormnet::HostedStatus::STARTED;
+}
 
 std::optional<Toast::Words> HostGame::fail_toast() {
     if (std::exchange(failure_told_, true)) {
@@ -800,6 +899,7 @@ std::string HostGame::where() const {
 void HostGame::close() {
     spdlog::info("the game {} closes", name_);
     scheme_notice_.reset();
+    lobby_wormhead_ = false;
     lobby_->close();
     closing_.push_back(std::move(lobby_));
 }

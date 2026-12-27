@@ -1961,6 +1961,7 @@ TEST_CASE("HostGame clears unapplied WORMHEAD rules when stepping onto a saved .
     HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
     game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
     game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    CHECK_FALSE(game.wormhead_lobby());
     const wh::app::MenuScreen menu = hosting.lobby_page();
     LobbyPlayer& ewa = hosting.join_locally("Ewa", options.game_at.port, std::nullopt);
     REQUIRE(hosting.settle(game, ewa));
@@ -1981,9 +1982,9 @@ TEST_CASE("HostGame clears unapplied WORMHEAD rules when stepping onto a saved .
     CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SEQUENTIAL);
 
     const auto notice = game.take_scheme_notice();
-    REQUIRE(notice.has_value());
-    CHECK(notice->heading == "WORMHEAD rules aren't used");
-    CHECK(notice->name == "MySim");
+    CHECK(notice == Toast::Words{.heading = "WORMHEAD rules aren't used",
+                                 .name = "MySim",
+                                 .reason = "This lobby uses only the scheme's WA rules for now."});
     CHECK_FALSE(game.take_scheme_notice().has_value());
     CHECK(logged(hosting.logs, spdlog::level::warn,
                  "the game Ola's game ignores WORMHEAD rules from the scheme MySim") == 1);
@@ -2139,5 +2140,610 @@ TEST_CASE(
     const std::vector<std::uint8_t> wa_again = open_and_start("WA again");
     CHECK(wa_again.empty());
 
+    CHECK(hosting.logs.warnings().empty());
+}
+
+TEST_CASE(
+    "WORMHEAD lobby Turn mode edit broadcasts WORMHEAD_RULES, requires acks before starting, and launches a "
+    "Simultaneous match",
+    "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadTurnMode;
+    using wh::wormnet::ListedGame;
+
+    Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.choose_rules(true, hosting.ui);
+    wh::app::MenuScreen menu = hosting.lobby_page();
+    game.type_name("Sim edit");
+    game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+    REQUIRE(game.opened());
+    CHECK(game.wormhead_lobby());
+    wh::testing::install_library_map(match_game, game.map_name());
+
+    const auto team = [](std::string_view name) {
+        wh::assets::Team saved;
+        saved.name = wh::assets::make_team_name(name);
+        return saved;
+    };
+
+    wh::app::JoinedGame joined;
+    const ListedGame listed{.name = "Sim edit",
+                            .host = "Ola",
+                            .channel = "",
+                            .topic = "",
+                            .country = "",
+                            .password = false,
+                            .local_network = true,
+                            .address = "127.0.0.1",
+                            .port = options.game_at.port,
+                            .id = 0};
+    REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
+    const auto tick = [&] {
+        std::ignore = hosting.frame(game);
+        return joined.follow(hosting.ui, true, hosting.now_ms);
+    };
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.removable_players().size() == 1 && logged(hosting.logs, "in the game Sim edit of Ola") == 1;
+    }));
+    REQUIRE(game.bring_team(0, team("Robaki"), hosting.ui).has_value());
+    REQUIRE(joined.bring_team(0, team("Krety"), hosting.ui).has_value());
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.teams().size() == 2 && joined.teams().size() == 2;
+    }));
+    const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == expected;
+    };
+
+    game.press_ready(hosting.ui);
+    joined.press_ready(hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return joined.own_ready();
+    }));
+
+    // Open Scheme -> WORMHEAD tab over the lobby and switch Turn mode to
+    // Simultaneous.
+    menu.follow_lobby_wormhead(game.wormhead_lobby(), hosting.ui);
+    menu.follow_lobby_scheme(game.scheme(), hosting.ui);
+    CHECK(menu.apply_action("match:rules", hosting.ui) == wh::app::ScreenRequest::NONE);
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK(menu.apply_input(wh::ui::KeyChanged{.key = wh::ui::Key::Q, .down = true}, hosting.ui));
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK(wh::app::MenuScreen::focused(hosting.ui) == "wormhead-game-mode");
+    CHECK(menu.apply_action("wormhead:turn-mode:up", hosting.ui) == wh::app::ScreenRequest::CHANGE_LOBBY_SCHEME);
+    game.set_scheme(menu.lobby_scheme(), hosting.ui);
+    CHECK_FALSE(game.take_scheme_notice().has_value());
+    menu.follow_lobby_scheme(game.scheme(), hosting.ui);
+    CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+
+    // Before the client acknowledges WORMHEAD_RULES, START is refused even if
+    // the host readies up and tries to start immediately.
+    game.press_ready(hosting.ui);
+    game.start({}, ANY_RANDOM, hosting.ui);
+    CHECK(game.round() == nullptr);
+
+    // Return to the lobby and wait until JoinedGame processes WORMHEAD_RULES
+    // (clearing its readiness and queuing WORMHEAD_RULES_ANSWER on the FIFO
+    // TCP stream ahead of the next READY). Start stays blocked until the
+    // client readies up again (the host is already ready from above).
+    CHECK(menu.apply_input(wh::ui::KeyChanged{.key = wh::ui::Key::ESCAPE, .down = true}, hosting.ui));
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return !joined.own_ready() && scheme_builtin_on_client(wh::game::MatchScheme::CUSTOM);
+    }));
+    game.start({}, ANY_RANDOM, hosting.ui);
+    CHECK(game.round() == nullptr);
+    joined.press_ready(hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        if (game.round() == nullptr) {
+            game.start({}, ANY_RANDOM, hosting.ui);
+        }
+        return game.round() != nullptr && joined.round() != nullptr;
+    }));
+    const auto* const host_round = game.round();
+    const auto* const joined_round = joined.round();
+    REQUIRE(host_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    {
+        const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                               .links = host_round->links,
+                                                               .before = std::nullopt,
+                                                               .rounds_before = host_round->rounds_before},
+                                                              match_game.folder().root(), folder_builtins,
+                                                              wh::controls::default_bindings());
+        const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                                 .links = joined_round->links,
+                                                                 .before = std::nullopt,
+                                                                 .rounds_before = joined_round->rounds_before},
+                                                                match_game.folder().root(), folder_builtins,
+                                                                wh::controls::default_bindings());
+        REQUIRE(host_match.has_value());
+        REQUIRE(client_match.has_value());
+        CHECK(host_match.value().simultaneous());
+        CHECK(client_match.value().simultaneous());
+    }
+    std::ignore = game.round_played({}, hosting.ui);
+    std::ignore = joined.round_played({}, hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        std::ignore = hosting.frame(game);
+        std::ignore = joined.follow(hosting.ui, false, hosting.now_ms);
+        return !joined.connected();
+    }));
+    CHECK(hosting.logs.warnings().empty());
+}
+
+TEST_CASE(
+    "WORMHEAD lobby steps onto .wscx schemes, guards unplayable rules, and resets to Sequential on built-in schemes",
+    "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadGameMode;
+    using wh::assets::WormheadRules;
+    using wh::assets::WormheadTurnMode;
+    using wh::game::MatchScheme;
+    using wh::game::UserScheme;
+    using wh::match_setup::StepWay;
+    using wh::wormnet::ListedGame;
+
+    Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.choose_rules(true, hosting.ui);
+    const wh::app::MenuScreen menu = hosting.lobby_page();
+
+    const auto team = [](std::string_view name) {
+        wh::assets::Team saved;
+        saved.name = wh::assets::make_team_name(name);
+        return saved;
+    };
+
+    const MatchScheme base(folder_builtins);
+    const WormheadRules sim_rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS};
+    const WormheadRules fog_rules{.game_mode = WormheadGameMode::RACE,
+                                  .fog_of_war = wh::assets::WormheadFogOfWarRule{}};
+    const std::vector<UserScheme> files{
+        {.file = "MySim", .scheme = MatchScheme::from_file("MySim", base.bytes(), sim_rules)},
+        {.file = "FullRules", .scheme = MatchScheme::from_file("FullRules", base.bytes(), fog_rules)},
+    };
+
+    const auto run_picker_match = [&](std::string_view name, bool pick_sim, bool expected_simultaneous) {
+        game.type_name(name);
+        game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+        REQUIRE(game.opened());
+        REQUIRE(game.wormhead_lobby());
+        wh::testing::install_library_map(match_game, game.map_name());
+
+        wh::app::JoinedGame joined;
+        const ListedGame listed{.name = std::string(name),
+                                .host = "Ola",
+                                .channel = "",
+                                .topic = "",
+                                .country = "",
+                                .password = false,
+                                .local_network = true,
+                                .address = "127.0.0.1",
+                                .port = options.game_at.port,
+                                .id = 0};
+        REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
+        const auto tick = [&] {
+            std::ignore = hosting.frame(game);
+            return joined.follow(hosting.ui, true, hosting.now_ms);
+        };
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return game.removable_players().size() == 1 &&
+                   logged(hosting.logs, std::format("in the game {} of Ola", name)) == 1;
+        }));
+        REQUIRE(game.bring_team(0, team("Robaki"), hosting.ui).has_value());
+        REQUIRE(joined.bring_team(0, team("Krety"), hosting.ui).has_value());
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return game.teams().size() == 2 && joined.teams().size() == 2;
+        }));
+
+        const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+            const auto scheme = joined.scheme();
+            return scheme.has_value() && scheme->builtin == expected;
+        };
+
+        // Ready both players first so waiting for client readiness to clear
+        // deterministically confirms WORMHEAD_RULES was processed and acked.
+        game.press_ready(hosting.ui);
+        joined.press_ready(hosting.ui);
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return joined.own_ready();
+        }));
+
+        // Step to MySim.
+        for (std::size_t tries = 0; tries < 20 && game.scheme().name() != "MySim"; ++tries) {
+            CHECK(game.step_scheme(folder_builtins, StepWay::UP, files, hosting.ui).empty());
+        }
+        REQUIRE(game.scheme().name() == "MySim");
+        CHECK_FALSE(game.take_scheme_notice().has_value());
+        CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+
+        // Stepping onto FullRules keeps MySim's playable rules and surfaces a notice.
+        CHECK(game.step_scheme(folder_builtins, StepWay::UP, files, hosting.ui).empty());
+        CHECK(game.scheme().name() == "FullRules");
+        CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+        CHECK(game.scheme().wormhead_rules().game_mode == WormheadGameMode::STANDARD);
+        CHECK_FALSE(game.scheme().wormhead_rules().fog_of_war.has_value());
+        const auto step_notice = game.take_scheme_notice();
+        REQUIRE(step_notice.has_value());
+        CHECK(step_notice->heading == "WORMHEAD rules aren't playable yet");
+        CHECK(step_notice->name == "FullRules");
+
+        // Directly setting an unplayable rule leaves the lobby's active scheme untouched.
+        MatchScheme edited = game.scheme();
+        edited.set_wormhead_rules(fog_rules);
+        game.set_scheme(edited, hosting.ui);
+        const auto edit_notice = game.take_scheme_notice();
+        REQUIRE(edit_notice.has_value());
+        CHECK(edit_notice->heading == "WORMHEAD rules aren't playable yet");
+        CHECK(game.scheme().name() == "FullRules");
+        CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+
+        if (pick_sim) {
+            CHECK(game.step_scheme(folder_builtins, StepWay::DOWN, files, hosting.ui).empty());
+            REQUIRE(game.scheme().name() == "MySim");
+            CHECK_FALSE(game.take_scheme_notice().has_value());
+        } else {
+            // Stepping past FullRules reaches built-in Beginner and resets rules to Sequential.
+            CHECK(game.step_scheme(folder_builtins, StepWay::UP, files, hosting.ui).empty());
+            REQUIRE(game.scheme().name() == "Beginner");
+            CHECK_FALSE(game.take_scheme_notice().has_value());
+            CHECK(game.scheme().wormhead_rules() == WormheadRules{});
+        }
+
+        const std::int32_t expected_builtin = pick_sim ? MatchScheme::CUSTOM : 1;
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return !joined.own_ready() && scheme_builtin_on_client(expected_builtin);
+        }));
+        CHECK(joined.joined());
+        game.press_ready(hosting.ui);
+        joined.press_ready(hosting.ui);
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            if (game.round() == nullptr) {
+                game.start({}, ANY_RANDOM, hosting.ui);
+            }
+            return game.round() != nullptr && joined.round() != nullptr;
+        }));
+        const auto* const host_round = game.round();
+        const auto* const joined_round = joined.round();
+        REQUIRE(host_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        {
+            const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                                   .links = host_round->links,
+                                                                   .before = std::nullopt,
+                                                                   .rounds_before = host_round->rounds_before},
+                                                                  match_game.folder().root(), folder_builtins,
+                                                                  wh::controls::default_bindings());
+            const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                                     .links = joined_round->links,
+                                                                     .before = std::nullopt,
+                                                                     .rounds_before = joined_round->rounds_before},
+                                                                    match_game.folder().root(), folder_builtins,
+                                                                    wh::controls::default_bindings());
+            REQUIRE(host_match.has_value());
+            REQUIRE(client_match.has_value());
+            CHECK(host_match.value().simultaneous() == expected_simultaneous);
+            CHECK(client_match.value().simultaneous() == expected_simultaneous);
+        }
+        std::ignore = game.round_played({}, hosting.ui);
+        std::ignore = joined.round_played({}, hosting.ui);
+        REQUIRE(wh::test::until([&] {
+            std::ignore = hosting.frame(game);
+            std::ignore = joined.follow(hosting.ui, false, hosting.now_ms);
+            return !joined.connected();
+        }));
+    };
+
+    run_picker_match("Pick Sim", true, true);
+    run_picker_match("Pick Builtin", false, false);
+    CHECK(logged(hosting.logs, spdlog::level::warn,
+                 "the game Pick Sim keeps its previous WORMHEAD rules: FullRules can't be played online yet") == 1);
+    CHECK(logged(hosting.logs, spdlog::level::warn,
+                 "the game Pick Sim keeps its previous WORMHEAD rules: [ User defined ] can't be played online yet") ==
+          1);
+}
+
+TEST_CASE("WA compatibility lobby isolates saved .wscx Simultaneous schemes and starts sequentially", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadRules;
+    using wh::assets::WormheadTurnMode;
+    using wh::game::MatchScheme;
+    using wh::game::UserScheme;
+    using wh::match_setup::StepWay;
+    using wh::wormnet::ListedGame;
+
+    Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    const wh::app::MenuScreen menu = hosting.lobby_page();
+    game.type_name("WA isolation");
+    game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+    REQUIRE(game.opened());
+    CHECK_FALSE(game.wormhead_lobby());
+    wh::testing::install_library_map(match_game, game.map_name());
+
+    const auto team = [](std::string_view name) {
+        wh::assets::Team saved;
+        saved.name = wh::assets::make_team_name(name);
+        return saved;
+    };
+
+    wh::app::JoinedGame joined;
+    const ListedGame listed{.name = "WA isolation",
+                            .host = "Ola",
+                            .channel = "",
+                            .topic = "",
+                            .country = "",
+                            .password = false,
+                            .local_network = true,
+                            .address = "127.0.0.1",
+                            .port = options.game_at.port,
+                            .id = 0};
+    REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
+    const auto tick = [&] {
+        std::ignore = hosting.frame(game);
+        return joined.follow(hosting.ui, true, hosting.now_ms);
+    };
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.removable_players().size() == 1 && logged(hosting.logs, "in the game WA isolation of Ola") == 1;
+    }));
+    REQUIRE(game.bring_team(0, team("Robaki"), hosting.ui).has_value());
+    REQUIRE(joined.bring_team(0, team("Krety"), hosting.ui).has_value());
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.teams().size() == 2 && joined.teams().size() == 2;
+    }));
+
+    const MatchScheme base(folder_builtins);
+    const WormheadRules sim_rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS};
+    const std::vector<UserScheme> files{
+        {.file = "MySim", .scheme = MatchScheme::from_file("MySim", base.bytes(), sim_rules)},
+    };
+    for (std::size_t tries = 0; tries < 20 && game.scheme().name() != "MySim"; ++tries) {
+        CHECK(game.step_scheme(folder_builtins, StepWay::UP, files, hosting.ui).empty());
+    }
+    REQUIRE(game.scheme().name() == "MySim");
+    CHECK_FALSE(game.scheme().has_wormhead_rules());
+    const auto notice = game.take_scheme_notice();
+    CHECK(notice == Toast::Words{.heading = "WORMHEAD rules aren't used",
+                                 .name = "MySim",
+                                 .reason = "This lobby uses only the scheme's WA rules for now."});
+
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == MatchScheme::CUSTOM &&
+               std::ranges::equal(scheme->body, base.bytes());
+    }));
+    game.press_ready(hosting.ui);
+    joined.press_ready(hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        if (game.round() == nullptr) {
+            game.start({}, ANY_RANDOM, hosting.ui);
+        }
+        return game.round() != nullptr && joined.round() != nullptr;
+    }));
+    const auto* const host_round = game.round();
+    const auto* const joined_round = joined.round();
+    REQUIRE(host_round != nullptr);
+    REQUIRE(joined_round != nullptr);
+    CHECK(host_round->choices.wormhead_rules.empty());
+    CHECK(joined_round->choices.wormhead_rules.empty());
+    CHECK(std::ranges::equal(host_round->choices.scheme, base.bytes()));
+    CHECK(std::ranges::equal(joined_round->choices.scheme, base.bytes()));
+    {
+        const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                               .links = host_round->links,
+                                                               .before = std::nullopt,
+                                                               .rounds_before = host_round->rounds_before},
+                                                              match_game.folder().root(), folder_builtins,
+                                                              wh::controls::default_bindings());
+        const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                                 .links = joined_round->links,
+                                                                 .before = std::nullopt,
+                                                                 .rounds_before = joined_round->rounds_before},
+                                                                match_game.folder().root(), folder_builtins,
+                                                                wh::controls::default_bindings());
+        REQUIRE(host_match.has_value());
+        REQUIRE(client_match.has_value());
+        CHECK_FALSE(host_match.value().simultaneous());
+        CHECK_FALSE(client_match.value().simultaneous());
+    }
+    std::ignore = game.round_played({}, hosting.ui);
+    std::ignore = joined.round_played({}, hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        std::ignore = hosting.frame(game);
+        std::ignore = joined.follow(hosting.ui, false, hosting.now_ms);
+        return !joined.connected();
+    }));
+}
+
+TEST_CASE("WORMHEAD lobby stays active after returning from a round and broadcasts new Turn mode edits", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadTurnMode;
+    using wh::wormnet::ListedGame;
+
+    Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.choose_rules(true, hosting.ui);
+    wh::app::MenuScreen menu = hosting.lobby_page();
+    game.type_name("Return lobby");
+    game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+    REQUIRE(game.opened());
+    REQUIRE(game.wormhead_lobby());
+    wh::testing::install_library_map(match_game, game.map_name());
+
+    const auto team = [](std::string_view name) {
+        wh::assets::Team saved;
+        saved.name = wh::assets::make_team_name(name);
+        return saved;
+    };
+
+    wh::app::JoinedGame joined;
+    const ListedGame listed{.name = "Return lobby",
+                            .host = "Ola",
+                            .channel = "",
+                            .topic = "",
+                            .country = "",
+                            .password = false,
+                            .local_network = true,
+                            .address = "127.0.0.1",
+                            .port = options.game_at.port,
+                            .id = 0};
+    REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
+    const auto tick = [&] {
+        std::ignore = hosting.frame(game);
+        return joined.follow(hosting.ui, true, hosting.now_ms);
+    };
+    const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == expected;
+    };
+    const auto start_and_check = [&](bool expected_simultaneous) {
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            if (game.round() == nullptr) {
+                game.start(match_game.folder().root(), ANY_RANDOM, hosting.ui);
+            }
+            return game.round() != nullptr && joined.round() != nullptr;
+        }));
+        const auto* const host_round = game.round();
+        const auto* const joined_round = joined.round();
+        REQUIRE(host_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                               .links = host_round->links,
+                                                               .before = std::nullopt,
+                                                               .rounds_before = host_round->rounds_before},
+                                                              match_game.folder().root(), folder_builtins,
+                                                              wh::controls::default_bindings());
+        const auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                                 .links = joined_round->links,
+                                                                 .before = std::nullopt,
+                                                                 .rounds_before = joined_round->rounds_before},
+                                                                match_game.folder().root(), folder_builtins,
+                                                                wh::controls::default_bindings());
+        REQUIRE(host_match.has_value());
+        REQUIRE(client_match.has_value());
+        CHECK(host_match.value().simultaneous() == expected_simultaneous);
+        CHECK(client_match.value().simultaneous() == expected_simultaneous);
+    };
+
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.removable_players().size() == 1 && logged(hosting.logs, "in the game Return lobby of Ola") == 1;
+    }));
+    REQUIRE(game.bring_team(0, team("Robaki"), hosting.ui).has_value());
+    REQUIRE(joined.bring_team(0, team("Krety"), hosting.ui).has_value());
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return game.teams().size() == 2 && joined.teams().size() == 2;
+    }));
+
+    // Play the first match sequentially and return to the lobby.
+    game.press_ready(hosting.ui);
+    joined.press_ready(hosting.ui);
+    start_and_check(false);
+    CHECK(game.wormhead_lobby());
+
+    const wh::game::OnlineRoundEnd finished{
+        .over = {.end = lobby::RoundEnd::MATCH_OVER, .winner_alliance = 0, .counted = true},
+        .rolling_seed = ANY_RANDOM,
+        .played = std::nullopt};
+    std::ignore = game.round_played(finished, hosting.ui);
+    std::ignore = joined.round_played(finished, hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        if (game.between_rounds()) {
+            game.back_to_lobby(match_game.folder().root(), ANY_RANDOM, hosting.ui);
+        }
+        return !game.between_rounds() && !joined.between_rounds();
+    }));
+
+    // The game stays STARTED (off the lists), yet it is still a WORMHEAD lobby.
+    CHECK_FALSE(game.opened());
+    CHECK(game.wormhead_lobby());
+
+    // Ready both players, edit Turn mode to Simultaneous, wait for the client
+    // to clear readiness and receive the update, then start the next match.
+    game.press_ready(hosting.ui);
+    joined.press_ready(hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return joined.own_ready();
+    }));
+    menu.follow_lobby_wormhead(game.wormhead_lobby(), hosting.ui);
+    menu.follow_lobby_scheme(game.scheme(), hosting.ui);
+    CHECK(menu.apply_action("match:rules", hosting.ui) == wh::app::ScreenRequest::NONE);
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK(menu.apply_input(wh::ui::KeyChanged{.key = wh::ui::Key::Q, .down = true}, hosting.ui));
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK(menu.apply_action("wormhead:turn-mode:up", hosting.ui) == wh::app::ScreenRequest::CHANGE_LOBBY_SCHEME);
+    game.set_scheme(menu.lobby_scheme(), hosting.ui);
+    CHECK_FALSE(game.take_scheme_notice().has_value());
+    CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+    CHECK(menu.apply_input(wh::ui::KeyChanged{.key = wh::ui::Key::ESCAPE, .down = true}, hosting.ui));
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    REQUIRE(wh::test::until([&] {
+        CHECK_FALSE(tick().has_value());
+        return !joined.own_ready() && scheme_builtin_on_client(wh::game::MatchScheme::CUSTOM);
+    }));
+
+    game.press_ready(hosting.ui);
+    joined.press_ready(hosting.ui);
+    start_and_check(true);
+
+    std::ignore = game.round_played({}, hosting.ui);
+    std::ignore = joined.round_played({}, hosting.ui);
+    REQUIRE(wh::test::until([&] {
+        std::ignore = hosting.frame(game);
+        std::ignore = joined.follow(hosting.ui, false, hosting.now_ms);
+        return !joined.connected();
+    }));
     CHECK(hosting.logs.warnings().empty());
 }

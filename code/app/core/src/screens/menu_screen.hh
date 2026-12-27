@@ -233,6 +233,10 @@ public:
     // The scheme of the game the player hosts, kept in sync for the scheme's
     // rules and weapons pages opened over the lobby.
     void follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI& ui);
+    // Whether the active lobby is a hosted WORMHEAD lobby, enabling the
+    // WORMHEAD tab on the scheme's pages; false keeps WA compatibility lobbies
+    // and joined clients free of it.
+    void follow_lobby_wormhead(bool wormhead, rmlui::UI& ui);
 
     [[nodiscard]] const game::MatchScheme& lobby_scheme() const { return lobby_scheme_; }
 
@@ -525,9 +529,9 @@ private:
     // The scheme's rules show `section`, with its first rule lit.
     void show_rule_section(RulesSection section, rmlui::UI& ui);
 
-    // Whether the WORMHEAD tab is shown and reachable on the scheme pages.
-    // Online lobbies keep it hidden until they wire WORMHEAD rule editing.
-    [[nodiscard]] bool shows_wormhead_tab() const { return !menu_.holds_lobby(); }
+    // Whether the WORMHEAD tab is shown and reachable on the scheme pages: in
+    // local Match setup and in hosted WORMHEAD online lobbies.
+    [[nodiscard]] bool shows_wormhead_tab() const { return !menu_.holds_lobby() || lobby_wormhead_; }
 
     // The scheme's weapons show `value`, the focus where it was.
     void show_weapon_value(match_setup::WeaponValue value, rmlui::UI& ui);
@@ -670,8 +674,10 @@ private:
     // Map window shows, and the map the Map editor over it last used.
     LobbyMap lobby_map_;
     // The lobby's scheme, as follow_lobby_scheme() was told or edited on the
-    // rules and weapons pages over the lobby.
+    // rules and weapons pages over the lobby, and whether the lobby is a
+    // hosted WORMHEAD lobby.
     game::MatchScheme lobby_scheme_;
+    bool lobby_wormhead_ = false;
     bool map_window_ = false;
     // The players the host may send away, the player the window asks about
     // while it shows, the control lit before it, and the player REMOVE sent
