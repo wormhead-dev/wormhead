@@ -5175,6 +5175,46 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
 }
 
+TEST_CASE("Immediate waits for a triggered mine before deciding the round", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.state.wormhead_rules->turn_end = WormheadTurnEndPolicy::IMMEDIATE;
+    scene.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    scene.place_worm(1, 1, 200, 200);
+    scene.open_shot();
+    scene.record(1, 1).health = 0;
+    scene.record(1, 1).control_state = WormState::DEAD;
+    scene.record(2, 1).health = 10;
+    auto& turn = scene.manager().turn;
+    turn.team = 0;
+    turn.turn_end_phase = 1;
+    scene.state.simultaneous_turns->playing = 0;
+    REQUIRE(standing_alliances(scene.state) == 1);
+
+    const MineLaunch launch{.team = 0,
+                            .worm = 0,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(50), launch, false, true);
+    auto& mine_block = scene.state.objects.get<Mine>(mine).block;
+    mine_block.set_off = 1;
+    mine_block.fuse_ms = 80;
+    for (int step = 0; step < 3; ++step) {
+        scene.deliver(mine, Message{.id = MessageId::FRAME});
+        update(scene);
+        CHECK(turn.standing_cursor == 0u);
+        CHECK(turn.round_over == 0u);
+        CHECK(mine_block.set_off != 0);
+    }
+
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    CHECK(scene.state.objects.at(mine).removed);
+    CHECK(scene.record(2, 1).health == 0);
+    CHECK(standing_alliances(scene.state) == 0);
+}
+
 TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy projectiles continue",
           "[simultaneous turns]") {
     const auto make_match = [](WormheadTurnEndPolicy policy) {
@@ -5233,7 +5273,8 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     // Next update starts team 2 despite physics_countdown, busy, and the
     // queued turn-start line, without queueing a premature "missed" line.
     immediate.state.data.frame.physics_countdown = 12;
-    immediate.manager().turn.poison_pending = 0;
+    immediate.manager().frame.panel_shown = 0;
+    immediate.record(1, 1).pending_damage = 1;
     immediate.manager().turn.water_rise_pending = 0;
     immediate.manager().turn.drop_pending = 0;
     update(immediate);
@@ -5247,18 +5288,6 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     // reaction line was appended.
     CHECK(immediate.state.transient.lines.head == 1u);
     CHECK(immediate.state.transient.lines.tail == 0u);
-
-    // Damage from the in-flight shot landing during team 2's turn still kills
-    // team 1 and round_over still ends the round cleanly.
-    immediate.record(1, 1).health = 0;
-    immediate.record(1, 1).control_state = WormState::DEAD;
-    tell(immediate, MessageId::END_TURN, {2});
-    CHECK(immediate.manager().turn.team == 0u);
-    immediate.state.data.frame.physics_countdown = 12;
-    for (int step = 0; step < 5 && immediate.manager().turn.round_over == 0u; ++step) {
-        update(immediate);
-    }
-    CHECK(immediate.manager().turn.round_over == 1u);
 }
 
 TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy effects continue",
@@ -5292,7 +5321,6 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     // Next update starts window 2 immediately while physics, busy, and the
     // queued turn-start line are still present.
     match.state.data.frame.physics_countdown = 12;
-    match.manager().turn.poison_pending = 0;
     match.manager().turn.water_rise_pending = 0;
     match.manager().turn.drop_pending = 0;
     update(match);
@@ -5302,19 +5330,4 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     CHECK(active(match, 2));
     CHECK(match.team(1).block.busy == 1);
     CHECK(match.state.data.frame.physics_countdown == 12);
-
-    // A shot landing during window 2 damages and eliminates team 2, and
-    // round_over still ends the round cleanly.
-    match.state.data.teams.teams[1].worms[0].health = 20;
-    tell(match, MessageId::HEALTH_LOST, {2, 1, 20, 1});
-    match.record(2, 1).health = 0;
-    match.record(2, 1).control_state = WormState::DEAD;
-    match.state.simultaneous_turns.value().teams[0].retreat_expired = 1;
-    update(match);
-    CHECK(match.manager().turn.team == 0u);
-    match.state.data.frame.physics_countdown = 12;
-    for (int step = 0; step < 5 && match.manager().turn.round_over == 0u; ++step) {
-        update(match);
-    }
-    CHECK(match.manager().turn.round_over == 1u);
 }

@@ -310,7 +310,8 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
 
-    if (immediate_turn_end(match)) {
+    const bool immediate = immediate_turn_end(match);
+    if (immediate) {
         finish_turn_stats(manager, match);
     } else {
         if (say_queued_reaction(manager, delivery)) {
@@ -340,7 +341,9 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         (!settings.rules().poison_waits_for_sudden_death() || turn.sudden_death_turns == 0)) {
         send_manager(delivery, Poison{});
         turn.poison_pending = 0;
-        return true;
+        if (!immediate) {
+            return true;
+        }
     }
 
     if (turn.water_rise_pending != 0 &&
@@ -509,28 +512,33 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
+    const bool immediate_handoff = immediate_turn_end(match) && turn.team == 0 && !round_over(manager, match);
+    const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
+
     if (damage_to_show(manager, match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             show_damage(manager, delivery);
             match.data.teams.teams[0].previous_alliance_group = 0;
             match.data.teams.turn_kills = 0;
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (standings_need_reorder(match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             standings_begin_reorder(match);
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (dead_worm_standing(manager, match)) {
@@ -554,20 +562,28 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
     }
 
     if (standings_need_drop(match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             standings_begin_drop(match);
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (turn.round_over == 0 && round_over(manager, match)) {
         // WA.exe ends a running turn first; during a turn the round was not
         // over when the update asked above, and nothing since has changed it.
         assert(turn.team == 0);
+
+        // A live explosion can still change the result, even though Immediate
+        // does not wait for physics when handing control to another team.
+        if (immediate_turn_end(match) &&
+            (match.data.frame.physics_countdown != 0 || match.transient.lose_control_timer > 0)) {
+            return;
+        }
 
         if (say_queued_reaction(manager, delivery)) {
             return;
