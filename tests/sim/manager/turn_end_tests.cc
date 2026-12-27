@@ -21,6 +21,7 @@
 #include <support/test_world.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
 #include <type_traits>
@@ -861,7 +862,9 @@ TEST_CASE("Immediate credits a projectile after its shooter hands off the turn",
     CHECK(match.record(1, 1).most_damage_in_a_turn == 20);
 }
 
-TEST_CASE("Immediate credits a Prod's fall damage after the turn ends", "[turn end]") {
+TEST_CASE("Immediate credits a Prod's impact after the turn ends", "[turn end]") {
+    const bool water = GENERATE(false, true);
+    CAPTURE(water);
     WormheadTurnMode mode = WormheadTurnMode::SEQUENTIAL;
     SECTION("Sequential") {}
     SECTION("Simultaneous") { mode = WormheadTurnMode::SIMULTANEOUS; }
@@ -880,9 +883,12 @@ TEST_CASE("Immediate credits a Prod's fall damage after the turn ends", "[turn e
     match.state.setup.map_right = Fixed::from_int(256);
     match.state.landscape.mask = testing::empty_mask(256, 256);
     match.solid(19, 81, 22, 82);
-    match.solid(0, 180, 256, 181);
+    if (!water) {
+        match.solid(0, 180, 256, 181);
+    }
     match.state.world.water.gravity = Fixed::ONE_RAW;
-    match.state.world.water.water_level = 900;
+    match.state.data.frame.water_level = water ? 140 : 900;
+    match.state.world.water.water_level = match.state.data.frame.water_level;
     match.manager().frame.water_rise_progress = -1;
     match.state.data.frame.gravity_percent = 100;
     match.manager().turn.scheduler_team_count = 2;
@@ -939,7 +945,12 @@ TEST_CASE("Immediate credits a Prod's fall damage after the turn ends", "[turn e
     }
     const auto damage = static_cast<std::uint32_t>(100 - match.record(2, 1).health);
     REQUIRE(damage > 0);
-    REQUIRE(damage < 100);
+    if (water) {
+        CHECK(damage == 100);
+        CHECK(match.record(1, 1).kills == 1u);
+    } else {
+        CHECK(damage < 100);
+    }
     CHECK(match.record(2, 1).killer_team == 1);
     CHECK(match.record(2, 1).killer_slot == 1);
     CHECK(match.record(1, 1).damage_to_enemies == damage);

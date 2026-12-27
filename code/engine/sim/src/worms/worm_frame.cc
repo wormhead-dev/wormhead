@@ -13,6 +13,7 @@
 #include <match/handles.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -888,6 +889,7 @@ bool worm_frame(Worm& worm, MatchDelivery& delivery) {
         if (match.settings.rules().drowned_figure_from_map_bottom()) {
             const std::int32_t health = record_of(match, worm).health;
             if (health != 0) {
+                const ImmediateShotScope source(match, delivery.self());
                 spend_health(worm, health, true, 1, delivery);
             }
 

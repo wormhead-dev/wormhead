@@ -485,6 +485,7 @@ void set_state(Worm& worm, WormState state, MatchDelivery& delivery) {
         reset_focus(delivery, std::to_underlying(FocusReason::DROWNING_WORM));
         const WormRecord& record = record_of(match, worm);
         if (record.health != 0) {
+            const ImmediateShotScope source(match, self);
             spend_health(worm, record.health, true, 1, delivery);
         }
 
