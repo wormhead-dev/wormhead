@@ -599,6 +599,9 @@ TEST_CASE("staging_aliases follows symlinked targets and detects dangling stagin
     std::filesystem::create_symlink(schemes / "Future.wsc", schemes / "Future.wscx.new");
     CHECK(folder.staging_aliases("User\\Schemes\\Future.wscx", "User\\Schemes\\Future.wsc"));
 
+    std::filesystem::create_symlink("RelFuture.wsc", schemes / "RelFuture.wscx.new");
+    CHECK(folder.staging_aliases("User\\Schemes\\RelFuture.wscx", "User\\Schemes\\RelFuture.wsc"));
+
     // A dangling target symlink cannot resolve its staging path.
     std::filesystem::create_symlink(temp.root() / "Shared" / "Gone.wscx", schemes / "Dangling.wscx");
     CHECK_FALSE(folder.staging_aliases("User\\Schemes\\Dangling.wscx", "User\\Schemes\\Mine.wsc"));

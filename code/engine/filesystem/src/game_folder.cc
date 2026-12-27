@@ -462,11 +462,22 @@ bool GameFolder::staging_aliases(std::string_view target, std::string_view other
         return true;
     }
 
-    std::error_code staging_error;
-    std::error_code other_error;
-    const std::filesystem::path canonical_staging = std::filesystem::weakly_canonical(staging, staging_error);
-    const std::filesystem::path canonical_other = std::filesystem::weakly_canonical(*other_path, other_error);
-    return !canonical_staging.empty() && canonical_staging == canonical_other;
+    constexpr int MAX_LINK_HOPS = 16;
+    for (int hop = 0; hop < MAX_LINK_HOPS; ++hop) {
+        std::error_code link_error;
+        if (!std::filesystem::is_symlink(staging, link_error)) {
+            std::error_code staging_error;
+            std::error_code other_error;
+            const std::filesystem::path canonical_staging = std::filesystem::weakly_canonical(staging, staging_error);
+            const std::filesystem::path canonical_other = std::filesystem::weakly_canonical(*other_path, other_error);
+            return !canonical_staging.empty() && canonical_staging == canonical_other;
+        }
+
+        const std::filesystem::path linked = std::filesystem::read_symlink(staging, link_error);
+        staging = linked.is_absolute() ? linked : staging.parent_path() / linked;
+    }
+
+    return false;
 }
 
 std::vector<std::string> GameFolder::matching_entries(std::string_view relative, std::string_view name) const {
