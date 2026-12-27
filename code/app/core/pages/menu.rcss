@@ -138,6 +138,10 @@ body {
     font-effect: outline(2dp #1E1420);
 }
 
+.scheme-rules .page-title, .scheme-weapons .page-title {
+    display: inline-block;
+}
+
 #section-line {
     position: absolute;
     right: 28dp;
@@ -175,7 +179,26 @@ body {
     color: #1E1420;
 }
 
-/* On a narrow window the sections close up, so the scheme's seven keep
+/* On a narrower window the scheme's eight tabs close up sooner so they keep
+   clear of the page's title at 800dp and up to 900dp. */
+@media (max-width: 900dp) {
+    .scheme-rules .sections, .scheme-weapons .sections {
+        gap: 2dp;
+        padding: 4dp;
+    }
+
+    .scheme-rules .section, .scheme-weapons .section {
+        padding: 2dp 5dp;
+        font-size: 11dp;
+        white-space: nowrap;
+    }
+
+    .scheme-rules .section.shown, .scheme-weapons .section.shown {
+        padding: 0 3dp;
+    }
+}
+
+/* On a narrow window the sections close up, so the scheme's tabs keep
    clear of the page's title. */
 @media (max-width: 760dp) {
     .sections {
@@ -190,6 +213,23 @@ body {
 
     .section.shown {
         padding: 0 3dp;
+    }
+}
+
+@media (max-width: 700dp) {
+    .scheme-rules .sections, .scheme-weapons .sections {
+        gap: 1dp;
+        padding: 3dp 4dp;
+    }
+
+    .scheme-rules .section, .scheme-weapons .section {
+        padding: 2dp 3dp;
+        font-size: 10dp;
+        white-space: nowrap;
+    }
+
+    .scheme-rules .section.shown, .scheme-weapons .section.shown {
+        padding: 0 1dp;
     }
 }
 
@@ -2665,11 +2705,59 @@ hint-glyph {
     font-family: "JetBrains Mono";
 }
 
-.scheme-rules .tab {
-    nav-down: auto;
+.scheme-rules.rules-game .tab {
+    nav-down: #rule-worm-energy;
 }
 
-#rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays {
+.scheme-rules.rules-time .tab {
+    nav-down: #rule-round-time;
+}
+
+.scheme-rules.rules-crates .tab {
+    nav-down: #rule-weapon-crates;
+}
+
+.scheme-rules.rules-objects .tab {
+    nav-down: #rule-objects;
+}
+
+.scheme-rules.rules-sudden-death .tab {
+    nav-down: #rule-sudden-death;
+}
+
+.scheme-rules.rules-general .tab {
+    nav-down: #rule-automatic-replays;
+}
+
+.scheme-rules.rules-wormhead .tab {
+    nav-down: #wormhead-game-mode;
+}
+
+.rules-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10dp;
+    overflow-y: auto;
+}
+
+.rules-scroll .well {
+    flex: 0 0 auto;
+}
+
+.rules-scroll scrollbarvertical {
+    width: 6dp;
+    margin: 4dp 0;
+}
+
+.rules-scroll scrollbarvertical sliderbar {
+    border-radius: 3dp;
+    background-color: #4A3A75;
+}
+
+#rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays,
+#wormhead-game-mode {
     nav-up: #tab-game;
 }
 
@@ -2729,6 +2817,10 @@ hint-glyph {
 
     .scheme-rules .setting {
         padding: 0 10dp;
+    }
+
+    .rules-scroll {
+        gap: 6dp;
     }
 }
 

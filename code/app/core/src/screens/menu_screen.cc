@@ -724,8 +724,19 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
         game::MatchScheme& scheme = active_scheme();
         scheme.step_rule(step->rule, step->way, match_setup::StepEnds::WRAP);
         const bool over_lobby = menu_.holds_lobby();
-        show_scheme_rules(ui, scheme, rules_group_, over_lobby);
+        show_scheme_rules(ui, scheme, rules_section_, over_lobby, shows_wormhead_tab());
         return over_lobby ? ScreenRequest::CHANGE_LOBBY_SCHEME : ScreenRequest::NONE;
+    }
+
+    if (const auto step = wormhead_rule_step(action)) {
+        if (menu_.page() != menu::MenuPage::SCHEME_RULES || !shows_wormhead_tab()) {
+            return ScreenRequest::NONE;
+        }
+
+        game::MatchScheme& scheme = active_scheme();
+        step_wormhead_rule(scheme, step->rule, step->way);
+        show_scheme_rules(ui, scheme, rules_section_, menu_.holds_lobby(), shows_wormhead_tab());
+        return ScreenRequest::NONE;
     }
 
     if (action == START_MATCH_ACTION) {
@@ -873,13 +884,17 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
     }
 
     // A group's name on the title line, from the weapons' tab too.
-    if (const auto group = rules_group_chosen(action)) {
+    if (const auto section = rules_section_chosen(action)) {
+        if (*section == WORMHEAD_SECTION && !shows_wormhead_tab()) {
+            return ScreenRequest::NONE;
+        }
+
         if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
             apply(menu::OpenSchemeRules{}, ui);
         }
 
         if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
-            show_rule_group(*group, ui);
+            show_rule_section(*section, ui);
         }
 
         return ScreenRequest::NONE;
@@ -1025,7 +1040,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     // group, its weapons on their ammo, and from Match setup the Map editor on
     // the match's map. Back on the Game tab, they are as they were left.
     if ((from_setup || from_lobby) && next.page() == menu::MenuPage::SCHEME_RULES) {
-        rules_group_ = match_setup::RuleGroup::GAME;
+        rules_section_ = match_setup::RuleGroup::GAME;
     }
 
     if ((from_setup || from_lobby) && next.page() == menu::MenuPage::SCHEME_WEAPONS) {
@@ -1908,7 +1923,7 @@ void MenuScreen::follow_lobby_scheme(const game::MatchScheme& scheme, rmlui::UI&
     }
 
     if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
-        show_scheme_rules(ui, lobby_scheme_, rules_group_, true);
+        show_scheme_rules(ui, lobby_scheme_, rules_section_, true, shows_wormhead_tab());
     } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
         show_scheme_weapons(ui, lobby_scheme_, weapon_value_, weapon_lit_, true);
     }
@@ -1984,14 +1999,15 @@ void MenuScreen::roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::
     show_map_editor(ui, *map_edit_);
 }
 
-void MenuScreen::show_rule_group(match_setup::RuleGroup group, rmlui::UI& ui) {
-    rules_group_ = group;
-    show_scheme_rules(ui, active_scheme(), rules_group_, menu_.holds_lobby());
-    show_scheme_tabs(ui, rules_group_);
+void MenuScreen::show_rule_section(RulesSection section, rmlui::UI& ui) {
+    rules_section_ = section;
+    const bool show_wormhead = shows_wormhead_tab();
+    show_scheme_rules(ui, active_scheme(), rules_section_, menu_.holds_lobby(), show_wormhead);
+    show_scheme_tabs(ui, scheme_tab_of(rules_section_), show_wormhead);
     // The group's rows are there from the next update.
     ui.refresh();
-    if (!focus(ui, first_rule_id(rules_group_))) {
-        spdlog::warn("the scheme's rules' {} takes no focus", first_rule_id(rules_group_));
+    if (!focus(ui, first_rule_id(rules_section_))) {
+        spdlog::warn("the scheme's rules' {} takes no focus", first_rule_id(rules_section_));
     }
 }
 
@@ -2057,14 +2073,31 @@ bool MenuScreen::switch_window(const menu::MenuAction& action, rmlui::UI& ui) {
         return false;
     }
 
-    // The scheme's tabs: its rules' groups, then its weapons, going round.
+    // The scheme's tabs: WA's rule groups, its weapons, and (when enabled)
+    // WORMHEAD rules, going round.
     constexpr match_setup::RuleGroup FIRST_GROUP = match_setup::RULE_GROUPS.front();
     constexpr match_setup::RuleGroup LAST_GROUP = match_setup::RULE_GROUPS.back();
+    const bool show_wormhead = shows_wormhead_tab();
     if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
-        if (rules_group_ == (next ? LAST_GROUP : FIRST_GROUP)) {
-            apply(menu::OpenSchemeWeapons{}, ui);
+        if (rules_section_ == WORMHEAD_SECTION) {
+            if (next || !show_wormhead) {
+                show_rule_section(FIRST_GROUP, ui);
+            } else {
+                apply(menu::OpenSchemeWeapons{}, ui);
+            }
         } else {
-            show_rule_group(step_round(match_setup::RULE_GROUPS, rules_group_, next), ui);
+            const auto group = std::get<match_setup::RuleGroup>(rules_section_);
+            if (group == LAST_GROUP && next) {
+                apply(menu::OpenSchemeWeapons{}, ui);
+            } else if (group == FIRST_GROUP && !next) {
+                if (show_wormhead) {
+                    show_rule_section(WORMHEAD_SECTION, ui);
+                } else {
+                    apply(menu::OpenSchemeWeapons{}, ui);
+                }
+            } else {
+                show_rule_section(step_round(match_setup::RULE_GROUPS, group, next), ui);
+            }
         }
 
         sounds_.push_back(ui::Sound::CLICK);
@@ -2073,7 +2106,12 @@ bool MenuScreen::switch_window(const menu::MenuAction& action, rmlui::UI& ui) {
 
     if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
         apply(menu::OpenSchemeRules{}, ui);
-        show_rule_group(next ? FIRST_GROUP : LAST_GROUP, ui);
+        if (next) {
+            show_rule_section(show_wormhead ? WORMHEAD_SECTION : RulesSection(FIRST_GROUP), ui);
+        } else {
+            show_rule_section(LAST_GROUP, ui);
+        }
+
         sounds_.push_back(ui::Sound::CLICK);
         return true;
     }
@@ -2287,8 +2325,12 @@ std::expected<void, std::string> MenuScreen::show(rmlui::UI& ui, menu::MenuPage 
         show_map_kind(ui, choices_.map.value_or(game::seeded_map(0)));
     }
 
+    const bool show_wormhead = shows_wormhead_tab();
+    const RulesSection shown_section = !show_wormhead && rules_section_ == WORMHEAD_SECTION
+                                           ? RulesSection(match_setup::RuleGroup::GAME)
+                                           : rules_section_;
     if (page == menu::MenuPage::SCHEME_RULES) {
-        show_scheme_rules(ui, active_scheme(), rules_group_, menu_.holds_lobby());
+        show_scheme_rules(ui, active_scheme(), shown_section, menu_.holds_lobby(), show_wormhead);
     }
 
     if (page == menu::MenuPage::MAP_EDITOR && map_edit_) {
@@ -2322,11 +2364,11 @@ std::expected<void, std::string> MenuScreen::show(rmlui::UI& ui, menu::MenuPage 
     }
 
     if (page == menu::MenuPage::SCHEME_RULES) {
-        show_scheme_tabs(ui, rules_group_);
+        show_scheme_tabs(ui, scheme_tab_of(shown_section), show_wormhead);
     }
 
     if (page == menu::MenuPage::SCHEME_WEAPONS) {
-        show_scheme_tabs(ui, WEAPONS_TAB);
+        show_scheme_tabs(ui, WEAPONS_TAB, show_wormhead);
     }
 
     return {};

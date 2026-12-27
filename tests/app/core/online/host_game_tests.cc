@@ -1945,6 +1945,59 @@ TEST_CASE("the host changes the lobby's scheme, quick options and edited scheme,
     CHECK(hosting.logs.warnings().empty());
 }
 
+TEST_CASE("HostGame clears unapplied WORMHEAD rules when stepping onto a saved .wscx scheme in a lobby", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadRules;
+    using wh::assets::WormheadTurnMode;
+    using wh::game::MatchScheme;
+    using wh::game::UserScheme;
+    using wh::match_setup::StepWay;
+
+    Hosting hosting;
+    const wh::app::HostingOptions options = hosting.local_options();
+    HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.open("Ola", wh::assets::test::builtin_schemes_folder(), hosting.builtins, ANY_RANDOM, hosting.ui);
+    const wh::app::MenuScreen menu = hosting.lobby_page();
+    LobbyPlayer& ewa = hosting.join_locally("Ewa", options.game_at.port, std::nullopt);
+    REQUIRE(hosting.settle(game, ewa));
+    REQUIRE(ewa.client().step() == lobby::Step::LOBBY);
+
+    MatchScheme simultaneous(hosting.builtins);
+    const WormheadRules rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS};
+    const std::vector<UserScheme> files{
+        {.file = "MySim", .scheme = MatchScheme::from_file("MySim", simultaneous.bytes(), rules)},
+    };
+    for (std::size_t tries = 0; tries < 20 && game.scheme().name() != "MySim"; ++tries) {
+        CHECK(game.step_scheme(hosting.builtins, StepWay::UP, files, hosting.ui).empty());
+    }
+
+    REQUIRE(game.scheme().name() == "MySim");
+    CHECK(game.scheme().file() == "MySim");
+    CHECK_FALSE(game.scheme().has_wormhead_rules());
+    CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SEQUENTIAL);
+
+    const auto notice = game.take_scheme_notice();
+    REQUIRE(notice.has_value());
+    CHECK(notice->heading == "WORMHEAD rules aren't used");
+    CHECK(notice->name == "MySim");
+    CHECK_FALSE(game.take_scheme_notice().has_value());
+    CHECK(logged(hosting.logs, spdlog::level::warn,
+                 "the game Ola's game ignores WORMHEAD rules from the scheme MySim") == 1);
+    REQUIRE(hosting.run(game, [&] {
+        return ewa.client().scheme_builtin() == MatchScheme::CUSTOM &&
+               std::ranges::equal(ewa.client().scheme(), simultaneous.bytes());
+    }));
+
+    // Stepping off clears the notice and leaves WA built-in schemes clean.
+    CHECK(game.step_scheme(hosting.builtins, StepWay::UP, files, hosting.ui).empty());
+    CHECK_FALSE(game.take_scheme_notice().has_value());
+    CHECK_FALSE(game.scheme().has_wormhead_rules());
+}
+
 TEST_CASE(
     "HostGame switches between WA compatibility and WORMHEAD rules, and JoinedGame receives simultaneous turns "
     "with settle",

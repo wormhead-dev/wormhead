@@ -4810,14 +4810,18 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
 
     // E goes to the next group, on its first rule, and Q back. Q from the
-    // first group goes to the weapons, the scheme's last tab, Q from them to
-    // the last group, and E back and on round to the first, a click each.
+    // first group goes to WORMHEAD, Q from there to the weapons, Q from them
+    // to the last group, and E back through the weapons and WORMHEAD to the
+    // first, a click each.
     std::ignore = screen.take_sounds();
     group_key(Key::E);
     CHECK(MenuScreen::focused(ui) == "rule-round-time");
     CHECK(screen.take_sounds() == std::vector{wh::ui::Sound::CLICK});
     group_key(Key::Q);
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
+    group_key(Key::Q);
+    CHECK(screen.page() == MenuPage::SCHEME_RULES);
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
     group_key(Key::Q);
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     CHECK(MenuScreen::focused(ui) == "weapon-0");
@@ -4828,8 +4832,105 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     group_key(Key::E);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    group_key(Key::E);
+    CHECK(screen.page() == MenuPage::SCHEME_RULES);
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
-    CHECK(screen.take_sounds() == std::vector(5, wh::ui::Sound::CLICK));
+    CHECK(screen.take_sounds() == std::vector(7, wh::ui::Sound::CLICK));
+
+    // Down from Game mode reaches Turn mode, and stepping it updates Match
+    // setup's scheme and marks it user-defined. Enabling Fog of war and Rising
+    // water reveals their sub-rules, and keyboard navigation walks every row.
+    group_key(Key::Q);
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(key(Key::UP).empty());
+    CHECK(MenuScreen::focused(ui) == "tab-game");
+    CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
+    const std::string turn_mode_before = shown_words(ui, "menu", "wormhead-turn-mode").value_or("");
+    CHECK_THAT(turn_mode_before, Catch::Matchers::ContainsSubstring("Sequential"));
+    CHECK(key(Key::RIGHT) == std::vector<std::string>{"wormhead:turn-mode:up"});
+    CHECK(screen.choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+    CHECK(screen.choices().scheme.name() == "[ User defined ]");
+    const std::string turn_mode_after = shown_words(ui, "menu", "wormhead-turn-mode").value_or("");
+    CHECK_THAT(turn_mode_after, Catch::Matchers::ContainsSubstring("Simultaneous"));
+    CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:turn-mode:down"});
+    CHECK(screen.choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
+
+    // Enable Fog of war and Rising water, then navigate through all 15 rows
+    // across all three islands inside the scrollable rules container at
+    // 640x480.
+    CHECK(screen.apply_action("wormhead:fog-of-war:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.apply_action("wormhead:rising-water:up", ui) == ScreenRequest::NONE);
+    ui.update({.width = 640, .height = 480});
+    CHECK(MenuScreen::focus(ui, "wormhead-game-mode"));
+    ui.update({.width = 640, .height = 480});
+    constexpr std::array<std::string_view, 14> NEXT_ROWS{{
+        "wormhead-turn-mode",
+        "wormhead-turn-end",
+        "wormhead-ghost-worms",
+        "wormhead-crate-before-attack",
+        "wormhead-attack-from-rope",
+        "wormhead-attack-target",
+        "wormhead-fog-of-war",
+        "wormhead-fog-radius",
+        "wormhead-fog-cell-size",
+        "wormhead-fog-line-of-sight",
+        "wormhead-rising-water",
+        "wormhead-water-first-turn",
+        "wormhead-water-interval",
+        "wormhead-water-rise",
+    }};
+    for (const std::string_view expected : NEXT_ROWS) {
+        CHECK(ui.apply(KeyChanged{.key = Key::DOWN, .down = true}));
+        ui.update({.width = 640, .height = 480});
+        CHECK(MenuScreen::focused(ui) == expected);
+    }
+    const auto scroll_box = ui.box("menu", "rules-scroll");
+    const auto last_row = ui.box("menu", "wormhead-water-rise");
+    REQUIRE(scroll_box.has_value());
+    REQUIRE(last_row.has_value());
+    CAPTURE(scroll_box->top, scroll_box->height, last_row->top, last_row->height);
+    CHECK(last_row->top >= scroll_box->top);
+    CHECK(last_row->top + last_row->height <= scroll_box->top + scroll_box->height);
+
+    // Across 640x480, 800x600, 1024x768, and 1280x720 the section tray with
+    // all eight tabs stays single-line, inside the window margin, and strictly
+    // to the right of the "Scheme" title on both SCHEME_RULES and
+    // SCHEME_WEAPONS.
+    constexpr std::array<std::pair<int, int>, 4> RESOLUTIONS{{
+        {640, 480},
+        {800, 600},
+        {1024, 768},
+        {1280, 720},
+    }};
+    for (const auto& [width, height] : RESOLUTIONS) {
+        ui.update({.width = width, .height = height});
+        const auto title = ui.box("menu", "scheme-title");
+        const auto tray = ui.box("menu", "section-line");
+        REQUIRE(title.has_value());
+        REQUIRE(tray.has_value());
+        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
+        CHECK(title->left + title->width + 10 <= tray->left);
+        CHECK(tray->left + tray->width <= width - 28);
+        CHECK(tray->height <= 42);
+    }
+
+    group_key(Key::Q);
+    REQUIRE(screen.page() == MenuPage::SCHEME_WEAPONS);
+    for (const auto& [width, height] : RESOLUTIONS) {
+        ui.update({.width = width, .height = height});
+        const auto title = ui.box("menu", "scheme-title");
+        const auto tray = ui.box("menu", "section-line");
+        REQUIRE(title.has_value());
+        REQUIRE(tray.has_value());
+        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
+        CHECK(title->left + title->width + 10 <= tray->left);
+        CHECK(tray->left + tray->width <= width - 28);
+        CHECK(tray->height <= 42);
+    }
 
     rules.check_no_warnings();
 }
@@ -8544,6 +8645,22 @@ TEST_CASE(
     ui.update({.width = WIDE, .height = TALL});
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
     CHECK(screen.holds_lobby());
+    // Over an online lobby, the WORMHEAD tab stays hidden and unreachable.
+    CHECK(screen.apply_action("rules:group:wormhead", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
+    CHECK(screen.apply_input(KeyChanged{.key = Key::Q, .down = true}, ui));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
+    CHECK(screen.apply_action("rules:group:wormhead", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
+    CHECK(screen.apply_input(KeyChanged{.key = Key::E, .down = true}, ui));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.page() == MenuPage::SCHEME_RULES);
+    CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
+    CHECK(screen.apply_action("wormhead:turn-mode:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.lobby_scheme() == lobby_scheme);
     const std::string artillery_before = shown_words(ui, "menu", "rule-artillery-mode").value();
     CHECK(screen.apply_action("rule:artillery-mode:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);
     ui.update({.width = WIDE, .height = TALL});

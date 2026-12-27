@@ -4,6 +4,7 @@
 #include <match/match_rounds.hh>
 #include <online/password_window.hh>
 #include <pages/map_files_window.hh>
+#include <pages/scheme_rules_page.hh>
 #include <pages/scheme_window.hh>
 #include <screens/menu_world.hh>
 #include <screens/screen_request.hh>
@@ -518,10 +519,16 @@ private:
     // on START THE GAME.
     void end_rounds(rmlui::UI& ui);
     // On Match setup the sections' keys and buttons go between its windows,
-    // and on the scheme's rules through the groups, going round.
+    // and on the scheme's pages through WA's rule groups, its weapons and
+    // (when enabled) the WORMHEAD tab, going round.
     [[nodiscard]] bool switch_window(const menu::MenuAction& action, rmlui::UI& ui);
-    // The scheme's rules show `group`, with its first rule lit.
-    void show_rule_group(match_setup::RuleGroup group, rmlui::UI& ui);
+    // The scheme's rules show `section`, with its first rule lit.
+    void show_rule_section(RulesSection section, rmlui::UI& ui);
+
+    // Whether the WORMHEAD tab is shown and reachable on the scheme pages.
+    // Online lobbies keep it hidden until they wire WORMHEAD rule editing.
+    [[nodiscard]] bool shows_wormhead_tab() const { return !menu_.holds_lobby(); }
+
     // The scheme's weapons show `value`, the focus where it was.
     void show_weapon_value(match_setup::WeaponValue value, rmlui::UI& ui);
     void add_saved_team(std::size_t place, rmlui::UI& ui);
@@ -628,8 +635,8 @@ private:
     std::vector<std::size_t> names_asked_;
     // Whether the Team editor's window asks before its team is deleted.
     bool delete_asked_ = false;
-    // The group of the scheme's rules shown.
-    match_setup::RuleGroup rules_group_ = match_setup::RuleGroup::GAME;
+    // The section of the scheme's rules shown.
+    RulesSection rules_section_ = match_setup::RuleGroup::GAME;
     // The tab of the scheme's weapons shown.
     match_setup::WeaponValue weapon_value_ = match_setup::WeaponValue::AMMO;
     // The tile or switch of the scheme's weapons lit, which X acts on.

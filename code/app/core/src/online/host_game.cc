@@ -116,6 +116,16 @@ protocol::lobby::HostedScheme hosted_scheme(const game::MatchScheme& scheme) {
     return hosted;
 }
 
+// Returns `scheme` with any WORMHEAD rules cleared while preserving its file
+// identity or built-in/stepped flags so lobby scheme stepping keeps its place.
+game::MatchScheme without_wormhead_rules(const game::MatchScheme& scheme) {
+    if (scheme.file()) {
+        return game::MatchScheme::from_file(*scheme.file(), scheme.bytes());
+    }
+
+    return game::MatchScheme(scheme.builtin(), scheme.quick_options_stepped(), scheme.bytes());
+}
+
 // The WORMHEAD rules block for a hosted game: empty in WA compatibility mode
 // so the lobby stays byte-identical WA 3.8.1 on the wire.
 std::optional<std::vector<std::uint8_t>> host_rules_block(bool wormhead_rules) {
@@ -214,6 +224,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     schemes_->use(builtins);
     options.lobby = lobby_start(*schemes_, sdl::random_bits());
     scheme_ = game::MatchScheme(options.lobby.scheme.builtin, options.lobby.scheme.modified, options.lobby.scheme.body);
+    scheme_notice_.reset();
     map_seed_ = picked_seed(options.lobby.map, game_folder, random);
     // A new game has no map file made yet: WORMHEAD keeps no
     // data\current.thm from one game to the next.
@@ -366,17 +377,33 @@ std::vector<std::string> HostGame::step_scheme(const assets::BuiltinSchemes& bui
         return {};
     }
 
+    scheme_notice_.reset();
     game::MatchScheme next = scheme_;
     std::vector<std::string> passed = next.step(builtins, way, files);
+    const bool dropped_rules = next.has_wormhead_rules();
+    if (dropped_rules) {
+        next = without_wormhead_rules(next);
+    }
+
     if (!host->set_scheme(hosted_scheme(next))) {
         return {};
     }
 
     scheme_ = std::move(next);
     spdlog::info("the game {} plays by the scheme {}", name_, scheme_.name());
+    if (dropped_rules) {
+        const std::string scheme_name = scheme_.name();
+        spdlog::warn("the game {} ignores WORMHEAD rules from the scheme {}", name_, scheme_name);
+        scheme_notice_ = Toast::Words{.heading = "WORMHEAD rules aren't used",
+                                      .name = scheme_name,
+                                      .reason = "This lobby uses only the scheme's WA rules for now."};
+    }
+
     show(ui);
     return passed;
 }
+
+std::optional<Toast::Words> HostGame::take_scheme_notice() { return std::exchange(scheme_notice_, std::nullopt); }
 
 void HostGame::step_quick_option(match_setup::QuickOption option, match_setup::StepWay way, rmlui::UI& ui) {
     protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
@@ -398,11 +425,16 @@ void HostGame::step_quick_option(match_setup::QuickOption option, match_setup::S
 
 void HostGame::set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
     protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
-    if (host == nullptr || !host->set_scheme(hosted_scheme(scheme))) {
+    if (host == nullptr) {
         return;
     }
 
-    scheme_ = scheme;
+    game::MatchScheme next = scheme.has_wormhead_rules() ? without_wormhead_rules(scheme) : scheme;
+    if (!host->set_scheme(hosted_scheme(next))) {
+        return;
+    }
+
+    scheme_ = std::move(next);
     show(ui);
 }
 
@@ -767,6 +799,7 @@ std::string HostGame::where() const {
 
 void HostGame::close() {
     spdlog::info("the game {} closes", name_);
+    scheme_notice_.reset();
     lobby_->close();
     closing_.push_back(std::move(lobby_));
 }
