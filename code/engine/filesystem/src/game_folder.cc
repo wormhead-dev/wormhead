@@ -14,6 +14,10 @@
 #include <fcntl.h>
 #include <sys/types.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -191,6 +195,12 @@ std::int64_t write_some(int file, std::span<const std::uint8_t> bytes) {
 int flush_to_disk(int file) { return _commit(file); }
 
 int close_file(int file) { return _close(file); }
+
+bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target) {
+    // _wrename (from <io.h>) refuses to replace an existing destination and
+    // sets errno to EEXIST for both files and directories.
+    return ::_wrename(source.c_str(), target.c_str()) == 0;
+}
 #else
 // Read and write for everyone, less the user's umask, as a new file takes.
 constexpr mode_t NEW_FILE_MODE = 0666;
@@ -207,6 +217,25 @@ std::int64_t write_some(int file, std::span<const std::uint8_t> bytes) {
 int flush_to_disk(int file) { return ::fsync(file); }
 
 int close_file(int file) { return ::close(file); }
+
+bool rename_no_replace(const std::filesystem::path& source, const std::filesystem::path& target) {
+#if defined(__linux__)
+    return ::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, target.c_str(), RENAME_NOREPLACE) == 0;
+#else
+    if (::link(source.c_str(), target.c_str()) != 0) {
+        return false;
+    }
+
+    if (::unlink(source.c_str()) != 0) {
+        const int failed = errno;
+        ::unlink(target.c_str());
+        errno = failed;
+        return false;
+    }
+
+    return true;
+#endif
+}
 #endif
 
 // Whether all of `bytes` went to `file`.
@@ -508,6 +537,12 @@ bool GameFolder::has_folder(std::string_view relative) const {
     return path && std::filesystem::is_directory(*path, error);
 }
 
+bool GameFolder::is_directory_entry(std::string_view relative) const {
+    const auto path = find(relative);
+    std::error_code error;
+    return path && std::filesystem::is_directory(std::filesystem::symlink_status(*path, error));
+}
+
 std::optional<std::filesystem::path> GameFolder::path_of(std::string_view relative, bool make_folders) const {
     std::vector<std::string_view> parts;
 
@@ -645,15 +680,11 @@ std::expected<void, std::error_code> GameFolder::move_entry(std::string_view fro
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
     }
 
-    std::error_code error;
-    if (std::filesystem::exists(std::filesystem::symlink_status(*target, error))) {
-        return std::unexpected(std::make_error_code(std::errc::file_exists));
+    if (!rename_no_replace(*source, *target)) {
+        return std::unexpected(last_error());
     }
 
-    error.clear();
-    std::filesystem::rename(*source, *target, error);
-    return error ? std::expected<void, std::error_code>(std::unexpected(error))
-                 : std::expected<void, std::error_code>();
+    return {};
 }
 
 std::vector<std::string> GameFolder::entries(std::string_view relative, EntryKind kind) const {

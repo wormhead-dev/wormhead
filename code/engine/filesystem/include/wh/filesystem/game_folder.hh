@@ -73,6 +73,9 @@ public:
 
     [[nodiscard]] bool has_folder(std::string_view relative) const;
 
+    // Whether `relative` matches an actual folder (not a symbolic link to one).
+    [[nodiscard]] bool is_directory_entry(std::string_view relative) const;
+
     // Where `relative` (components split at '\' or '/') is or would be:
     // each component the entry of that name in any case when there is one,
     // else the name as given. With `make_folders` the folders before the

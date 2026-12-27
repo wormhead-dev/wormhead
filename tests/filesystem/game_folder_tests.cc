@@ -609,6 +609,19 @@ TEST_CASE("staging_aliases follows symlinked targets and detects dangling stagin
     // A symlink loop in the staging path cannot resolve, so fail closed.
     std::filesystem::create_symlink(schemes / "Loop.wscx.new", schemes / "Loop.wscx.new");
     CHECK(folder.staging_aliases("User\\Schemes\\Loop.wscx", "User\\Schemes\\Mine.wsc"));
+
+    // A symlink destination refuses move_entry atomically with file_exists.
+    std::filesystem::create_symlink(schemes / "Mine.wsc", schemes / "SymDest.wscx");
+    const auto onto_link = folder.move_entry("User\\Schemes\\Mine.wsc", "User\\Schemes\\SymDest.wscx");
+    REQUIRE_FALSE(onto_link.has_value());
+    CHECK(onto_link.error() == std::errc::file_exists);
+    CHECK(std::filesystem::is_symlink(schemes / "SymDest.wscx"));
+
+    // A symlink to a directory is not an actual directory entry.
+    std::filesystem::create_directories(temp.root() / "Shared" / "TargetDir");
+    std::filesystem::create_symlink(temp.root() / "Shared" / "TargetDir", schemes / "DirLink.wscx");
+    CHECK(folder.has_folder("User\\Schemes\\DirLink.wscx"));
+    CHECK_FALSE(folder.is_directory_entry("User\\Schemes\\DirLink.wscx"));
 }
 
 TEST_CASE("move_entry renames an entry without overwriting an existing destination", "[game folder]") {
@@ -630,6 +643,15 @@ TEST_CASE("move_entry renames an entry without overwriting an existing destinati
     CHECK(exists.error() == std::errc::file_exists);
     CHECK(folder.read("User\\Schemes\\Mine.wscx") == BYTES);
     CHECK(folder.read("User\\Schemes\\Taken.wscx") == OTHER_BYTES);
+
+    std::filesystem::create_directories(temp.root() / "User" / "Schemes" / "TakenDir");
+    const auto onto_dir = folder.move_entry("User\\Schemes\\Mine.wscx", "User\\Schemes\\TakenDir");
+    REQUIRE_FALSE(onto_dir.has_value());
+    CHECK(onto_dir.error() == std::errc::file_exists);
+    CHECK(folder.read("User\\Schemes\\Mine.wscx") == BYTES);
+    CHECK(folder.is_directory_entry("User\\Schemes\\TakenDir"));
+    CHECK_FALSE(folder.is_directory_entry("User\\Schemes\\Mine.wscx"));
+    CHECK_FALSE(folder.is_directory_entry("User\\Schemes\\Missing.wscx"));
 
     REQUIRE(folder.move_entry("user\\schemes\\MINE.WSCX", "User\\Schemes\\Mine.wscx.del").has_value());
     CHECK_FALSE(folder.read("User\\Schemes\\Mine.wscx"));
