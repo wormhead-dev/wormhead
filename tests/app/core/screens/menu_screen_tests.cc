@@ -8752,9 +8752,10 @@ TEST_CASE(
     CHECK_THAT(shown_words(ui, "menu", "wormhead-turn-mode").value_or(""), ContainsSubstring("Simultaneous"));
 
     // Switching back to a WA compatibility lobby while on the WORMHEAD tab
-    // falls back to Game and hides the tab again.
+    // falls back to Game, focuses its first rule, and hides the tab again.
     screen.follow_lobby_wormhead(false, ui);
     ui.update({.width = WIDE, .height = TALL});
+    CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
     CHECK_FALSE(shown_words(ui, "menu", "section-line").value_or("").contains("WORMHEAD"));
     CHECK(screen.apply_action("rules:group:wormhead", ui) == ScreenRequest::NONE);
     CHECK(screen.apply_action("wormhead:turn-mode:down", ui) == ScreenRequest::NONE);

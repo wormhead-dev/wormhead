@@ -1944,13 +1944,20 @@ void MenuScreen::follow_lobby_wormhead(bool wormhead, rmlui::UI& ui) {
     }
 
     const bool show_wormhead = shows_wormhead_tab();
-    if (!show_wormhead && rules_section_ == WORMHEAD_SECTION) {
+    const bool left_wormhead = !show_wormhead && rules_section_ == WORMHEAD_SECTION;
+    if (left_wormhead) {
         rules_section_ = match_setup::RuleGroup::GAME;
     }
 
     if (menu_.page() == menu::MenuPage::SCHEME_RULES) {
         show_scheme_rules(ui, lobby_scheme_, rules_section_, true, show_wormhead);
         show_scheme_tabs(ui, scheme_tab_of(rules_section_), show_wormhead);
+        if (left_wormhead) {
+            ui.refresh();
+            if (!focus(ui, first_rule_id(rules_section_))) {
+                spdlog::warn("the scheme's rules' {} takes no focus", first_rule_id(rules_section_));
+            }
+        }
     } else if (menu_.page() == menu::MenuPage::SCHEME_WEAPONS) {
         show_scheme_tabs(ui, WEAPONS_TAB, show_wormhead);
     }

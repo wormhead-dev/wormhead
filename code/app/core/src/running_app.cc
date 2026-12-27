@@ -1000,6 +1000,7 @@ void RunningApp::join_at(std::size_t row) {
         return;
     }
 
+    menu->follow_lobby_wormhead(false, ui_);
     carry_out(menu->apply_action(menu::OPEN_LOBBY, ui_));
 }
 

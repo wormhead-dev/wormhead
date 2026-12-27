@@ -775,7 +775,16 @@ bool HostGame::opening() const { return lobby_ && lobby_->game().opening(); }
 
 bool HostGame::opened() const { return lobby_ && lobby_->game().status() == wormnet::HostedStatus::OPEN; }
 
-bool HostGame::wormhead_lobby() const { return opened() && lobby_wormhead_; }
+bool HostGame::wormhead_lobby() const {
+    if (!lobby_ || !lobby_wormhead_) {
+        return false;
+    }
+
+    // HostedGame transitions from OPEN to STARTED on the first start() and
+    // stays STARTED after back_to_lobby() so the game remains off the lists.
+    const wormnet::HostedStatus status = lobby_->game().status();
+    return status == wormnet::HostedStatus::OPEN || status == wormnet::HostedStatus::STARTED;
+}
 
 std::optional<Toast::Words> HostGame::fail_toast() {
     if (std::exchange(failure_told_, true)) {
