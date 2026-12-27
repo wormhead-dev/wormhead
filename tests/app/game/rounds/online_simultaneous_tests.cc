@@ -40,6 +40,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1407,22 +1408,35 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
     SimultaneousRig settle(2, 10, wh::assets::WormheadTurnEndPolicy::SETTLE);
     SimultaneousRig immediate(2, 10, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
 
+    for (auto& match : immediate.matches) {
+        // The SDL frame operations expose explosion lighting without needing a GPU.
+        match->set_backend(wh::game::DrawBackend::SDL);
+    }
+
     const auto run_round = [](SimultaneousRig& rig, std::uint64_t& now_ms, std::uint32_t expected_round,
                               const RoundInput& host_input, const RoundInput& guest_input) {
         REQUIRE(
             rig.matches[0]->submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + expected_round))));
         REQUIRE(rig.matches[1]->submit_online_round(guest_input,
                                                     nonce_for(static_cast<std::uint8_t>(30 + expected_round))));
+        CAPTURE(expected_round, rig.matches[0]->backend());
+        std::array<bool, 2> saw_blast{};
         for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == expected_round ||
                                           rig.matches[1]->round_number() == expected_round);
              ++tick) {
             rig.advance_all(now_ms);
+            for (std::size_t peer = 0; peer < saw_blast.size(); ++peer) {
+                if (!saw_blast.at(peer) && rig.matches.at(peer)->backend() == wh::game::DrawBackend::SDL) {
+                    saw_blast.at(peer) = !rig.matches.at(peer)->frame().effects.lights.empty();
+                }
+            }
         }
         REQUIRE(rig.matches[0]->round_number() == expected_round + 1);
         REQUIRE(rig.matches[1]->round_number() == expected_round + 1);
         CHECK(rig.matches[0]->last_round_faults().empty());
         CHECK(rig.matches[1]->last_round_faults().empty());
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+        return saw_blast;
     };
 
     std::uint64_t settle_ms = 0;
@@ -1433,7 +1447,7 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
     std::uint64_t immediate_ms = 0;
     const RoundInput immediate_host = record_bazooka(immediate, 0, immediate_ms);
     const RoundInput immediate_guest = immediate.record(1, Key::RIGHT, immediate_ms, 5);
-    run_round(immediate, immediate_ms, 0, immediate_host, immediate_guest);
+    CHECK(run_round(immediate, immediate_ms, 0, immediate_host, immediate_guest) == std::array<bool, 2>{false, false});
 
     const std::size_t round1_steps = immediate.matches[0]->steps();
     const std::uint32_t round1_checksum = immediate.matches[0]->checksum();
@@ -1446,7 +1460,8 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
     // staying bit-for-bit identical across host and client.
     const RoundInput host_r2 = immediate.record(0, Key::LEFT, immediate_ms, 80);
     const RoundInput guest_r2 = immediate.record(1, Key::RIGHT, immediate_ms, 80);
-    run_round(immediate, immediate_ms, 1, host_r2, guest_r2);
+    // The second play-out contains no fire input.
+    CHECK(run_round(immediate, immediate_ms, 1, host_r2, guest_r2) == std::array<bool, 2>{true, true});
     CHECK(immediate.matches[0]->steps() > round1_steps);
     CHECK(immediate.matches[1]->steps() == immediate.matches[0]->steps());
     CHECK(immediate.matches[0]->checksum() != round1_checksum);

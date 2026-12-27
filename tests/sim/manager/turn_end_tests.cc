@@ -910,7 +910,8 @@ TEST_CASE("Immediate credits a Prod's fall damage after the turn ends", "[turn e
             object.block.shot_limit = 1;
             object.block.burst_shots = 1;
             object.block.burst_length = 1;
-            REQUIRE(fire_from(object, LaunchAim{.x = object.entity.block.x, .y = object.entity.block.y}, delivery));
+            const LaunchAim aim{.x = object.entity.block.x, .y = object.entity.block.y, .dx = {}, .dy = {}};
+            REQUIRE(fire_from(object, aim, delivery));
         }
     });
     REQUIRE(victim.speed_y.raw() < 0);
