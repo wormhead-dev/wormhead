@@ -174,7 +174,7 @@ std::expected<std::string, std::string> move_rules_backup(const filesystem::Game
     // length), retrying atomically only when a slot is already taken.
     for (std::size_t attempt = 0;; ++attempt) {
         std::string backup = entry_path(std::format(".wh-del-{}.tmp", attempt));
-        const auto moved = folder.move_exact_entry(rules_path, backup);
+        const auto moved = folder.move_exact_entry(rules_path, backup, filesystem::MoveTarget::PRIVATE);
         if (moved) {
             return backup;
         }
