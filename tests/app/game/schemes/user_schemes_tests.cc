@@ -552,9 +552,10 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
 
 #if defined(_WIN32)
-    // A failed .wsc delete restores the sibling .wscx that was removed first.
+    // A failed .wsc delete restores the moved .wscx intact even when .wscx.new is blocked.
     game.put("Locked.wsc", builtin_file(2));
     game.put("Locked.wscx", *encoded_rules);
+    std::filesystem::create_directories(game.schemes / "Locked.wscx.new");
     {
         std::ifstream held(game.schemes / "Locked.wsc", std::ios::binary);
         REQUIRE(held.is_open());
@@ -564,6 +565,8 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     }
     CHECK(game.bytes_of("Locked.wsc") == builtin_file(2));
     CHECK(game.bytes_of("Locked.wscx") == *encoded_rules);
+    CHECK(std::filesystem::is_directory(game.schemes / "Locked.wscx.new"));
+    CHECK_FALSE(std::filesystem::exists(game.schemes / "Locked.wscx.del"));
 #endif
 }
 
@@ -632,4 +635,13 @@ TEST_CASE("multiple case variants of .wscx are rejected on read, save and delete
     REQUIRE_FALSE(deleted.has_value());
     CHECK(deleted.error().starts_with("User\\Schemes\\Dup.wscx has more than one matching file: "));
     CHECK(game.files() == std::vector<std::string>{"DUP.WSCX", "Dup.wsc", "Dup.wscx"});
+
+    // Ambiguous .wsc case variants are also rejected on delete.
+    game.put("Two.wsc", original);
+    game.put("TWO.WSC", original);
+    const auto deleted_two = wh::game::delete_user_scheme(game.folder.root(), "Two");
+    REQUIRE_FALSE(deleted_two.has_value());
+    CHECK(deleted_two.error().starts_with("User\\Schemes\\Two.wsc has more than one matching file: "));
+    CHECK(game.bytes_of("Two.wsc") == original);
+    CHECK(game.bytes_of("TWO.WSC") == original);
 }

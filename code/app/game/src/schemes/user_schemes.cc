@@ -168,11 +168,15 @@ std::expected<assets::WormheadRules, std::string> read_rules_file(const filesyst
     return *rules;
 }
 
-bool has_entry(std::span<const std::string> entries, std::string_view name, std::string_view extension) {
-    std::string target(name);
-    target += extension;
-    return std::ranges::any_of(entries,
-                               [&target](const std::string& entry) { return ids::equal_ignoring_case(entry, target); });
+std::string free_rules_backup(const filesystem::GameFolder& folder, std::string_view rules_path) {
+    const std::string_view entry = rules_path.substr(USER_SCHEMES.size() + 1);
+    for (std::size_t attempt = 0;; ++attempt) {
+        const std::string candidate =
+            attempt == 0 ? std::format("{}.del", entry) : std::format("{}.del{}", entry, attempt);
+        if (folder.matching_entries(USER_SCHEMES, candidate).empty()) {
+            return entry_path(candidate);
+        }
+    }
 }
 
 std::expected<MatchScheme, std::string> read_scheme_file(const filesystem::GameFolder& folder, std::string_view name,
@@ -377,9 +381,14 @@ std::expected<void, std::string> save_user_scheme(const std::filesystem::path& g
 
 std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder, std::string_view name) {
     const filesystem::GameFolder folder(game_folder);
-    const std::vector<std::string> entries = folder.entries(USER_SCHEMES, filesystem::EntryKind::FILES);
-    const std::string scheme_path = relative_path(name, EXTENSION);
-    if (!has_entry(entries, name, EXTENSION)) {
+    const std::vector<std::string> scheme_matches = matching_named_files(folder, name, EXTENSION);
+    if (scheme_matches.size() > 1) {
+        return std::unexpected(ambiguous_files_error(name, EXTENSION, scheme_matches));
+    }
+
+    const std::string scheme_path =
+        scheme_matches.size() == 1 ? entry_path(scheme_matches.front()) : relative_path(name, EXTENSION);
+    if (scheme_matches.empty() || folder.has_folder(scheme_path)) {
         if (const auto removed = folder.remove(scheme_path); !removed) {
             return std::unexpected(write_failure(shown_path(name, EXTENSION), "deleted", removed.error()));
         }
@@ -398,36 +407,27 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
         return std::unexpected(aliased_files_error(name));
     }
 
-    if (folder.staging_aliases(rules_path, scheme_path) || folder.staging_aliases(rules_path, rules_path)) {
-        return std::unexpected(aliased_staging_error(name));
-    }
-
-    std::optional<std::vector<std::uint8_t>> previous_rules;
+    // Move the sidecar aside before removing .wsc so a failure restores the
+    // original entry (preserving symlinks and ignoring .wscx.new) intact.
+    std::optional<std::string> backup_path;
     if (rules_matches.size() == 1) {
-        auto snapshot = folder.read_bounded(rules_path, MOST_RULES_BYTES);
-        if (!snapshot && snapshot.error() != filesystem::ReadError::MISSING) {
-            const std::string_view reason = snapshot.error() == filesystem::ReadError::TOO_LARGE
-                                                ? "is too large to back up"
-                                                : "can't be read to back up";
-            return std::unexpected(
-                std::format("{} can't be deleted: the rules file {}", shown_path(name, EXTENSION), reason));
+        if (folder.has_folder(rules_path)) {
+            return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted",
+                                                 std::make_error_code(std::errc::is_a_directory)));
         }
 
-        if (snapshot) {
-            previous_rules = std::move(*snapshot);
+        std::string backup = free_rules_backup(folder, rules_path);
+        if (const auto moved = folder.move_entry(rules_path, backup); !moved) {
+            return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", moved.error()));
         }
-    }
 
-    // Remove the sidecar first so a failure leaves the .wsc intact for retry;
-    // if removing .wsc fails afterward, restore the snapshotted sidecar.
-    if (const auto removed_rules = remove_rules_file(folder, name, rules_path); !removed_rules) {
-        return std::unexpected(removed_rules.error());
+        backup_path = std::move(backup);
     }
 
     if (const auto removed = folder.remove(scheme_path); !removed) {
         const std::string primary = write_failure(shown_path(name, EXTENSION), "deleted", removed.error());
-        if (previous_rules) {
-            if (const auto restored = folder.save(rules_path, *previous_rules); !restored) {
+        if (backup_path) {
+            if (const auto restored = folder.move_entry(*backup_path, rules_path); !restored) {
                 const std::string rules_shown = shown_path(name, RULES_EXTENSION);
                 return std::unexpected(std::format("{}; restoring {} also failed: {}", primary, rules_shown,
                                                    write_failure(rules_shown, "written", restored.error())));
@@ -435,6 +435,12 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
         }
 
         return std::unexpected(primary);
+    }
+
+    if (backup_path) {
+        if (const auto removed_backup = folder.remove(*backup_path); !removed_backup) {
+            return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", removed_backup.error()));
+        }
     }
 
     return {};
