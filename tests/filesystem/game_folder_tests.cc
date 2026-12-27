@@ -702,7 +702,13 @@ TEST_CASE("exact entry move and remove never fold the final entry name's case", 
     CHECK(std::filesystem::exists(schemes / ".WH-DEL-0.TMP"));
     CHECK_FALSE(std::filesystem::exists(schemes / "Other.wscx"));
 
-    write(temp, "User\\Schemes\\.wh-del-0.tmp", BYTES);
+    {
+        std::ofstream exact(schemes / ".wh-del-0.tmp", std::ios::binary);
+        for (const std::uint8_t byte : BYTES) {
+            exact.put(static_cast<char>(byte));
+        }
+        REQUIRE(exact.good());
+    }
     REQUIRE(folder.move_exact_entry("User\\Schemes\\.wh-del-0.tmp", "User\\Schemes\\Exact.wscx").has_value());
     CHECK(folder.read("User\\Schemes\\Exact.wscx") == BYTES);
     CHECK(folder.read("User\\Schemes\\.WH-DEL-0.TMP") == OTHER_BYTES);
