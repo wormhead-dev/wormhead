@@ -38,6 +38,7 @@
 #include <support/synthetic_match.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -409,7 +410,9 @@ TEST_CASE("peer disconnecting after close list leaves consistently on surviving 
 
 TEST_CASE("online simultaneous match fades to ROUND_ENDED when last opponent disconnects",
           "[game][online][simultaneous]") {
-    SimultaneousRig rig(2);
+    using wh::assets::WormheadTurnEndPolicy;
+    const auto turn_end = GENERATE(WormheadTurnEndPolicy::SETTLE, WormheadTurnEndPolicy::IMMEDIATE);
+    SimultaneousRig rig(2, 10, turn_end);
     std::uint64_t now_ms = 0;
 
     const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
@@ -1462,7 +1465,58 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
     const RoundInput guest_r2 = immediate.record(1, Key::RIGHT, immediate_ms, 80);
     // The second play-out contains no fire input.
     CHECK(run_round(immediate, immediate_ms, 1, host_r2, guest_r2) == std::array<bool, 2>{true, true});
-    CHECK(immediate.matches[0]->steps() > round1_steps);
+    // A verified recording ends at a fresh simulation turn, even when the
+    // recorded inputs were much shorter than the scheme's turn clock.
+    const auto recorded = std::max(host_r2.frames.size(), guest_r2.frames.size());
+    CHECK(immediate.matches[0]->steps() > round1_steps + recorded);
     CHECK(immediate.matches[1]->steps() == immediate.matches[0]->steps());
     CHECK(immediate.matches[0]->checksum() != round1_checksum);
+}
+
+TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[game][online][simultaneous]") {
+    SimultaneousRig rig(2, 10, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    std::uint64_t now_ms = 0;
+    const std::size_t full_turn = rig.matches[0]->max_round_frames();
+    const auto play = [&](std::uint32_t round, const RoundInput& host, const RoundInput& guest) {
+        const std::size_t before = rig.matches[0]->steps();
+        const std::size_t recorded = std::max(host.frames.size(), guest.frames.size());
+        CAPTURE(round, recorded);
+        REQUIRE(rig.matches[0]->submit_online_round(host, nonce_for(static_cast<std::uint8_t>(2 * round))));
+        REQUIRE(rig.matches[1]->submit_online_round(guest, nonce_for(static_cast<std::uint8_t>(2 * round + 1))));
+        for (std::size_t tick = 0; tick < full_turn + 100 &&
+                                   (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+             ++tick) {
+            rig.advance_all(now_ms);
+        }
+
+        for (const auto& peer : rig.matches) {
+            CAPTURE(peer->steps(), peer->online_round_phase(), peer->playing_out(), peer->end());
+            REQUIRE(peer->round_number() == round + 1);
+            CHECK(peer->last_round_faults().empty());
+            CHECK(peer->steps() == rig.matches[0]->steps());
+            CHECK(peer->checksum() == rig.matches[0]->checksum());
+        }
+        // The freshly opened turn has consumed none of the verified frames.
+        // An empty recording still closes its turn and opens another.
+        CHECK(rig.matches[0]->steps() > before + recorded);
+        if (round != 0) {
+            CHECK(rig.matches[0]->steps() <= before + recorded + 2);
+        }
+    };
+
+    const RoundInput first_host = rig.record(0, Key::LEFT, now_ms, 5);
+    const RoundInput first_guest = rig.record(1, Key::RIGHT, now_ms, 220);
+    now_ms += first_guest.frames.size() * FRAME_MS;
+    play(0, first_host, first_guest);
+
+    const RoundInput host = rig.record(0, Key::RIGHT, now_ms, full_turn);
+    const RoundInput guest = rig.record(1, Key::LEFT, now_ms, 17);
+    REQUIRE(host.frames.size() == full_turn);
+    now_ms += full_turn * FRAME_MS;
+    play(1, host, guest);
+    play(2, {.team = 1, .frames = {}}, {.team = 2, .frames = {}});
+    const RoundInput last_host = rig.record(0, Key::LEFT, now_ms, 17);
+    const RoundInput last_guest = rig.record(1, Key::RIGHT, now_ms, 31);
+    now_ms += last_guest.frames.size() * FRAME_MS;
+    play(3, last_host, last_guest);
 }

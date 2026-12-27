@@ -648,6 +648,10 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
+    if (match.defer_next_simultaneous_window && simultaneous_window_start(match)) {
+        return;
+    }
+
     before_next_turn(manager, delivery);
 }
 

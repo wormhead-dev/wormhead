@@ -105,6 +105,7 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     reloaded.deviations = std::move(match.deviations);
     reloaded.wormhead_rules = match.wormhead_rules;
     reloaded.simultaneous_turns = snapshot.simultaneous_turns;
+    reloaded.defer_next_simultaneous_window = match.defer_next_simultaneous_window;
     // What pointed at the old entities: the new ones are not in them.
     reloaded.transient.collision_cache = {};
     reloaded.transient.mines.clear();

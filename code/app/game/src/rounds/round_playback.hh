@@ -55,6 +55,10 @@ public:
 
     [[nodiscard]] bool done() const;
 
+    // After the verified input is exhausted, finish the active teams' turns
+    // on a neutral step. Later steps have no recorded controls.
+    void close_window(const sim::MatchState& match);
+
     [[nodiscard]] controls::MatchInput* team_input(std::int32_t team);
 
     void set_initial_commands(std::vector<sim::Command> commands) { initial_commands_ = std::move(commands); }

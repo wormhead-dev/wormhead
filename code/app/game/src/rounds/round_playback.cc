@@ -104,6 +104,18 @@ bool RoundPlayback::done() const {
     return initial_commands_.empty() && std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
 }
 
+void RoundPlayback::close_window(const sim::MatchState& match) {
+    teams_.clear();
+    // The opening step already applied any peer departures.
+    initial_peers_ = peers_;
+    for (std::uint32_t team = 1; team <= sim::SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if (sim::simultaneous_plays(match, team)) {
+            initial_commands_.push_back(
+                sim::Command{.id = sim::MessageId::END_TURN, .payload = {static_cast<std::int32_t>(team)}, .size = 4});
+        }
+    }
+}
+
 controls::MatchInput* RoundPlayback::team_input(std::int32_t team) {
     const auto found = std::ranges::find(teams_, team, &Team::number);
     return found != teams_.end() ? &found->input.input() : nullptr;

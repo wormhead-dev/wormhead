@@ -647,6 +647,7 @@ struct Match::Playing {
     std::optional<std::size_t> recording_steps;
     std::optional<MatchEnd> end;
     bool play_out_finished = false;
+    std::optional<std::int32_t> closing_window;
     sim::SessionPeers online_peers;
     std::vector<protocol::session::RoundFault> last_round_faults;
     std::optional<std::uint32_t> last_round_faults_round;
@@ -1050,7 +1051,19 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
     const std::uint64_t started_ns = sdl::ticks_ns();
     const std::size_t due = timing.frames(clock.passed_ms());
     std::size_t taken = 0;
+    sim::MatchState& state = engine.match();
+    const bool aligned_window = online && online->simultaneous() && sim::immediate_turn_end(state);
     while (taken < due && !end && playback) {
+        if (aligned_window && playback->done() && !closing_window) {
+            closing_window = sim::simultaneous_window_start(state);
+            if (closing_window) {
+                // Frame zero may still be starting the first window. Once it
+                // exists, only neutral steps can carry us into the next one.
+                playback->close_window(state);
+                state.defer_next_simultaneous_window = false;
+            }
+        }
+
         hear_fade();
         const std::size_t play_steps = engine.frame(*playback);
         if (play_steps > 0) {
@@ -1079,8 +1092,12 @@ void Match::Playing::advance_play_out(std::uint64_t now, controls::Devices& devi
         // Once the round is decided, keep stepping through manager_update's
         // announcements and the engine's FADING frames until STOPPED.
         const sim::RoundEndQuery round_end = sim::round_end_query(engine.match());
+        const bool next_window =
+            closing_window && sim::simultaneous_turn(state) && sim::simultaneous_window_start(state) != closing_window;
+        const bool ready = aligned_window ? next_window : sim::simultaneous_settled(state);
         if (engine.phase() == match_engine::EnginePhase::PLAYING && !round_end.decided && !round_end.seen_over &&
-            playback->done() && sim::simultaneous_settled(engine.match())) {
+            playback->done() && ready) {
+            state.defer_next_simultaneous_window = aligned_window;
             play_out_finished = true;
             end_play_out();
             if (online && online->simultaneous()) {
@@ -1147,6 +1164,7 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     clock = FrameClock{};
     timing.drop_left();
     play_out_finished = false;
+    closing_window.reset();
     playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height);
     playback->set_initial_commands(std::move(initial));
     playback->set_peers(online_peers, peers_before_leave);
@@ -1366,6 +1384,7 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
         set_up->built->state.settings.menu_without_draw = true;
         set_up->built->state.settings.menu_without_sudden_death = true;
         play->enable_rounds(set_up->built->state.settings, controls::ACTION_COUNT);
+        set_up->built->state.defer_next_simultaneous_window = sim::immediate_turn_end(set_up->built->state);
     }
     spdlog::info("{} of an online match starts, for player {} of {}",
                  round.before ? "a later round" : "the first round", round.choices.local_slot,

@@ -87,6 +87,8 @@ struct MatchState {
     // well, kept by the reload, and in the checksum only under the WORMHEAD
     // active-rules predicate.
     std::optional<SimultaneousTurnState> simultaneous_turns;
+    // The online Immediate round driver releases this gate at the end of its input.
+    bool defer_next_simultaneous_window = false;
     ImmediateShots immediate_shots;
     // Set only while delivering a launch or an attack.
     std::uint32_t immediate_shot_in_scope = 0;

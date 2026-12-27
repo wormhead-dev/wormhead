@@ -5334,7 +5334,14 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     match.state.settings.hurt_keeps_turn = false;
     match.manager().turn.poison_pending = 1;
     match.worm(2, 1).block.poison = 10;
+    match.state.defer_next_simultaneous_window = true;
     update(match);
+    CHECK(match.manager().turn.team == 0u);
+    CHECK(match.record(2, 1).health == 100);
+
+    match.state.defer_next_simultaneous_window = false;
+    update(match);
+    CHECK(match.manager().turn.turn_time_left_ms == 1000 * match.state.settings.turn_seconds);
     CHECK(match.record(2, 1).health == 90);
     CHECK(match.record(2, 1).pending_damage == 0u);
     CHECK(match.manager().turn.team == 1u);

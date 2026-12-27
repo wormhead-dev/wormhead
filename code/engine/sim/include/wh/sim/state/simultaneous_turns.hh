@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace wh::sim {
@@ -117,6 +118,9 @@ void enable_simultaneous_turns(MatchState& match);
 // Whether a simultaneous turn window is under way: active, with at least one
 // team whose turn has started and not ended.
 [[nodiscard]] bool simultaneous_turn(const MatchState& match);
+
+// The current or most recently closed window, once one has started.
+[[nodiscard]] std::optional<std::int32_t> simultaneous_window_start(const MatchState& match);
 
 // Whether `team` has a turn in the current simultaneous window.
 [[nodiscard]] bool simultaneous_plays(const MatchState& match, std::uint32_t team);

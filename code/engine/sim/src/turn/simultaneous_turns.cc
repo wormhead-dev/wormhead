@@ -171,6 +171,19 @@ bool simultaneous_turn(const MatchState& match) {
            match.simultaneous_turns.value().playing != 0;
 }
 
+std::optional<std::int32_t> simultaneous_window_start(const MatchState& match) {
+    if (!match.simultaneous_turns) {
+        return std::nullopt;
+    }
+
+    const auto& state = match.simultaneous_turns.value();
+    if (std::ranges::none_of(state.teams, [](const auto& team) { return team.worm != 0; })) {
+        return std::nullopt;
+    }
+
+    return state.window_start_frame;
+}
+
 bool simultaneous_plays(const MatchState& match, std::uint32_t team) {
     return team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_turn(match) &&
            (match.simultaneous_turns.value().playing & team_bit(team)) != 0;
