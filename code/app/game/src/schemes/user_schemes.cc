@@ -168,13 +168,19 @@ std::expected<assets::WormheadRules, std::string> read_rules_file(const filesyst
     return *rules;
 }
 
-std::string free_rules_backup(const filesystem::GameFolder& folder, std::string_view rules_path) {
-    const std::string_view entry = rules_path.substr(USER_SCHEMES.size() + 1);
+std::expected<std::string, std::string> move_rules_backup(const filesystem::GameFolder& folder, std::string_view name,
+                                                          std::string_view rules_path) {
+    // Keep the backup name short and bounded (independent of the scheme name's
+    // length), retrying atomically only when a slot is already taken.
     for (std::size_t attempt = 0;; ++attempt) {
-        const std::string candidate =
-            attempt == 0 ? std::format("{}.del", entry) : std::format("{}.del{}", entry, attempt);
-        if (folder.matching_entries(USER_SCHEMES, candidate).empty()) {
-            return entry_path(candidate);
+        std::string backup = entry_path(std::format(".wh-del-{}.tmp", attempt));
+        const auto moved = folder.move_entry(rules_path, backup);
+        if (moved) {
+            return backup;
+        }
+
+        if (moved.error() != std::errc::file_exists) {
+            return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", moved.error()));
         }
     }
 }
@@ -388,7 +394,7 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
 
     const std::string scheme_path =
         scheme_matches.size() == 1 ? entry_path(scheme_matches.front()) : relative_path(name, EXTENSION);
-    if (scheme_matches.empty() || folder.has_folder(scheme_path)) {
+    if (scheme_matches.empty() || folder.is_directory_entry(scheme_path)) {
         if (const auto removed = folder.remove(scheme_path); !removed) {
             return std::unexpected(write_failure(shown_path(name, EXTENSION), "deleted", removed.error()));
         }
@@ -411,17 +417,17 @@ std::expected<void, std::string> delete_user_scheme(const std::filesystem::path&
     // original entry (preserving symlinks and ignoring .wscx.new) intact.
     std::optional<std::string> backup_path;
     if (rules_matches.size() == 1) {
-        if (folder.has_folder(rules_path)) {
+        if (folder.is_directory_entry(rules_path)) {
             return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted",
                                                  std::make_error_code(std::errc::is_a_directory)));
         }
 
-        std::string backup = free_rules_backup(folder, rules_path);
-        if (const auto moved = folder.move_entry(rules_path, backup); !moved) {
-            return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", moved.error()));
+        auto moved = move_rules_backup(folder, name, rules_path);
+        if (!moved) {
+            return std::unexpected(moved.error());
         }
 
-        backup_path = std::move(backup);
+        backup_path = std::move(*moved);
     }
 
     if (const auto removed = folder.remove(scheme_path); !removed) {

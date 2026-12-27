@@ -552,9 +552,11 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
 
 #if defined(_WIN32)
-    // A failed .wsc delete restores the moved .wscx intact even when .wscx.new is blocked.
+    // A failed .wsc delete restores the moved .wscx intact even when .wscx.new
+    // is blocked and the first backup slot (.wh-del-0.tmp) is already taken.
     game.put("Locked.wsc", builtin_file(2));
     game.put("Locked.wscx", *encoded_rules);
+    game.put(".wh-del-0.tmp", builtin_file(1));
     std::filesystem::create_directories(game.schemes / "Locked.wscx.new");
     {
         std::ifstream held(game.schemes / "Locked.wsc", std::ios::binary);
@@ -565,8 +567,33 @@ TEST_CASE("deleting a scheme removes its .wscx sidecar in any case, and keeps .w
     }
     CHECK(game.bytes_of("Locked.wsc") == builtin_file(2));
     CHECK(game.bytes_of("Locked.wscx") == *encoded_rules);
+    CHECK(game.bytes_of(".wh-del-0.tmp") == builtin_file(1));
     CHECK(std::filesystem::is_directory(game.schemes / "Locked.wscx.new"));
-    CHECK_FALSE(std::filesystem::exists(game.schemes / "Locked.wscx.del"));
+    CHECK_FALSE(std::filesystem::exists(game.schemes / ".wh-del-1.tmp"));
+#else
+    // Deleting a scheme whose .wscx is a symlink to a directory removes the
+    // symlink and leaves the target directory intact.
+    const std::filesystem::path target_dir = game.folder.root() / "TargetRulesDir";
+    std::filesystem::create_directories(target_dir);
+    std::ofstream(target_dir / "keep.txt") << "keep";
+    game.put("DirLink.wsc", builtin_file(2));
+    std::filesystem::create_symlink(target_dir, game.schemes / "DirLink.wscx");
+    REQUIRE(wh::game::delete_user_scheme(game.folder.root(), "DirLink"));
+    CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), "DirLink"));
+    CHECK_FALSE(std::filesystem::is_symlink(game.schemes / "DirLink.wscx"));
+    CHECK(std::filesystem::is_regular_file(target_dir / "keep.txt"));
+
+    // A long scheme name (247 + 5 = 252 bytes) deletes cleanly using a short
+    // bounded backup name rather than appending ".del" past 255 bytes.
+    const std::string long_name(247, 'a');
+    game.put(long_name + ".wsc", builtin_file(2));
+    game.put(long_name + ".wscx", *encoded_rules);
+    game.put(".wh-del-0.tmp", builtin_file(1));
+    REQUIRE(wh::game::delete_user_scheme(game.folder.root(), long_name));
+    CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), long_name));
+    CHECK_FALSE(std::filesystem::exists(game.schemes / (long_name + ".wscx")));
+    CHECK(game.bytes_of(".wh-del-0.tmp") == builtin_file(1));
+    CHECK_FALSE(std::filesystem::exists(game.schemes / ".wh-del-1.tmp"));
 #endif
 }
 
