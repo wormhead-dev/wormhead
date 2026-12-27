@@ -5177,17 +5177,18 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
 
 TEST_CASE("Immediate waits for a triggered mine before deciding the round", "[simultaneous turns]") {
     BlastScene scene;
-    scene.state.wormhead_rules->turn_end = WormheadTurnEndPolicy::IMMEDIATE;
+    scene.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
     scene.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
     scene.place_worm(1, 1, 200, 200);
     scene.open_shot();
     scene.record(1, 1).health = 0;
     scene.record(1, 1).control_state = WormState::DEAD;
     scene.record(2, 1).health = 10;
-    auto& turn = scene.manager().turn;
-    turn.team = 0;
-    turn.turn_end_phase = 1;
-    scene.state.simultaneous_turns->playing = 0;
+    tell(scene, MessageId::END_TURN, {1});
+    tell(scene, MessageId::END_TURN, {2});
+    const auto& turn = scene.manager().turn;
+    REQUIRE(turn.team == 0u);
     REQUIRE(standing_alliances(scene.state) == 1);
 
     const MineLaunch launch{.team = 0,
@@ -5282,6 +5283,8 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     CHECK(immediate.team(2).block.has_turn == 1);
     CHECK(immediate.team(1).block.busy == 1);
     CHECK(immediate.state.data.frame.physics_countdown == 12);
+    tell(immediate, MessageId::WALK_LEFT, {2});
+    CHECK(immediate.worm(2, 1).block.left_held == 1u);
     CHECK(immediate.record(1, 1).shots_fired == 1u);
     CHECK(immediate.record(1, 1).shots_missed == 1u);
     // Team 2's TURN_START_LIST replaced team 1's line (clear = 1), no extra
@@ -5330,4 +5333,6 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     CHECK(active(match, 2));
     CHECK(match.team(1).block.busy == 1);
     CHECK(match.state.data.frame.physics_countdown == 12);
+    tell(match, MessageId::WALK_LEFT, {2});
+    CHECK(match.worm(2, 1).block.left_held == 1u);
 }
