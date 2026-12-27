@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
@@ -386,4 +387,78 @@ TEST_CASE("a file's name shows in UTF-8", "[match-scheme]") {
     CHECK(MatchScheme::from_file("\xFF", MatchScheme(wh::assets::test::made_builtin_schemes()).bytes()).name() ==
           "[ User defined ]");
 #endif
+}
+
+TEST_CASE("WORMHEAD rules default empty, mark the scheme custom on change, and clear on a built-in step",
+          "[match-scheme]") {
+    const wh::assets::BuiltinSchemes& builtins = wh::assets::test::made_builtin_schemes();
+    const wh::assets::WormheadRules simultaneous{
+        .turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+        .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE,
+    };
+
+    MatchScheme scheme(builtins);
+    CHECK_FALSE(scheme.has_wormhead_rules());
+    CHECK(scheme.wormhead_rules() == wh::assets::WormheadRules{});
+
+    // Re-applying unchanged defaults leaves a clean built-in untouched.
+    scheme.set_wormhead_rules(wh::assets::WormheadRules{});
+    CHECK(scheme.builtin() == 2);
+    CHECK(scheme.name() == "Intermediate");
+
+    // Changing WORMHEAD rules makes the scheme CUSTOM and unequal to default.
+    scheme.set_wormhead_rules(simultaneous);
+    CHECK(scheme.has_wormhead_rules());
+    CHECK(scheme.wormhead_rules() == simultaneous);
+    CHECK(scheme.builtin() == MatchScheme::CUSTOM);
+    CHECK(scheme.name() == "[ User defined ]");
+    CHECK(scheme != MatchScheme(builtins));
+
+    // Stepping to a built-in resets WORMHEAD rules back to defaults.
+    CHECK(scheme.step(builtins, StepWay::UP, {}).empty());
+    CHECK(scheme.builtin() == 1);
+    CHECK_FALSE(scheme.has_wormhead_rules());
+    CHECK(scheme.wormhead_rules() == wh::assets::WormheadRules{});
+}
+
+TEST_CASE("WORMHEAD rules on a file or lobby scheme survive read_builtin and clear only when changed",
+          "[match-scheme]") {
+    const wh::assets::BuiltinSchemes& builtins = wh::assets::test::made_builtin_schemes();
+    const wh::assets::WormheadRules simultaneous{.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS};
+    const wh::assets::WormheadRules fog{
+        .fog_of_war = wh::assets::WormheadFogOfWarRule{.radius = 640, .cell_size = 8, .line_of_sight = true},
+    };
+
+    MatchScheme lobby(3, false, builtins.load(3).bytes, simultaneous);
+    CHECK(lobby.has_wormhead_rules());
+    CHECK(lobby.wormhead_rules() == simultaneous);
+    lobby.read_builtin(builtins);
+    CHECK(lobby.has_wormhead_rules());
+    CHECK(lobby.wormhead_rules() == simultaneous);
+
+    MatchScheme file = MatchScheme::from_file("Sim", builtins.load(3).bytes, simultaneous);
+    CHECK(file.file() == "Sim");
+    CHECK(file.named_file() == "Sim");
+    CHECK(file.has_wormhead_rules());
+    CHECK(file.wormhead_rules() == simultaneous);
+
+    // Setting identical rules keeps the file identity.
+    file.set_wormhead_rules(simultaneous);
+    CHECK(file.file() == "Sim");
+    CHECK(file.name() == "Sim");
+
+    // Changing rules clears the file identity, even when reverting to defaults.
+    file.set_wormhead_rules(fog);
+    CHECK(file.file() == std::nullopt);
+    CHECK(file.named_file() == std::nullopt);
+    CHECK(file.name() == "[ User defined ]");
+    CHECK(file.wormhead_rules() == fog);
+
+    file.saved_as("Fog");
+    CHECK(file.file() == "Fog");
+    CHECK(file.wormhead_rules() == fog);
+    file.set_wormhead_rules(wh::assets::WormheadRules{});
+    CHECK_FALSE(file.has_wormhead_rules());
+    CHECK(file.file() == std::nullopt);
+    CHECK(file.name() == "[ User defined ]");
 }

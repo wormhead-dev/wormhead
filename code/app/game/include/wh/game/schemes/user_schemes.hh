@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The player's own schemes: the .wsc files in the game's User\Schemes, which
-// WA lists in its scheme box after the built-ins, saves and deletes.
+// WA lists in its scheme box after the built-ins, saves and deletes. Any
+// WORMHEAD rules for a scheme sit beside it in a matching .wscx file, so the
+// .wsc file stays WA 3.8.1 byte-identical.
 #pragma once
 
 #include <wh/game/schemes/match_scheme.hh>
@@ -22,9 +24,11 @@ inline constexpr std::string_view USER_SCHEMES = "User\\Schemes";
 inline constexpr std::size_t MOST_SCHEME_NAME = 32;
 
 // The scheme files in the game folder `game_folder`, in order ignoring case,
-// each read as WA reads it when it is picked. Not WA's exports of its own
-// schemes ("{{01}} Beginner.wsc" to "{{13}}"), which its box lists as the
-// built-ins, nor a name with '<', '>' or '\', which it leaves out.
+// each read as WA reads it when it is picked, along with any matching ".wscx"
+// WORMHEAD rules file beside it. Not WA's exports of its own schemes
+// ("{{01}} Beginner.wsc" to "{{13}}"), which its box lists as the built-ins,
+// nor a name with '<', '>' or '\', which it leaves out. Orphan ".wscx" files
+// are not listed.
 [[nodiscard]] std::vector<UserScheme> read_user_schemes(const std::filesystem::path& game_folder);
 
 // Why a name typed can't be a scheme's.
@@ -50,13 +54,15 @@ enum class SchemeNameError : std::uint8_t {
 [[nodiscard]] bool has_user_scheme(const std::filesystem::path& game_folder, std::string_view name);
 
 // `scheme` saved as the file `name` (user_scheme_name's), as WA's Save writes
-// it: "SCHM", the oldest version that keeps it, and that much of its bytes. A
-// file of that name is replaced whole, or left as it was. Why not, as the
-// player can act on it.
+// it: "SCHM", the oldest version that keeps it, and that much of its bytes.
+// Active WORMHEAD rules are written beside it to `name` with ".wscx"; default
+// rules write no ".wscx" and remove any stale one. A file of that name is
+// replaced whole, or left as it was. Why not, as the player can act on it.
 [[nodiscard]] std::expected<void, std::string> save_user_scheme(const std::filesystem::path& game_folder,
                                                                 std::string_view name, const MatchScheme& scheme);
 
-// The player's file `name` taken away, as WA's Delete does. Why not.
+// The player's file `name` taken away, as WA's Delete does, along with any
+// matching ".wscx" file beside it. Why not.
 [[nodiscard]] std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder,
                                                                   std::string_view name);
 

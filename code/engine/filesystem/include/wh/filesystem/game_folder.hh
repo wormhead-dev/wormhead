@@ -23,6 +23,17 @@ enum class EntryKind : std::uint8_t {
     FOLDERS,
 };
 
+enum class ReadError : std::uint8_t {
+    MISSING,
+    UNREADABLE,
+    TOO_LARGE,
+};
+
+enum class MoveTarget : std::uint8_t {
+    SHARED,   // destination may be created concurrently; POSIX fallback uses linkat + unlink
+    PRIVATE,  // destination is a freshly reserved private slot; POSIX fallback uses O_EXCL + rename
+};
+
 // A name on disk as WA.exe's narrow names hold it: ASCII only, none for
 // another (a name the system's narrow encoding need not keep).
 [[nodiscard]] std::optional<std::string> ascii_file_name(const std::filesystem::path& path);
@@ -45,7 +56,30 @@ public:
     // when no file matches.
     [[nodiscard]] std::optional<std::vector<std::uint8_t>> read(std::string_view relative) const;
 
+    // The file at `relative`, up to `most_bytes` bytes, without reading past
+    // `most_bytes + 1` bytes or allocating from the file's full size.
+    [[nodiscard]] std::expected<std::vector<std::uint8_t>, ReadError> read_bounded(std::string_view relative,
+                                                                                   std::size_t most_bytes) const;
+
+    // Whether `first` and `second` match existing entries that refer to the
+    // same file or folder on disk (including through links or case aliases).
+    [[nodiscard]] bool same_file(std::string_view first, std::string_view second) const;
+
+    // Whether `target`'s staging file (its resolved path plus ".new", matching
+    // replace() and save()) aliases `other`, including through links or when
+    // either path does not yet exist.
+    [[nodiscard]] bool staging_aliases(std::string_view target, std::string_view other) const;
+
+    // Every entry name in `relative` (files, folders and links, including
+    // dangling links) matching `name` ignoring case, in the system's narrow
+    // encoding and in order ignoring case; empty when `relative` is not a
+    // folder.
+    [[nodiscard]] std::vector<std::string> matching_entries(std::string_view relative, std::string_view name) const;
+
     [[nodiscard]] bool has_folder(std::string_view relative) const;
+
+    // Whether `relative` matches an actual folder (not a symbolic link to one).
+    [[nodiscard]] bool is_directory_entry(std::string_view relative) const;
 
     // Where `relative` (components split at '\' or '/') is or would be:
     // each component the entry of that name in any case when there is one,
@@ -82,6 +116,19 @@ public:
     // std::errc::is_a_directory, which stays.
     [[nodiscard]] std::expected<void, std::error_code> remove(std::string_view relative) const;
 
+    // The file at `relative`, matching its parent folder ignoring case and its
+    // final entry name exactly; never follows a link at the final entry.
+    [[nodiscard]] std::expected<void, std::error_code> remove_exact_entry(std::string_view relative) const;
+
+    // Moves the existing entry at `from` to `to` without following a link at
+    // `from` or replacing an existing entry at `to`.
+    [[nodiscard]] std::expected<void, std::error_code> move_entry(std::string_view from, std::string_view to) const;
+
+    // Moves `from` to `to` matching each final entry name exactly (its parent
+    // folder matched ignoring case), without following links or replacing `to`.
+    [[nodiscard]] std::expected<void, std::error_code> move_exact_entry(std::string_view from, std::string_view to,
+                                                                        MoveTarget mode = MoveTarget::SHARED) const;
+
     // The names of the files or folders in the folder at `relative`, as
     // WA.exe's narrow listing sees them and read() matches them: in the
     // system's narrow encoding, leaving out a name it can't hold. In order
@@ -92,6 +139,8 @@ public:
 
 private:
     [[nodiscard]] std::optional<std::filesystem::path> find(std::string_view relative) const;
+    [[nodiscard]] std::optional<std::filesystem::path> exact_path(std::string_view relative, bool allow_colon) const;
+    [[nodiscard]] std::optional<std::filesystem::path> planned_path(std::string_view relative) const;
 
     std::filesystem::path root_;
 };

@@ -3,6 +3,7 @@
 
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
 #include <wh/match_setup/scheme_weapons.hh>
@@ -40,15 +41,16 @@ public:
     // Intermediate, as the game's built-ins `builtins` have it.
     explicit MatchScheme(const assets::BuiltinSchemes& builtins);
     // A scheme as a game's lobby holds it: the built-in `builtin` it starts
-    // from, or CUSTOM, its quick options stepped since when `stepped`, and
-    // its bytes.
-    MatchScheme(std::int32_t builtin, bool stepped, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes);
+    // from, or CUSTOM, its quick options stepped since when `stepped`, its
+    // bytes, and any WORMHEAD rules carried beside it.
+    MatchScheme(std::int32_t builtin, bool stepped, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes,
+                const assets::WormheadRules& wormhead_rules = {});
 
     // The scheme in the player's file `file` (its name in the game's
     // User\Schemes, less ".wsc"), as WA's scheme box picks one: CUSTOM, and
-    // named by the file.
-    [[nodiscard]] static MatchScheme from_file(std::string file,
-                                               std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes);
+    // named by the file, with any WORMHEAD rules read from its ".wscx" file.
+    [[nodiscard]] static MatchScheme from_file(std::string file, std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes,
+                                               const assets::WormheadRules& wormhead_rules = {});
 
     // The built-in scheme's number, 1 to 17, as WA counts them, or CUSTOM.
     [[nodiscard]] std::int32_t builtin() const { return builtin_; }
@@ -71,6 +73,12 @@ public:
 
     [[nodiscard]] std::span<const std::uint8_t, MATCH_SCHEME_SIZE> bytes() const { return bytes_; }
 
+    // The WORMHEAD rules carried beside the scheme's WA bytes.
+    [[nodiscard]] const assets::WormheadRules& wormhead_rules() const { return wormhead_rules_; }
+
+    // Whether any WORMHEAD rule differs from WA's defaults.
+    [[nodiscard]] bool has_wormhead_rules() const;
+
     [[nodiscard]] std::uint8_t quick_option(match_setup::QuickOption option) const;
 
     // The next of the schemes the page offers up or down, going round: the
@@ -81,9 +89,9 @@ public:
     // files passed over.
     [[nodiscard]] std::vector<std::string> step(const assets::BuiltinSchemes& builtins, match_setup::StepWay way,
                                                 std::span<const UserScheme> files);
-    // A built-in whose quick options weren't stepped takes its bytes from
-    // the game's `builtins`, as a game newly chosen has it; any other scheme
-    // stays as it is.
+    // A built-in whose quick options weren't stepped and that carries no
+    // WORMHEAD rules takes its bytes from the game's `builtins`, as a game
+    // newly chosen has it; any other scheme stays as it is.
     void read_builtin(const assets::BuiltinSchemes& builtins);
     // A step of a quick option, changed or not, marks the scheme changed as
     // WA's do: the built-in stays, so the match still reads its tables. A
@@ -103,6 +111,9 @@ public:
                            match_setup::StepEnds ends);
     void switch_team_weapons();
     void switch_super_weapons();
+    // Replaces the scheme's WORMHEAD rules; when they change, makes the
+    // scheme CUSTOM and no longer its file's, like editing a rule.
+    void set_wormhead_rules(const assets::WormheadRules& rules);
 
     // The scheme was saved as the player's file `file`, as WA's Save leaves
     // it: CUSTOM, and named by the file, its quick options marked stepped
@@ -130,6 +141,7 @@ private:
     std::optional<std::string> file_;
     std::optional<std::string> named_file_;
     std::array<std::uint8_t, MATCH_SCHEME_SIZE> bytes_{};
+    assets::WormheadRules wormhead_rules_{};
 };
 
 // A scheme file in the game's User\Schemes, by its name less ".wsc", and the
