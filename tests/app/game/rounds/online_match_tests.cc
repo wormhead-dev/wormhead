@@ -785,8 +785,8 @@ TEST_CASE("an online later round inheriting unsupported WORMHEAD rules says so",
     REQUIRE(first.has_value());
     PlayedRound before{};
     before.counted = first->live.request;
-    before.counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
-                                                           .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
+    before.counted.wormhead_rules =
+        wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
     const auto started = machines.start(choices, before);
     REQUIRE_FALSE(started.has_value());
     CHECK(started.error() == "WORMHEAD doesn't play these rules yet");

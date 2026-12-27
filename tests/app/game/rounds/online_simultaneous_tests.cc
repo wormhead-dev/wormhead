@@ -91,7 +91,9 @@ OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view
     return selector;
 }
 
-OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds = 10) {
+OnlineChoices simultaneous_choices(
+    std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds = 10,
+    wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE) {
     constexpr std::int32_t INTERMEDIATE = 2;
 
     OnlineChoices choices;
@@ -121,8 +123,8 @@ OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_sl
     choices.from_wormnet = true;
     choices.local_slot = local_slot;
     choices.local_name = std::format("Player{}", local_slot);
-    choices.wormhead_rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
-                                                               .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE})
+    choices.wormhead_rules = wh::assets::write_wormhead_rules(
+                                 {.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = turn_end})
                                  .value();
     return choices;
 }
@@ -145,7 +147,9 @@ struct StreamWire {
 };
 
 struct SimultaneousRig {
-    explicit SimultaneousRig(std::size_t peer_count, std::uint8_t turn_seconds = 10) : wires(peer_count - 1) {
+    explicit SimultaneousRig(std::size_t peer_count, std::uint8_t turn_seconds = 10,
+                             wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE)
+        : wires(peer_count - 1) {
         constexpr std::size_t TABLE_SIZE = 1840;
         constexpr std::uint8_t TABLE_BYTE = 18;
         wh::testing::install_match_files(game);
@@ -165,7 +169,8 @@ struct SimultaneousRig {
             }
 
             auto match = Match::start_online(
-                OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds),
+                OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds,
+                                                            turn_end),
                             .links = std::move(links),
                             .before = std::nullopt,
                             .rounds_before = 0},
@@ -1365,4 +1370,84 @@ TEST_CASE("online simultaneous rounds enforce the scheme's turn duration symmetr
     CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(rig.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::INVALID_REVEAL}});
+}
+
+TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot in flight",
+          "[game][online][simultaneous]") {
+    const auto record_bazooka = [](SimultaneousRig& rig, std::size_t slot, std::uint64_t start_ms) {
+        Match& match = *rig.matches.at(slot);
+        REQUIRE(match.start_recording_stage().has_value());
+        Devices devices;
+        std::uint64_t now = start_ms;
+        // Select Bazooka (F1), hold Space briefly, then release so the shot is
+        // still flying when Round 1's recorded input ends.
+        devices.apply(KeyEvent{.key = Key::F1, .down = true});
+        match.advance(now, devices);
+        now += FRAME_MS;
+        devices.apply(KeyEvent{.key = Key::F1, .down = false});
+        match.advance(now, devices);
+        now += FRAME_MS;
+        devices.apply(KeyEvent{.key = Key::SPACE, .down = true});
+        for (int step = 0; step < 5; ++step) {
+            match.advance(now, devices);
+            now += FRAME_MS;
+        }
+        devices.apply(KeyEvent{.key = Key::SPACE, .down = false});
+        for (int step = 0; step < 2; ++step) {
+            match.advance(now, devices);
+            now += FRAME_MS;
+        }
+        auto recorded = match.finish_recording_stage();
+        REQUIRE(recorded.has_value());
+        return std::move(*recorded);
+    };
+
+    // SETTLE holds Round 1's play-out until the bazooka lands and settles;
+    // IMMEDIATE advances into Round 2 right after Round 1's input frames.
+    SimultaneousRig settle(2, 10, wh::assets::WormheadTurnEndPolicy::SETTLE);
+    SimultaneousRig immediate(2, 10, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+
+    const auto run_round = [](SimultaneousRig& rig, std::uint64_t& now_ms, std::uint32_t expected_round,
+                              const RoundInput& host_input, const RoundInput& guest_input) {
+        REQUIRE(
+            rig.matches[0]->submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + expected_round))));
+        REQUIRE(rig.matches[1]->submit_online_round(guest_input,
+                                                    nonce_for(static_cast<std::uint8_t>(30 + expected_round))));
+        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == expected_round ||
+                                          rig.matches[1]->round_number() == expected_round);
+             ++tick) {
+            rig.advance_all(now_ms);
+        }
+        REQUIRE(rig.matches[0]->round_number() == expected_round + 1);
+        REQUIRE(rig.matches[1]->round_number() == expected_round + 1);
+        CHECK(rig.matches[0]->last_round_faults().empty());
+        CHECK(rig.matches[1]->last_round_faults().empty());
+        CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+    };
+
+    std::uint64_t settle_ms = 0;
+    const RoundInput settle_host = record_bazooka(settle, 0, settle_ms);
+    const RoundInput settle_guest = settle.record(1, Key::RIGHT, settle_ms, 5);
+    run_round(settle, settle_ms, 0, settle_host, settle_guest);
+
+    std::uint64_t immediate_ms = 0;
+    const RoundInput immediate_host = record_bazooka(immediate, 0, immediate_ms);
+    const RoundInput immediate_guest = immediate.record(1, Key::RIGHT, immediate_ms, 5);
+    run_round(immediate, immediate_ms, 0, immediate_host, immediate_guest);
+
+    const std::size_t round1_steps = immediate.matches[0]->steps();
+    const std::uint32_t round1_checksum = immediate.matches[0]->checksum();
+    // Round 1 under IMMEDIATE stops right after its recorded frames instead of
+    // waiting for the flying bazooka to land and settle.
+    CHECK(round1_steps < settle.matches[0]->steps());
+    CHECK(immediate.matches[1]->steps() == round1_steps);
+
+    // Round 2 resumes from the live snapshot with the projectile still flying,
+    // staying bit-for-bit identical across host and client.
+    const RoundInput host_r2 = immediate.record(0, Key::LEFT, immediate_ms, 80);
+    const RoundInput guest_r2 = immediate.record(1, Key::RIGHT, immediate_ms, 80);
+    run_round(immediate, immediate_ms, 1, host_r2, guest_r2);
+    CHECK(immediate.matches[0]->steps() > round1_steps);
+    CHECK(immediate.matches[1]->steps() == immediate.matches[0]->steps());
+    CHECK(immediate.matches[0]->checksum() != round1_checksum);
 }

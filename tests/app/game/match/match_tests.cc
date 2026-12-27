@@ -1925,7 +1925,7 @@ TEST_CASE("a match whose WORMHEAD rules don't read or can't be played says which
     REQUIRE_FALSE(unreadable.has_value());
     CHECK(unreadable.error() == "the WORMHEAD rules don't read");
 
-    // Standard simultaneous turns with IMMEDIATE are valid rules this build
+    // Standard simultaneous turns with ghost worms are valid rules this build
     // doesn't play yet.
     chosen.wormhead_rules = {1, 1, 4, 0, 1, 0, 1};
     const auto unsupported = start(chosen);
@@ -1948,8 +1948,8 @@ TEST_CASE("an offline next round inheriting unsupported WORMHEAD rules says so",
     REQUIRE(played.has_value());
 
     wh::game::PlayedRound inherited = played.value();
-    inherited.counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
-                                                              .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
+    inherited.counted.wormhead_rules =
+        wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
     const LocalChoices next = wh::game::next_round_choices(chosen, ended.value().rolling_seed);
     const auto started =
         Match::start_next(next, inherited, 1, game.folder().root(),

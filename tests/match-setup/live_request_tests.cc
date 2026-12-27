@@ -366,7 +366,16 @@ TEST_CASE("an offline match checks its WORMHEAD rules block", "[live request]") 
     const auto unsupported = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
-    // Standard simultaneous turns with SETTLE are this slice's playable rule.
+    // Standard sequential and simultaneous turns with SETTLE or IMMEDIATE are
+    // playable here.
+    choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SEQUENTIAL,
+                                                           .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
+                                 .value();
+    const auto sequential_immediate = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(sequential_immediate.has_value());
+    REQUIRE(sequential_immediate->request.wormhead_rules.has_value());
+    CHECK(sequential_immediate->request.wormhead_rules.value().turn_mode == wh::sim::WormheadTurnMode::SEQUENTIAL);
+    CHECK(sequential_immediate->request.wormhead_rules.value().turn_end == wh::sim::WormheadTurnEndPolicy::IMMEDIATE);
     choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
                                                            .turn_end = assets::WormheadTurnEndPolicy::SETTLE})
                                  .value();
@@ -374,6 +383,15 @@ TEST_CASE("an offline match checks its WORMHEAD rules block", "[live request]") 
     REQUIRE(supported.has_value());
     REQUIRE(supported->request.wormhead_rules.has_value());
     CHECK(supported->request.wormhead_rules.value().turn_mode == wh::sim::WormheadTurnMode::SIMULTANEOUS);
+    choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+                                                           .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
+                                 .value();
+    const auto simultaneous_immediate =
+        wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(simultaneous_immediate.has_value());
+    REQUIRE(simultaneous_immediate->request.wormhead_rules.has_value());
+    CHECK(simultaneous_immediate->request.wormhead_rules.value().turn_mode == wh::sim::WormheadTurnMode::SIMULTANEOUS);
+    CHECK(simultaneous_immediate->request.wormhead_rules.value().turn_end == wh::sim::WormheadTurnEndPolicy::IMMEDIATE);
     choices.wormhead_rules = assets::write_wormhead_rules({.game_mode = assets::WormheadGameMode::RACE}).value();
     const auto unplayable = wh::match_setup::live_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unplayable.has_value());
