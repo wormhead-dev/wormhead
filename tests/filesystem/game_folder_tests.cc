@@ -619,7 +619,7 @@ TEST_CASE("staging_aliases follows symlinked targets and detects dangling stagin
 
     // A symlink to a directory is not an actual directory entry.
     std::filesystem::create_directories(temp.root() / "Shared" / "TargetDir");
-    std::filesystem::create_symlink(temp.root() / "Shared" / "TargetDir", schemes / "DirLink.wscx");
+    std::filesystem::create_directory_symlink(temp.root() / "Shared" / "TargetDir", schemes / "DirLink.wscx");
     CHECK(folder.has_folder("User\\Schemes\\DirLink.wscx"));
     CHECK_FALSE(folder.is_directory_entry("User\\Schemes\\DirLink.wscx"));
 }
