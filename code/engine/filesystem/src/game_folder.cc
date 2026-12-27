@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #if defined(__linux__)
@@ -242,6 +243,8 @@ bool reserve_and_rename(const std::filesystem::path& source, const std::filesyst
         return false;
     }
 
+    struct stat placeholder{};
+    const bool has_placeholder = ::fstat(reserved, &placeholder) == 0;
     if (::close(reserved) != 0) {
         const int failed = errno;
         ::unlink(target.c_str());
@@ -252,7 +255,14 @@ bool reserve_and_rename(const std::filesystem::path& source, const std::filesyst
     std::error_code error;
     std::filesystem::rename(source, target, error);
     if (error) {
-        ::unlink(target.c_str());
+        // Only remove target if it is still the placeholder we created, so a
+        // rename that succeeded before returning an error never loses source.
+        struct stat current{};
+        if (has_placeholder && ::lstat(target.c_str(), &current) == 0 && current.st_dev == placeholder.st_dev &&
+            current.st_ino == placeholder.st_ino) {
+            ::unlink(target.c_str());
+        }
+
         errno = error.value();
         return false;
     }
