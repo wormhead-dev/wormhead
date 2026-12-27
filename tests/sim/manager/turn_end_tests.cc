@@ -785,8 +785,12 @@ TEST_CASE("Immediate credits a projectile after its shooter hands off the turn",
     weapon.options = std::to_underlying(FiringMode::CHARGED);
     change_weapon_settings<LaunchSettings>(weapon, [](LaunchSettings& launch) {
         launch.shots.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
-        launch.shots.first_shot =
-            ShotConfig{.explosion_size = 20, .speed_percent = 100, .fuse_ms = 80, .flight = Flight::BALLISTIC};
+        ShotConfig shot{};
+        shot.explosion_size = 20;
+        shot.speed_percent = 100;
+        shot.fuse_ms = 80;
+        shot.flight = Flight::BALLISTIC;
+        launch.shots.first_shot = shot;
     });
     as_manager(match, [](Manager& manager, MatchDelivery& delivery) { start_turn(manager, delivery, 1); });
     REQUIRE(match.manager().turn.team == 1);
@@ -799,7 +803,8 @@ TEST_CASE("Immediate credits a projectile after its shooter hands off the turn",
                 object.block.shot_limit = 1;
                 object.block.burst_shots = 1;
                 object.block.burst_length = 1;
-                REQUIRE(fire_from(object, LaunchAim{.x = Fixed::from_int(x), .y = Fixed::from_int(y)}, delivery));
+                const LaunchAim aim{.x = Fixed::from_int(x), .y = Fixed::from_int(y), .dx = {}, .dy = {}};
+                REQUIRE(fire_from(object, aim, delivery));
             }
         });
     };
