@@ -111,9 +111,18 @@ public:
     // std::errc::is_a_directory, which stays.
     [[nodiscard]] std::expected<void, std::error_code> remove(std::string_view relative) const;
 
+    // The file at `relative`, matching its parent folder ignoring case and its
+    // final entry name exactly; never follows a link at the final entry.
+    [[nodiscard]] std::expected<void, std::error_code> remove_exact_entry(std::string_view relative) const;
+
     // Moves the existing entry at `from` to `to` without following a link at
     // `from` or replacing an existing entry at `to`.
     [[nodiscard]] std::expected<void, std::error_code> move_entry(std::string_view from, std::string_view to) const;
+
+    // Moves `from` to `to` matching each final entry name exactly (its parent
+    // folder matched ignoring case), without following links or replacing `to`.
+    [[nodiscard]] std::expected<void, std::error_code> move_exact_entry(std::string_view from,
+                                                                        std::string_view to) const;
 
     // The names of the files or folders in the folder at `relative`, as
     // WA.exe's narrow listing sees them and read() matches them: in the
@@ -125,6 +134,7 @@ public:
 
 private:
     [[nodiscard]] std::optional<std::filesystem::path> find(std::string_view relative) const;
+    [[nodiscard]] std::optional<std::filesystem::path> exact_path(std::string_view relative) const;
     [[nodiscard]] std::optional<std::filesystem::path> planned_path(std::string_view relative) const;
 
     std::filesystem::path root_;

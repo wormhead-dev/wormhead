@@ -671,3 +671,43 @@ TEST_CASE("move_entry renames an entry without overwriting an existing destinati
     CHECK(folder.read("User\\Schemes\\Mine.wscx.del") == BYTES);
 #endif
 }
+
+TEST_CASE("exact entry move and remove never fold the final entry name's case", "[game folder]") {
+    const TempFolder temp("wh-filesystem-tests");
+    const GameFolder folder(temp.root());
+    write(temp, "User\\Schemes\\.wh-del-0.tmp", BYTES);
+
+    CHECK(folder.remove_exact_entry("User\\..").error() == std::errc::invalid_argument);
+    CHECK(folder.remove_exact_entry("User\\Schemes\\Missing.tmp").error() == std::errc::no_such_file_or_directory);
+    CHECK(folder.move_exact_entry("User\\..", "User\\Schemes\\Out.wscx").error() == std::errc::invalid_argument);
+    CHECK(folder.move_exact_entry("User\\Schemes\\.wh-del-0.tmp", "User\\..").error() == std::errc::invalid_argument);
+    CHECK(folder.move_exact_entry("User\\Schemes\\Missing.tmp", "User\\Schemes\\Out.wscx").error() ==
+          std::errc::no_such_file_or_directory);
+
+    REQUIRE(folder.move_exact_entry("user\\schemes\\.wh-del-0.tmp", "User\\Schemes\\Restored.wscx").has_value());
+    CHECK(folder.read("User\\Schemes\\Restored.wscx") == BYTES);
+    REQUIRE(folder.remove_exact_entry("user\\schemes\\Restored.wscx").has_value());
+    CHECK_FALSE(folder.read("User\\Schemes\\Restored.wscx"));
+
+    const std::filesystem::path schemes = temp.root() / "User" / "Schemes";
+    write(temp, "User\\Schemes\\.WH-DEL-0.TMP", OTHER_BYTES);
+    std::error_code error;
+    if (std::filesystem::exists(schemes / ".wh-del-0.tmp", error)) {
+        SKIP("filesystem is case-insensitive");
+    }
+
+    CHECK(folder.remove_exact_entry("User\\Schemes\\.wh-del-0.tmp").error() == std::errc::no_such_file_or_directory);
+    CHECK(folder.move_exact_entry("User\\Schemes\\.wh-del-0.tmp", "User\\Schemes\\Other.wscx").error() ==
+          std::errc::no_such_file_or_directory);
+    CHECK(std::filesystem::exists(schemes / ".WH-DEL-0.TMP"));
+    CHECK_FALSE(std::filesystem::exists(schemes / "Other.wscx"));
+
+    write(temp, "User\\Schemes\\.wh-del-0.tmp", BYTES);
+    REQUIRE(folder.move_exact_entry("User\\Schemes\\.wh-del-0.tmp", "User\\Schemes\\Exact.wscx").has_value());
+    CHECK(folder.read("User\\Schemes\\Exact.wscx") == BYTES);
+    CHECK(folder.read("User\\Schemes\\.WH-DEL-0.TMP") == OTHER_BYTES);
+    REQUIRE(folder.move_exact_entry("User\\Schemes\\Exact.wscx", "User\\Schemes\\.wh-del-0.tmp").has_value());
+    REQUIRE(folder.remove_exact_entry("User\\Schemes\\.wh-del-0.tmp").has_value());
+    CHECK_FALSE(std::filesystem::exists(schemes / ".wh-del-0.tmp"));
+    CHECK(folder.read("User\\Schemes\\.WH-DEL-0.TMP") == OTHER_BYTES);
+}
