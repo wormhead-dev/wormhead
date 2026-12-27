@@ -4,6 +4,7 @@
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
 #include <worms/worm.hh>
@@ -35,6 +36,8 @@ bool strike(MatchDelivery& delivery, const Strike& strike) {
     const ObjectId self = delivery.self();
     const Worm& worm = match.objects.get<Worm>(self);
     const auto team = static_cast<std::int32_t>(worm.block.team);
+    const ImmediateShotScope source(match, static_cast<std::int32_t>(worm.block.team),
+                                    static_cast<std::int32_t>(worm.block.slot));
     const AttackBinding binding(match, worm.block.slot);
     const std::int32_t own_alliance = alliance_of(match, static_cast<std::uint32_t>(team));
     const std::uint32_t layers = strike.layers & ~2U;

@@ -14,6 +14,7 @@
 #include <match/send.hh>
 #include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
 
 #include <wh/math/wrapping.hh>
@@ -462,7 +463,11 @@ void SimultaneousTurnPolicy::weapon_used(Manager& manager, const Message& messag
     SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
     const bool first_in_burst = used.burst_shots <= 1 && (used.shots <= 1 || settings.shots_keep_turn);
     if (definition.ends_turn != 0 && first_in_burst) {
-        add_simultaneous_team_shot(match, team, static_cast<std::uint32_t>(used.worm));
+        if (immediate_turn_end(match)) {
+            start_immediate_shot(match, used.team, used.worm);
+        } else {
+            add_simultaneous_team_shot(match, team, static_cast<std::uint32_t>(used.worm));
+        }
     }
 
     // WORMHEAD logic is past repeating_weapons_keep_retreat's cut-off:
@@ -498,7 +503,7 @@ void SimultaneousTurnPolicy::weapon_used(Manager& manager, const Message& messag
         }
     }
 
-    if (definition.ends_turn != 0) {
+    if (definition.ends_turn != 0 && !immediate_turn_end(match)) {
         team_turn.fired = 1;
     }
 

@@ -10,6 +10,7 @@
 #include <objects/fire.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/homing_shot.hh>
 #include <weapons/projectile_sound.hh>
 #include <weapons/traits.hh>
@@ -214,6 +215,7 @@ void scatter_fragments(Projectile& projectile, Fixed x, Fixed y, MatchDelivery& 
 // vase, heard from the shot.
 void explode_shot(Projectile& projectile, Fixed x, Fixed y, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
+    const ImmediateShotScope source(match, delivery.self());
     const ProjectileBlock& block = projectile.block;
     const ShotConfig& shot = block.shot;
     if (shot.sprite == VASE_SPRITE) {
@@ -905,6 +907,7 @@ void spawn_projectile(MatchDelivery& delivery, ObjectId owner, const ShotSet& sh
     Projectile projectile{};
     projectile.entity.block = new_entity_block(match, Layer::PROJECTILES, static_cast<std::uint32_t>(shots.shape));
     const ObjectId id = match.objects.add(owner, std::move(projectile));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::PROJECTILES);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, Projectile>) {
@@ -1091,6 +1094,7 @@ bool projectile_confirm_hit(Projectile& projectile, ObjectId other, HitSide dire
     base_confirm_hit(delivery, projectile.entity, other, direction);
 
     if (bounces && shot.bounce_explosion_size != 0) {
+        const ImmediateShotScope source(match, delivery.self());
         const Fixed x = entity.x;
         const Fixed y = entity.y;
 

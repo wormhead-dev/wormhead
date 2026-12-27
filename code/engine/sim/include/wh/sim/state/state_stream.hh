@@ -28,6 +28,7 @@ struct StateImage {
     // WORMHEAD's simultaneous side state saved alongside the two records,
     // outside WA's stream and checksum. The streamed image is what compares.
     std::optional<SimultaneousTurnState> simultaneous_turns;
+    ImmediateShots immediate_shots{};
 
     friend bool operator==(const StateImage& left, const StateImage& right) {
         return left.hashed == right.hashed && left.unhashed == right.unhashed;

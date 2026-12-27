@@ -12,6 +12,7 @@
 #include <match/draws.hh>
 #include <match/registry.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/projectile.hh>
 #include <weapons/weapon_load.hh>
 #include <weapons/weapon_settings.hh>
@@ -312,9 +313,13 @@ void rain(Manager& manager, MatchDelivery& delivery) {
         queue_sound_at_point(delivery, launch.x, launch.y, ids::EffectSample::ARMAGEDDON, RAIN_SOUND_PRIORITY);
     }
 
+    const ImmediateShotScope source(match, match.immediate_shots.rain_shot);
     drop_projectile(delivery, owner, weapon_settings<ArmageddonSettings>(weapon).rain, launch);
     delivery.emit(RainPuffed{.x = launch.x, .y = launch.y});
     frame.rain_left = wrapping_sub(frame.rain_left, 1);
+    if (frame.rain_left == 0) {
+        match.immediate_shots.rain_shot = 0;
+    }
 }
 
 // The sky's flash, and its rumble.

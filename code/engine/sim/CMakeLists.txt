@@ -115,6 +115,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/fire.hh
     include/wh/sim/state/gas_cloud.hh
     include/wh/sim/state/gravestone.hh
+    include/wh/sim/state/immediate_shots.hh
     include/wh/sim/state/kind_tag.hh
     include/wh/sim/state/landscape.hh
     include/wh/sim/state/landscape_entity.hh
@@ -279,6 +280,8 @@ add_library(wh-sim STATIC
     src/turn/attack_binding.hh
     src/turn/attack_scope.cc
     src/turn/attack_scope.hh
+    src/turn/immediate_shots.cc
+    src/turn/immediate_shots.hh
     src/turn/sequential_turn_policy.cc
     src/turn/sequential_turn_policy.hh
     src/turn/simultaneous_turn_policy.cc

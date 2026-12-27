@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/sim/checksum/match_checksum.hh>
 
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/checksum/sync_hash.hh>
@@ -83,8 +84,9 @@ std::uint32_t landscape_checksum(const Landscape& landscape) {
 // The local checksum's broadcast and the sync point's single pass: record 0
 // folded from 0, plus the landscape's part.
 std::uint32_t match_checksum(const MatchState& state) {
-    return hash_bytes(write_state(state).hashed) + landscape_checksum(state.landscape) +
-           wormhead_rules_checksum(state) + turn_policy(state).state_checksum(state);
+    const auto image = write_state(state);
+    return hash_bytes(image.hashed) + landscape_checksum(state.landscape) + wormhead_rules_checksum(state) +
+           turn_policy(state).state_checksum(state) + immediate_shots_checksum(image.immediate_shots);
 }
 
 // The game's snapshot branch sets a flag and stores the frame counter,

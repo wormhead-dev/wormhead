@@ -13,6 +13,7 @@
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_scope.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 #include <world/physics.hh>
 
@@ -120,7 +121,14 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
     bool environmental = false;
-    policy.resolve_damage_source(match, turn, shooter_team, shooter_worm, environmental);
+    const ImmediateShotTurn* const shot_turn = immediate_damage_source(match);
+    const bool late_hit = shot_turn != nullptr && shot_turn->closed;
+    if (shot_turn != nullptr) {
+        shooter_team = static_cast<std::int32_t>(shot_turn->team);
+        shooter_worm = static_cast<std::int32_t>(shot_turn->worm);
+    } else {
+        policy.resolve_damage_source(match, turn, shooter_team, shooter_worm, environmental);
+    }
 
     if (shooter_team == 0 || shooter_worm == 0) {
         return;
@@ -179,6 +187,14 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         return;
     }
 
+    if (shot_turn != nullptr) {
+        record_immediate_shot_damage(match, bits, victim.health == 0);
+        if (late_hit) {
+            delivery.forward(message);
+            return;
+        }
+    }
+
     // The kill statistics.
     if (turn.highest_damage_team == 0 || static_cast<std::uint32_t>(damage) > turn.highest_damage) {
         turn.highest_damage = static_cast<std::uint32_t>(damage);
@@ -211,9 +227,10 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
-    policy.record_shot_damage(match, turn, static_cast<std::uint32_t>(shooter_team),
-                              static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
-                              victim.health == 0, environmental);
+    if (shot_turn == nullptr) {
+        policy.record_shot_damage(match, turn, static_cast<std::uint32_t>(shooter_team),
+                                  static_cast<std::uint32_t>(shooter_worm), bits, victim.health == 0, environmental);
+    }
 
     delivery.forward(message);
 }
@@ -315,6 +332,7 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
         delivery.forward(message);
         return;
     case MessageId::ROUND_OVER:
+        finish_immediate_round_shots(match);
         delivery.forward(message);
         frame.crowd_called = 1;
         return;
@@ -357,6 +375,7 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
 
         const Rain rain = decode<Rain>(message);
         frame.rain_parameter = rain.parameter;
+        match.immediate_shots.rain_shot = rain.count == 0 ? 0 : match.immediate_shot_in_scope;
         frame.rain_left = rain.count;
         frame.rain_timer_ms = 0;
         frame.rain_interval_ms = rain.interval_ms;

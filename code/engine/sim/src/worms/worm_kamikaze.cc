@@ -9,6 +9,7 @@
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/melee.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/collision.hh>
@@ -205,6 +206,8 @@ KamikazeFlight tick_kamikaze(Worm& worm, MatchDelivery& delivery) {
             return KamikazeFlight::GOES_ON;
         }
 
+        const ImmediateShotScope source(delivery.context(), static_cast<std::int32_t>(block.team),
+                                        static_cast<std::int32_t>(block.slot));
         const AttackBinding binding(delivery.context(), block.slot);
         explode(delivery, Fixed::from_raw(x), Fixed::from_raw(y), 100, kamikaze.blast_strength, 0,
                 static_cast<std::int32_t>(block.team));
@@ -262,6 +265,8 @@ bool tick_suicide_bomber(Worm& worm, MatchDelivery& delivery) {
                             y + Fixed::from_raw(wrapping_mul(16, dy)), weapon->options, team);
     }
 
+    const ImmediateShotScope source(delivery.context(), static_cast<std::int32_t>(block.team),
+                                    static_cast<std::int32_t>(block.slot));
     const AttackBinding binding(delivery.context(), block.slot);
     if (const std::int32_t health = record_of(match, worm).health; health != 0) {
         const AttackScope scope(match, team);

@@ -8,6 +8,7 @@
 #include <match/registry.hh>
 #include <objects/mine.hh>
 #include <objects/strike_worm.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/projectile.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/entity_sound.hh>
@@ -56,6 +57,7 @@ std::int32_t least_reach(const AirStrikeWeapon& weapon) {
 // across at its drop speed, under the projectiles' launcher.
 void drop_one(AirStrike& strike, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
+    const ImmediateShotScope source(match, delivery.self());
     const AirStrikeBlock& block = strike.block;
     LaunchParams launch = block.launch;
     launch.x = block.x;
@@ -237,6 +239,7 @@ void launch_air_strike(MatchDelivery& delivery, const WeaponDef& weapon, const L
     strike.block.weapon = strike_settings(weapon);
     strike.block.launch = launch;
     const ObjectId id = match.objects.add(owner, strike);
+    keep_immediate_shot_object(match, id);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, AirStrike>) {
             construct(object, own);

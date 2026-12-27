@@ -12,6 +12,7 @@
 #include <match/handles.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -254,6 +255,7 @@ void blow_up(Mine& mine, MatchDelivery& delivery) {
     const EntityBlock& entity = mine.entity.block;
     const std::uint32_t shot_worm = turn_policy(match).mine_shot_worm(match, mine.block);
     const bool player_shot = shot_worm != 0;
+    const ImmediateShotScope source(delivery.context(), delivery.self());
     const AttackBinding binding(match, shot_worm, !player_shot);
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, mine.block.strength, 0,
             mine.block.launch.team);
@@ -452,6 +454,7 @@ ObjectId build_mine(MatchState& match, MatchDelivery* heard, ObjectId owner, con
     Mine mine{};
     mine.entity.block = new_entity_block(match, Layer::MINES, MINE_SHAPE);
     const ObjectId id = match.objects.add(owner, std::move(mine));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::MINES);
     Mine& placed = match.objects.get<Mine>(id);
     MineBlock& block = placed.block;

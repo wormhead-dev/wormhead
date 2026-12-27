@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/sim/state/state_stream.hh>
 
+#include <turn/immediate_shots.hh>
+
 #include <wh/sim/checksum/stream_block.hh>
 #include <wh/sim/checksum/sync_stream.hh>
 #include <wh/sim/checksum/sync_stream_reader.hh>
@@ -211,7 +213,8 @@ public:
 
         return {.hashed = to_vector(hashed_.bytes()),
                 .unhashed = to_vector(unhashed_.bytes()),
-                .simultaneous_turns = state_.simultaneous_turns};
+                .simultaneous_turns = state_.simultaneous_turns,
+                .immediate_shots = snapshot_immediate_shots(state_)};
     }
 
 private:
@@ -545,6 +548,7 @@ class Reader {
 public:
     Reader(const StateImage& image, const Settings& settings) : hashed_(image.hashed), unhashed_(image.unhashed) {
         state_.settings = settings;
+        state_.immediate_shots = image.immediate_shots;
     }
 
     std::expected<MatchState, StateLoadError> run() {

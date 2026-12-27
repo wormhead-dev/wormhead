@@ -12,6 +12,7 @@
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/crater.hh>
 #include <world/entities.hh>
@@ -329,6 +330,7 @@ void burn_nearby(Fire& fire, MatchDelivery& delivery) {
     // A fire's WA stream record carries its team but not the worm that lit
     // it; the attack binds to its team's earliest outstanding shot. A fire
     // of no team is an environmental attack.
+    const ImmediateShotScope source(match, self);
     const AttackBinding binding(match, 0, fire.block.launch.team == 0);
 
     if (fire.block.burning == 0) {
@@ -407,6 +409,7 @@ void scorch(const FireBlock& block, MatchDelivery& delivery) {
 // up from there to the first pixel clear of the landscape. Six pixels up
 // without one, it starts where its parent is, spreading the other way.
 void spread_one(MatchDelivery& delivery, FireLaunch& launch) {
+    const ImmediateShotScope source(delivery.context(), delivery.self());
     MatchState& match = delivery.context();
     const bool saturates = match.settings.rules().fire_places_saturate();
     const auto random = static_cast<std::int32_t>(draw_match_random(match) & 3U);
@@ -694,6 +697,7 @@ ObjectId construct(MatchState& match, FireLaunch launch, MatchDelivery* spreadin
     const ObjectId id =
         match.objects.add(owner, Fire{.keys = {}, .block = block, .sprite_key = match.transient.fires_lit & 0xFFU});
     ++match.transient.fires_lit;
+    keep_immediate_shot_object(match, id);
     register_fire(match, id, spreading);
     return id;
 }

@@ -1250,7 +1250,7 @@ TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[simultan
     CHECK(state_after(true) == state_after(false));
 }
 
-TEST_CASE("multiple shots keep WA's sequential path and stats identical", "[simultaneous turns]") {
+TEST_CASE("sequential Settle keeps WA's multiple-shot path and stats", "[simultaneous turns]") {
     const auto state_after = [](bool sequential_rules) {
         TestMatch match({1, 2, 1});
         match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
@@ -1262,7 +1262,7 @@ TEST_CASE("multiple shots keep WA's sequential path and stats identical", "[simu
         match.state.data.teams.inventories[0].counts[weapon_index(Weapon::BAZOOKA)] = 3;
         if (sequential_rules) {
             match.state.wormhead_rules =
-                WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+                WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::SETTLE};
         }
 
         start(match, 1);

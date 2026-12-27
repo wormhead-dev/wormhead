@@ -14,6 +14,7 @@
 #include <wh/sim/state/fire.hh>
 #include <wh/sim/state/gas_cloud.hh>
 #include <wh/sim/state/gravestone.hh>
+#include <wh/sim/state/immediate_shots.hh>
 #include <wh/sim/state/landscape.hh>
 #include <wh/sim/state/landscape_entity.hh>
 #include <wh/sim/state/local_input.hh>
@@ -86,6 +87,9 @@ struct MatchState {
     // well, kept by the reload, and in the checksum only under the WORMHEAD
     // active-rules predicate.
     std::optional<SimultaneousTurnState> simultaneous_turns;
+    ImmediateShots immediate_shots;
+    // Set only while delivering a launch or an attack.
+    std::uint32_t immediate_shot_in_scope = 0;
 };
 
 }  // namespace wh::sim

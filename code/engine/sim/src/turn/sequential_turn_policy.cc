@@ -14,6 +14,7 @@
 #include <match/send.hh>
 #include <objects/drop_point.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
 
 #include <wh/math/wrapping.hh>
@@ -391,6 +392,10 @@ void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message,
 
     const WeaponDef& definition = weapon_def(match.setup, weapon);
 
+    if (definition.ends_turn != 0 && used.burst_shots <= 1 && (used.shots <= 1 || settings.shots_keep_turn)) {
+        start_immediate_shot(match, used.team, used.worm);
+    }
+
     if (used.repeats_pending == 0 || !settings.rules().repeating_weapons_keep_retreat()) {
         set_weapon_retreat(manager, match, weapon);
     }
@@ -426,7 +431,7 @@ void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message,
         }
     }
 
-    if (definition.ends_turn != 0) {
+    if (definition.ends_turn != 0 && !immediate_turn_end(match)) {
         turn.fired = 1;
     }
 

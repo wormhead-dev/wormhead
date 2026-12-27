@@ -10,6 +10,7 @@
 #include <match/draws.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/messages/signal.hh>
@@ -419,6 +420,7 @@ void record_turn_shot_stats(Manager& manager, MatchState& match) {
 }  // namespace
 
 void finish_turn_stats(Manager& manager, MatchState& match) {
+    close_immediate_shot_turns(match);
     record_turn_shot_stats(manager, match);
     clear_turn_reactions(manager.turn);
 }

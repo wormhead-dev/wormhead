@@ -13,6 +13,7 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -304,6 +305,7 @@ bool die(StrikeWorm& worm, const AnimationFrame& shown, MatchDelivery& delivery)
     }
 
     const EntityBlock& entity = worm.entity.block;
+    const ImmediateShotScope source(delivery.context(), delivery.self());
     const AttackBinding binding(delivery.context(), static_cast<std::uint32_t>(worm.block.slot));
     explode(delivery, entity.x, entity.y + Fixed::from_int(BLAST_DROP), BLAST_PUSH_PERCENT, BLAST_STRENGTH, 0,
             worm.block.team);
@@ -536,6 +538,7 @@ ObjectId construct_strike_worm(MatchState& match, ObjectId owner, std::int32_t t
     StrikeWorm worm{};
     worm.entity.block = new_entity_block(match, STRIKE_WORM_LAYER, STRIKE_WORM_SHAPE);
     const ObjectId id = match.objects.add(owner, std::move(worm));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, STRIKE_WORM_LAYER);
     StrikeWorm& placed = match.objects.get<StrikeWorm>(id);
     StrikeWormBlock& block = placed.block;
