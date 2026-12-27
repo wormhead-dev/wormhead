@@ -220,8 +220,8 @@ public:
     // before the lobby opens, and whether it is open so its lobby shows.
     [[nodiscard]] bool opening() const;
     [[nodiscard]] bool opened() const;
-    // Whether the open hosted game is a WORMHEAD lobby (non-empty WORMHEAD
-    // rules), false in WA compatibility lobbies and when no lobby is open.
+    // Whether the active hosted game is a WORMHEAD lobby (non-empty WORMHEAD
+    // rules), false in WA compatibility lobbies and when no lobby is active.
     [[nodiscard]] bool wormhead_lobby() const;
 
 private:

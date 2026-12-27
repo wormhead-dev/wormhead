@@ -59,7 +59,6 @@
 #include <support/lobby_player.hh>
 #include <support/looked_up.hh>
 #include <support/loopback_ports.hh>
-#include <support/shown_words.hh>
 #include <support/synthetic_match.hh>
 #include <support/temp_folder.hh>
 #include <support/waiting.hh>
@@ -2202,21 +2201,16 @@ TEST_CASE(
         CHECK_FALSE(tick().has_value());
         return game.teams().size() == 2 && joined.teams().size() == 2;
     }));
-    const auto ready_on_client = [&](std::string_view id, bool expected) {
-        hosting.ui.refresh();
-        const std::string words = wh::rmlui::test::shown_words(hosting.ui, "menu", id).value_or("");
-        return expected ? words.contains("Ready") : words.contains("Not ready");
-    };
-    const auto scheme_on_client = [&](std::string_view expected) {
-        hosting.ui.refresh();
-        return wh::rmlui::test::shown_words(hosting.ui, "menu", "match-scheme-name").value_or("") == expected;
+    const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == expected;
     };
 
     game.press_ready(hosting.ui);
     joined.press_ready(hosting.ui);
     REQUIRE(wh::test::until([&] {
         CHECK_FALSE(tick().has_value());
-        return ready_on_client("player-0", true) && ready_on_client("player-1", true);
+        return joined.own_ready();
     }));
 
     // Open Scheme -> WORMHEAD tab over the lobby and switch Turn mode to
@@ -2248,7 +2242,7 @@ TEST_CASE(
     hosting.ui.update({.width = WIDE, .height = TALL});
     REQUIRE(wh::test::until([&] {
         CHECK_FALSE(tick().has_value());
-        return ready_on_client("player-1", false) && scheme_on_client("[ User defined ]");
+        return !joined.own_ready() && scheme_builtin_on_client(wh::game::MatchScheme::CUSTOM);
     }));
     game.start({}, ANY_RANDOM, hosting.ui);
     CHECK(game.round() == nullptr);
@@ -2367,14 +2361,9 @@ TEST_CASE(
             return game.teams().size() == 2 && joined.teams().size() == 2;
         }));
 
-        const auto ready_on_client = [&](std::string_view id, bool expected) {
-            hosting.ui.refresh();
-            const std::string words = wh::rmlui::test::shown_words(hosting.ui, "menu", id).value_or("");
-            return expected ? words.contains("Ready") : words.contains("Not ready");
-        };
-        const auto scheme_on_client = [&](std::string_view expected) {
-            hosting.ui.refresh();
-            return wh::rmlui::test::shown_words(hosting.ui, "menu", "match-scheme-name").value_or("") == expected;
+        const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+            const auto scheme = joined.scheme();
+            return scheme.has_value() && scheme->builtin == expected;
         };
 
         // Ready both players first so waiting for client readiness to clear
@@ -2383,7 +2372,7 @@ TEST_CASE(
         joined.press_ready(hosting.ui);
         REQUIRE(wh::test::until([&] {
             CHECK_FALSE(tick().has_value());
-            return ready_on_client("player-0", true) && ready_on_client("player-1", true);
+            return joined.own_ready();
         }));
 
         // Step to MySim.
@@ -2427,10 +2416,10 @@ TEST_CASE(
             CHECK(game.scheme().wormhead_rules() == WormheadRules{});
         }
 
-        const std::string_view expected_scheme = pick_sim ? "[ User defined ]" : "Beginner";
+        const std::int32_t expected_builtin = pick_sim ? MatchScheme::CUSTOM : 1;
         REQUIRE(wh::test::until([&] {
             CHECK_FALSE(tick().has_value());
-            return ready_on_client("player-1", false) && scheme_on_client(expected_scheme);
+            return !joined.own_ready() && scheme_builtin_on_client(expected_builtin);
         }));
         CHECK(joined.joined());
         game.press_ready(hosting.ui);
@@ -2558,8 +2547,9 @@ TEST_CASE("WA compatibility lobby isolates saved .wscx Simultaneous schemes and 
 
     REQUIRE(wh::test::until([&] {
         CHECK_FALSE(tick().has_value());
-        hosting.ui.refresh();
-        return wh::rmlui::test::shown_words(hosting.ui, "menu", "match-scheme-name").value_or("") == "[ User defined ]";
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == MatchScheme::CUSTOM &&
+               std::ranges::equal(scheme->body, base.bytes());
     }));
     game.press_ready(hosting.ui);
     joined.press_ready(hosting.ui);
@@ -2650,14 +2640,9 @@ TEST_CASE("WORMHEAD lobby stays active after returning from a round and broadcas
         std::ignore = hosting.frame(game);
         return joined.follow(hosting.ui, true, hosting.now_ms);
     };
-    const auto ready_on_client = [&](std::string_view id, bool expected) {
-        hosting.ui.refresh();
-        const std::string words = wh::rmlui::test::shown_words(hosting.ui, "menu", id).value_or("");
-        return expected ? words.contains("Ready") : words.contains("Not ready");
-    };
-    const auto scheme_on_client = [&](std::string_view expected) {
-        hosting.ui.refresh();
-        return wh::rmlui::test::shown_words(hosting.ui, "menu", "match-scheme-name").value_or("") == expected;
+    const auto scheme_builtin_on_client = [&](std::int32_t expected) {
+        const auto scheme = joined.scheme();
+        return scheme.has_value() && scheme->builtin == expected;
     };
     const auto start_and_check = [&](bool expected_simultaneous) {
         REQUIRE(wh::test::until([&] {
@@ -2730,7 +2715,7 @@ TEST_CASE("WORMHEAD lobby stays active after returning from a round and broadcas
     joined.press_ready(hosting.ui);
     REQUIRE(wh::test::until([&] {
         CHECK_FALSE(tick().has_value());
-        return ready_on_client("player-0", true) && ready_on_client("player-1", true);
+        return joined.own_ready();
     }));
     menu.follow_lobby_wormhead(game.wormhead_lobby(), hosting.ui);
     menu.follow_lobby_scheme(game.scheme(), hosting.ui);
@@ -2746,7 +2731,7 @@ TEST_CASE("WORMHEAD lobby stays active after returning from a round and broadcas
     hosting.ui.update({.width = WIDE, .height = TALL});
     REQUIRE(wh::test::until([&] {
         CHECK_FALSE(tick().has_value());
-        return ready_on_client("player-1", false) && scheme_on_client("[ User defined ]");
+        return !joined.own_ready() && scheme_builtin_on_client(wh::game::MatchScheme::CUSTOM);
     }));
 
     game.press_ready(hosting.ui);

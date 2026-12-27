@@ -9,6 +9,7 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
 #include <wh/game/rounds/online_round.hh>
+#include <wh/protocol/lobby/host.hh>
 #include <wh/rmlui/page_values.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/wormnet/listed_game.hh>
@@ -87,6 +88,15 @@ public:
     // The player's ready switch: a press turns it over, and once the host
     // started and waits for it, starts the game here too.
     void press_ready(rmlui::UI& ui) override;
+
+    // Whether this player's own row is currently marked ready in the lobby.
+    [[nodiscard]] bool own_ready() const { return lobby_ && lobby_->own_ready(); }
+
+    // The scheme the host currently plays, as received by this client; none
+    // until the player is in the lobby.
+    [[nodiscard]] std::optional<protocol::lobby::HostedScheme> scheme() const {
+        return lobby_ ? lobby_->scheme() : std::nullopt;
+    }
 
     // Whether the host asks for the game's password, which the lobby's
     // password window takes, 30 s: the player types it in the window's box,
