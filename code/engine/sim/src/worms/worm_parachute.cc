@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <worms/worm_parachute.hh>
 
+#include <teams/team_effects.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entities.hh>
@@ -45,7 +46,7 @@ void open_held_parachute(Worm& worm, MatchDelivery& delivery) {
 
 void parachute_keys(Worm& worm, MatchDelivery& delivery) {
     const WormBlock& block = worm.block;
-    const std::int32_t push = delivery.context().world.water.gravity / 2;
+    const std::int32_t push = felt_gravity(delivery.context()) / 2;
     // A held key is 1: its push is the half gravity masked by its negation.
     const auto pushed = [push](std::uint32_t towards, std::uint32_t away) {
         return math::wrapping_sub(static_cast<std::int32_t>(static_cast<std::uint32_t>(push) & (0u - towards)),

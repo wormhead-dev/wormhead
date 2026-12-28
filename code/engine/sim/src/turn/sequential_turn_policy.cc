@@ -13,6 +13,7 @@
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <objects/drop_point.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
@@ -159,11 +160,11 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
     if (turn.team != 0) {
         use_team_utilities(manager, delivery, turn.team);
         const std::uint32_t flags = team_record(match, turn.team).flags;
-        if ((flags & 0x10) != 0) {
+        if ((flags & DOUBLE_DAMAGE_FLAG) != 0) {
             frame.movement_speed = 2;
         }
 
-        if ((flags & 1) != 0) {
+        if ((flags & LOW_GRAVITY_FLAG) != 0) {
             frame.gravity_percent = 50;
         } else if (settings.rules().gravity_restored()) {
             frame.gravity_percent = 100;

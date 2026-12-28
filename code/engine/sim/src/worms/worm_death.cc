@@ -9,6 +9,7 @@
 #include <match/registry.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
@@ -272,7 +273,7 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
     }
 
     shed_particles(delivery, hit, entry_x, entry_y, blast.x, blast.y);
-    spend_health(worm, hit, false, static_cast<std::int32_t>(match.data.frame.movement_speed), delivery);
+    spend_health(worm, hit, false, damage_multiplier(match, blast.team), delivery);
 
     if (entity.halve_impulse != 0) {
         return;
@@ -428,7 +429,7 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
         return;
     }
 
-    spend_health(worm, hit, false, static_cast<std::int32_t>(match.data.frame.movement_speed), delivery);
+    spend_health(worm, hit, false, damage_multiplier(match, push.team), delivery);
 }
 
 void blow_up(Worm& worm, MatchDelivery& delivery) {

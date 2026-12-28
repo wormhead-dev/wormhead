@@ -2,6 +2,7 @@
 #include <world/physics.hh>
 
 #include <match/draws.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -148,12 +149,12 @@ void apply_forces(MatchState& match, ObjectId id, EntityBase& entity) {
     // which pulls it on its line by the gravity it is given.
     const bool mode_10 = match.settings.emulation_bucket == 10;
     if (!mode_10 && block.projectile_physics != 0) {
-        pull_on_line(block, match.world.water.gravity);
+        pull_on_line(block, felt_gravity(match));
         return;
     }
 
     fill_default_forces(match, entity, id);
-    std::optional<std::int32_t> gravity = match.world.water.gravity;
+    std::optional<std::int32_t> gravity = felt_gravity(match);
 
     if (match.settings.wind_delivery != WindDelivery::NONE && match.settings.emulation_bucket != 9) {
         gravity = feel_field(match, id, entity);

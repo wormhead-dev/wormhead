@@ -97,6 +97,7 @@ add_executable(wh-sim-tests
     state/wormhead_rules_tests.cc
     teams/cursor_view_tests.cc
     teams/team_cursor_tests.cc
+    teams/team_effects_tests.cc
     teams/team_records_tests.cc
     teams/team_sound_tests.cc
     teams/team_tests.cc

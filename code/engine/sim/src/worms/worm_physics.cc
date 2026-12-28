@@ -2,6 +2,7 @@
 #include <worms/worm_physics.hh>
 
 #include <match/draws.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
 #include <world/collision.hh>
@@ -161,7 +162,7 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
             std::int32_t excess;
 
             if (rules.fall_excess_by_gravity()) {
-                excess = wrapping_add(impact, wrapping_sub(-524287, match.world.water.gravity));
+                excess = wrapping_add(impact, wrapping_sub(-524287, felt_gravity(match)));
             } else if (rules.fall_excess_from_8_pixels()) {
                 excess = wrapping_sub(impact, 0x80000);
             } else {
@@ -190,8 +191,11 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
             if (damage >= 1) {
                 if (match.data.random.score_spending_blocked == 0) {
                     const ImmediateShotScope source(match, delivery.self());
-                    spend_health(worm, damage, false, static_cast<std::int32_t>(match.data.frame.movement_speed),
-                                 delivery);
+                    // The shot that threw the worm hurts it, or else its own
+                    // jump does.
+                    const ImmediateShotTurn* const thrown_in = immediate_damage_source(match);
+                    const auto by = static_cast<std::int32_t>(thrown_in != nullptr ? thrown_in->team : block.team);
+                    spend_health(worm, damage, false, damage_multiplier(match, by), delivery);
                 }
 
                 delivery.emit(
@@ -200,7 +204,7 @@ bool landing_policy(Worm& worm, ObjectId other_id, HitSide direction, MatchDeliv
         }
 
         if (other_layer == Layer::LANDSCAPE && block.max_impact_x < wrapping_abs(velocity_y / 20)) {
-            const std::int32_t gravity = rules.hard_landing_by_gravity() ? match.world.water.gravity : 0;
+            const std::int32_t gravity = rules.hard_landing_by_gravity() ? felt_gravity(match) : 0;
             if (velocity_y >= wrapping_add(gravity, 0x80000)) {
                 block.hard_landing = 1;
                 stop_moving(worm.entity.block);

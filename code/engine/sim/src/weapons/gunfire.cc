@@ -4,6 +4,7 @@
 #include <effects/effects.hh>
 #include <match/draws.hh>
 #include <match/send.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <weapons/melee.hh>
 #include <weapons/weapon_settings.hh>
@@ -93,8 +94,7 @@ void pellet(MatchDelivery& delivery, Worm& worm, const GunSettings& gun, const L
                                      .strength = damage,
                                      .reports = 0,
                                      .team = team});
-    const std::int32_t reach =
-        std::max(wrapping_mul(gun.damage, static_cast<std::int32_t>(match.data.frame.movement_speed)), 16);
+    const std::int32_t reach = std::max(wrapping_mul(gun.damage, damage_multiplier(match, team)), 16);
     const std::int32_t shots = worm.block.burst_shots;
     const std::int32_t length = worm.block.burst_length;
     if (length == 0) {

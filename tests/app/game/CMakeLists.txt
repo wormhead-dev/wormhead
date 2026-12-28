@@ -36,6 +36,7 @@ add_executable(wh-app-game-tests
     rounds/recording_stage_tests.cc
     rounds/recording_name_tests.cc
     rounds/round_chance_tests.cc
+    rounds/round_utilities_tests.cc
     rounds/stage_rig.hh
     schemes/match_scheme_tests.cc
     schemes/user_schemes_tests.cc

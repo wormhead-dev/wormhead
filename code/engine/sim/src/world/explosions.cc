@@ -2,6 +2,7 @@
 #include <world/explosions.hh>
 
 #include <match/send.hh>
+#include <teams/team_effects.hh>
 #include <world/entities.hh>
 
 #include <wh/math/distance.hh>
@@ -43,18 +44,18 @@ void explode(MatchDelivery& delivery, Fixed x, Fixed y, std::int32_t push_percen
                               .team = team});
 }
 
-std::int32_t blast_push(MatchDelivery& delivery, EntityBase& entity, std::int32_t push_percent, std::int32_t strength,
-                        Fixed x, Fixed y) {
+std::int32_t blast_push(MatchDelivery& delivery, EntityBase& entity, const Explosion& blast) {
     const MatchState& match = delivery.context();
-    const auto speed = static_cast<std::int32_t>(match.data.frame.movement_speed);
+    const std::int32_t strength = blast.strength;
+    const std::int32_t multiplier = damage_multiplier(match, blast.team);
     const auto reach = static_cast<std::int32_t>(
-        static_cast<std::uint32_t>(math::wrapping_add(math::wrapping_mul(speed, strength), 2)) << 17);
+        static_cast<std::uint32_t>(math::wrapping_add(math::wrapping_mul(multiplier, strength), 2)) << 17);
     if (reach == 0) {
         return 0;
     }
 
-    Fixed dx = entity.block.x - x;
-    Fixed dy = entity.block.y - y;
+    Fixed dx = entity.block.x - blast.x;
+    Fixed dy = entity.block.y - blast.y;
     const Fixed distance = math::normalize(dx, dy, match.settings.logic_version);
     if (distance.raw() > reach) {
         return 0;
@@ -69,8 +70,8 @@ std::int32_t blast_push(MatchDelivery& delivery, EntityBase& entity, std::int32_
     }
 
     const Fixed impulse_scale = entity.block.impulse_scale;
-    const std::int32_t push_y = push_along(hit, dy, impulse_scale, push_percent);
-    const std::int32_t push_x = push_along(hit, dx, impulse_scale, push_percent);
+    const std::int32_t push_y = push_along(hit, dy, impulse_scale, blast.push_percent);
+    const std::int32_t push_x = push_along(hit, dx, impulse_scale, blast.push_percent);
     impulse(delivery, delivery.self(), push_x, push_y, 0);
     return hit;
 }
@@ -91,7 +92,7 @@ void receive_as_entity(EntityBase& entity, const Message& received, MatchDeliver
     case MessageId::EXPLOSION: {
         entity.block.settle_hold = std::max(entity.block.settle_hold, 0);
         const auto blast = decode<Explosion>(received);
-        const std::int32_t hit = blast_push(delivery, entity, blast.push_percent, blast.strength, blast.x, blast.y);
+        const std::int32_t hit = blast_push(delivery, entity, blast);
         entity.block.impulse_total = math::wrapping_add(entity.block.impulse_total, hit);
 
         if (blast.reports == 0) {

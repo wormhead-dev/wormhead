@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <world/wind_field.hh>
 
+#include <teams/team_effects.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 
@@ -46,7 +47,7 @@ std::int64_t plain_gravity(const MatchState& match) {
     const std::uint32_t sign = gravity >> 31;
     const std::int32_t quarter = std::bit_cast<std::int32_t>(gravity + (sign * 3U) - 2U) >> 2;
     const auto adjusted = std::bit_cast<std::int32_t>(gravity + sign - std::bit_cast<std::uint32_t>(quarter) - 1U);
-    return static_cast<std::int64_t>(match.world.water.gravity) * adjusted;
+    return static_cast<std::int64_t>(felt_gravity(match)) * adjusted;
 }
 
 // The entity's offset from the map's centre, in subpixels: the centre wraps
@@ -93,7 +94,7 @@ FieldPull radial_pull(MatchState& match, const EntityBlock& block) {
                          .pulled = false};
     }
 
-    const std::int64_t gravity = static_cast<std::int64_t>(match.world.water.gravity) * settings.field_gravity;
+    const std::int64_t gravity = static_cast<std::int64_t>(felt_gravity(match)) * settings.field_gravity;
     const std::int64_t pull = settings.wind_delivery == WindDelivery::RADIAL_BY_DISTANCE
                                   ? converted(match, math::wide_divide(gravity, distance))
                                   : gravity / ONE;

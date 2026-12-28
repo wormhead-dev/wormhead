@@ -2,6 +2,7 @@
 #include <worms/worm_bungee.hh>
 
 #include <manager/turn.hh>
+#include <teams/team_effects.hh>
 #include <turn/turn_policy.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -94,7 +95,7 @@ void bungee_off_ledge(Worm& worm, MatchDelivery& delivery) {
     }
 
     // How far the worm falls before it reaches the release speed.
-    const std::optional<std::int32_t> falls = fall_to_release(match.world.water.gravity, entity.speed_y.raw());
+    const std::optional<std::int32_t> falls = fall_to_release(felt_gravity(match), entity.speed_y.raw());
     if (!falls) {
         // WA.exe hangs here; the worm stays off the line (deviations.hh).
         match.deviations.note(Deviation::BUNGEE_NEVER_RELEASED);

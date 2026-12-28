@@ -18,12 +18,11 @@ namespace wh::sim {
 void explode(MatchDelivery& delivery, math::Fixed x, math::Fixed y, std::int32_t push_percent, std::int32_t strength,
              std::int32_t reports, std::int32_t team);
 
-// The push an explosion of `strength` at (x,
-// y) gives the delivering entity, through its explosion handler. It reaches (strength
-// * speed + 2) * 2 pixels and fades with the distance; returns how hard the
-// entity was hit, 0 for out of reach.
-std::int32_t blast_push(MatchDelivery& delivery, EntityBase& entity, std::int32_t push_percent, std::int32_t strength,
-                        math::Fixed x, math::Fixed y);
+// The push an explosion gives the delivering entity, through its explosion
+// handler. It reaches (strength * the damage multiplier + 2) * 2 pixels and
+// fades with the distance; returns how hard the entity was hit, 0 for out of
+// reach.
+std::int32_t blast_push(MatchDelivery& delivery, EntityBase& entity, const Explosion& blast);
 
 // The base entity's handler, which every kind's
 // handler falls back on. Message EXPLOSION pushes it, and counts the hit in its

@@ -14,6 +14,7 @@
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <match/simultaneous_turns.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
@@ -337,14 +338,15 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         }
 
         use_team_utilities(manager, delivery, team);
-        flags |= team_record(match, team).flags;
+        // A round's teams each keep their own effects (teams/team_effects.hh).
+        flags |= rounds_gated(match) ? 0U : team_record(match, team).flags;
     }
 
-    if ((flags & 0x10) != 0) {
+    if ((flags & DOUBLE_DAMAGE_FLAG) != 0) {
         frame.movement_speed = 2;
     }
 
-    if ((flags & 1) != 0) {
+    if ((flags & LOW_GRAVITY_FLAG) != 0) {
         frame.gravity_percent = 50;
     } else {
         frame.gravity_percent = 100;

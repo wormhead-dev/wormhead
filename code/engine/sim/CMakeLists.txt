@@ -280,6 +280,8 @@ add_library(wh-sim STATIC
     src/teams/team.cc
     src/teams/team_construct.cc
     src/teams/team_construct.hh
+    src/teams/team_effects.cc
+    src/teams/team_effects.hh
     src/teams/team_records.cc
     src/teams/team_records.hh
     src/turn/attack_binding.cc

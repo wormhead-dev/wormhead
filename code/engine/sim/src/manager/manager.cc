@@ -246,7 +246,7 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     const auto effect = decode<UtilityEffect>(message);
     const Weapon utility = effect.code;
     if (utility == Weapon::DAMAGEX2 || utility == Weapon::CRATESPY) {
-        if (utility == Weapon::DAMAGEX2) {
+        if (utility == Weapon::DAMAGEX2 && !rounds_gated(match)) {
             match.data.frame.movement_speed = 2;
         }
 

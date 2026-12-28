@@ -11,6 +11,7 @@
 #include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/immediate_shots.hh>
@@ -252,7 +253,7 @@ bool drift(FireBlock& block, MatchState& match) {
 
     keep_physics_running(match);
     std::int32_t speed_x = wrapping_add(block.speed_x.raw(), match.world.water.wind);
-    std::int32_t speed_y = wrapping_add(block.speed_y.raw(), wrapping_mul(2, match.world.water.gravity));
+    std::int32_t speed_y = wrapping_add(block.speed_y.raw(), wrapping_mul(2, felt_gravity(match)));
     speed_x = wrapping_add(speed_x, draw_half(match) - 0x8000);
     speed_y = wrapping_add(speed_y, draw_half(match) - 0x8000);
     speed_x = scaled(58982, speed_x);
@@ -589,10 +590,10 @@ void cool(MatchDelivery& delivery, bool moved) {
 
 // An explosion of `strength` at (x, y) within reach heats it by its share
 // of the strength in percent and throws it away by half of it.
-void heated_by(FireBlock& block, const MatchState& match, Fixed x, Fixed y, std::int32_t strength) {
+void heated_by(FireBlock& block, const MatchState& match, const Explosion& blast) {
+    const std::int32_t strength = blast.strength;
     const auto reach = static_cast<std::int32_t>(
-        static_cast<std::uint32_t>(
-            wrapping_add(wrapping_mul(static_cast<std::int32_t>(match.data.frame.movement_speed), strength), 1))
+        static_cast<std::uint32_t>(wrapping_add(wrapping_mul(damage_multiplier(match, blast.team), strength), 1))
         << 18);
     if (reach == 0) {
         return;
@@ -603,8 +604,8 @@ void heated_by(FireBlock& block, const MatchState& match, Fixed x, Fixed y, std:
     std::int32_t distance = 0;
 
     if (match.settings.rules().fire_heat_saturates()) {
-        dx = saturating_sub(block.x.raw(), x.raw());
-        dy = saturating_sub(block.y.raw(), y.raw());
+        dx = saturating_sub(block.x.raw(), blast.x.raw());
+        dy = saturating_sub(block.y.raw(), blast.y.raw());
         // |INT_MIN| is taken as INT_MAX.
         const auto magnitude = [](std::int32_t value) {
             const std::int32_t absolute = wrapping_abs(value);
@@ -612,8 +613,8 @@ void heated_by(FireBlock& block, const MatchState& match, Fixed x, Fixed y, std:
         };
         distance = saturating_add(magnitude(dx), magnitude(dy));
     } else {
-        dx = wrapping_sub(block.x.raw(), x.raw());
-        dy = wrapping_sub(block.y.raw(), y.raw());
+        dx = wrapping_sub(block.x.raw(), blast.x.raw());
+        dy = wrapping_sub(block.y.raw(), blast.y.raw());
         distance = wrapping_add(wrapping_abs(dx), wrapping_abs(dy));
     }
 
@@ -650,7 +651,7 @@ void hit_by_explosion(FireBlock& block, const Message& message, const MatchState
         return;
     }
 
-    heated_by(block, match, blast.x, blast.y, blast.strength);
+    heated_by(block, match, blast);
 }
 
 }  // namespace

@@ -9,6 +9,7 @@
 #include <match/object_random.hh>
 #include <match/send.hh>
 #include <objects/fire.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/immediate_shots.hh>
@@ -317,7 +318,7 @@ void dig(Projectile& projectile, MatchDelivery& delivery) {
     }
 
     const Rules rules = match.settings.rules();
-    const std::int32_t gravity = match.world.water.gravity;
+    const std::int32_t gravity = felt_gravity(match);
     block.dig_time = wrapping_add(block.dig_time, DIG_STEP);
     const std::int32_t time = block.dig_time;
     const std::int32_t next = wrapping_add(time, DIG_STEP);

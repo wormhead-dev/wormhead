@@ -9,6 +9,7 @@
 #include <match/registry.hh>
 #include <objects/mine.hh>
 #include <objects/strike_worm.hh>
+#include <teams/team_effects.hh>
 #include <turn/immediate_shots.hh>
 #include <weapons/projectile.hh>
 #include <weapons/weapon_settings.hh>
@@ -145,7 +146,7 @@ void construct(AirStrike& strike, MatchDelivery& delivery) {
         std::int32_t drift = 0;
         if (target_y > FLIGHT_HEIGHT) {
             const std::optional<std::int32_t> drifted = fall_drift(
-                match.world.water.gravity, target_y, Fixed::from_int(weapon.drop_speed).raw() / DROP_SPEED_DIVISOR);
+                felt_gravity(match), target_y, Fixed::from_int(weapon.drop_speed).raw() / DROP_SPEED_DIVISOR);
             if (!drifted) {
                 // WA.exe hangs here; the strike is called off (deviations.hh).
                 match.deviations.note(Deviation::STRIKE_NEVER_FALLS);

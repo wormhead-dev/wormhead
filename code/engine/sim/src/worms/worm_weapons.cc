@@ -9,6 +9,7 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <match/send.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/launch.hh>
@@ -1228,7 +1229,7 @@ bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
                                   .y = worm.entity.block.y,
                                   .facing = worm.block.facing,
                                   .shotgun = aimed_type(weapon) == AimedType::SHOTGUN,
-                                  .gravity = match.world.water.gravity,
+                                  .gravity = felt_gravity(match),
                                   .secondary_random = match.data.random.secondary_random});
         draw_secondary_random(match);
         draw_secondary_random(match);
