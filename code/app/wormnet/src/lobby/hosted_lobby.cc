@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/wormnet/lobby/hosted_lobby.hh>
 
+#include <leaving_streams.hh>
 #include <lobby/hosted_round.hh>
 #include <lobby/lobby_view.hh>
 #include <wire_text.hh>
@@ -102,6 +103,7 @@ HostedLobby::HostedLobby(HostedLobbyOptions&& options, const lobby::SchemeSource
     : schemes_(&schemes)
     , options_(with_password(std::move(options)))
     , game_(options_.game, now)
+    , leaving_(std::make_unique<LeavingStreams>())
     , round_(std::make_unique<HostedRound>()) {}
 
 HostedLobby::~HostedLobby() = default;
@@ -127,14 +129,14 @@ void HostedLobby::update(std::int64_t now) {
             // drops what a closed slot still holds.
             send_outgoing(host);
             pass(host, now);
-            let_closed_go(host);
+            let_closed_go(host, now);
             if (host.started()) {
                 round_->look(host, players_, options_.game.wormnet.has_value(), now);
             }
         }
     }
 
-    follow_leaving();
+    leaving_->update(now);
 }
 
 void HostedLobby::close() {
@@ -144,7 +146,7 @@ void HostedLobby::close() {
     for (std::optional<network::TcpStream>& player : players_) {
         player.reset();
     }
-    leaving_.clear();
+    *leaving_ = {};
     game_.close();
 }
 
@@ -332,7 +334,7 @@ void HostedLobby::round_played(const lobby::RoundOver& over, std::uint32_t rolli
 
     next_call_ = now + CALL_BACK_INTERVAL;
     send_outgoing(host);
-    let_closed_go(host);
+    let_closed_go(host, now);
 }
 
 bool HostedLobby::start_next_round() {
@@ -431,27 +433,16 @@ void HostedLobby::call_back(lobby::Host& host, std::int64_t now) {
 
 // A slot the lobby closed is free again once a pass took its player out,
 // which may be the pass of the same update.
-void HostedLobby::let_closed_go(lobby::Host& host) {
+void HostedLobby::let_closed_go(lobby::Host& host, std::int64_t now) {
     for (std::size_t slot = 0; slot < players_.size(); ++slot) {
         std::optional<network::TcpStream>& player = players_.at(slot);
         const lobby::SlotStep step = host.step(slot);
         if (player && (step == lobby::SlotStep::CLOSED || step == lobby::SlotStep::FREE)) {
             player->close();
-            leaving_.push_back(std::move(player).value());
+            leaving_->add(std::move(player).value(), now);
             player.reset();
         }
     }
-}
-
-void HostedLobby::follow_leaving() {
-    for (network::TcpStream& leaving : leaving_) {
-        leaving.update();
-        // What a player says as it goes is for nobody.
-        std::ignore = leaving.take_received();
-    }
-    std::erase_if(leaving_, [](const network::TcpStream& leaving) {
-        return leaving.state() == network::StreamState::CLOSED || leaving.state() == network::StreamState::FAILED;
-    });
 }
 
 // A player whose connection broke: the lobby's next pass takes it out, or

@@ -26,7 +26,7 @@ void ServerGames::update(std::int64_t now) {
     carry_out(now);
     move_request(now);
     move_chat(now);
-    move_leaving();
+    leaving_.update(now);
 }
 
 void ServerGames::refresh(std::int64_t now) {
@@ -59,7 +59,7 @@ void ServerGames::carry_out(std::int64_t now) {
             // still being made is dropped.
             if (chat_open_) {
                 chat_->close();
-                leaving_.push_back(std::move(chat_).value());
+                leaving_.add(std::move(chat_).value(), now);
             }
             chat_.reset();
             chat_open_ = false;
@@ -113,10 +113,6 @@ void ServerGames::move_chat(std::int64_t now) {
         follow_read();
         carry_out(now);
     }
-}
-
-void ServerGames::move_leaving() {
-    std::erase_if(leaving_, [](network::TcpStream& stream) { return ended(stream.update()); });
 }
 
 }  // namespace wh::wormnet

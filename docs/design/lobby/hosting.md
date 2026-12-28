@@ -100,9 +100,11 @@ before its Create came back is taken off with Close once the answer gives its
 id (WA.exe has no such case). Its tests answer every request from a script;
 it is fuzzed.
 
-The app lists a hosted game through it (`code/app/wormnet`). Nothing
-automated contacts a real WormNET server ([../../rules.md](../../rules.md),
-rule 11).
+The app lists a hosted game through it (`code/app/wormnet`). The IRC
+connection it closes behind the QUIT is kept until the line is out, 5 s at
+most (`LEAVING_TIME_LIMIT`, the app's own limit): a server that has not taken
+the line by then is left without it. Nothing automated contacts a real WormNET
+server ([../../rules.md](../../rules.md), rule 11).
 
 ## 4. Through WormNAT2
 
@@ -425,3 +427,8 @@ and the statistics.
 
 The host sends to every slot that is up and in the lobby, to all of those but
 one, or to one machine.
+
+The app (`HostedLobby`) closes the connection of a slot the lobby closed
+behind what it still holds for it, such as GAME_CLOSED or a refusal, and keeps
+it until those bytes are out, 5 s at most (`LEAVING_TIME_LIMIT`, the app's own
+limit): a machine that takes nothing is dropped then.

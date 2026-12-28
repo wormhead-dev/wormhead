@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <leaving_streams.hh>
 #include <server/http_fetch.hh>
 
 #include <wh/network/tcp_stream.hh>
@@ -10,7 +11,6 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
-#include <vector>
 
 namespace wh::wormnet {
 
@@ -42,7 +42,6 @@ private:
     void carry_out();
     void move_request(std::int64_t now);
     void move_chat(std::int64_t now);
-    void move_leaving();
 
     protocol::wormnet::Listing listing_;
     std::deque<protocol::wormnet::HttpGet> waiting_;
@@ -50,7 +49,9 @@ private:
     std::optional<network::TcpStream> chat_;
     bool chat_open_ = false;
     // IRC connections flushing their QUIT line before closing.
-    std::vector<network::TcpStream> leaving_;
+    LeavingStreams leaving_;
+    // The time of the last update, for a connection told to close between two.
+    std::int64_t now_;
 };
 
 }  // namespace wh::wormnet

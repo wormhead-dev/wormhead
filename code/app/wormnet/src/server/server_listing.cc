@@ -19,17 +19,19 @@ bool ended(network::StreamState state) {
 }  // namespace
 
 ServerListing::ServerListing(protocol::wormnet::ListingOptions&& options, std::int64_t now)
-    : listing_(std::move(options)) {
+    : listing_(std::move(options))
+    , now_(now) {
     listing_.start(now);
     carry_out();
 }
 
 void ServerListing::update(std::int64_t now) {
+    now_ = now;
     listing_.tick(now);
     carry_out();
     move_request(now);
     move_chat(now);
-    move_leaving();
+    leaving_.update(now);
     if (!request_ && !waiting_.empty()) {
         request_.emplace(waiting_.front(), now);
         waiting_.pop_front();
@@ -62,7 +64,7 @@ void ServerListing::carry_out() {
             // still being made is dropped.
             if (chat_open_) {
                 chat_->close();
-                leaving_.push_back(std::move(chat_).value());
+                leaving_.add(std::move(chat_).value(), now_);
             }
             chat_.reset();
             chat_open_ = false;
@@ -114,10 +116,6 @@ void ServerListing::move_chat(std::int64_t now) {
         listing_.irc_failed(now);
         carry_out();
     }
-}
-
-void ServerListing::move_leaving() {
-    std::erase_if(leaving_, [](network::TcpStream& stream) { return ended(stream.update()); });
 }
 
 }  // namespace wh::wormnet
