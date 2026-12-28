@@ -209,5 +209,10 @@ simultaneous state. Each mode is a stateless implementation of `TurnPolicy`,
 held as a static singleton: a WA match selects the sequential policy and
 steps exactly as before.
 
+With the Immediate turn end each team of the simultaneous window has a clock of
+its own, and in a networked match a gate stands before every turn
+(`src/match/round_gate.cc`): the turn starts at command `OPEN_ROUND`. Why, and
+who sends it, is in [recording-stage.md](recording-stage.md), section 3.
+
 How a match is set up is in [setup.md](setup.md), and its sound in
 [audio.md](audio.md).
