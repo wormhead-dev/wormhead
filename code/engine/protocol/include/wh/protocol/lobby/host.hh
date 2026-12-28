@@ -268,6 +268,11 @@ public:
     // clearing ready flags. False outside the lobby stage, when the scheme is
     // locked, for a WA compatibility lobby, or for empty or oversized rules.
     bool set_wormhead_rules(std::vector<std::uint8_t> rules);
+    // WORMHEAD's own: new rules and the scheme they came with, chosen
+    // together. The rules go as set_wormhead_rules sends them, then the
+    // scheme as set_scheme does. Where the rules are refused the scheme
+    // stays too, and nothing is sent.
+    bool set_scheme_with_rules(const HostedScheme& scheme, std::vector<std::uint8_t> rules);
     // A chat line of the host's, "TYPE:FROM:TO:TEXT" as the chat box writes
     // it: to every player and shown, in the lobby and between rounds, where
     // the chat box is; or to one row's player and not shown.
@@ -460,6 +465,7 @@ private:
     void take_team_added(std::size_t slot, std::span<const std::uint8_t> message);
     void take_wormhead_rules_answer(std::size_t slot, std::span<const std::uint8_t> message);
 
+    void take_scheme(const HostedScheme& scheme);
     void send_scheme(std::size_t slot);
     void send_map(std::size_t slot);
     [[nodiscard]] std::int8_t colour_for(std::uint8_t owner) const;
