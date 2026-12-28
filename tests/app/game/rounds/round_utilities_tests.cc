@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -292,6 +293,21 @@ bool in_effect(const MatchState& match, std::uint32_t team, Weapon utility) {
     return (match.data.teams.teams.at(team - 1).flags & (1U << bit)) != 0;
 }
 
+// Whether the worm with the turn among `worms` holds `weapon`.
+bool in_hand(const std::vector<WormSeen>& worms, Weapon weapon) {
+    return std::ranges::any_of(worms, [weapon](const WormSeen& worm) {
+        return worm.has_turn != 0 && worm.weapon == static_cast<std::uint32_t>(weapon);
+    });
+}
+
+// Goes through the weapons of F3 for the Handgun, before the turn's worm
+// moves.
+void look_for_handgun(int step, Devices& devices, const MatchState& match, std::uint32_t team) {
+    if (step >= PICKS_AT && step < TURNS_AT) {
+        pick_weapon(step, devices, match, team, Weapon::HANDGUN, Key::F3);
+    }
+}
+
 }  // namespace
 
 TEST_CASE("allies keep their own automatic utilities from stock and from a crate", "[game][online][simultaneous]") {
@@ -377,6 +393,40 @@ TEST_CASE("a dropped ally surrenders after the shares are fixed", "[game][online
     CHECK(commands.back().id == MessageId::SURRENDER);
 }
 
+TEST_CASE("an ally's share is the same on stage and in play when the other ally left while recording",
+          "[game][online][simultaneous]") {
+    StageRig rig({.allies = true});
+    give(rig.match(), 1, Weapon::HANDGUN);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    // The first round's one Handgun is team 1's, whose player leaves while
+    // recording. Team 2 looks for the Handgun in vain.
+    Seen recorded;
+    const auto second = rig.record(
+        2, [](int step, Devices& devices, const MatchState& match) { look_for_handgun(step, devices, match, 2); },
+        [&](const MatchState& match) { recorded.push_back(team_worms(match, 2)); });
+    const auto opponent = rig.record(3, idle, ignore_step);
+    REQUIRE(recorded.size() > USES_AT);
+    REQUIRE_FALSE(in_hand(recorded.at(USES_AT), Weapon::HANDGUN));
+
+    std::size_t step = 0;
+    rig.play_on({second, opponent},
+                [&](const MatchState& match) {
+                    CAPTURE(step);
+                    if (step < recorded.size()) {
+                        REQUIRE(team_worms(match, 2) == recorded.at(step));
+                    }
+                    if (step == USES_AT) {
+                        CHECK(wh::sim::weapon_counts(match, 2)[GUN] == 0);
+                        CHECK(match.data.teams.teams.at(0).eliminated != 0);
+                    }
+                    ++step;
+                },
+                {1});
+    REQUIRE(step > USES_AT);
+    // What the leaver held is the alliance's again.
+    CHECK(rig.match().data.teams.inventories[0].counts[GUN] == 1);
+}
+
 TEST_CASE("only the ally with the last handgun can select it on stage and in play", "[game][online][simultaneous]") {
     StageRig rig({.allies = true});
     give(rig.match(), 1, Weapon::HANDGUN);
@@ -387,8 +437,8 @@ TEST_CASE("only the ally with the last handgun can select it on stage and in pla
             return rig.record(
                 team,
                 [team](int step, Devices& devices, const MatchState& match) {
-                    if (team <= 2 && step >= PICKS_AT && step < TURNS_AT) {
-                        pick_weapon(step, devices, match, team, Weapon::HANDGUN, Key::F3);
+                    if (team <= 2) {
+                        look_for_handgun(step, devices, match, team);
                     }
                 },
                 [&](const MatchState& match) { recorded.at(team - 1).push_back(team_worms(match, team)); });

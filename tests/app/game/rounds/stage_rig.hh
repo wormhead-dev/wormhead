@@ -2,7 +2,8 @@
 // An online match of two or three players with simultaneous turns and
 // Immediate turn end on a made game folder, waiting at the gate before its
 // first round: the tests record a player's turn on a stage and play
-// recordings out, both from that same match.
+// recordings out, both from that same match. A player may leave while the
+// others record.
 #pragma once
 
 #include <resources/match_resources.hh>
@@ -24,6 +25,8 @@
 #include <wh/match_setup/online_request.hh>
 #include <wh/protocol/lobby/messages.hh>
 #include <wh/protocol/lobby/version_info.hh>
+#include <wh/sim/match.hh>
+#include <wh/sim/messages/player_command.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/worm.hh>
 
@@ -39,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -200,18 +204,43 @@ public:
     }
 
     // The same, and the match goes on from there: the next recordings are of
-    // the next round.
+    // the next round. The players of the teams in `left` went away while
+    // the others recorded, and have no recording.
     template <typename Watch>
-    void play_on(const RoundInputs& inputs, const Watch& watch) {
-        match_ = played_out(inputs, watch);
+    void play_on(const RoundInputs& inputs, const Watch& watch, std::initializer_list<std::uint32_t> left = {}) {
+        match_ = played_out(inputs, watch, left);
         REQUIRE(sim::round_waiting(*match_));
+        peers_ = without(left);
     }
 
 private:
+    // The players still there once the players of the teams in `left` are
+    // gone.
+    [[nodiscard]] sim::SessionPeers without(std::initializer_list<std::uint32_t> left) const {
+        sim::SessionPeers peers = peers_;
+        for (const std::uint32_t team : left) {
+            const auto player = static_cast<std::size_t>(settings_.roster.at(team - 1).player);
+            peers.present.at(player) = false;
+            peers.playing.at(player) = false;
+        }
+
+        return peers;
+    }
+
     template <typename Watch>
-    std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch) {
+    std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch,
+                                                std::initializer_list<std::uint32_t> left = {}) {
         RoundPlayback playback(*match_, inputs, 1, 0, resources_->panel_line_height());
-        playback.set_peers(peers_);
+        // As the app starts a play-out without the players who left: they
+        // are gone from the match, and their teams surrender.
+        std::vector<sim::Command> surrenders;
+        for (const std::uint32_t team : left) {
+            surrenders.push_back({.id = sim::MessageId::SURRENDER,
+                                  .payload = {static_cast<std::int32_t>(team)},
+                                  .size = sizeof(std::int32_t)});
+        }
+        playback.set_initial_commands(std::move(surrenders));
+        playback.set_peers(without(left), peers_);
 
         struct Listener final : sim::MatchObserver {
             void on_event(const sim::MatchEvent& event) noexcept override { playback->on_event(event); }
@@ -224,6 +253,9 @@ private:
         options.clock = no_time;
         options.observer = &listener;
         match_engine::Engine engine(sim::MatchState(*match_), start_checksum_, std::move(options));
+        for (const std::uint32_t team : left) {
+            sim::peer_left(engine.match(), settings_.roster.at(team - 1).player, sim::LeaveReason::LEFT);
+        }
         const auto over = [&] {
             return playback.over(engine.match()) || engine.phase() != match_engine::EnginePhase::PLAYING;
         };
