@@ -108,7 +108,7 @@ ScreenPicture drawn_picture(const GPU& gpu, SDL_GPUTextureFormat format, std::in
 
     ScreenPicture picture = must(ScreenPicture::create(gpu.device, format, width, height));
     CPUPicture indices = must(CPUPicture::create(gpu.device, width, height));
-    const Presenter presenter = must(Presenter::create(gpu.device, format));
+    Presenter presenter = must(Presenter::create(gpu.device, format));
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
     must(indices.upload(commands.get(), surface));
     must(presenter.draw(commands, picture.screen(), {.left = 0, .top = 0, .right = width, .bottom = height}, indices,

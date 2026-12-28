@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_executable(wh-app-gpu-tests
+    bloom_pass_tests.cc
     cpu_picture_tests.cc
     gpu_renderer_tests.cc
     lens_tests.cc
+    light_words_tests.cc
+    palette_rows_tests.cc
+    particle_words_tests.cc
     presenter_tests.cc
     screen_picture_tests.cc
     shader_linkage_tests.cc
+    terrain_mask_tests.cc
     under_copies_tests.cc
     zoom_canvas_tests.cc
 )

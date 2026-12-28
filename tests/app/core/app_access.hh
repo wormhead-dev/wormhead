@@ -5,16 +5,19 @@
 // of which main.cc needs.
 #pragma once
 
+#include <colour_picture.hh>
 #include <overlays/match_mark.hh>
 #include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
+#include <radiance_cascades.hh>
 #include <running_app.hh>
 #include <screens/loading_screen.hh>
 #include <screens/match_exit.hh>
 #include <screens/menu_screen.hh>
 #include <screens/porthole.hh>
 #include <screens/screen.hh>
+#include <terrain_mask.hh>
 
 #include <wh/app/app.hh>
 #include <wh/game/maps/match_map.hh>
@@ -58,12 +61,12 @@ struct PresenterAccess {
     };
 
     [[nodiscard]] static TerrainUpload terrain(const Presenter& presenter) {
-        return {.uploaded = presenter.terrain_->uploaded,
-                .width = presenter.terrain_->width,
-                .height = presenter.terrain_->height,
-                .stride = presenter.terrain_->stride,
-                .revision = presenter.terrain_->revision,
-                .has_source = presenter.terrain_->source != nullptr};
+        return {.uploaded = presenter.colour_->cascades_.terrain_.state_->uploaded,
+                .width = presenter.colour_->cascades_.terrain_.state_->width,
+                .height = presenter.colour_->cascades_.terrain_.state_->height,
+                .stride = presenter.colour_->cascades_.terrain_.state_->stride,
+                .revision = presenter.colour_->cascades_.terrain_.state_->revision,
+                .has_source = presenter.colour_->cascades_.terrain_.state_->source != nullptr};
     }
 
     static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
@@ -85,18 +88,18 @@ struct PresenterAccess {
         return nullptr;
     }
 
-    static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+    static void refuse_resolve(Presenter& presenter) { presenter.colour_->error_ = "unsupported game image"; }
 
     static void refuse_global_illumination_picture(Presenter& presenter) {
         in_radiance_cascades = false;
-        presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
+        presenter.colour_->make_texture_ = &PresenterAccess::refuse_picture_texture;
     }
 
     static void refuse_effect_buffers(Presenter& presenter) {
-        presenter.create_effect_buffer_ = &PresenterAccess::refuse_effect_buffer;
+        presenter.colour_->make_buffer_ = &PresenterAccess::refuse_effect_buffer;
     }
 
-    static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
+    static void allow_textures(Presenter& presenter) { presenter.colour_->make_texture_ = SDL_CreateGPUTexture; }
 
     static inline bool in_radiance_cascades = false;
 };

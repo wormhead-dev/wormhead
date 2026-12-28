@@ -3,6 +3,10 @@
 // a CPU picture directly through the palette. Read back the placed rectangle
 // and the rest of the screen on every available GPU driver. Without a GPU
 // the tests skip.
+#include <colour_picture.hh>
+#include <radiance_cascades.hh>
+#include <terrain_mask.hh>
+
 #include <wh/assets/pictures/rgb.hh>
 #include <wh/gpu/cpu_picture.hh>
 #include <wh/gpu/gpu_renderer.hh>
@@ -41,16 +45,16 @@
 
 struct wh::gpu::testing::PresenterAccess {
     // The state left by a device that refused the full-colour pass.
-    static void refuse_resolve(Presenter& presenter) { presenter.resolve_error_ = "unsupported game image"; }
+    static void refuse_resolve(Presenter& presenter) { presenter.colour_->error_ = "unsupported game image"; }
 
     static void refuse_effect_buffers(Presenter& presenter) {
-        presenter.create_effect_buffer_ = [](SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) -> SDL_GPUBuffer* {
+        presenter.colour_->make_buffer_ = [](SDL_GPUDevice*, const SDL_GPUBufferCreateInfo*) -> SDL_GPUBuffer* {
             SDL_SetError("effect buffer allocation failed");  // NOLINT(cppcoreguidelines-pro-type-vararg): SDL error
             return nullptr;
         };
     }
 
-    static void allow_effect_buffers(Presenter& presenter) { presenter.create_effect_buffer_ = SDL_CreateGPUBuffer; }
+    static void allow_effect_buffers(Presenter& presenter) { presenter.colour_->make_buffer_ = SDL_CreateGPUBuffer; }
 
     static SDL_GPUTexture* refuse_rc_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
         if (info->format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT) {
@@ -76,12 +80,12 @@ struct wh::gpu::testing::PresenterAccess {
     }
 
     static void refuse_global_illumination_textures(Presenter& presenter) {
-        presenter.create_texture_ = &PresenterAccess::refuse_rc_texture;
+        presenter.colour_->make_texture_ = &PresenterAccess::refuse_rc_texture;
     }
 
     static void refuse_picture_after(Presenter& presenter, int allowed) {
         ordinary_pictures = allowed;
-        presenter.create_texture_ = &PresenterAccess::refuse_picture_texture;
+        presenter.colour_->make_texture_ = &PresenterAccess::refuse_picture_texture;
     }
 
     static SDL_GPUTexture* limited_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
@@ -100,10 +104,10 @@ struct wh::gpu::testing::PresenterAccess {
     static void constrain_textures(Presenter& presenter, std::size_t budget) {
         texture_budget = budget;
         texture_used = 0;
-        presenter.create_texture_ = &PresenterAccess::limited_texture;
+        presenter.colour_->make_texture_ = &PresenterAccess::limited_texture;
     }
 
-    static void allow_textures(Presenter& presenter) { presenter.create_texture_ = SDL_CreateGPUTexture; }
+    static void allow_textures(Presenter& presenter) { presenter.colour_->make_texture_ = SDL_CreateGPUTexture; }
 
     static SDL_GPUTexture* refuse_terrain_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {
         if (info->format == SDL_GPU_TEXTUREFORMAT_R8_UINT) {
@@ -115,7 +119,7 @@ struct wh::gpu::testing::PresenterAccess {
     }
 
     static void refuse_terrain_textures(Presenter& presenter) {
-        presenter.create_texture_ = &PresenterAccess::refuse_terrain_texture;
+        presenter.colour_->make_texture_ = &PresenterAccess::refuse_terrain_texture;
     }
 
     // On a scene without map terrain, the sky visibility grid is the only
@@ -126,11 +130,11 @@ struct wh::gpu::testing::PresenterAccess {
     // cascade 0, and 1 is the merged cascade 1 left in the other tile.
     static SDL_GPUTexture* raw_cascade(const Presenter& presenter, std::size_t index) {
         if (index == 0) {
-            return presenter.rc_ping_a_.get();
+            return presenter.colour_->cascades_.ping_a_.get();
         }
 
         if (index == 1) {
-            return presenter.rc_ping_b_.get();
+            return presenter.colour_->cascades_.ping_b_.get();
         }
 
         return nullptr;
@@ -140,48 +144,65 @@ struct wh::gpu::testing::PresenterAccess {
         return raw_cascade(presenter, index);
     }
 
-    static std::uint64_t sky_builds(const Presenter& presenter) { return presenter.sky_cache_->builds; }
+    static std::uint64_t sky_builds(const Presenter& presenter) {
+        return presenter.colour_->cascades_.sky_cache_->builds;
+    }
 
-    static std::uint64_t sky_cells_updated(const Presenter& presenter) { return presenter.sky_cache_->cells_updated; }
+    static std::uint64_t sky_cells_updated(const Presenter& presenter) {
+        return presenter.colour_->cascades_.sky_cache_->cells_updated;
+    }
 
-    static std::uint64_t terrain_uploads(const Presenter& presenter) { return presenter.terrain_->uploads; }
+    static std::uint64_t terrain_uploads(const Presenter& presenter) {
+        return presenter.colour_->cascades_.terrain_.state_->uploads;
+    }
 
     static std::uint64_t terrain_uploaded_bytes(const Presenter& presenter) {
-        return presenter.terrain_->uploaded_bytes;
+        return presenter.colour_->cascades_.terrain_.state_->uploaded_bytes;
     }
 
     static std::uint64_t terrain_hierarchy_bytes(const Presenter& presenter) {
-        return presenter.terrain_->hierarchy_bytes;
+        return presenter.colour_->cascades_.terrain_.state_->hierarchy_bytes;
     }
 
-    static std::uint64_t terrain_copy_passes(const Presenter& presenter) { return presenter.terrain_->copy_passes; }
+    static std::uint64_t terrain_copy_passes(const Presenter& presenter) {
+        return presenter.colour_->cascades_.terrain_.state_->copy_passes;
+    }
 
     static std::uint64_t terrain_upload_regions(const Presenter& presenter) {
-        return presenter.terrain_->upload_regions;
+        return presenter.colour_->cascades_.terrain_.state_->upload_regions;
     }
 
     static std::uint32_t terrain_last_row_pitch(const Presenter& presenter) {
-        return presenter.terrain_->last_row_pitch;
+        return presenter.colour_->cascades_.terrain_.state_->last_row_pitch;
     }
 
-    static std::uint64_t terrain_scan_bytes(const Presenter& presenter) { return presenter.terrain_->scan_bytes; }
+    static std::uint64_t terrain_scan_bytes(const Presenter& presenter) {
+        return presenter.colour_->cascades_.terrain_.state_->scan_bytes;
+    }
 
-    static SDL_GPUTextureFormat sdf_format(const Presenter& presenter) { return presenter.sdf_format_; }
+    static SDL_GPUTextureFormat sdf_format(const Presenter& presenter) {
+        return presenter.colour_->cascades_.sdf_format_;
+    }
 
     static void force_sdf_format(Presenter& presenter, SDL_GPUTextureFormat format) {
-        presenter.sdf_format_override_ = format;
+        presenter.colour_->cascades_.sdf_format_override_ = format;
     }
 
-    static SDL_GPUTexture* sky_texture(const Presenter& presenter) { return presenter.sky_cache_->texture.get(); }
+    static SDL_GPUTexture* sky_texture(const Presenter& presenter) {
+        return presenter.colour_->cascades_.sky_cache_->texture.get();
+    }
 
     static SDL_GPUTexture* mask_texture(const Presenter& presenter, std::size_t level) {
-        return level < presenter.rc_mask_.size() ? presenter.rc_mask_.at(level).get() : nullptr;
+        return level < presenter.colour_->cascades_.mask_.size() ? presenter.colour_->cascades_.mask_.at(level).get()
+                                                                 : nullptr;
     }
 
-    static SDL_GPUTextureFormat mask_format(const Presenter& presenter) { return presenter.mask_format_; }
+    static SDL_GPUTextureFormat mask_format(const Presenter& presenter) {
+        return presenter.colour_->cascades_.mask_format_;
+    }
 
     static void force_mask_format(Presenter& presenter, SDL_GPUTextureFormat format) {
-        presenter.mask_format_override_ = format;
+        presenter.colour_->cascades_.mask_format_override_ = format;
     }
 
     static inline std::size_t texture_budget = std::numeric_limits<std::size_t>::max();
@@ -656,7 +677,7 @@ EffectInputs rc_sky_inputs(const SkyMap& map, std::int32_t view_left, std::int32
     return inputs;
 }
 
-std::vector<std::uint8_t> rc_draw_view(const GPU& gpu, const Presenter& presenter, const GPURenderer& renderer,
+std::vector<std::uint8_t> rc_draw_view(const GPU& gpu, Presenter& presenter, const GPURenderer& renderer,
                                        const Palette& palette, const FrameEffects& effects) {
     const std::int32_t width = renderer.width();
     const std::int32_t height = renderer.height();
@@ -694,7 +715,7 @@ TEST_CASE("the presenter shows the target through the palette over its place", "
     const GPURenderer renderer = drawn_image(gpu);
     const Palette palette = make_palette();
     for (const SDL_GPUTextureFormat format : FORMATS) {
-        const Presenter presenter = must(Presenter::create(gpu.device, format));
+        Presenter presenter = must(Presenter::create(gpu.device, format));
         // The places of PLACES, the whole screen, and past the screen's top
         // left.
         for (const ClipRect& place :
@@ -724,7 +745,7 @@ TEST_CASE("a presenter with a clear index leaves the screen as it was under that
     for (const SDL_GPUTextureFormat format : FORMATS) {
         // The image's first pixel, and one inside it.
         for (const std::int32_t clear : {index_at(0, 0), index_at(3, 2)}) {
-            const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
+            Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
             for (const ClipRect& place : PLACES) {
                 INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                                << place.right << ", " << place.bottom << ", clear " << clear);
@@ -753,7 +774,7 @@ TEST_CASE("the presenter shows a CPU picture as it shows the renderer's target",
         for (const std::optional<std::int32_t> clear : {std::optional<std::int32_t>{}, std::optional(index_at(3, 2))}) {
             const std::optional<std::uint8_t> clear_index =
                 clear ? std::optional<std::uint8_t>(static_cast<std::uint8_t>(*clear)) : std::nullopt;
-            const Presenter presenter = must(Presenter::create(gpu.device, format, clear_index));
+            Presenter presenter = must(Presenter::create(gpu.device, format, clear_index));
             for (const ClipRect& place : PLACES) {
                 INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                                << place.right << ", " << place.bottom << ", clear " << clear.value_or(-1));
@@ -778,7 +799,7 @@ TEST_CASE("a place without pixels or a screen without a texture shows nothing", 
 
     const GPU gpu = make_gpu();
     const GPURenderer renderer = drawn_image(gpu);
-    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
     const GPUTexture screen = make_screen(gpu, FORMAT);
     const Palette palette = make_palette();
 
@@ -831,7 +852,7 @@ TEST_CASE("with the drop shadow, the background the land and the things cast on 
         // No clear index, and that of a shaded pixel: the screen shows
         // through it as it was, unshaded.
         for (const std::optional<std::int32_t> clear : {std::optional<std::int32_t>{}, std::optional(index_at(4, 3))}) {
-            const Presenter presenter = must(Presenter::create(
+            Presenter presenter = must(Presenter::create(
                 gpu.device, format, clear ? std::optional(static_cast<std::uint8_t>(*clear)) : std::nullopt));
             for (const DropShadow& shadow : SHADOWS) {
                 INFO("format " << static_cast<int>(format) << ", shadow " << shadow.right << ", " << shadow.down << ", "
@@ -857,7 +878,7 @@ TEST_CASE("without the drop shadow, the land and the things shade nothing", "[gp
 
     const GPU gpu = make_gpu();
     const GPURenderer renderer = drawn_shadowed_image(gpu);
-    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
     const GPUTexture screen = make_screen(gpu, FORMAT);
     const Palette palette = make_palette();
 
@@ -984,7 +1005,7 @@ TEST_CASE("the presenter's full-colour resolve matches resolved() over every for
     const RgbaImage image = resolved(target, planes, palette, Style{.drop_shadow = SHADOW});
 
     for (const SDL_GPUTextureFormat format : FORMATS) {
-        const Presenter presenter = must(Presenter::create(gpu.device, format));
+        Presenter presenter = must(Presenter::create(gpu.device, format));
         for (const ClipRect& place : PLACES_TO_TEST) {
             INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                            << place.right << ", " << place.bottom);
@@ -1008,7 +1029,7 @@ TEST_CASE("the presenter fits the game image and bloom grid again for a target o
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = make_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
 
     // Grow past both tile sizes, then shrink with all three effects still active.
     for (const std::int32_t side : {5, 69, 11}) {
@@ -1178,7 +1199,7 @@ TEST_CASE(
             .particles = std::move(particles),
             .fade = seed == 1 ? FadeState{.to_black = 0x8000} : FadeState{.to_black = 0x2000, .screen_flash = 0x4000}};
         for (const SDL_GPUTextureFormat format : FORMATS) {
-            const Presenter presenter = must(Presenter::create(gpu.device, format));
+            Presenter presenter = must(Presenter::create(gpu.device, format));
             for (std::size_t style_index = 0; style_index < STYLES.size(); ++style_index) {
                 const Style& style = STYLES.at(style_index);
                 const RgbaImage image = resolved(target, planes, palette, style, inputs);
@@ -1236,7 +1257,7 @@ TEST_CASE("the presenter's tiled lighting crosses light tiles and adds many ligh
 
     const RgbaImage image = resolved(target, planes, palette, style, inputs);
     constexpr SDL_GPUTextureFormat FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    const Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, FORMAT));
     const GPUTexture screen = target_texture(gpu, FORMAT, WIDTH, HEIGHT);
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
     must(presenter.draw(commands, {.texture = screen.get(), .width = WIDTH, .height = HEIGHT}, PLACE, renderer, palette,
@@ -1322,7 +1343,7 @@ TEST_CASE("the presenter's bloom takes overbright lights and particles through t
     CHECK(dark.pixels.at(PARTICLE_CENTRE) == 0);
 
     for (const SDL_GPUTextureFormat format : FORMATS) {
-        const Presenter presenter = must(Presenter::create(gpu.device, format));
+        Presenter presenter = must(Presenter::create(gpu.device, format));
         const auto draw_with = [&](const Style& style, const EffectInputs& input) {
             return presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(commands, screen, PLACE, renderer, palette,
@@ -1354,7 +1375,7 @@ TEST_CASE("a clear presenter ignores the lighting, particles, bloom and fade inp
         .fade = FadeState{.to_black = 0x8000}};
     const Style style{.lighting = Lighting{}, .particles = Particles{}, .bloom = Bloom{.threshold = 0}};
     for (const SDL_GPUTextureFormat format : FORMATS) {
-        const Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
+        Presenter presenter = must(Presenter::create(gpu.device, format, static_cast<std::uint8_t>(clear)));
         const std::vector<std::uint8_t> shown =
             presented(gpu, format, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
                 return presenter.draw(
@@ -1381,7 +1402,7 @@ TEST_CASE("global illumination with no lights takes the ambient light as lightin
     LayerPlanes planes(SCREEN_WIDTH, SCREEN_HEIGHT);
     rc_target(renderer, target, planes);
     const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = lighting}, inputs);
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown =
         presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1489,7 +1510,7 @@ TEST_CASE("global illumination lights the world near a light, falls off and cast
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
         return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1523,7 +1544,7 @@ TEST_CASE("global illumination draws the same frame twice and fits its cascades 
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer, const ClipRect& place) {
         return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1646,7 +1667,7 @@ TEST_CASE("global illumination off draws the lighting as resolved() does", "[gpu
     rc_target(renderer, target, planes);
     const Style style{.lighting = lighting};
     const RgbaImage expected = resolved(target, planes, palette, style, inputs);
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const std::vector<std::uint8_t> shown =
         presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, WHOLE_SCREEN, renderer, palette,
@@ -1668,7 +1689,7 @@ TEST_CASE("global illumination works with bloom and placement", "[gpu]") {
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     const GPURenderer renderer = rc_scene(gpu, SCREEN_WIDTH, SCREEN_HEIGHT);
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw = [&](std::optional<Bloom> bloom) {
         const FrameEffects effects = rc_effects(inputs, lighting, bloom);
         return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1704,7 +1725,7 @@ TEST_CASE("global illumination blocks a caster even when a ray runs alongside a 
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
                                                  {ClipRect{.left = 5, .top = 3, .right = 14, .bottom = 4},
                                                   ClipRect{.left = 15, .top = 0, .right = 16, .bottom = HEIGHT}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1732,7 +1753,7 @@ TEST_CASE("global illumination mirrors around a centred caster", "[gpu]") {
     const Palette palette = rc_palette();
     const GPURenderer renderer =
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 15, .top = 0, .right = 17, .bottom = HEIGHT}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1770,7 +1791,7 @@ TEST_CASE("global illumination with many overlapping bright lights and occlusion
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
     constexpr ClipRect WALL{.left = 12, .top = 0, .right = 16, .bottom = SCREEN_HEIGHT};
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
         return presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1808,7 +1829,7 @@ TEST_CASE("global illumination takes its ambient lighting from the style when it
     const RgbaImage expected = resolved(target, planes, palette, Style{.lighting = style_lighting}, inputs);
     const RgbaImage global = resolved(target, planes, palette, Style{.lighting = global_lighting}, inputs);
     REQUIRE(expected.pixels != global.pixels);
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects{.style = Style{.lighting = style_lighting},
                                .inputs = &inputs,
                                .global_illumination = true,
@@ -1876,7 +1897,7 @@ TEST_CASE("global illumination checks the final step of a ray for a caster", "[g
     const Palette palette = rc_palette();
     const GPURenderer renderer =
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 23, .top = 0, .right = 24, .bottom = HEIGHT}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& scene) {
         return presented_of(
@@ -1946,7 +1967,7 @@ TEST_CASE("global illumination mirrors walls around a probe", "[gpu]") {
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
                                                  {ClipRect{.left = 14, .top = 0, .right = 15, .bottom = HEIGHT},
                                                   ClipRect{.left = 17, .top = 0, .right = 18, .bottom = HEIGHT}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -1986,7 +2007,7 @@ TEST_CASE("global illumination blocks a ray that crosses a caster between steps"
     const Palette palette = rc_palette();
     const GPURenderer renderer =
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 20, .top = 13, .right = 21, .bottom = 14}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& scene) {
         return presented_of(
@@ -2045,7 +2066,7 @@ TEST_CASE("global illumination does not accumulate a wall's own light before blo
     const Palette palette = rc_palette();
     const GPURenderer renderer =
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 3, .top = 0, .right = 4, .bottom = HEIGHT}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const std::vector<std::uint8_t> shown = presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -2070,7 +2091,7 @@ TEST_CASE("global illumination dims land by the sky it sees and keeps the ambien
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto land_at = [&](std::initializer_list<ClipRect> walls, std::int32_t x, std::int32_t y) {
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, walls);
@@ -2137,7 +2158,7 @@ TEST_CASE("global illumination sky shadows draw deterministically and refit for 
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const GPURenderer scene = rc_blocks_scene(gpu, WIDTH, HEIGHT,
                                               {ClipRect{.left = 0, .top = 24, .right = WIDTH, .bottom = HEIGHT},
@@ -2188,7 +2209,7 @@ TEST_CASE("global illumination bloom glows around bright lights and existing bri
     must(renderer.draw(scene_commands.get(), frame));
     must(scene_commands.submit());
 
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw = [&](std::optional<Bloom> bloom) {
         const FrameEffects effects = rc_effects(inputs, lighting, bloom);
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
@@ -2223,7 +2244,7 @@ TEST_CASE("global illumination keeps partial bottom sky cells open", "[gpu]") {
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto floor_channel = [&](std::int32_t height, std::int32_t x, std::int32_t y) {
         const GPURenderer renderer =
@@ -2257,7 +2278,7 @@ TEST_CASE("global illumination shades roofed background while open sky and water
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& renderer) {
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
@@ -2324,7 +2345,7 @@ TEST_CASE("global illumination resolves a roof edge's falloff at every pixel wit
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(WIDTH, HEIGHT);
     rc_map_fill(map, {.left = 0, .top = 40, .right = WIDTH, .bottom = HEIGHT}, 1);
     rc_map_fill(map, {.left = 32, .top = 36, .right = WIDTH, .bottom = 38}, 1);
@@ -2360,7 +2381,7 @@ TEST_CASE("global illumination shades the background in a smooth falloff toward 
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(WIDTH, HEIGHT);
     for (std::int32_t x = 20; x < 60; ++x) {
         const std::int32_t y = 8 + ((x - 20) * 3 / 4);
@@ -2397,7 +2418,7 @@ TEST_CASE("global illumination sky shadows stay fixed to the map when the view p
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(MAP, MAP);
     rc_map_fill(map, {.left = 0, .top = 72, .right = MAP, .bottom = MAP}, 1);
     rc_map_fill(map, {.left = 24, .top = 40, .right = 72, .bottom = 48}, 1);
@@ -2458,7 +2479,7 @@ TEST_CASE("global illumination lights a destroyed-land crater backdrop while far
     Palette palette = rc_palette();
     palette[1] = {.red = 64, .green = 64, .blue = 64};
     palette[2] = {.red = 160, .green = 160, .blue = 160};
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
 
     // Destroyed land leaves a crater between a left and right wall and above a
     // floor, exposing the backdrop through the hole. A crater explosion lights
@@ -3048,7 +3069,7 @@ TEST_CASE("global illumination shades readable marks by the sky enclosure withou
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
 
     SkyMap open_map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
     SkyMap roofed_map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
@@ -3129,7 +3150,7 @@ TEST_CASE("global illumination shadows off-screen roofs from a padded-stride ter
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(MAP_WIDTH, MAP_HEIGHT);
     rc_map_fill(map, {.left = 0, .top = 16, .right = MAP_WIDTH, .bottom = 24}, 1);
 
@@ -3174,7 +3195,7 @@ TEST_CASE("global illumination sky rays do not overshoot their segment on solid 
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(WIDTH, HEIGHT);
     rc_map_fill(map, {.left = 0, .top = 12, .right = WIDTH, .bottom = HEIGHT}, 1);
     const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
@@ -3208,7 +3229,7 @@ TEST_CASE("global illumination resolves a one-pixel roof at a partial map bottom
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(WIDTH, HEIGHT);
     rc_map_fill(map, {.left = 0, .top = 39, .right = WIDTH, .bottom = 40}, 1);
     const GPURenderer renderer = rc_map_scene(gpu, map, 0, 0, WIDTH, HEIGHT);
@@ -3237,7 +3258,7 @@ TEST_CASE("global illumination classifies the entered cell identically across a 
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(MAP_WIDTH, HEIGHT);
     // The same two-pixel roof pattern beside 4-pixel cells centred at
     // (497.5, 9.5) and (4097.5, 9.5): at 4097.5 an epsilon offset rounds
@@ -3275,7 +3296,7 @@ TEST_CASE("global illumination keeps an enclosed map edge steady when panning ou
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap map = rc_sky_map(MAP, MAP);
     rc_map_fill(map, {.left = 0, .top = 24, .right = MAP, .bottom = 32}, 1);
 
@@ -3319,7 +3340,7 @@ TEST_CASE("global illumination mirrors sky rays at their 256-pixel endpoint", "[
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap right_map = rc_sky_map(WIDTH, HEIGHT);
     rc_map_fill(right_map, {.left = WIDTH / 2, .top = 5, .right = WIDTH, .bottom = 6}, 1);
     SkyMap left_map = rc_sky_map(WIDTH, HEIGHT);
@@ -3373,7 +3394,7 @@ TEST_CASE("global illumination bounds-checks a cascade probe's four corner pixel
     const FrameEffects effects = rc_effects(inputs, lighting);
 
     const auto cascade_entries = [&](std::int32_t width) {
-        const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         const GPURenderer renderer =
             rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 0, .right = 18, .bottom = HEIGHT}});
         static_cast<void>(presented_of(
@@ -3419,7 +3440,7 @@ TEST_CASE("global illumination bounds a partial-edge probe's first step by its v
     const FrameEffects effects = rc_effects(inputs, lighting);
 
     const auto cascade_entries = [&](std::int32_t width) {
-        const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+        Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
         const GPURenderer renderer =
             rc_blocks_scene(gpu, width, HEIGHT, {ClipRect{.left = 17, .top = 3, .right = 18, .bottom = 4}});
         static_cast<void>(presented_of(
@@ -3463,7 +3484,7 @@ TEST_CASE("global illumination validates a cascade step that crosses a distant c
                                                  {ClipRect{.left = 14, .top = 27, .right = 15, .bottom = 28},
                                                   ClipRect{.left = 22, .top = 19, .right = 23, .bottom = 20},
                                                   ClipRect{.left = 22, .top = 43, .right = 23, .bottom = 44}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
         gpu, RC_SCREEN_FORMAT, SIDE, SIDE, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -3556,7 +3577,7 @@ TEST_CASE("global illumination mirrors a one-pixel roof at a partial-row sky seg
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap right_map = rc_sky_map(WIDTH, HEIGHT);
     rc_map_fill(right_map, {.left = 16, .top = 7, .right = 17, .bottom = 8}, 1);
     SkyMap left_map = rc_sky_map(WIDTH, HEIGHT);
@@ -3609,7 +3630,7 @@ TEST_CASE("global illumination cascade rays own wide-picture start pixels symmet
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
                                                  {ClipRect{.left = 8977, .top = 28, .right = 8978, .bottom = 29},
                                                   ClipRect{.left = 8997, .top = 28, .right = 8998, .bottom = 29}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto draw = [&](const GPURenderer& scene) {
         return presented_of(
@@ -3843,7 +3864,7 @@ TEST_CASE("global illumination occupancy pyramid masks match the casters exactly
         gpu, WIDTH, HEIGHT,
         {ClipRect{.left = 1, .top = 1, .right = 2, .bottom = 2}, ClipRect{.left = 5, .top = 3, .right = 6, .bottom = 4},
          ClipRect{.left = 17, .top = 15, .right = 18, .bottom = 16}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     static_cast<void>(presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
             return presenter.draw(commands, screen, {.left = 0, .top = 0, .right = WIDTH, .bottom = HEIGHT}, renderer,
@@ -3960,7 +3981,7 @@ TEST_CASE("global illumination skips a corner pixel at a short sky segment bound
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     SkyMap right_map = rc_sky_map(SIDE, SIDE);
     rc_map_fill(right_map, {.left = 16, .top = 8, .right = 17, .bottom = 9}, 1);
     SkyMap left_map = rc_sky_map(SIDE, SIDE);
@@ -3998,7 +4019,7 @@ TEST_CASE("global illumination validates a cascade step cutting a picture corner
     const Palette palette = rc_palette();
     const GPURenderer renderer =
         rc_blocks_scene(gpu, WIDTH, HEIGHT, {ClipRect{.left = 33, .top = 50, .right = 34, .bottom = 51}});
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     static_cast<void>(presented_of(
         gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -4053,7 +4074,7 @@ TEST_CASE("global illumination off ignores the sky terrain mask byte for byte", 
     const EffectInputs no_sky;
     const Style style{.lighting = lighting};
     const RgbaImage expected = resolved(target, planes, palette, style, no_sky);
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw_off = [&](const EffectInputs& inputs) {
         const std::vector<std::uint8_t> shown =
             presented(gpu, RC_SCREEN_FORMAT, [&](const CommandBuffer& commands, const SwapchainTexture& screen) {
@@ -4135,7 +4156,7 @@ TEST_CASE("global illumination bloom normalizes two overbright particles to a kn
                          .strength = 256,
                          .blend = Blend::ADD};
     const EffectInputs inputs{.particles = {ember, ember}};
-    const Presenter presenter = must(Presenter::create(gpu.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM));
+    Presenter presenter = must(Presenter::create(gpu.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM));
     const auto draw = [&](std::optional<Bloom> bloom) {
         const FrameEffects effects{.style = Style{.particles = Particles{}, .bloom = bloom},
                                    .inputs = &inputs,
@@ -4168,7 +4189,7 @@ TEST_CASE("global illumination mirrors roofs on a vertical sky-cell boundary", "
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto shown_for = [&](std::int32_t height, ClipRect floor, ClipRect roof, std::int32_t roof_x) {
         ClipRect placed_roof = roof;
@@ -4240,7 +4261,7 @@ TEST_CASE("global illumination fixes its light ceiling at 768 for either ordinar
     CommandBuffer scene_commands = must(CommandBuffer::acquire(gpu.device));
     must(renderer.draw(scene_commands.get(), frame));
     must(scene_commands.submit());
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const auto draw = [&](const Lighting& lighting) {
         const FrameEffects effects = rc_effects(inputs, lighting);
         return presented_of(gpu, RC_SCREEN_FORMAT, WIDTH, HEIGHT,
@@ -4270,7 +4291,7 @@ TEST_CASE("global illumination starts each sky ray's exemption in its entered ce
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const auto shown_for = [&](ClipRect first_caster, ClipRect second_caster) {
         const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT, {first_caster, second_caster});
@@ -4312,7 +4333,7 @@ TEST_CASE("global illumination mirrors corner-tied sky rays far across a wide pi
     CAPTURE(driver);
     const GPU gpu = make_gpu(driver);
     const Palette palette = rc_palette();
-    const Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
+    Presenter presenter = must(Presenter::create(gpu.device, RC_SCREEN_FORMAT));
     const FrameEffects effects = rc_effects(inputs, lighting);
     const GPURenderer renderer = rc_blocks_scene(gpu, WIDTH, HEIGHT,
                                                  {ClipRect{.left = 4, .top = 10, .right = 5, .bottom = 11},

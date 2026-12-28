@@ -107,7 +107,7 @@ GPURenderer drawn_image(const GPU& gpu) {
 // A canvas holding the image TIMES as large, nearest.
 ZoomCanvas drawn_canvas(const GPU& gpu, SDL_GPUTextureFormat format) {
     const GPURenderer renderer = drawn_image(gpu);
-    const Presenter presenter = must(Presenter::create(gpu.device, format));
+    Presenter presenter = must(Presenter::create(gpu.device, format));
     ZoomCanvas zoom = must(ZoomCanvas::create(gpu.device, format));
     CommandBuffer commands = must(CommandBuffer::acquire(gpu.device));
     const SwapchainTexture canvas = must(zoom.canvas(commands.get(), CANVAS_SIZE));
