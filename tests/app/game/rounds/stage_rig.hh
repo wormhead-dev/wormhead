@@ -41,6 +41,7 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -93,6 +94,12 @@ struct StageRules {
     std::uint8_t turn_seconds = 4;
     std::uint8_t retreat_seconds = 3;
     std::uint8_t hazards = 0;  // the scheme's mines and oil drums; 0 for none
+    std::uint8_t weapon_crates = 0;  // how likely a turn brings one, in per cent
+    // The round's time in seconds, and the scheme's sudden death once it is
+    // over; without, the scheme's own.
+    std::optional<std::uint8_t> round_seconds{};
+    std::uint8_t sudden_death = 0;
+    bool hurt_keeps_turn = false;
 };
 
 class StageRig {
@@ -188,6 +195,20 @@ public:
     // `watch(match)` sees each step.
     template <typename Watch>
     void play_out(const RoundInputs& inputs, const Watch& watch) {
+        static_cast<void>(played_out(inputs, watch));
+    }
+
+    // The same, and the match goes on from there: the next recordings are of
+    // the next round.
+    template <typename Watch>
+    void play_on(const RoundInputs& inputs, const Watch& watch) {
+        match_ = played_out(inputs, watch);
+        REQUIRE(sim::round_waiting(*match_));
+    }
+
+private:
+    template <typename Watch>
+    std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch) {
         RoundPlayback playback(*match_, inputs, 1, 0, resources_->panel_line_height());
         playback.set_peers(peers_);
 
@@ -211,9 +232,9 @@ public:
         }
         REQUIRE(over());
         engine.set_live_input(nullptr);
+        return std::make_unique<sim::MatchState>(engine.match());
     }
 
-private:
     static constexpr std::uint32_t SEED = 0xB4771E;
     static constexpr std::int32_t LOGIC_VERSION = 500;
     static constexpr std::int32_t WIDTH = 640;
@@ -259,6 +280,18 @@ private:
         option(SchemeOption::TURN_TIME) = rules.turn_seconds;
         option(SchemeOption::RETREAT_TIME) = rules.retreat_seconds;
         option(SchemeOption::HAZARDOUS_OBJECTS) = rules.hazards;
+        option(SchemeOption::WEAPON_CRATE_PROBABILITY) = rules.weapon_crates;
+        option(SchemeOption::HEALTH_CRATE_PROBABILITY) = 0;
+        option(SchemeOption::UTILITY_CRATE_PROBABILITY) = 0;
+        if (rules.round_seconds) {
+            // Negative: seconds, not minutes.
+            option(SchemeOption::ROUND_TIME) = static_cast<std::uint8_t>(-*rules.round_seconds);
+            option(SchemeOption::SUDDEN_DEATH) = rules.sudden_death;
+        }
+        if (rules.hurt_keeps_turn) {
+            made.scheme.at(assets::SCHEME_EXTENDED_OFFSET +
+                           std::to_underlying(assets::ExtendedOption::LOSS_OF_CONTROL_DOESNT_END_TURN)) = 1;
+        }
         for (std::size_t weapon = 0; weapon < assets::SCHEME_WEAPON_COUNT; ++weapon) {
             const std::size_t settings = assets::SCHEME_WEAPONS_OFFSET + WEAPON_BYTES * weapon;
             made.scheme.at(settings) = UNLIMITED;

@@ -202,3 +202,41 @@ TEST_CASE("Fast Walk in a round is the team's that uses it", "[game][online][sim
     CHECK(walked(played, FAST_WORM) == walked(fast, FAST_WORM));
     CHECK(walked(played, SLOW_WORM) == walked(slow, SLOW_WORM));
 }
+
+TEST_CASE("Double Time in a round lengthens only the turn of the team that has it", "[game][online][simultaneous]") {
+    constexpr std::uint8_t TURN_SECONDS = 10;
+    constexpr std::size_t FRAMES_A_SECOND = 50;
+    constexpr int LATE = 15 * 50;
+    StageRig rig({.turn_seconds = TURN_SECONDS});
+    rig.put_worm(1, 1, 200);
+    rig.put_worm(2, 1, 600);
+    give(rig.match(), 1, Weapon::DOUBLE_TIME);
+
+    // Both walk when the time of a plain turn has passed, and just before.
+    const auto walk = [](int step, Devices& devices, const MatchState& /*match*/) {
+        const bool early = step >= LATE / 2 && step < LATE / 2 + 20;
+        set_key(devices, Key::LEFT, early || (step >= LATE && step < LATE + 20));
+    };
+    Seen longer;
+    Seen plain;
+    const RoundInput first = rig.record(1, walk, [&](const MatchState& match) { longer.push_back(worms_seen(match)); });
+    const RoundInput second = rig.record(2, walk, [&](const MatchState& match) { plain.push_back(worms_seen(match)); });
+    CHECK(first.frames.size() >= (2 * TURN_SECONDS - 1) * FRAMES_A_SECOND);
+    CHECK(second.frames.size() < (TURN_SECONDS + 5) * FRAMES_A_SECOND);
+
+    Seen played;
+    rig.play_out({first, second}, [&](const MatchState& match) { played.push_back(worms_seen(match)); });
+    REQUIRE(played.size() >= longer.size());
+    constexpr std::size_t LONGER_WORM = 0;
+    constexpr std::size_t PLAIN_WORM = 2;
+    CHECK(longer.back().at(LONGER_WORM).x < longer.at(LATE).at(LONGER_WORM).x);
+    for (std::size_t step = 0; step < longer.size(); ++step) {
+        CAPTURE(step);
+        REQUIRE(played[step].at(LONGER_WORM).x == longer[step].at(LONGER_WORM).x);
+    }
+    for (std::size_t step = 0; step < plain.size(); ++step) {
+        CAPTURE(step);
+        REQUIRE(played[step].at(PLAIN_WORM).x == plain[step].at(PLAIN_WORM).x);
+    }
+    CHECK(played.back().at(PLAIN_WORM).x == plain.back().at(PLAIN_WORM).x);
+}
