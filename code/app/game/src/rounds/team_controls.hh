@@ -23,7 +23,8 @@ public:
     // the team's first.
     [[nodiscard]] const controls::RecordedInput* of(std::int32_t team) const;
 
-    // What a play-out leaves of `team`'s controls, for the next round.
+    // What a play-out leaves of `team`'s controls, for the next round: what
+    // they know of the match, without the frames they played.
     void keep(std::int32_t team, controls::RecordedInput&& controls);
 
 private:

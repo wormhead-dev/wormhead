@@ -1190,8 +1190,9 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     clock = FrameClock{};
     timing.drop_left();
     play_out_finished = false;
-    playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height,
-                                               &team_controls);
+    playback = std::make_unique<RoundPlayback>(
+        engine.match(), inputs, local_team,
+        RoundPlaybackOptions{.round = result.round, .panel_line_height = panel_line_height}, &team_controls);
     playback->set_initial_commands(std::move(initial));
     playback->set_peers(online_peers, peers_before_leave);
     heard.extra = playback.get();
@@ -2007,8 +2008,9 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
     playing.clock = FrameClock{};
     playing.timing.drop_left();
     playing.play_out_finished = false;
-    playing.playback = std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round,
-                                                       panel_line_height, &playing.team_controls);
+    playing.playback = std::make_unique<RoundPlayback>(
+        playing.engine.match(), inputs, local_team,
+        RoundPlaybackOptions{.round = round, .panel_line_height = panel_line_height}, &playing.team_controls);
     playing.heard.extra = playing.playback.get();
     return {};
 }

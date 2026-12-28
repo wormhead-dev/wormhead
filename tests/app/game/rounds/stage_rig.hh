@@ -243,7 +243,7 @@ private:
     template <typename Watch>
     std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch, TeamControls& kept,
                                                 std::initializer_list<std::uint32_t> left = {}) {
-        RoundPlayback playback(*match_, inputs, 1, 0, resources_->panel_line_height(), &kept_);
+        RoundPlayback playback(*match_, inputs, 1, {.panel_line_height = resources_->panel_line_height()}, &kept_);
         // As the app starts a play-out without the players who left: they
         // are gone from the match, and their teams surrender.
         std::vector<sim::Command> surrenders;

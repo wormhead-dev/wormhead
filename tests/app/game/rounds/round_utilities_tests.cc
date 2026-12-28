@@ -384,7 +384,7 @@ TEST_CASE("an ally can spend a pickup at once or leave it for the next round", "
 TEST_CASE("a dropped ally surrenders after the shares are fixed", "[game][online][simultaneous]") {
     StageRig rig({.allies = true});
     auto& match = rig.match();
-    wh::game::RoundPlayback playback(match, {}, 1, 0);
+    wh::game::RoundPlayback playback(match, {}, 1);
     using wh::sim::MessageId;
     playback.set_initial_commands({wh::sim::Command{.id = MessageId::SURRENDER, .payload = {2}, .size = 4}});
     const auto commands = playback.produce(match);

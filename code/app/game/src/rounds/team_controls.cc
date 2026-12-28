@@ -19,6 +19,8 @@ void TeamControls::keep(std::int32_t team, controls::RecordedInput&& controls) {
         return;
     }
 
+    // The next round plays frames of its own.
+    controls.restart({});
     kept_.at(static_cast<std::size_t>(team - 1)) = std::make_unique<controls::RecordedInput>(std::move(controls));
 }
 

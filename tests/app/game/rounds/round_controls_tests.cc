@@ -132,7 +132,8 @@ void check_picked(const Seen& seen, std::size_t worm) {
 
 }  // namespace
 
-TEST_CASE("TeamControls keeps the controls of the match's six teams, each team's last", "[game]") {
+TEST_CASE("TeamControls keeps the controls of the match's six teams, each team's last and without its frames",
+          "[game]") {
     using wh::controls::ActionFrame;
     using wh::controls::RecordedInput;
     TeamControls kept;
@@ -141,12 +142,16 @@ TEST_CASE("TeamControls keeps the controls of the match's six teams, each team's
     kept.keep(1, RecordedInput({.frames = {ActionFrame{}}}, 1));
     kept.keep(6, RecordedInput({}, 6));
     REQUIRE(kept.of(1) != nullptr);
-    CHECK(kept.of(1)->log().size() == 1);
+    // The frames they played are dropped: the next round brings its own.
+    CHECK(kept.of(1)->log().empty());
+    CHECK(kept.of(1)->input().own_panel());
     REQUIRE(kept.of(6) != nullptr);
     CHECK(kept.of(2) == nullptr);
 
-    kept.keep(1, RecordedInput({}, 1));
-    CHECK(kept.of(1)->log().empty());
+    // A team's newer controls take the older ones' place.
+    kept.keep(1, RecordedInput({}, 1, std::nullopt, false));
+    REQUIRE(kept.of(1) != nullptr);
+    CHECK_FALSE(kept.of(1)->input().own_panel());
 
     kept.keep(0, RecordedInput({}, 1));
     kept.keep(7, RecordedInput({}, 1));

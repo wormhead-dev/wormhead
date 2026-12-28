@@ -13,10 +13,10 @@
 namespace wh::game {
 
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                             std::size_t round, std::int32_t panel_line_height, const TeamControls* kept)
+                             const RoundPlaybackOptions& options, const TeamControls* kept)
     : opening_(match, sim::ALL_ROUND_TEAMS)
     , local_team_(local_team)
-    , round_(round) {
+    , round_(options.round) {
     const auto kept_of = [kept](std::int32_t team) { return kept != nullptr ? kept->of(team) : nullptr; };
     const auto placing = static_cast<std::int32_t>(match.round_gate.placing_team);
     for (const RoundInput& entry : inputs) {
@@ -26,7 +26,7 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
 
         teams_.push_back(
             {.number = entry.team,
-             .input = round_controls(match, entry.frames, entry.team, panel_line_height, kept_of(entry.team))});
+             .input = round_controls(match, entry.frames, entry.team, options.panel_line_height, kept_of(entry.team))});
     }
 
     for (std::uint32_t team = 1; team <= sim::SIMULTANEOUS_TEAM_SLOTS; ++team) {

@@ -42,7 +42,7 @@ public:
         const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
         const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
         const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width,
-        std::int32_t height, sim::SessionPeers peers = {}, const TeamControls* kept = nullptr);
+        std::int32_t height, sim::SessionPeers peers, const TeamControls* kept = nullptr);
 
     RecordingStage(const RecordingStage&) = delete;
     RecordingStage& operator=(const RecordingStage&) = delete;

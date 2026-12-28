@@ -205,7 +205,7 @@ TEST_CASE("RoundPlayback merges teams in one order per round and the local team'
     held.held.set(Action::WALK_LEFT);
     ActionLog log{.frames = {held, held, held}};
     const RoundInputs inputs{RoundInput{.team = 1, .frames = log}, RoundInput{.team = 2, .frames = log}};
-    wh::game::RoundPlayback playback(match.state, inputs, 1, 0);
+    wh::game::RoundPlayback playback(match.state, inputs, 1);
     playback.on_event(sim::TurnStarts{.team = 1});
     playback.on_event(sim::CursorReleased{.team = 1});
     playback.on_event(sim::TurnStarts{.team = 2});
@@ -225,7 +225,7 @@ TEST_CASE("RoundPlayback merges teams in one order per round and the local team'
 
     // The next round turns the starting team, and keeps that order for all
     // of its frames.
-    wh::game::RoundPlayback next(match.state, inputs, 1, 1);
+    wh::game::RoundPlayback next(match.state, inputs, 1, {.round = 1});
     next.on_event(sim::TurnStarts{.team = 1});
     next.on_event(sim::CursorReleased{.team = 1});
     next.on_event(sim::TurnStarts{.team = 2});
@@ -239,7 +239,7 @@ TEST_CASE("RoundPlayback merges teams in one order per round and the local team'
     CHECK(next.done());
 
     // A local team that is not team 1 supplies its own cursor.
-    wh::game::RoundPlayback local_two(match.state, inputs, 2, 0);
+    wh::game::RoundPlayback local_two(match.state, inputs, 2);
     local_two.on_event(sim::TurnStarts{.team = 1});
     local_two.on_event(sim::TurnStarts{.team = 2});
     local_two.on_event(sim::CursorTaken{.team = 2, .x = 40 * 0x10000, .y = 50 * 0x10000});
@@ -263,8 +263,8 @@ TEST_CASE("RoundPlayback applies panel_line_height to each team's WeaponPanel", 
     const RoundInputs inputs{RoundInput{.team = 1, .frames = ActionLog{}},
                              RoundInput{.team = 2, .frames = ActionLog{}}};
 
-    wh::game::RoundPlayback zero_height(match.state, inputs, 1, 0, 0);
-    wh::game::RoundPlayback with_height(match.state, inputs, 1, 0, 12);
+    wh::game::RoundPlayback zero_height(match.state, inputs, 1);
+    wh::game::RoundPlayback with_height(match.state, inputs, 1, {.panel_line_height = 12});
     zero_height.on_event(sim::TurnStarts{.team = 1});
     zero_height.on_event(sim::TurnStarts{.team = 2});
     with_height.on_event(sim::TurnStarts{.team = 1});
@@ -447,9 +447,9 @@ TEST_CASE("RecordingStage preserves ObjectIds when removed objects precede live 
 
     wh::controls::MatchInput live_input(
         wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
-    auto stage = wh::game::RecordingStage::start(
-        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
-        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
+    auto stage =
+        wh::game::RecordingStage::start(state, set_up->built->settings, set_up->start_checksum, live_input, **resources,
+                                        world, nullptr, [] { return std::uint64_t{0}; }, WIDTH, HEIGHT, {});
     REQUIRE(stage.has_value());
     CHECK(stage->get()->match().objects.find(worm_id) != nullptr);
     CHECK(stage->get()->match().objects.find(crate_id) != nullptr);
@@ -654,9 +654,9 @@ TEST_CASE("the recording takes the pointer's motion once and keeps it over held 
                                wh::game::DrawBackend::CPU);
     wh::controls::MatchInput live_input(
         wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
-    auto stage = wh::game::RecordingStage::start(
-        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
-        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
+    auto stage =
+        wh::game::RecordingStage::start(state, set_up->built->settings, set_up->start_checksum, live_input, **resources,
+                                        world, nullptr, [] { return std::uint64_t{0}; }, WIDTH, HEIGHT, {});
     REQUIRE(stage.has_value());
 
     // begin_frame() takes the motion, so what the devices give next is new.
@@ -809,17 +809,17 @@ TEST_CASE("RecordingStage skips eliminated local teams when selecting the team t
                                wh::game::DrawBackend::CPU);
     wh::controls::MatchInput live_input(
         wh::controls::ActionReader(wh::controls::EdgeModel::WA, wh::controls::default_bindings()));
-    auto stage = wh::game::RecordingStage::start(
-        state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
-        [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
+    auto stage =
+        wh::game::RecordingStage::start(state, set_up->built->settings, set_up->start_checksum, live_input, **resources,
+                                        world, nullptr, [] { return std::uint64_t{0}; }, WIDTH, HEIGHT, {});
     REQUIRE(stage.has_value());
     CHECK(stage.value()->team() == 2);
 
     // When every local team is eliminated, no team is selected.
     state.data.teams.teams.at(1).eliminated = 1;
     CHECK(wh::sim::round_team(state, state.settings.local_player) == 0U);
-    CHECK_FALSE(wh::game::RecordingStage::start(
-                    state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
-                    [] { return std::uint64_t{0}; }, WIDTH, HEIGHT)
+    CHECK_FALSE(wh::game::RecordingStage::start(state, set_up->built->settings, set_up->start_checksum, live_input,
+                                                **resources, world, nullptr, [] { return std::uint64_t{0}; }, WIDTH,
+                                                HEIGHT, {})
                     .has_value());
 }

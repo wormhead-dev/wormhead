@@ -31,17 +31,24 @@
 
 namespace wh::game {
 
+// What a play-out may be told beyond its match and its recordings.
+struct RoundPlaybackOptions {
+    // Picks the team that goes first, kept for every frame of this round and
+    // advanced by the caller for the next round.
+    std::size_t round = 0;
+    // Font 15's line height, for each team's weapon panel.
+    std::int32_t panel_line_height = 0;
+};
+
 class RoundPlayback final : public match_engine::LiveInput, public sim::MatchObserver {
 public:
     // `inputs` names each team and its recorded frames; `match` gives each
-    // team's player. `local_team` is this machine's team for cursor input;
-    // `round` picks the team that goes first, kept for every frame of this
-    // round and advanced by the caller for the next round. `panel_line_height`
-    // is font 15's line height for each team's weapon panel. In a round that
-    // places a worm only the placing team's entry is played. `kept` holds the
-    // teams' controls of the play-out before; without, every team's are new.
+    // team's player. `local_team` is this machine's team for cursor input. In
+    // a round that places a worm only the placing team's entry is played.
+    // `kept` holds the teams' controls of the play-out before; without, every
+    // team's are new.
     RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                  std::size_t round = 0, std::int32_t panel_line_height = 0, const TeamControls* kept = nullptr);
+                  const RoundPlaybackOptions& options = {}, const TeamControls* kept = nullptr);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;

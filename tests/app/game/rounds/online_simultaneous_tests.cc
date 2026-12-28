@@ -821,8 +821,8 @@ TEST_CASE("the play-out shows an Immediate turn as its player saw it while recor
     }
     REQUIRE(stage->get()->over());
 
-    wh::game::RoundPlayback playback(before.match(), {{.team = 1, .frames = stage->get()->log()}}, 1, 0,
-                                     resources->get()->panel_line_height());
+    wh::game::RoundPlayback playback(before.match(), {{.team = 1, .frames = stage->get()->log()}}, 1,
+                                     {.panel_line_height = resources->get()->panel_line_height()});
     playback.set_peers(peers);
 
     struct Listener final : wh::sim::MatchObserver {
@@ -871,7 +871,7 @@ TEST_CASE("RoundPlayback keeps pre-leave peers for frame 0 initial surrenders an
     after.present.at(1) = false;
     after.playing.at(1) = false;
 
-    wh::game::RoundPlayback playback(match.state, {}, 0, 0);
+    wh::game::RoundPlayback playback(match.state, {}, 0);
     playback.set_initial_commands({sim::Command{.id = sim::MessageId::SURRENDER, .payload = {2}, .size = 4}});
     playback.set_peers(after, before);
 
