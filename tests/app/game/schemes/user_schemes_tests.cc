@@ -419,13 +419,11 @@ TEST_CASE("a .wscx that doesn't read is said so instead of dropping the rules", 
     REQUIRE(valid.has_value());
     std::vector<std::uint8_t> duplicate = *valid;
     duplicate.insert(duplicate.end(), valid->begin() + 1, valid->end());
-    std::vector<std::uint8_t> truncated = *valid;
-    truncated.pop_back();
+    const std::vector<std::uint8_t> truncated(valid->begin(), valid->end() - 1);
     std::vector<std::uint8_t> bad_range = *valid;
     bad_range.at(4) = 9;
-    std::vector<std::uint8_t> wrong_length = *valid;
+    std::vector<std::uint8_t> wrong_length = truncated;
     wrong_length.at(2) = 3;
-    wrong_length.pop_back();
 
     game.put("a.wsc", builtin_file(2));
     game.put("a.wscx", std::vector<std::uint8_t>{});
