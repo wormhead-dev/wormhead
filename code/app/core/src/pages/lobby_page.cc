@@ -528,6 +528,22 @@ std::vector<std::string> not_ready(std::span<const wormnet::LobbyPlayer> players
     return names;
 }
 
+// What the line says of the players with several teams: their nicks, and
+// "You" for the host, who is the one that reads it.
+std::string several_teams_text(std::span<const std::string> nicks, std::span<const wormnet::LobbyPlayer> players) {
+    std::vector<std::string> names;
+    bool host_among = false;
+    for (const std::string& nick : nicks) {
+        const auto player = std::ranges::find(players, nick, &wormnet::LobbyPlayer::nick);
+        const bool host = player != players.end() && player->host;
+        host_among = host_among || host;
+        names.push_back(host ? std::string("You") : nick);
+    }
+
+    return std::format("{} {} more than one team: simultaneous turns play one team each", joined(names, " and "),
+                       names.size() == 1 && !host_among ? "has" : "have");
+}
+
 std::string unplayable_text(const wormnet::UnplayablePlayer& player) {
     if (player.map && player.scheme) {
         return std::format("{} can't play this map or this scheme", player.nick);
@@ -556,8 +572,7 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
     // WORMHEAD's own, told before anyone need be ready: taking a team out
     // clears every ready switch anyway.
     if (!start.several_teams.empty()) {
-        return std::format("{} {} more than one team: simultaneous turns play one team each",
-                           joined(start.several_teams, " and "), start.several_teams.size() == 1 ? "has" : "have");
+        return several_teams_text(start.several_teams, players);
     }
 
     if (!start.ready) {

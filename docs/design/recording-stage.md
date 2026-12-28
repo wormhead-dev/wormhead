@@ -46,12 +46,10 @@ start:
   followed sounds, ambience, music stream and director state, so the copy
   starts where the real sound was.
 
-Only the local player's first team supplies commands in the private copy,
-which is why a hosted game with simultaneous turns does not start while a
-player has more than one team ([lobby/hosting.md](lobby/hosting.md), "The start
-button"). The real `Engine`, `MatchWorld`, `MatchResources` and `MatchSound`
-are never advanced or changed while the stage runs, so ending the stage
-restores the real match, land, view and sound exactly.
+Only the local player's first team supplies commands in the private copy. The
+real `Engine`, `MatchWorld`, `MatchResources` and `MatchSound` are never
+advanced or changed while the stage runs, so ending the stage restores the
+real match, land, view and sound exactly.
 
 ## 3. From the stage to the play-out
 

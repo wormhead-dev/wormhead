@@ -642,9 +642,17 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
     hosting(lobby).start.several_teams = {"Zo\u00eb"};
     CHECK(line() == "Zo\u00eb has more than one team: simultaneous turns play one team each");
     hosting(lobby).start.ready = false;
-    hosting(lobby).start.several_teams = {"Ewa", "Kuba"};
-    CHECK(line() == "Ewa and Kuba have more than one team: simultaneous turns play one team each");
+    hosting(lobby).start.several_teams = {"Zo\u00eb", "Kuba"};
+    CHECK(line() == "Zo\u00eb and Kuba have more than one team: simultaneous turns play one team each");
     CHECK_FALSE(on());
+
+    // The host reads the line, so the host's own row is "You".
+    lobby.players = three;
+    hosting(lobby).start.several_teams = {"Ola"};
+    CHECK(line() == "You have more than one team: simultaneous turns play one team each");
+    hosting(lobby).start.several_teams = {"Ola", "Kuba"};
+    CHECK(line() == "You and Kuba have more than one team: simultaneous turns play one team each");
+    lobby.players = std::span(three).subspan(1, 2);
     hosting(lobby).start.several_teams.clear();
     hosting(lobby).start.ready = true;
 
