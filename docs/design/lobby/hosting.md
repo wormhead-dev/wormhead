@@ -326,6 +326,14 @@ Then over rows 1-12 that are in, by each slot's logic version v:
 The text it builds goes to the players as a "SYS:host:ALL:" line once and shows
 on the host's screen.
 
+WORMHEAD adds one rule of its own, which the original game does not have: while
+the lobby's WORMHEAD rules give simultaneous turns, a player with more than one
+team in the lobby blocks the start, and the host is shown who. A round of
+simultaneous turns plays one team of each player
+([recording-stage.md](../recording-stage.md)), so a second team would never
+move. `HostedLobby::start_state` lists those players and `HostedLobby::start`
+refuses with them; nothing of it goes on the wire.
+
 ## 12. The start
 
 The listener closes and the lobby's timers stop. On WormNET the game is taken

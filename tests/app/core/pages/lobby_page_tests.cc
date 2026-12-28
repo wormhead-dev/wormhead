@@ -637,6 +637,17 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
     CHECK(line() == "A player of version 3.6.28 can't play with older versions");
     CHECK_FALSE(on());
 
+    // A player with several teams is named as soon as there is one, before
+    // anyone is ready: simultaneous turns play one team each.
+    hosting(lobby).start.several_teams = {"Zo\u00eb"};
+    CHECK(line() == "Zo\u00eb has more than one team: simultaneous turns play one team each");
+    hosting(lobby).start.ready = false;
+    hosting(lobby).start.several_teams = {"Ewa", "Kuba"};
+    CHECK(line() == "Ewa and Kuba have more than one team: simultaneous turns play one team each");
+    CHECK_FALSE(on());
+    hosting(lobby).start.several_teams.clear();
+    hosting(lobby).start.ready = true;
+
     // START is on as the lobby's own rule says.
     hosting(lobby).start.version_conflict = false;
     CHECK(line() == "Everyone is ready");
@@ -653,8 +664,12 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
 TEST_CASE("START waits for nothing until the game is open, and is off once it started", "[app]") {
     LobbyShown lobby = shown(GENERATE(HostedStatus::REACHING_PROXY, HostedStatus::STARTED, HostedStatus::FAILED));
     hosting(lobby).stage = HostStage::PLAYING;
-    hosting(lobby).start = {
-        .teams = true, .ready = true, .unplayable = {}, .version_conflict = false, .startable = true};
+    hosting(lobby).start = {.teams = true,
+                            .ready = true,
+                            .unplayable = {},
+                            .version_conflict = false,
+                            .several_teams = {},
+                            .startable = true};
     const PageValues values = lobby_values(lobby);
     CHECK(text(values, "start_line").empty());
     CHECK_FALSE(flag(values, "start_on"));
@@ -674,8 +689,12 @@ TEST_CASE("a game that started says so, and how to let the players go", "[app]")
 
 TEST_CASE("back in the lobby from a match, the game takes changes and starts again, and nobody new joins", "[app]") {
     LobbyShown back = shown(HostedStatus::STARTED);
-    hosting(back).start = {
-        .teams = true, .ready = true, .unplayable = {}, .version_conflict = false, .startable = true};
+    hosting(back).start = {.teams = true,
+                           .ready = true,
+                           .unplayable = {},
+                           .version_conflict = false,
+                           .several_teams = {},
+                           .startable = true};
     const PageValues values = lobby_values(back);
     CHECK(text(values, "dot") == "up");
     CHECK(text(values, "status") == "Back in the lobby: nobody new can join");

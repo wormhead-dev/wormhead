@@ -53,4 +53,9 @@ namespace wh::match_setup {
 // rule is accepted, and an unreadable, unplayable or unsupported one is not.
 [[nodiscard]] bool plays_wormhead_rules(std::span<const std::uint8_t> block);
 
+// Whether a block asks for simultaneous turns, where a round plays one team
+// of each player. False for no block, a block with no active rule and one
+// that doesn't read.
+[[nodiscard]] bool asks_simultaneous_turns(std::span<const std::uint8_t> block);
+
 }  // namespace wh::match_setup

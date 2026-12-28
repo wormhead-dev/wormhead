@@ -553,6 +553,13 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
         return "Waiting for a team";
     }
 
+    // WORMHEAD's own, told before anyone need be ready: taking a team out
+    // clears every ready switch anyway.
+    if (!start.several_teams.empty()) {
+        return std::format("{} {} more than one team: simultaneous turns play one team each",
+                           joined(start.several_teams, " and "), start.several_teams.size() == 1 ? "has" : "have");
+    }
+
     if (!start.ready) {
         return std::format("Waiting for {}", joined(not_ready(players), " and "));
     }

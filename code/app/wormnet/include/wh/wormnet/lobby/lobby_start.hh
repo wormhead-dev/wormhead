@@ -18,7 +18,7 @@ struct UnplayablePlayer {
 };
 
 // The host's START as a hosted lobby stands, as WA.exe's start button
-// decides it.
+// decides it, and WORMHEAD's own rule for simultaneous turns.
 struct LobbyStart {
     // A team is in the game.
     bool teams = false;
@@ -30,8 +30,13 @@ struct LobbyStart {
     // A player of version 3.6.28 is in with one of an older version, and
     // the two can't play together.
     bool version_conflict = false;
+    // WORMHEAD's own: the players who bring more than one team to
+    // simultaneous turns, in the lobby's order, in UTF-8. A round there plays
+    // one team of each player, so the others would never move.
+    std::vector<std::string> several_teams;
 
-    // START starts the game: the lobby's own rule, as it takes the start.
+    // START starts the game: the lobby's own rule, as it takes the start, and
+    // no player with several teams where each plays one.
     bool startable = false;
 
     friend bool operator==(const LobbyStart&, const LobbyStart&) = default;

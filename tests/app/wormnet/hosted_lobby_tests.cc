@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/network/endpoint.hh>
 #include <wh/network/tcp_listener.hh>
 #include <wh/network/tcp_stream.hh>
@@ -283,8 +284,12 @@ TEST_CASE("START waits for a team and for every player to be ready, and starts o
     CHECK(hosted.start_state() == LobbyStart{});
 
     REQUIRE(host.bring_team(0, stored_team("Robaki")));
-    CHECK(hosted.start_state() ==
-          LobbyStart{.teams = true, .ready = false, .unplayable = {}, .version_conflict = false, .startable = false});
+    CHECK(hosted.start_state() == LobbyStart{.teams = true,
+                                             .ready = false,
+                                             .unplayable = {},
+                                             .version_conflict = false,
+                                             .several_teams = {},
+                                             .startable = false});
     CHECK_FALSE(hosted.start(1));
 
     REQUIRE(hosted.press_ready());
@@ -736,6 +741,57 @@ TEST_CASE("the lobby's pass runs every 10 ms, as WA.exe's timer does, however of
     REQUIRE(hosting.run(hosted, [&] { return ++frames == FRAMES; }, 1));
     CHECK(open_lobby(hosted).map_pending(0));
     REQUIRE(hosting.run(hosted, [&] { return player.client().map().file == file; }));
+}
+
+TEST_CASE("START refuses a player with several teams while simultaneous turns play one team each", "[wormnet]") {
+    const auto rules_with = [](wh::assets::WormheadTurnMode turns) {
+        wh::assets::WormheadRules rules;
+        rules.turn_mode = turns;
+        const auto block = wh::assets::write_wormhead_rules(rules);
+        REQUIRE(block.has_value());
+        return *block;
+    };
+    const std::vector<std::uint8_t> simultaneous = rules_with(wh::assets::WormheadTurnMode::SIMULTANEOUS);
+
+    Hosting hosting;
+    HostedLobbyOptions options = hosting.local_game();
+    options.lobby.wormhead_rules = simultaneous;
+    HostedLobby hosted(std::move(options), hosting.schemes, hosting.now);
+    REQUIRE(hosting.run(hosted, [&] { return hosted.lobby() != nullptr; }));
+    lobby::Host& host = open_lobby(hosted);
+
+    // One team each is what a round plays: the host alone may start.
+    REQUIRE(host.bring_team(0, stored_team("Robaki")));
+    CHECK(hosted.start_state().several_teams.empty());
+    CHECK(hosted.start_state().startable);
+
+    REQUIRE(host.bring_team(1, stored_team("Glisty")));
+    CHECK(hosted.start_state() == LobbyStart{.teams = true,
+                                             .ready = true,
+                                             .unplayable = {},
+                                             .version_conflict = false,
+                                             .several_teams = {"Ola"},
+                                             .startable = false});
+    CHECK_FALSE(hosted.start(1));
+    CHECK_FALSE(hosted.started());
+    CHECK(hosted.game().status() == HostedStatus::OPEN);
+
+    // Turns one after another play every team, and so do rules that are not
+    // read: nothing in them asks for simultaneous turns.
+    REQUIRE(hosted.set_wormhead_rules(rules_with(wh::assets::WormheadTurnMode::SEQUENTIAL)));
+    CHECK(hosted.start_state().several_teams.empty());
+    CHECK(hosted.start_state().startable);
+    REQUIRE(hosted.set_wormhead_rules({wh::assets::WORMHEAD_RULES_VERSION, 1}));
+    CHECK(hosted.start_state().several_teams.empty());
+    CHECK(hosted.start_state().startable);
+
+    // With a team taken out, START starts the game.
+    REQUIRE(hosted.set_wormhead_rules(simultaneous));
+    CHECK(hosted.start_state().several_teams == std::vector<std::string>{"Ola"});
+    REQUIRE(hosted.take_out_team(hosted.teams().back().slot));
+    CHECK(hosted.start_state().several_teams.empty());
+    CHECK(hosted.start(1));
+    CHECK(hosted.started());
 }
 
 TEST_CASE("a silent WORMHEAD joiner gets WRONG_PROTOCOL at the greeting deadline", "[wormnet]") {

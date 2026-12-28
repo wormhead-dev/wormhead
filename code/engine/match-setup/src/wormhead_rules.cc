@@ -263,4 +263,9 @@ bool plays_wormhead_rules(std::span<const std::uint8_t> block) {
     return wormhead_rules_for_match(block).has_value();
 }
 
+bool asks_simultaneous_turns(std::span<const std::uint8_t> block) {
+    const auto rules = parse_wormhead_rules(block);
+    return rules && rules->has_value() && (*rules)->turn_mode == sim::WormheadTurnMode::SIMULTANEOUS;
+}
+
 }  // namespace wh::match_setup
