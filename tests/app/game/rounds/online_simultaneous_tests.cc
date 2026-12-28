@@ -1085,8 +1085,10 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
-TEST_CASE("an Immediate host gives up on a peer that shows progress but keeps its recording back",
+TEST_CASE("a host gives up on a peer that shows progress but keeps its recording back",
           "[game][online][simultaneous]") {
+    const auto turn_end =
+        GENERATE(wh::assets::WormheadTurnEndPolicy::SETTLE, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
     // A recording of several chunks, and a peer that commits to it.
     constexpr std::uint16_t FRAMES = 1500;
     session::RoundTeamInput team{.team = 2, .frame_count = FRAMES, .frames = {}};
@@ -1103,7 +1105,7 @@ TEST_CASE("an Immediate host gives up on a peer that shows progress but keeps it
     const auto chunks = session::chunk_round_reveal(0, nonce, bytes).value();
     REQUIRE(chunks.size() > 4);
 
-    SimultaneousRig rig(2, 30, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    SimultaneousRig rig(2, 30, turn_end);
     Match& host = *rig.matches[0];
     const auto from_peer = [&rig](std::span<const std::uint8_t> message) {
         rig.wires[0].host_end.push(wh::protocol::framing::frame(
@@ -1150,8 +1152,10 @@ TEST_CASE("an Immediate host gives up on a peer that shows progress but keeps it
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
-TEST_CASE("an Immediate client eventually leaves a host that never finishes loading", "[game][online][simultaneous]") {
-    SimultaneousRig rig(2, 2, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+TEST_CASE("a client eventually leaves a host that never finishes loading", "[game][online][simultaneous]") {
+    const auto turn_end =
+        GENERATE(wh::assets::WormheadTurnEndPolicy::SETTLE, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    SimultaneousRig rig(2, 2, turn_end);
     auto& client = *rig.matches[1];
     Devices idle;
     constexpr std::uint64_t MINUTE_MS = 60'000;

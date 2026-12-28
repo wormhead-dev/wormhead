@@ -80,12 +80,11 @@ struct RoundExchangeOptions {
     std::uint32_t first_progress_ticks = 0;
     std::uint32_t closing_grace_ticks = 0;
     std::uint32_t host_silence_ticks = 0;
-    // The most a reveal may take in all. With it set, a reveal stands still
-    // while no new chunk of it comes, whatever else its sender shows. 0 is
-    // without end, and any sign of life keeps a reveal going.
+    // A reveal stands still while no new chunk of it comes, whatever else
+    // its sender shows, and may take reveal_limit_ticks in all. A host that
+    // has not been heard yet, as one still loading, has host_startup_ticks
+    // to be heard. 0 is without end.
     std::uint32_t reveal_limit_ticks = 0;
-    // A host that has not been heard yet, as one still loading, has this
-    // long to be heard. 0 is without end.
     std::uint32_t host_startup_ticks = 0;
     // The time between two PROGRESS messages; 0 sends none.
     std::uint32_t progress_interval_ticks = 0;

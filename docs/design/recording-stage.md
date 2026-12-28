@@ -231,9 +231,10 @@ as the round's longest time runs out. A machine that still shows the last
 play-out may get a `CLOSING` for the round after it. That it stood still says
 nothing about a turn it has not begun, and it ignores that. That the time is over
 stays true, so it commits as soon as it begins the round. A reveal may stand
-still for the same half a minute. Under Immediate the host counts only new
-chunks as progress on a reveal, not `PROGRESS`. After a minute from the list
-it drops any peer still sending its recording, even if chunks keep arriving.
+still for the same half a minute. The host counts only new chunks as
+progress on a reveal, not `PROGRESS`. After a minute from the list it drops
+any peer still sending its recording, even if chunks keep arriving. Both
+hold under Settle too.
 
 After the 20 seconds the host sends the list with whoever committed; a machine
 left out of it plays the round with empty input and stays in the match. Its
@@ -244,10 +245,10 @@ for half a minute at most, and a round's recordings together never take longer
 than the longest recording, a minute and the 20 seconds.
 
 A client that hears nothing from the host for a minute ends the match with the
-host lost. Under Immediate it gives a host that has yet to be heard, as one
-still loading, one extra minute for the first `PROGRESS`. A minimised machine
-does not record while it is minimised, but its play-outs go on, so it stays
-with the others.
+host lost. It gives a host that has yet to be heard, as one still loading,
+one extra minute for the first `PROGRESS`, under Settle too. A minimised
+machine does not record while it is minimised, but its play-outs go on, so
+it stays with the others.
 
 A player whose turn a `CLOSING` ended, by a minimised window or by the time
 being over, reads "Your turn ended early" and why. Notices are for a player who

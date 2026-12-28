@@ -808,22 +808,20 @@ void RoundExchange::check_progress(std::uint32_t elapsed_ticks) {
         }
 
         phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
-        const bool limited = options_.reveal_limit_ticks > 0;
-        const bool time_up = limited && phase_ticks_ >= options_.reveal_limit_ticks;
+        const bool time_up = options_.reveal_limit_ticks > 0 && phase_ticks_ >= options_.reveal_limit_ticks;
         for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
             PeerSlot& slot = peers_[peer];
             if (slot.state != PeerState::WAITING_REVEAL) {
                 continue;
             }
 
-            // With a limit only a new chunk counts: a peer that shows
-            // progress still owes its recording.
-            slot.quiet_ticks = saturating_add(slot.quiet_ticks, elapsed_ticks);
+            // Only a new chunk counts here: a peer that shows progress still
+            // owes its recording.
             slot.reveal_quiet_ticks = saturating_add(slot.reveal_quiet_ticks, elapsed_ticks);
-            const std::uint32_t quiet = limited ? slot.reveal_quiet_ticks : slot.quiet_ticks;
             if (!session_.playing(peer)) {
                 mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
-            } else if (time_up || (options_.reveal_timeout_ticks > 0 && quiet >= options_.reveal_timeout_ticks)) {
+            } else if (time_up || (options_.reveal_timeout_ticks > 0 &&
+                                   slot.reveal_quiet_ticks >= options_.reveal_timeout_ticks)) {
                 mark_peer_left(peer, RoundPeerFault::REVEAL_TIMEOUT);
             }
         }

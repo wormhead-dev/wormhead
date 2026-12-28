@@ -185,16 +185,13 @@ void OnlinePlay::enable_rounds(const sim::MatchState& match, std::size_t action_
     options.require_known_team_owner = true;
     options.commit_timeout_ticks = std::uint32_t{max_frames_} + COMMIT_SLACK_TICKS;
     options.reveal_timeout_ticks = REVEAL_TIMEOUT_TICKS;
+    options.reveal_limit_ticks = REVEAL_LIMIT_TICKS;
     options.stall_ticks = STALL_TICKS;
     options.first_progress_ticks = FIRST_PROGRESS_TICKS;
     options.closing_grace_ticks = CLOSING_GRACE_TICKS;
     options.host_silence_ticks = HOST_SILENCE_TICKS;
+    options.host_startup_ticks = HOST_STARTUP_TICKS;
     options.progress_interval_ticks = PROGRESS_INTERVAL_TICKS;
-    if (sim::rounds_gated(match)) {
-        options.reveal_limit_ticks = REVEAL_LIMIT_TICKS;
-        options.host_startup_ticks = HOST_STARTUP_TICKS;
-    }
-
     const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());
     for (std::size_t index = 0; index < teams; ++index) {
         options.team_owners.at(index) = settings.roster.at(index).player;
