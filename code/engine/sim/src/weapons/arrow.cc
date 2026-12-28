@@ -9,6 +9,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <turn/attack_binding.hh>
@@ -377,7 +378,7 @@ void shoot_arrow(MatchDelivery& delivery, const WeaponDef& weapon, const LaunchP
 
     Arrow arrow{};
     arrow.entity.block = new_entity_block(match, Layer::ARROWS, RESTING_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(arrow));
+    const ObjectId id = add_object(match, owner, std::move(arrow));
     keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::ARROWS);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {

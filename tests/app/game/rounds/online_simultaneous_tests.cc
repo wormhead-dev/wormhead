@@ -1946,9 +1946,10 @@ TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[g
             CHECK(peer->steps() == rig.matches[0]->steps());
             CHECK(peer->checksum() == rig.matches[0]->checksum());
         }
-        // The round opens, plays its frames and comes to the next round's gate.
-        // An empty recording still has its turn, which is over at once.
-        constexpr std::size_t HANDOFF_STEPS = 3;
+        // The round opens, plays its frames and comes to the next round's gate,
+        // a step later when a crate drops. An empty recording still has its
+        // turn, which is over at once.
+        constexpr std::size_t HANDOFF_STEPS = 4;
         CHECK(rig.matches[0]->steps() > before + recorded);
         CHECK(rig.matches[0]->steps() <= before + recorded + HANDOFF_STEPS);
     };

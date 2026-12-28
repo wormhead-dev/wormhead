@@ -5,6 +5,7 @@
 
 #include <manager/turn.hh>
 #include <match/camera.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <objects/mine.hh>
 #include <objects/strike_worm.hh>
@@ -238,7 +239,7 @@ void launch_air_strike(MatchDelivery& delivery, const WeaponDef& weapon, const L
     AirStrike strike{};
     strike.block.weapon = strike_settings(weapon);
     strike.block.launch = launch;
-    const ObjectId id = match.objects.add(owner, strike);
+    const ObjectId id = add_object(match, owner, strike);
     keep_immediate_shot_object(match, id);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, AirStrike>) {

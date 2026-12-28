@@ -53,15 +53,6 @@ std::uint32_t object_shot(const MatchState& match, ObjectId object) {
     return 0;
 }
 
-void index_objects(const MatchState& match, ObjectId object, std::map<ObjectId, ObjectId>& indices) {
-    indices.emplace(object, ObjectId{static_cast<std::uint32_t>(indices.size() + 1)});
-    for (const ObjectId child : match.objects.at(object).children.slots()) {
-        if (child != NO_OBJECT) {
-            index_objects(match, child, indices);
-        }
-    }
-}
-
 void put_word(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     for (std::uint32_t shift = 0; shift < 32; shift += 8) {
         bytes.push_back(static_cast<std::uint8_t>(value >> shift));
@@ -200,7 +191,9 @@ ImmediateShots snapshot_immediate_shots(const MatchState& match) {
     }
 
     std::map<ObjectId, ObjectId> indices;
-    index_objects(match, match.objects.root(), indices);
+    match.objects.visit([&indices](ObjectId object) {
+        indices.emplace(object, ObjectId{static_cast<std::uint32_t>(indices.size() + 1)});
+    });
     for (auto& turn : snapshot.turns) {
         for (auto& shot : turn.shots) {
             std::erase_if(shot.objects, [&](ObjectId object) { return !indices.contains(object); });

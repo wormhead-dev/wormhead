@@ -10,6 +10,7 @@
 #include <manager/standings.hh>
 #include <match/countdowns.hh>
 #include <match/draws.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
@@ -262,6 +263,7 @@ void rain(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
+    const HandlingScope<MatchState> of_team(match, object_of_team(match, frame.rain_parameter));
     const std::uint32_t delay = (draw_match_random(match) & 0xFFFF) % 100;
     frame.rain_timer_ms =
         wrapping_add(frame.rain_timer_ms, wrapping_add(frame.rain_interval_ms, static_cast<std::int32_t>(delay)));

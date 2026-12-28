@@ -10,6 +10,7 @@
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
 #include <match/camera.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <match/simultaneous_turns.hh>
@@ -352,6 +353,7 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
     if (turn.crate_shower_left != 0) {
         const std::uint32_t owner = state.crate_shower_team != 0 ? state.crate_shower_team : turn.team;
         if (simultaneous_plays(match, owner) && state.teams[owner - 1].worm_turn_ended == 0) {
+            const HandlingScope<MatchState> of_team(match, object_of_team(match, static_cast<std::int32_t>(owner)));
             shower_crate(manager, delivery);
         }
     }

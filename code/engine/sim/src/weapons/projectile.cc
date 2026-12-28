@@ -6,6 +6,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/send.hh>
 #include <objects/fire.hh>
 #include <teams/team_records.hh>
@@ -906,7 +907,7 @@ void spawn_projectile(MatchDelivery& delivery, ObjectId owner, const ShotSet& sh
     MatchState& match = delivery.context();
     Projectile projectile{};
     projectile.entity.block = new_entity_block(match, Layer::PROJECTILES, static_cast<std::uint32_t>(shots.shape));
-    const ObjectId id = match.objects.add(owner, std::move(projectile));
+    const ObjectId id = add_object(match, owner, std::move(projectile));
     keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::PROJECTILES);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {

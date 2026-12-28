@@ -6,6 +6,7 @@
 
 #include <manager/turn.hh>
 #include <match/camera.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
@@ -160,7 +161,7 @@ void throw_dragon_ball(MatchDelivery& delivery, const WeaponDef& weapon, const L
     block.launch = launch;
     block.x = launch.x;
     block.y = launch.y;
-    const ObjectId id = match.objects.add(owner, ball);
+    const ObjectId id = add_object(match, owner, ball);
     keep_immediate_shot_object(match, id);
     hold_physics(match, HELD_PHYSICS_FRAMES);
 }

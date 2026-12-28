@@ -31,6 +31,14 @@ namespace wh::sim {
 template <typename Kind, typename Message, typename Context, typename Observer>
 class Stage;
 
+// What a Context notes for as long as one of its objects is handled: nothing,
+// unless the Context has a scope of its own.
+template <typename Context>
+class HandlingScope {
+public:
+    HandlingScope(Context& /*context*/, ObjectId /*object*/) {}
+};
+
 // What a handler gets besides its own object and the message: which object
 // it is, and the stage's services. Context is the match-wide state a handler
 // may read and change (the world, the random generators).
@@ -112,6 +120,7 @@ public:
             observer_->delivered(target, message);
         }
 
+        const HandlingScope<Context> handled(context_, target);
         Delivery<Kind, Message, Context, Observer> delivery(*this, target);
         std::visit([&](auto& object) { receive(object, message, delivery); }, node->kind);
     }
@@ -133,6 +142,7 @@ public:
             return;
         }
 
+        const HandlingScope<Context> handled(context_, target);
         Delivery<Kind, Message, Context, Observer> delivery(*this, target);
         std::visit([&](auto& object) { f(object, delivery); }, node->kind);
     }

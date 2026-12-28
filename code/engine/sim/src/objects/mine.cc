@@ -10,6 +10,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/immediate_shots.hh>
@@ -453,7 +454,7 @@ ObjectId build_mine(MatchState& match, MatchDelivery* heard, ObjectId owner, con
                     const MineLaunch& launch, bool settle, bool never_dud) {
     Mine mine{};
     mine.entity.block = new_entity_block(match, Layer::MINES, MINE_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(mine));
+    const ObjectId id = add_object(match, owner, std::move(mine));
     keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::MINES);
     Mine& placed = match.objects.get<Mine>(id);

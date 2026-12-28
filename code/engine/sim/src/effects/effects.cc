@@ -157,7 +157,7 @@ void shed(MatchDelivery& delivery, std::int32_t hit, math::Fixed x, math::Fixed 
                                 .jitter = jitter,
                                 .second_sprite = match.data.random.particle_event_variant != 0,
                                 .gravity = match.world.water.gravity,
-                                .match_random = match.data.random.match_random,
+                                .match_random = match_random_state(match),
                                 .frame = match.data.frame.frame});
 
     for (std::int32_t particle = -spread; particle <= spread; ++particle) {

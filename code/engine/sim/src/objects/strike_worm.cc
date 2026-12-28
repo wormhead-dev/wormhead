@@ -12,6 +12,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <turn/attack_binding.hh>
 #include <turn/immediate_shots.hh>
 #include <world/collision.hh>
@@ -537,7 +538,7 @@ ObjectId construct_strike_worm(MatchState& match, ObjectId owner, std::int32_t t
                                Fixed y, Fixed speed_x) {
     StrikeWorm worm{};
     worm.entity.block = new_entity_block(match, STRIKE_WORM_LAYER, STRIKE_WORM_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(worm));
+    const ObjectId id = add_object(match, owner, std::move(worm));
     keep_immediate_shot_object(match, id);
     join_world(match, id, STRIKE_WORM_LAYER);
     StrikeWorm& placed = match.objects.get<StrikeWorm>(id);

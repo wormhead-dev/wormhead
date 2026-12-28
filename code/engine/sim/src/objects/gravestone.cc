@@ -11,6 +11,7 @@
 #include <match/draws.hh>
 #include <match/handlers.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -94,7 +95,7 @@ ObjectId spawn_gravestone(MatchDelivery& delivery, std::int32_t team, Fixed x, F
     gravestone.block.spawn_y = y;
     gravestone.block.team = team;
     gravestone.block.spin = facing;
-    const ObjectId id = match.objects.add(owner, std::move(gravestone));
+    const ObjectId id = add_object(match, owner, std::move(gravestone));
     join_world(match, id, Layer::GRAVESTONES);
     Gravestone& placed = match.objects.get<Gravestone>(id);
     placed.block.handle_slot = take_handle(match);

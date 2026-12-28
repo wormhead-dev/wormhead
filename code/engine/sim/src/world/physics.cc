@@ -336,6 +336,7 @@ void run_physics(MatchDelivery& delivery) {
             continue;
         }
 
+        const HandlingScope<MatchState> handled(match, id);
         // The stagger counts from 1 (it moves the cursor first).
         settle(delivery, id, static_cast<std::int32_t>(index + 1));
         // A destroyed entity stays in the tree until the step's sweep.

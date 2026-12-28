@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/sim/state/state_stream.hh>
 
+#include <match/object_random.hh>
 #include <turn/immediate_shots.hh>
 
 #include <wh/sim/checksum/stream_block.hh>
@@ -215,7 +216,8 @@ public:
                 .unhashed = to_vector(unhashed_.bytes()),
                 .simultaneous_turns = state_.simultaneous_turns,
                 .immediate_shots = snapshot_immediate_shots(state_),
-                .round_gate = state_.round_gate};
+                .round_gate = state_.round_gate,
+                .object_random = snapshot_object_random(state_)};
     }
 
 private:
@@ -551,6 +553,7 @@ public:
         state_.settings = settings;
         state_.immediate_shots = image.immediate_shots;
         state_.round_gate = image.round_gate;
+        object_random_ = image.object_random;
     }
 
     std::expected<MatchState, StateLoadError> run() {
@@ -599,6 +602,7 @@ public:
             return std::unexpected(*error_);
         }
 
+        restore_object_random(state_, object_random_);
         return std::move(state_);
     }
 
@@ -898,6 +902,7 @@ private:
 
     SyncStreamReader hashed_;
     SyncStreamReader unhashed_;
+    ObjectRandom object_random_;
     MatchState state_{};
     std::optional<StateLoadError> error_;
 };

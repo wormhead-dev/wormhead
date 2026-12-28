@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/countdowns.hh>
 #include <match/draws.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
@@ -695,7 +696,7 @@ ObjectId construct(MatchState& match, FireLaunch launch, MatchDelivery* spreadin
     block.burning = 1;
     block.registered_frame = match.data.frame.frame;
     const ObjectId id =
-        match.objects.add(owner, Fire{.keys = {}, .block = block, .sprite_key = match.transient.fires_lit & 0xFFU});
+        add_object(match, owner, Fire{.keys = {}, .block = block, .sprite_key = match.transient.fires_lit & 0xFFU});
     ++match.transient.fires_lit;
     keep_immediate_shot_object(match, id);
     register_fire(match, id, spreading);

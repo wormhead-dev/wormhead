@@ -94,6 +94,9 @@ struct MatchState {
     RoundGate round_gate;
     // Set only while delivering a launch or an attack.
     std::uint32_t immediate_shot_in_scope = 0;
+    // Set only while an object of a match that waits between its rounds is
+    // handled (round_gate.hh).
+    ObjectId handled_object = NO_OBJECT;
 };
 
 }  // namespace wh::sim

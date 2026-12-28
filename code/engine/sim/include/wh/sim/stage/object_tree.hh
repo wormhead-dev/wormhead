@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -33,6 +34,8 @@ public:
         SlotList children;
         Kind kind;
         bool removed = false;
+        // The object's own random numbers, in a match that gives it some.
+        std::optional<std::uint32_t> random{};
     };
 
     // The root, the object that owns all the others (the manager).
@@ -96,6 +99,14 @@ public:
 
     [[nodiscard]] ObjectId root() const { return nodes_.empty() ? NO_OBJECT : nodes_.front().id; }
 
+    // f(id) for every object, each before its children: the stream's order.
+    template <typename F>
+    void visit(const F& f) const {
+        if (root() != NO_OBJECT) {
+            visit_from(root(), f);
+        }
+    }
+
     // Every node in creation order, removed ones included until sweep().
     template <typename Self>
     [[nodiscard]] auto begin(this Self& self) {
@@ -117,6 +128,16 @@ private:
         // GCC 16 -O3 warn of variant members it thinks are uninitialized.
         nodes_.emplace_back(id, owner, SlotList{}, std::move(kind));
         return id;
+    }
+
+    template <typename F>
+    void visit_from(ObjectId id, const F& f) const {
+        f(id);
+        for (const ObjectId child : at(id).children.slots()) {
+            if (child != NO_OBJECT) {
+                visit_from(child, f);
+            }
+        }
     }
 
     void mark_removed(Node& node) {

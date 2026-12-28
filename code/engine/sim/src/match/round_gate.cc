@@ -2,6 +2,7 @@
 #include <match/round_gate.hh>
 
 #include <manager/turn.hh>
+#include <match/object_random.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/checksum/sync_hash.hh>
@@ -117,6 +118,7 @@ bool pass_round_gate(Manager& manager, MatchState& match) {
     }
 
     match.round_gate.phase = RoundGatePhase::PASSED;
+    give_objects_random(match);
     return true;
 }
 

@@ -9,6 +9,7 @@
 #include <match/bubbles.hh>
 #include <match/camera.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <objects/gas_cloud.hh>
 #include <turn/attack_binding.hh>
@@ -226,7 +227,7 @@ ObjectId construct_timed_charge(MatchState& match, const TimedChargeSettings& se
 
     TimedCharge charge{};
     charge.entity.block = new_entity_block(match, CHARGE_LAYER, CHARGE_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(charge));
+    const ObjectId id = add_object(match, owner, std::move(charge));
     keep_immediate_shot_object(match, id);
     join_world(match, id, CHARGE_LAYER);
     TimedCharge& placed = match.objects.get<TimedCharge>(id);

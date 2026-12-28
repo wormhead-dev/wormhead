@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Every kind's message handler, found by the stage through argument-dependent
-// lookup. Each is defined in its kind's own file.
+// lookup. Each is defined in its kind's own file. And what a match notes while
+// an object is handled.
 #pragma once
 
 #include <stage/stage.hh>
@@ -8,8 +9,30 @@
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/messages/message.hh>
 #include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/round_gate.hh>
 
 namespace wh::sim {
+
+// Which object is handled, in a match that waits between its rounds: it draws
+// from its own random numbers there (match/object_random.hh).
+template <>
+class HandlingScope<MatchState> {
+public:
+    HandlingScope(MatchState& match, ObjectId object) : match_(match), before_(match.handled_object) {
+        if (rounds_gated(match)) {
+            match_.handled_object = object;
+        }
+    }
+
+    ~HandlingScope() { match_.handled_object = before_; }
+
+    HandlingScope(const HandlingScope&) = delete;
+    HandlingScope& operator=(const HandlingScope&) = delete;
+
+private:
+    MatchState& match_;
+    ObjectId before_;
+};
 
 using MatchDelivery = Delivery<Kind, Message, MatchState, MatchObserver>;
 using MatchStage = Stage<Kind, Message, MatchState, MatchObserver>;

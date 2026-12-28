@@ -5,6 +5,7 @@
 
 #include <manager/turn.hh>
 #include <match/draws.hh>
+#include <match/object_random.hh>
 #include <match/send.hh>
 #include <world/entities.hh>
 
@@ -120,7 +121,7 @@ ObjectId construct_gas_cloud(MatchState& match, ObjectId owner, Fixed x, Fixed y
     block.drag = CLOUD_DRAG;
     block.rise = CLOUD_RISE;
     block.team = team;
-    return match.objects.add(owner, GasCloud{.keys = {}, .block = block});
+    return add_object(match, owner, GasCloud{.keys = {}, .block = block});
 }
 
 void receive(GasCloud& cloud, const Message& message, MatchDelivery& delivery) {

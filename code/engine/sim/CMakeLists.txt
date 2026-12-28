@@ -203,6 +203,8 @@ add_library(wh-sim STATIC
     src/match/handlers.hh
     src/match/handles.cc
     src/match/handles.hh
+    src/match/object_random.cc
+    src/match/object_random.hh
     src/match/presence.cc
     src/match/presence.hh
     src/match/simultaneous_turns.hh

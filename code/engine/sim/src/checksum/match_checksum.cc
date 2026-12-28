@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/sim/checksum/match_checksum.hh>
 
+#include <match/object_random.hh>
 #include <match/round_gate.hh>
 #include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
@@ -88,7 +89,7 @@ std::uint32_t match_checksum(const MatchState& state) {
     const auto image = write_state(state);
     return hash_bytes(image.hashed) + landscape_checksum(state.landscape) + wormhead_rules_checksum(state) +
            turn_policy(state).state_checksum(state) + immediate_shots_checksum(image.immediate_shots) +
-           round_gate_checksum(state);
+           round_gate_checksum(state) + object_random_checksum(image.object_random);
 }
 
 // The game's snapshot branch sets a flag and stores the frame counter,

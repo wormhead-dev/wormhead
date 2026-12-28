@@ -8,6 +8,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <objects/fire.hh>
 #include <turn/attack_binding.hh>
 #include <world/collision.hh>
@@ -162,7 +163,7 @@ ObjectId construct_oil_drum(MatchState& match, ObjectId owner, Fixed x, Fixed y,
     OilDrum drum{};
     drum.entity.block = new_entity_block(match, Layer::OIL_DRUMS, DRUM_SHAPE);
     drum.block.push_damage_limit = PUSH_DAMAGE_LIMIT;
-    const ObjectId id = match.objects.add(owner, std::move(drum));
+    const ObjectId id = add_object(match, owner, std::move(drum));
     join_world(match, id, Layer::OIL_DRUMS);
     OilDrum& placed = match.objects.get<OilDrum>(id);
     placed.block.handle_slot = take_handle(match);
