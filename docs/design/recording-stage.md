@@ -127,7 +127,8 @@ it and a time crate adds to it. The recording ends when the private match ends
 the team's turn, its retreat included. A turn of 45 seconds gives 45 seconds,
 and a turn that ends early, by a shot, by an injury or by Skip Go, ends the
 recording there. Where the rules let a hurt worm keep its turn, a worm left
-without health has its turn until it lies still, and no longer.
+without health has its turn until it lies still, even if another team's worm
+is still moving. It cannot act again once it has landed.
 
 The countdown on the screen shows the team's own clock (`round_time_left_ms`).
 While neither the turn's clock nor the retreat's runs, as with a shot in the

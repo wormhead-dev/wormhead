@@ -114,6 +114,18 @@ void run_simultaneous_team_turn(Manager& manager, MatchDelivery& delivery, std::
         return;
     }
 
+    // A fatal hit ends this turn on landing, even while another team's
+    // movement keeps the shared physics countdown running.
+    if (rounds_gated(match) && worm.health <= 0 && worm.turn_running == 0 && worm_at_rest(match, team, active)) {
+        if (worm.pending_damage != 0) {
+            show_worm_damage(delivery, team, active);
+        }
+
+        hold_physics(match, 12);
+        end_simultaneous_team(manager, delivery, team);
+        return;
+    }
+
     if (worm.control_state == WormState::DEAD) {
         hold_physics(match, 12);
         end_simultaneous_team(manager, delivery, team);

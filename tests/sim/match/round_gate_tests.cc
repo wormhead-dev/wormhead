@@ -348,6 +348,53 @@ TEST_CASE("an Immediate turn is over once its worm lies still without health", "
     CHECK(simultaneous_plays(drowned.state, 2));
 }
 
+TEST_CASE("a mortally hurt worm comes to rest while another team keeps moving", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({2, 2, 2});
+    match.state.setup.network = true;
+    match.state.settings.hurt_keeps_turn = true;
+    start(match, 1);
+    const std::uint32_t active = match.state.data.teams.teams[1].active_worm;
+    auto& record = match.record(2, active);
+    record.health = 0;
+    record.pending_damage = 1;
+    auto& body = match.worm(2, active).entity.block;
+    body.speed_x = wh::math::Fixed::from_int(1);
+    match.state.data.frame.physics_countdown = 12;
+    update(match, 3);
+    REQUIRE(simultaneous_plays(match.state, 2));
+    body.speed_x = {};
+    record.control_state = WormState::TUMBLING;
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 2));
+    record.control_state = WormState::IDLE;
+    REQUIRE(match.state.data.frame.physics_countdown != 0);
+    update(match);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK(record.pending_damage == 0u);
+    CHECK(simultaneous_plays(match.state, 3));
+}
+
+TEST_CASE("a mortally hurt worm's turn lasts while what it began still runs", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({2, 2, 2});
+    match.state.setup.network = true;
+    match.state.settings.hurt_keeps_turn = true;
+    start(match, 1);
+    const std::uint32_t active = match.state.data.teams.teams[1].active_worm;
+    auto& record = match.record(2, active);
+    record.health = 0;
+    record.turn_running = 1;
+    match.state.data.frame.physics_countdown = 12;
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 2));
+
+    // Its lost health was shown when it was hit.
+    record.turn_running = 0;
+    REQUIRE(match.state.data.frame.physics_countdown != 0);
+    update(match);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 3));
+}
+
 TEST_CASE("an Immediate team's clock waits for its own worm when the scheme says so",
           "[simultaneous turns][round gate]") {
     TestMatch match = immediate_match({1, 1, 1, 1});
