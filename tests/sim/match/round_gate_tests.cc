@@ -5,6 +5,7 @@
 #include <manager/turn.hh>
 #include <match/round_gate.hh>
 #include <match/simultaneous_turns.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/checksum/match_checksum.hh>
@@ -539,4 +540,42 @@ TEST_CASE("a saved online match comes back at its gate", "[simultaneous turns][r
     CHECK(round_waiting(match.state));
     CHECK(match.state.round_gate.teams == 0);
     CHECK(match_checksum(match.state) == checksum);
+}
+
+TEST_CASE("saved matches are the same only with the same gate, shots and turns", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    update(match);
+    const StateImage waiting = write_state(match.state);
+    CHECK(write_state(match.state) == waiting);
+
+    TestMatch opening = match;
+    opening.state.round_gate.phase = RoundGatePhase::OPENING;
+    CHECK_FALSE(write_state(opening.state) == waiting);
+
+    TestMatch shooting = match;
+    start_immediate_shot(shooting.state, 1, 1);
+    // The worm's count of shots is in the stream; the shot itself is not.
+    --shooting.state.data.teams.teams[0].worms[0].shots_fired;
+    const StateImage shot = write_state(shooting.state);
+    CHECK_FALSE(shot == waiting);
+    CHECK(write_state(shooting.state) == shot);
+    const auto same_after = [&shot](const auto& change) {
+        StateImage other = shot;
+        change(other.immediate_shots.turns.at(0));
+        return other == shot;
+    };
+    CHECK(same_after([](ImmediateShotTurn&) {}));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { ++turn.team; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { ++turn.worm; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { turn.closed = !turn.closed; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { ++turn.damage; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { ++turn.kills; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { ++turn.shots.at(0).id; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { turn.shots.at(0).hit = !turn.shots.at(0).hit; }));
+    CHECK_FALSE(same_after([](ImmediateShotTurn& turn) { turn.shots.at(0).objects.push_back(NO_OBJECT); }));
+
+    TestMatch playing = match;
+    enable_simultaneous_turns(playing.state);
+    playing.state.simultaneous_turns.value().teams[1].fired = 1;
+    CHECK_FALSE(write_state(playing.state) == waiting);
 }

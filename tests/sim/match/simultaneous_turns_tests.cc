@@ -159,6 +159,12 @@ bool active(TestMatch& match, std::uint32_t team) {
     return simultaneous_plays(match.state, team) && match.team(team).block.has_turn != 0;
 }
 
+// Whether two saved matches have the same bytes in the original game's stream,
+// whatever WORMHEAD keeps beside it.
+bool same_stream(const StateImage& left, const StateImage& right) {
+    return left.hashed == right.hashed && left.unhashed == right.unhashed;
+}
+
 }  // namespace
 
 TEST_CASE("simultaneous turns start every team in play in one window", "[simultaneous turns]") {
@@ -986,7 +992,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     enable_simultaneous_turns(match.state);
     match.state.simultaneous_turns.value().playing = 0x03;
     match.state.simultaneous_turns.value().teams[1].fired = 1;
-    CHECK(write_state(match.state) == without);
+    CHECK(same_stream(write_state(match.state), without));
     CHECK(match_checksum(match.state) == wa_checksum);
     CHECK(simultaneous_checksum(match.state) == 0u);
 
@@ -1006,7 +1012,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     CHECK(simultaneous_checksum(match.state) != 0u);
     match.state.simultaneous_turns.value().teams[1].retreat_time_ms = 20;
     CHECK(match_checksum(match.state) != with_state);
-    CHECK(write_state(match.state) == wormhead_stream);
+    CHECK(same_stream(write_state(match.state), wormhead_stream));
 
     // Every side-state field is in the checksum: each changes it alone while
     // the WA stream stays identical.
@@ -1019,7 +1025,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
         change(side);
         CHECK(match_checksum(match.state) != base_checksum);
         CHECK(simultaneous_checksum(match.state) != base_side);
-        CHECK(write_state(match.state) == wormhead_stream);
+        CHECK(same_stream(write_state(match.state), wormhead_stream));
         side = saved;
     };
     field_changes_checksum([](SimultaneousTurnState& value) { value.playing = 1; });
@@ -1128,9 +1134,10 @@ TEST_CASE("a reload restores the simultaneous side state saved with the snapshot
     const StateImage snapshot = write_state(match.state);
     const std::uint32_t checksum = match_checksum(match.state);
     CHECK(snapshot.simultaneous_turns == saved);
-    StateImage same_stream = snapshot;
-    same_stream.simultaneous_turns.reset();
-    CHECK(same_stream == snapshot);
+    StateImage without_turns = snapshot;
+    without_turns.simultaneous_turns.reset();
+    CHECK(same_stream(without_turns, snapshot));
+    CHECK_FALSE(without_turns == snapshot);
     StateImage other_hashed = snapshot;
     other_hashed.hashed.push_back(0);
     CHECK_FALSE(other_hashed == snapshot);
