@@ -56,12 +56,14 @@ enum class SchemeNameError : std::uint8_t {
 // `scheme` saved as the file `name` (user_scheme_name's), as WA's Save writes
 // it: "SCHM", the oldest version that keeps it, and that much of its bytes.
 // Active WORMHEAD rules are written beside it to `name` with ".wscx"; default
-// rules write no ".wscx" and remove any stale one. A file of that name is
-// replaced whole, or left as it was. Why not, as the player can act on it.
+// rules write no ".wscx" and remove any stale one. Each of the two files is
+// replaced whole, or left as it was. The scheme goes first: where its rules
+// then can't be written, the rules file from before stays. Why not, as the
+// player can act on it.
 [[nodiscard]] std::expected<void, std::string> save_user_scheme(const std::filesystem::path& game_folder,
                                                                 std::string_view name, const MatchScheme& scheme);
 
-// The player's file `name` taken away, as WA's Delete does, along with any
+// The player's file `name` taken away, as WA's Delete does, and then any
 // matching ".wscx" file beside it. Why not.
 [[nodiscard]] std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder,
                                                                   std::string_view name);
