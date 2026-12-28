@@ -51,6 +51,8 @@ add_library(wh-app-core STATIC
     src/online/password_window.hh
     src/online/refusal_text.cc
     src/online/refusal_text.hh
+    src/overlays/fallback_notices.cc
+    src/overlays/fallback_notices.hh
     src/overlays/match_mark.cc
     src/overlays/match_mark.hh
     src/overlays/shown_page.cc

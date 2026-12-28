@@ -310,6 +310,16 @@ bool christmas_today() {
     return today && assets::christmas_day(today->month, today->day);
 }
 
+// What the picture of `screen` does in place of what was asked.
+PictureFallbacks picture_fallbacks(const Screen& screen) {
+    return std::visit(
+        [](const auto& shown) {
+            return PictureFallbacks{.palette = shown.fallback_reason(),
+                                    .global_illumination = shown.global_illumination_fallback_reason()};
+        },
+        screen);
+}
+
 // `settings` with `folder` as the game's: the settings as the Settings
 // sections show them, with the run's folder in place of the one they keep.
 Settings with_folder(const Settings& settings, const std::filesystem::path& folder) {
@@ -1675,35 +1685,8 @@ void RunningApp::advance(std::uint64_t now_ms) {
         toast_.follow(ui_, now_ms);
     }
 
-    if (fallback_pending_ && !toast_.shown()) {
-        toast_.show(ui_, {.heading = "Switched to palette rendering",
-                          .name = {},
-                          .reason = "The GPU couldn't set up full-colour rendering. You can keep playing."});
-        fallback_pending_ = false;
-        fallback_shown_ = true;
-    }
-
-    if (global_illumination_fallback_pending_) {
-        // The queued notice belongs to the screen that failed. A screen
-        // change can reach advance before the next draw, so revalidate here
-        // too: a new screen where global illumination works, or the palette
-        // path, clears the stale notice before it can show.
-        const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
-        const auto gi_failure =
-            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
-        if (palette_fallback || !gi_failure) {
-            global_illumination_fallback_pending_ = false;
-        }
-    }
-
-    if (global_illumination_fallback_pending_ && !toast_.shown()) {
-        toast_.show(ui_,
-                    {.heading = "Global illumination is off",
-                     .name = {},
-                     .reason = "The GPU couldn't set up radiance cascades, so the match uses its ordinary lighting. "
-                               "Your setting is kept for later."});
-        global_illumination_fallback_pending_ = false;
-        global_illumination_fallback_shown_ = true;
+    if (const std::optional<Toast::Words> notice = fallback_notices_.due(toast_.shown(), picture_fallbacks(screen_))) {
+        toast_.show(ui_, *notice);
     }
 
     const auto* playing = std::get_if<MatchScreen>(&screen_);
@@ -1798,34 +1781,7 @@ std::expected<void, std::string> RunningApp::draw() {
         return std::unexpected(std::move(drawn.error()));
     }
 
-    const auto palette_fallback = std::visit([](const auto& screen) { return screen.fallback_reason(); }, screen_);
-    if (palette_fallback) {
-        // The palette path needs neither the cascades nor ordinary lighting,
-        // so its notice and warning supersede any global illumination notice
-        // for this picture without consuming the app's one GI warning.
-        global_illumination_fallback_pending_ = false;
-        if (!fallback_shown_ && !fallback_pending_) {
-            spdlog::warn("using palette rendering for the GPU picture: {}", *palette_fallback);
-            fallback_pending_ = true;
-        }
-    } else {
-        const auto reason =
-            std::visit([](const auto& screen) { return screen.global_illumination_fallback_reason(); }, screen_);
-        if (reason) {
-            if (!global_illumination_fallback_logged_) {
-                spdlog::warn("using ordinary lighting for global illumination: {}", *reason);
-                global_illumination_fallback_logged_ = true;
-            }
-
-            if (!global_illumination_fallback_shown_ && !global_illumination_fallback_pending_) {
-                global_illumination_fallback_pending_ = true;
-            }
-        } else {
-            // A queued notice belongs to the screen that failed; leaving it
-            // for a picture where global illumination works cancels it.
-            global_illumination_fallback_pending_ = false;
-        }
-    }
+    fallback_notices_.drawn(picture_fallbacks(screen_));
 
     if (entrance_) {
         if (auto drawn = entrance_->draw(buffer->get(), target, now_ms_); !drawn) {

@@ -176,7 +176,7 @@ struct wh::app::test::AppAccess {
     static void queue_fallback_behind_notice(App& app) {
         auto& running = *app.running_;
         running.toast_.show(running.ui_, {.heading = "Another notice", .name = {}, .reason = {}});
-        running.fallback_pending_ = true;
+        running.fallback_notices_.drawn({.palette = "a test's fallback", .global_illumination = std::nullopt});
     }
 
     [[nodiscard]] static const MatchMark& match_mark(const App& app) { return app.running_->match_mark_; }
