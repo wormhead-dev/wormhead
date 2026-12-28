@@ -100,6 +100,11 @@ nothing a team does may change what is only another's:
   One set of numbers for each team would not be enough: another team may hit a
   team's idle worm or old mine in the play-out, which then draws more or less
   than it did in the recording.
+- **Things at rest.** The game looks at a worm or a mine that lies still only
+  every thirteenth frame, by its place among everything in the world, to see
+  whether the ground under it is gone. Another team's shots change that place. In
+  a match with a gate everything at rest is looked at in every frame, so a worm
+  begins to fall in the play-out when it did in the recording.
 - **Low Gravity and Damage x2.** In the original game they hold for the whole
   match until the turn is over, and only one team has a turn. Here they are
   their team's own until the next round starts. Low Gravity halves the gravity
@@ -206,6 +211,7 @@ committed. Until then:
 | A client's `PROGRESS` stops for 10 seconds, and nobody else is waited for | The host sends `CLOSING`: stood still |
 | A client was never heard in the match | It has 60 seconds, for its loading |
 | A client goes on past the longest recording and a minute more | The host sends `CLOSING`: time over |
+| A client was left out for standing still | It is not waited for in the next rounds until it is heard again |
 | A client disconnects | It is left out at once |
 
 `CLOSING` comes 20 seconds before the list, and what a machine makes of it
@@ -221,20 +227,28 @@ depends on why it was sent:
   commits what they have, and nothing takes the closing back.
 
 The 20 seconds are not given a second time to a machine that is still standing
-as the round's longest time runs out. A `CLOSING` for a round that a machine has
-not begun yet, because it still shows the last play-out, says nothing about its
-turn, and the machine ignores it. A reveal may stand still for the same half a
-minute.
+as the round's longest time runs out. A machine that still shows the last
+play-out may get a `CLOSING` for the round after it. That it stood still says
+nothing about a turn it has not begun, and it ignores that. That the time is over
+stays true, so it commits as soon as it begins the round. A reveal may stand
+still for the same half a minute.
 
 After the 20 seconds the host sends the list with whoever committed; a machine
 left out of it plays the round with empty input and stays in the match. Its
-player reads the notice "Your turn was left out". So one stopped machine holds
-the others up for half a minute at most, and a round's recordings together never
-take longer than the longest recording, a minute and the 20 seconds.
+player reads the notice "Your turn was left out". One that stays stopped is
+waited for only this once: until it is heard again, the next rounds go on as
+soon as everybody else has committed. So a stopped machine holds the others up
+for half a minute at most, and a round's recordings together never take longer
+than the longest recording, a minute and the 20 seconds.
 
 A client that hears nothing from the host for a minute ends the match with the
 host lost. A minimised machine does not record while it is minimised, but its
 play-outs go on, so it stays with the others.
+
+A player whose turn a `CLOSING` ended, by a minimised window or by the time
+being over, reads "Your turn ended early" and why. Notices are for a player who
+is there: none shows, or runs out, while the window is minimised, and several
+that come together show one after another.
 
 ### Matches that have parted
 
