@@ -236,7 +236,8 @@ ctest --preset linux-sanitize --parallel "$(nproc)"
 
 Every function that reads bytes the project did not make (a file, a packet, a
 replay) has a libFuzzer target. A target is `fuzz/<library>/<name>_fuzz.cc`,
-and its seeds are in `fuzz/<library>/dataset/<name>_fuzz/`.
+and its seeds are in `fuzz/<library>/dataset/<name>_fuzz/`. An app library's
+are under `fuzz/app/<name>/`.
 
 A fuzz target does more than "not crash". It checks what must always hold:
 nothing is written past what the function reports, encoding what was decoded

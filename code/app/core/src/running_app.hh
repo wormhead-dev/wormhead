@@ -28,7 +28,6 @@
 #include <screens/porthole.hh>
 #include <screens/screen.hh>
 #include <screens/screen_request.hh>
-#include <update/update_check.hh>
 
 #include <wh/app/app.hh>
 #include <wh/app/settings.hh>
@@ -61,6 +60,7 @@
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
 #include <wh/ui/ui_input.hh>
+#include <wh/update/update_check.hh>
 #include <wh/wormnet/game_list.hh>
 #include <wh/wormnet/lobby/lobby_round.hh>
 
@@ -542,7 +542,7 @@ private:
     // row lit last shows on the card once it is read.
     ReplayMaps replay_maps_;
     // Whether GitHub has a newer release, read once as the app starts.
-    UpdateCheck update_check_;
+    update::UpdateCheck update_check_;
     // What Match setup chose, kept while a match takes the menu's place, and
     // handed to the menu shown next.
     MatchChoices match_choices_;

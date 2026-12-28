@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <update/release_json.hh>
+#include <release_json.hh>
+
+#include <release_version.hh>
 
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <simdjson.h>
 #include <string>
 #include <string_view>
 
-namespace wh::app {
+namespace wh::update {
 
 namespace {
 
@@ -114,4 +117,16 @@ std::optional<std::string> json_top_level_string(std::string_view json, std::str
     return visitor.found();
 }
 
-}  // namespace wh::app
+std::optional<std::string> latest_release_tag(std::string_view json) {
+    const std::optional<std::string> tag = json_top_level_string(json, "tag_name");
+    if (!tag || tag->size() < 2 || tag->front() != 'v') {
+        return std::nullopt;
+    }
+    const std::optional<ReleaseVersion> version = release_version(*tag);
+    if (!version) {
+        return std::nullopt;
+    }
+    return std::format("{}.{}.{}", version->major, version->minor, version->patch);
+}
+
+}  // namespace wh::update

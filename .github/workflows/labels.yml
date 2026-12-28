@@ -73,7 +73,7 @@ jobs:
               code/engine/ids/*|tests/ids/*|fuzz/ids/*|\
               code/tools/*|tests/support/fixtures/*)
                 echo sim ;;
-              code/app/*|tests/app/*|tests/deps/*|tests/support/rmlui/*)
+              code/app/*|tests/app/*|fuzz/app/*|tests/deps/*|tests/support/rmlui/*)
                 echo app ;;
             esac
           }

@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace wh::app {
+namespace wh::update {
 
 struct UpdateUrl {
     std::string scheme{};
@@ -36,4 +36,4 @@ struct UpdateUrl {
 // for a relative Location, when it reads as an allowed URL; none otherwise.
 [[nodiscard]] std::optional<std::string> resolve_update_location(const UpdateUrl& base, std::string_view location);
 
-}  // namespace wh::app
+}  // namespace wh::update

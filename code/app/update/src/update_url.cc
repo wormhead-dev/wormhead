@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <update/update_url.hh>
+#include <update_url.hh>
 
 #include <charconv>
 #include <curl/curl.h>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace wh::app {
+namespace wh::update {
 
 namespace {
 
@@ -123,4 +123,4 @@ std::optional<std::string> resolve_update_location(const UpdateUrl& base, std::s
     return target->url;
 }
 
-}  // namespace wh::app
+}  // namespace wh::update

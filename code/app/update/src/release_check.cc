@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <update/update_check.hh>
+#include <release_check.hh>
 
-#include <update/release_json.hh>
-#include <update/update_url.hh>
+#include <release_json.hh>
+#include <release_version.hh>
+#include <update_url.hh>
 
 #include <wh/network/endpoint.hh>
 #include <wh/network/name_lookup.hh>
 
-#include <array>
 #include <atomic>
 #include <chrono>  // NOLINT(portability-restrict-system-includes): the whole exchange's deadline
 #include <cpr/cpr.h>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <format>
 #include <memory>
 #include <optional>
@@ -21,9 +20,8 @@
 #include <string>
 #include <string_view>
 #include <thread>  // NOLINT(portability-restrict-system-includes): waiting for a lookup while checking cancellation
-#include <utility>
 
-namespace wh::app {
+namespace wh::update {
 
 namespace {
 
@@ -34,26 +32,6 @@ constexpr std::int64_t CONNECT_TIMEOUT_MS = 4000;
 constexpr std::int64_t TOTAL_TIMEOUT_MS = 6000;
 constexpr long MOST_REDIRECTS = 3;
 constexpr auto LOOKUP_WAIT = std::chrono::milliseconds(10);
-
-// A number without a leading zero, as ReadVersion.cmake takes one.
-bool numeric_part(std::string_view part) {
-    if (part.empty() || (part.size() > 1 && part.front() == '0')) {
-        return false;
-    }
-    for (const char digit : part) {
-        if (digit < '0' || digit > '9') {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool numeric_less(const std::string& left, const std::string& right) {
-    if (left.size() != right.size()) {
-        return left.size() < right.size();
-    }
-    return left < right;
-}
 
 std::int64_t remaining_ms(std::chrono::steady_clock::time_point deadline) {
     const auto now = std::chrono::steady_clock::now();
@@ -97,60 +75,6 @@ Resolution resolve_host(const UpdateUrl& url, const std::atomic<bool>* cancelled
 }
 
 }  // namespace
-
-bool ReleaseVersion::operator<(const ReleaseVersion& other) const {
-    if (major != other.major) {
-        return numeric_less(major, other.major);
-    }
-    if (minor != other.minor) {
-        return numeric_less(minor, other.minor);
-    }
-    return numeric_less(patch, other.patch);
-}
-
-std::optional<ReleaseVersion> release_version(std::string_view tag) {
-    if (!tag.empty() && tag.front() == 'v') {
-        tag.remove_prefix(1);
-    }
-    std::array<std::string_view, 3> parts{};
-    std::size_t start = 0;
-    for (std::size_t i = 0; i < parts.size(); ++i) {
-        const std::size_t dot = tag.find('.', start);
-        const bool last = i == parts.size() - 1;
-        if (last != (dot == std::string_view::npos)) {
-            return std::nullopt;
-        }
-        const std::string_view part = tag.substr(start, dot == std::string_view::npos ? dot : dot - start);
-        if (!numeric_part(part)) {
-            return std::nullopt;
-        }
-        parts[i] = part;
-        if (last) {
-            break;
-        }
-        start = dot + 1;
-    }
-    return ReleaseVersion{
-        .major = std::string(parts[0]), .minor = std::string(parts[1]), .patch = std::string(parts[2])};
-}
-
-bool newer_release(std::string_view current, std::string_view latest) {
-    const std::optional<ReleaseVersion> now = release_version(current);
-    const std::optional<ReleaseVersion> next = release_version(latest);
-    return now && next && *now < *next;
-}
-
-std::optional<std::string> latest_release_tag(std::string_view json) {
-    const std::optional<std::string> tag = json_top_level_string(json, "tag_name");
-    if (!tag || tag->size() < 2 || tag->front() != 'v') {
-        return std::nullopt;
-    }
-    const std::optional<ReleaseVersion> version = release_version(*tag);
-    if (!version) {
-        return std::nullopt;
-    }
-    return std::format("{}.{}.{}", version->major, version->minor, version->patch);
-}
 
 UpdateOutcome check_release(std::string_view url, std::string_view current,
                             const std::shared_ptr<std::atomic<bool>>& cancelled) {
@@ -271,59 +195,4 @@ UpdateOutcome check_release(std::string_view url, std::string_view current,
     }
 }
 
-UpdateCheck::~UpdateCheck() { cancel(); }
-
-void UpdateCheck::start(std::string_view url, std::string_view current) {
-    cancel();
-    immediate_.reset();
-    if (url.empty()) {
-        return;
-    }
-    cancelled_ = std::make_shared<std::atomic<bool>>(false);
-    try {
-        work_.emplace([address = std::string(url), now = std::string(current), flag = cancelled_] {
-            return check_release(address, now, flag);
-        });
-    } catch (const std::exception& error) {
-        cancelled_.reset();
-        immediate_ = UpdateOutcome{.error = error.what()};
-    } catch (...) {
-        cancelled_.reset();
-        immediate_ = UpdateOutcome{.error = "the update check didn't start"};
-    }
-}
-
-void UpdateCheck::cancel() {
-    if (cancelled_) {
-        cancelled_->store(true, std::memory_order_release);
-    }
-    work_.reset();
-    cancelled_.reset();
-}
-
-std::optional<UpdateOutcome> UpdateCheck::follow() {
-    if (!work_) {
-        if (immediate_) {
-            UpdateOutcome outcome = std::move(*immediate_);
-            immediate_.reset();
-            return outcome;
-        }
-        return std::nullopt;
-    }
-    if (!work_->done()) {
-        return std::nullopt;
-    }
-    UpdateOutcome outcome;
-    try {
-        outcome = work_->take();
-    } catch (const std::exception& error) {
-        outcome = UpdateOutcome{.error = error.what()};
-    } catch (...) {
-        outcome = UpdateOutcome{.error = "the release check failed"};
-    }
-    work_.reset();
-    cancelled_.reset();
-    return outcome;
-}
-
-}  // namespace wh::app
+}  // namespace wh::update

@@ -2,7 +2,7 @@
 // GitHub's latest-release answer is bytes from outside: the parser must
 // survive any of them and return either a top-level tag_name or nothing,
 // keeping the value within the input and inside a complete object.
-#include <update/release_json.hh>
+#include <release_json.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +28,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
-    const std::optional<std::string> tag = wh::app::json_top_level_string(text, "tag_name");
+    const std::optional<std::string> tag = wh::update::json_top_level_string(text, "tag_name");
     if (!tag) {
         return 0;
     }

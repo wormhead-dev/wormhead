@@ -1617,7 +1617,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         show_replay_map(ui_, *map);
     }
 
-    if (const std::optional<UpdateOutcome> update = update_check_.follow()) {
+    if (const std::optional<update::UpdateOutcome> update = update_check_.follow()) {
         if (!update->error.empty()) {
             spdlog::info("the update check found nothing: {}", update->error);
         } else if (update->available) {
