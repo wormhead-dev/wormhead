@@ -14,4 +14,5 @@ target_link_libraries(wh-app-gpu-tests PRIVATE wh-app-gpu wh-app-gpu-test-suppor
 wh_warnings(wh-app-gpu-tests)
 wh_source_groups(wh-app-gpu-tests)
 # The timeout keeps a hung GPU wait from blocking the suite.
-catch_discover_tests(wh-app-gpu-tests TEST_PREFIX "app-gpu: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)
+catch_discover_tests(wh-app-gpu-tests TEST_PREFIX "app-gpu: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})

@@ -14,4 +14,5 @@ target_link_libraries(wh-app-sdl-tests PRIVATE wh-app-sdl wh-test-support spdlog
 wh_warnings(wh-app-sdl-tests)
 wh_source_groups(wh-app-sdl-tests)
 # The timeout keeps a hung swapchain wait from blocking the suite.
-catch_discover_tests(wh-app-sdl-tests TEST_PREFIX "app-sdl: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)
+catch_discover_tests(wh-app-sdl-tests TEST_PREFIX "app-sdl: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})

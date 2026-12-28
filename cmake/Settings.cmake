@@ -29,6 +29,15 @@ endif()
 option(WH_COVERAGE "Instrument for llvm-cov source-based coverage (Clang or clang-cl)" OFF)
 option(WH_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (Clang or clang-cl)" OFF)
 option(WH_FUZZ "Build the libFuzzer targets instead of the unit tests (Clang or clang-cl)" OFF)
+# How long a test of the app may run, in seconds. Those tests wait on a window,
+# a GPU or a socket, and the limit keeps a wait that never ends from blocking
+# the suite. Under the sanitizers a match steps many times slower: a test
+# that plays four online matches to their end takes about ten minutes there,
+# and longer on a shared runner.
+set(WH_APP_TEST_TIMEOUT 60)
+if(WH_SANITIZE)
+    set(WH_APP_TEST_TIMEOUT 1800)
+endif()
 # What the tests read that this repository does not hold: the installed game,
 # the matches recorded inside WA.exe and the players' replays. A test that
 # needs one skips when its folder is not set (tests/support, wh-test-support), or
