@@ -133,6 +133,14 @@ Toast::Words lost_turn_toast(const LostTurn& lost) {
                 .name = {},
                 .reason = std::format("There was too much of it to send. Only its first {} seconds count.",
                                       lost.seconds_sent)};
+    case TurnLoss::MINIMISED:
+        return {.heading = "Your turn ended early",
+                .name = {},
+                .reason = "The window was minimised for too long. What you had played until then counts."};
+    case TurnLoss::TIME_OVER:
+        return {.heading = "Your turn ended early",
+                .name = {},
+                .reason = "The round's time was up. What you had played until then counts."};
     case TurnLoss::NOT_SENT:
         break;
     }

@@ -16,11 +16,14 @@
 
 namespace wh::app {
 
-// Why the others don't see the player's turn, or not all of it.
+// Why the others don't see the player's turn, or not all of it, or why it ended
+// before its time.
 enum class TurnLoss : std::uint8_t {
     LEFT_OUT,   // this machine was not heard for too long
     CUT_SHORT,  // the recording was too large to send
     NOT_SENT,   // the recording could not be made or sent
+    MINIMISED,  // the others waited long enough for a minimised window
+    TIME_OVER,  // the round's longest time ran out on a slow machine
 };
 
 struct LostTurn {
@@ -50,8 +53,8 @@ public:
     // round has no faults, or on repeated calls for the same round.
     [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults(const game::Match& match);
 
-    // What became of the player's turn when the others don't see all of it, once
-    // for each such turn.
+    // What became of the player's turn when the others don't see all of it or it
+    // ended before its time, once for each such turn.
     [[nodiscard]] std::optional<LostTurn> take_lost_turn(const game::Match& match);
 
     // The peers whose match has parted from this machine's (Match::parted_peers),

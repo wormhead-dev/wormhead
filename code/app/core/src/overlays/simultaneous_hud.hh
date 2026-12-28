@@ -47,7 +47,8 @@ struct RoundFaultNotice {
 // machine's.
 [[nodiscard]] Toast::Words parted_toast(std::span<const std::string> names);
 
-// Tells the player that the others don't see their turn, or not all of it.
+// Tells the player that the others don't see their turn, or not all of it, or
+// that it ended before its time.
 [[nodiscard]] Toast::Words lost_turn_toast(const LostTurn& lost);
 
 // Non-interactive top-centre overlay shown during simultaneous online rounds

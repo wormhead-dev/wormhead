@@ -162,6 +162,7 @@ void SimultaneousRoundLoop::submit_empty(game::Match& match) {
 }
 
 void SimultaneousRoundLoop::submit_recorded(game::Match& match) {
+    const bool closed_early = match.recording_closed_early();
     auto input = match.finish_recording_stage();
     if (!input) {
         spdlog::error("could not finish recording stage for simultaneous round {}: {}", match.round_number(),
@@ -187,6 +188,8 @@ void SimultaneousRoundLoop::submit_recorded(game::Match& match) {
     if (*sent < input->frames.size()) {
         lost_turn_ = LostTurn{.loss = TurnLoss::CUT_SHORT,
                               .seconds_sent = static_cast<std::uint32_t>(*sent / std::size_t{sim::FRAMES_A_SECOND})};
+    } else if (closed_early) {
+        lost_turn_ = LostTurn{.loss = match.minimized() ? TurnLoss::MINIMISED : TurnLoss::TIME_OVER};
     }
 
     submitted_ = true;

@@ -247,6 +247,7 @@ public:
     // the keyboard back, and the clock goes on with no catching up. A
     // recording plays on.
     void set_minimized(bool minimized, controls::Devices& devices);
+    [[nodiscard]] bool minimized() const;
 
     // A shown match's camera moves by `dx` and `dy` of its pixels, as the
     // pointer moves WA.exe's: it stays there two seconds after the last
@@ -301,6 +302,9 @@ public:
     // over (Immediate), its longest length is reached, or the host closes the
     // round.
     [[nodiscard]] bool recording_done() const;
+    // Whether only the host's closing of the round ends the recording, with the
+    // turn not over yet.
+    [[nodiscard]] bool recording_closed_early() const;
     // What the recording has left, in ms: of the team's turn or retreat under
     // Immediate, whose clock is the private match's, and of its frames under
     // Settle. None without a recording, and before its turn has started.

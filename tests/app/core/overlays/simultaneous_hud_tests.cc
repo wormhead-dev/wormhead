@@ -391,6 +391,12 @@ TEST_CASE("lost_turn_toast says what became of the player's own turn", "[app]") 
     const auto not_sent = lost_turn_toast({.loss = TurnLoss::NOT_SENT});
     CHECK(not_sent.heading == "Your turn was lost");
     CHECK(not_sent.reason == "It could not be sent to the others.");
+    const auto minimised = lost_turn_toast({.loss = TurnLoss::MINIMISED});
+    CHECK(minimised.heading == "Your turn ended early");
+    CHECK(minimised.reason == "The window was minimised for too long. What you had played until then counts.");
+    const auto time_over = lost_turn_toast({.loss = TurnLoss::TIME_OVER});
+    CHECK(time_over.heading == "Your turn ended early");
+    CHECK(time_over.reason == "The round's time was up. What you had played until then counts.");
 }
 
 TEST_CASE("parted_toast names every player whose match has parted from this one", "[app]") {

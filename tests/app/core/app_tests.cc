@@ -497,6 +497,19 @@ void restore_windows() {
     SDL_free(static_cast<void*>(windows));
 }
 
+// Every window of the app's minimised, until restore_windows: whether the video
+// driver can.
+[[nodiscard]] bool minimise_windows() {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    REQUIRE(windows != nullptr);
+    const bool all = std::ranges::all_of(std::span(windows, static_cast<std::size_t>(count)), [](SDL_Window* window) {
+        return SDL_MinimizeWindow(window) && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+    });
+    SDL_free(static_cast<void*>(windows));
+    return all;
+}
+
 // A match this machine plays on the app's screen left through the game's
 // Escape menu, a frame at a time from `now_ms` of the app's time: `open`
 // presses (true) and lets go (false) of the player's pause menu control. The
@@ -9261,6 +9274,35 @@ TEST_CASE("notices of an online round that come together show one after another"
         CHECK(one.shown_ms + RoundOfThree::LOOK_EVERY_MS >= wh::app::Toast::SHOWN_MS);
         CHECK(one.shown_ms <= wh::app::Toast::SHOWN_MS + RoundOfThree::LOOK_EVERY_MS);
     }
+}
+
+TEST_CASE("a player back at a window minimised for too long is told that the turn ended early", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    RoundOfThree round;
+    HostingApp& hosting = round.hosting;
+    round.play_a_moment();
+    if (!minimise_windows()) {
+        SKIP("a video driver that can't minimise a window");
+    }
+
+    hosting.app.handle_events();
+    // Longer than the others wait, and than a toast shows.
+    constexpr std::uint64_t MINIMISED_MS = 20'000;
+    for (const std::uint64_t until = hosting.now_ms + MINIMISED_MS; hosting.now_ms < until;) {
+        round.frame_without_app(false);
+        hosting.app.advance(hosting.now_ms);
+    }
+
+    // The others' play-out has begun.
+    CHECK(round.ewa_match.value().online_round_phase() != wh::protocol::session::RoundPhase::COMMITTING);
+    restore_windows();
+    const auto said = round.read_toasts();
+    REQUIRE(said.size() == 1);
+    CHECK(said.at(0).heading == "Your turn ended early");
+    CHECK(said.at(0).shown_ms + RoundOfThree::LOOK_EVERY_MS >= wh::app::Toast::SHOWN_MS);
 }
 
 TEST_CASE("local Match setup launches Sequential Immediate and still refuses unimplemented WORMHEAD rules", "[app]") {

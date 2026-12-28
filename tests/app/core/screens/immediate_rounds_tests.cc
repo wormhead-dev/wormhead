@@ -525,6 +525,53 @@ TEST_CASE("a minimised machine keeps to the Immediate rounds of the others", "[a
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
+TEST_CASE("a player whose window was minimised for too long is told that the turn ended early", "[app]") {
+    // The host's machine or another.
+    const std::size_t slot = GENERATE(std::size_t{0}, std::size_t{1});
+    CAPTURE(slot);
+    constexpr std::uint64_t MINIMISED_AT_MS = 1000;
+    const auto play = [slot](std::uint64_t minimised_ms) {
+        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        std::uint64_t now_ms = 0;
+        std::vector<Devices> devices(2);
+        while (now_ms < MINIMISED_AT_MS) {
+            rig.step_all(now_ms, devices);
+        }
+
+        rig.matches[slot]->set_minimized(true, devices[slot]);
+        while (now_ms < MINIMISED_AT_MS + minimised_ms) {
+            rig.step_all(now_ms, devices);
+        }
+
+        rig.matches[slot]->set_minimized(false, devices[slot]);
+        static_cast<void>(play_round(rig, now_ms, {}));
+        CHECK_FALSE(rig.loops[1 - slot].take_lost_turn(*rig.matches[1 - slot]));
+        const std::optional<LostTurn> told = rig.loops[slot].take_lost_turn(*rig.matches[slot]);
+        CHECK_FALSE(rig.loops[slot].take_lost_turn(*rig.matches[slot]));
+        return told;
+    };
+    constexpr std::uint64_t WAITED_FOR_MS = 8000;
+    constexpr std::uint64_t TOO_LONG_MS = 12'000;
+    CHECK_FALSE(play(WAITED_FOR_MS));
+    CHECK(play(TOO_LONG_MS) == LostTurn{.loss = TurnLoss::MINIMISED});
+}
+
+TEST_CASE("a player whose machine is too slow for the round is told that the turn ended early", "[app]") {
+    LoopRig rig(2, 8, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    // It plays a few frames every five seconds, until the host has told it
+    // that the round's time is over.
+    constexpr std::uint64_t EVERY_MS = 5000;
+    constexpr std::uint64_t PLAYS_FOR_MS = 3 * FRAME_MS;
+    constexpr std::uint64_t TOLD_BY_MS = 110'000;
+    static_cast<void>(play_round(rig, now_ms, {}, [](std::size_t slot, std::uint64_t into_ms) {
+        return slot == 0 || into_ms % EVERY_MS < PLAYS_FOR_MS || into_ms >= TOLD_BY_MS;
+    }));
+    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
+    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::TIME_OVER});
+    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+}
+
 TEST_CASE("machines whose Immediate matches differ are told so once", "[app]") {
     LoopRig rig(2, 2, std::nullopt, true, {.turn_end = IMMEDIATE, .other_seed_slot = std::uint8_t{1}});
     REQUIRE(rig.matches[0]->checksum() != rig.matches[1]->checksum());

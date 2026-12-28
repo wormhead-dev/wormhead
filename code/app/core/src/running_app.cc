@@ -1669,7 +1669,12 @@ void RunningApp::advance(std::uint64_t now_ms) {
         play_round();
     }
 
-    toast_.follow(ui_, now_ms);
+    // What a toast tells is for the player to see, so its time waits while the
+    // window is minimised.
+    if (!sdl::is_minimized(window_)) {
+        toast_.follow(ui_, now_ms);
+    }
+
     if (fallback_pending_ && !toast_.shown()) {
         toast_.show(ui_, {.heading = "Switched to palette rendering",
                           .name = {},

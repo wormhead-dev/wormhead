@@ -1864,6 +1864,8 @@ void Match::set_minimized(bool minimized, controls::Devices& devices) {
     }
 }
 
+bool Match::minimized() const { return playing_->minimized; }
+
 MatchFrame Match::frame() {
     Playing& playing = *playing_;
     if (!playing.world) {
@@ -2036,6 +2038,12 @@ bool Match::recording_done() const {
 
     return playing.stage->over() || (playing.online && (playing.online->closing() ||
                                                         recording_stage_frames() >= std::size_t{max_round_frames()}));
+}
+
+bool Match::recording_closed_early() const {
+    const Playing& playing = *playing_;
+    return playing.stage && playing.online && playing.online->closing() && !playing.stage->over() &&
+           recording_stage_frames() < std::size_t{max_round_frames()};
 }
 
 std::optional<std::uint64_t> Match::recording_left_ms() const {
