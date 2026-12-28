@@ -351,3 +351,69 @@ TEST_CASE("RecordedInput keeps SHAPE_PREVIOUS and UNKNOWN_WA_52 on distinct slot
     CHECK(recorded.produce(match.state).empty());
     CHECK(recorded.done());
 }
+
+TEST_CASE("the controls of one team keep the keyboard as the player's other team starts its turn") {
+    InputMatch match(2);
+    match.team(2).block.player = match.state.settings.local_player;
+    match.input.set_only_team(1);
+    match.input.on_event(sim::TurnStarts{.team = 1});
+    match.team(2).block.has_turn = 1;
+    match.input.on_event(sim::TurnStarts{.team = 2});
+    match.input.on_event(sim::CursorTaken{.team = 2, .x = 7 * PIXEL, .y = 9 * PIXEL});
+    match.key(Key::LEFT, true);
+    const std::vector<sim::Command> commands = match.input.produce(match.state, match.devices);
+    CHECK(std::ranges::any_of(commands,
+                              [](const sim::Command& command) { return command.id == sim::MessageId::WALK_LEFT; }));
+    CHECK(match.input.team(1).keyboard.held());
+    CHECK_FALSE(match.input.team(2).keyboard.held());
+    CHECK_FALSE(match.input.team(2).aims_with_cursor);
+}
+
+TEST_CASE("ActionCapture leaves out what was held before the recording until it is let go") {
+    InputMatch match;
+    match.input = MatchInput(ActionReader(EdgeModel::WA, default_bindings()));
+    match.start_turn(1);
+    match.key(Key::SPACE, true);
+    for (const Key held : {Key::LEFT, Key::RIGHT, Key::UP, Key::DOWN}) {
+        match.key(held, true);
+    }
+
+    ActionCapture capture(match.input, true);
+    const ActionFrame first = capture.sample(match.devices, {});
+    CHECK_FALSE(first.held.test(Action::FIRE));
+    CHECK(first.held.test(Action::WALK_LEFT));
+    CHECK(first.held.test(Action::WALK_RIGHT));
+    CHECK(first.held.test(Action::AIM_UP));
+    CHECK(first.held.test(Action::AIM_DOWN));
+    // The held key's own repeat is no press either.
+    match.key(Key::SPACE, true);
+    const ActionFrame repeated = capture.sample(match.devices, {});
+    CHECK_FALSE(repeated.held.test(Action::FIRE));
+    CHECK_FALSE(repeated.repeated.test(Action::FIRE));
+    match.key(Key::SPACE, false);
+    static_cast<void>(capture.sample(match.devices, {}));
+    match.key(Key::SPACE, true);
+    CHECK(capture.sample(match.devices, {}).held.test(Action::FIRE));
+}
+
+TEST_CASE("RecordedInput plays a frame pushed as it is taken, and keeps what it shows when asked") {
+    InputMatch match;
+    match.start_turn(1);
+    ActionFrame pan;
+    pan.motion = {.dx = 30, .dy = 0};
+    const auto pushed = [&](bool shown) {
+        RecordedInput recorded({}, 1, 0);
+        recorded.set_shown(shown);
+        recorded.input().on_event(sim::TurnStarts{.team = 1});
+        CHECK(recorded.done());
+        recorded.push(pan);
+        CHECK_FALSE(recorded.done());
+        static_cast<void>(recorded.produce(match.state));
+        CHECK(recorded.done());
+        CHECK(recorded.frame_index() == 1);
+        CHECK(recorded.log().frames == std::vector<ActionFrame>{pan});
+        return recorded.input().take_local_actions();
+    };
+    CHECK(pushed(false).empty());
+    CHECK_FALSE(pushed(true).empty());
+}

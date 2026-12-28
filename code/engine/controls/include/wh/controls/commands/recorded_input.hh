@@ -99,7 +99,13 @@ struct ActionLog {
 // held as, independently of the match state the producers read.
 class ActionCapture {
 public:
-    explicit ActionCapture(const MatchInput& input) : input_(&input) {}
+    // With `only_new_presses`, what is held before the first sample is no press
+    // of this recording's, and is left out until it is let go: a Fire key still
+    // down from before must not fire. Walking and aiming go on, as they do
+    // from one turn to the next.
+    explicit ActionCapture(const MatchInput& input, bool only_new_presses = false)
+        : input_(&input)
+        , only_new_presses_(only_new_presses) {}
 
     // The frame's held actions and the pointer's motion now. A held action
     // whose control took a new stroke since the last sample is repeated too.
@@ -111,6 +117,8 @@ private:
     const MatchInput* input_;
     std::array<std::uint32_t, CONTROL_COUNT> strokes_{};
     ActionBits was_held_{};
+    ActionBits left_out_{};
+    bool only_new_presses_ = false;
     bool sampled_ = false;
 };
 
@@ -124,6 +132,15 @@ public:
     // player when it is not the match's local player.
     explicit RecordedInput(ActionLog log, std::int32_t team, std::optional<std::int32_t> player = std::nullopt,
                            bool own_panel = true, bool mouse_bound = true);
+
+    // One more frame at the log's end: a recording under way plays its frames
+    // as it takes them.
+    void push(const ActionFrame& frame) { log_.frames.push_back(frame); }
+
+    // Whether the player sees and hears this input: what its frames ask of the
+    // screen and its panel's cues are kept for input()'s takers. Without it
+    // they are dropped.
+    void set_shown(bool shown) { shown_ = shown; }
 
     // Synthesizes this machine's devices for the next frame and updates the
     // match input's cursor/panel frame. No-op once the frame is applied.
@@ -158,6 +175,7 @@ private:
     std::size_t next_ = 0;
     bool applied_ = false;
     bool finished_ = false;
+    bool shown_ = false;
     Devices devices_;
     MatchInput input_;
 };

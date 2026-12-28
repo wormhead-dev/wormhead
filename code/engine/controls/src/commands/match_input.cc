@@ -244,6 +244,13 @@ void MatchInput::react(const sim::MatchState& match, Devices& devices, const Rea
         return;
     }
 
+    // The controls of one team alone keep their focus and their cursor through
+    // what the player's other teams do; only their panel's stock may change.
+    if (only_team_ && number != *only_team_) {
+        panel_.mark_stale();
+        return;
+    }
+
     TeamInput& input = teams_[static_cast<std::size_t>(number - 1)];
     const bool local = team->block.player == player(match);
     std::vector<sim::Command> none;

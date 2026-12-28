@@ -42,6 +42,12 @@ static_assert(FIRST_SYNTHETIC_KEY + ACTION_COUNT - 1 <= LAST_SYNTHETIC_KEY,
 
 static_assert(synthetic_keys_distinct(), "every recorded action needs its own unaliased keyboard control");
 
+// What a worm does for as long as its key is down, whenever it was pressed.
+[[nodiscard]] constexpr bool goes_on_held(Action action) {
+    return action == Action::WALK_LEFT || action == Action::WALK_RIGHT || action == Action::AIM_UP ||
+           action == Action::AIM_DOWN;
+}
+
 [[nodiscard]] BindingSet synthetic_bindings() {
     BindingSet bindings;
     for (std::size_t index = 0; index < ACTION_COUNT; ++index) {
@@ -82,6 +88,15 @@ ActionFrame ActionCapture::sample(const Devices& devices, const EngineFrame& eng
         }
 
         if (!held) {
+            left_out_.set(action, false);
+            continue;
+        }
+
+        if (!sampled_ && only_new_presses_ && !goes_on_held(action)) {
+            left_out_.set(action);
+        }
+
+        if (left_out_.test(action)) {
             continue;
         }
 
@@ -160,7 +175,10 @@ void RecordedInput::apply(const sim::MatchState& match) {
 
     static_cast<void>(devices_.apply(frame.motion));
     input_.frame(match, devices_, frame.engine);
-    static_cast<void>(input_.take_local_actions());
+    if (!shown_) {
+        static_cast<void>(input_.take_local_actions());
+    }
+
     static_cast<void>(input_.take_chat());
     applied_ = true;
 }
@@ -170,7 +188,10 @@ void RecordedInput::frame(const sim::MatchState& match) { apply(match); }
 std::vector<sim::Command> RecordedInput::produce(const sim::MatchState& match) {
     apply(match);
     std::vector<sim::Command> commands = input_.produce(match, devices_);
-    static_cast<void>(input_.take_cues());
+    if (!shown_) {
+        static_cast<void>(input_.take_cues());
+    }
+
     ++next_;
     applied_ = false;
     finished_ = true;
