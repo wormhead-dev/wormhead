@@ -18,6 +18,7 @@
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
+#include <world/physics.hh>
 
 #include <wh/math/wrapping.hh>
 #include <wh/sim/events/shown_only.hh>
@@ -44,7 +45,7 @@ namespace {
 // paused worm is not held for damage that never shows.
 void show_worm_damage(MatchDelivery& delivery, std::uint32_t team, std::uint32_t active);
 
-void free_done_worms(MatchDelivery& delivery);
+void free_done_worms(Manager& manager, MatchDelivery& delivery);
 
 // Whether each team in the window has a clock of its own (IMMEDIATE).
 bool keeps_own_clocks(const MatchState& match) { return simultaneous_turn(match) && immediate_turn_end(match); }
@@ -65,6 +66,14 @@ bool team_clock_runs(const MatchState& match, std::uint32_t team) {
     const TeamRecord& record = match.data.teams.teams[team - 1];
     return !match.settings.timer_waits_for_worm || record.active_worm < 1 || record.active_worm > record.worms.size() ||
            record.worms[record.active_worm - 1].turn_running == 0;
+}
+
+// Whether `team`'s worm has come to rest after what hurt it.
+bool worm_at_rest(const MatchState& match, std::uint32_t team, std::uint32_t worm) {
+    const auto* const node =
+        match.objects.find(find_worm(match.objects, static_cast<std::int32_t>(team), static_cast<std::int32_t>(worm)));
+    const Worm* const object = node == nullptr ? nullptr : std::get_if<Worm>(&node->kind);
+    return !worm_out_of_control(match, team, worm) && (object == nullptr || !physically_active(object->entity.block));
 }
 
 // The team in the window whose own object, or whose worm, sent `message`; 0
@@ -383,7 +392,7 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         // IMMEDIATE's turns don't wait for each other's blasts: a worm goes on
         // with its burst as soon as its own shot is over.
         if (immediate_turn_end(match)) {
-            free_done_worms(delivery);
+            free_done_worms(manager, delivery);
         }
 
         return;
@@ -426,12 +435,14 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    free_done_worms(delivery);
+    free_done_worms(manager, delivery);
 }
 
 // The worms that are done with a shot but not with their turn may act again:
 // the next shot of a burst. IMMEDIATE lets each go once its own shot is over.
-void free_done_worms(MatchDelivery& delivery) {
+// A worm out of health never acts again: IMMEDIATE's turn is over once it
+// lies still, for its clock no longer runs to end it.
+void free_done_worms(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     SimultaneousTurnState& state = match.simultaneous_turns.value();
     const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
@@ -459,6 +470,11 @@ void free_done_worms(MatchDelivery& delivery) {
         }
 
         if (worm.health <= 0) {
+            if (immediate && worm_at_rest(match, team, active)) {
+                hold_physics(match, 12);
+                end_simultaneous_team(manager, delivery, team);
+            }
+
             continue;
         }
 

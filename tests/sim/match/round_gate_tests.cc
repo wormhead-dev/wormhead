@@ -8,6 +8,7 @@
 #include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
+#include <wh/math/fixed.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/frame_rate.hh>
 #include <wh/sim/match/placement.hh>
@@ -289,6 +290,62 @@ TEST_CASE("an Immediate turn with no worm to retreat ends with its time", "[simu
     update(plain);
     CHECK_FALSE(simultaneous_turn(plain.state));
     CHECK(plain.manager().turn.team == 0u);
+}
+
+TEST_CASE("an Immediate turn is over once its worm lies still without health", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({2, 2});
+    match.state.settings.hurt_keeps_turn = true;
+    start(match, 1);
+    const std::uint32_t first = match.state.data.teams.teams[0].active_worm;
+    const std::uint32_t second = match.state.data.teams.teams[1].active_worm;
+    match.record(1, first).health = 0;
+    match.record(1, first).pending_damage = 40;
+    match.worm(1, first).entity.block.speed_x = wh::math::Fixed::from_int(1);
+    match.state.data.frame.physics_countdown = 0;
+    update(match);
+    CHECK(turn_of(match, 1).worm_turn_ended == 1);
+    CHECK(match.record(1, first).pending_damage == 0u);
+
+    // The blast still carries it.
+    update(match, 3);
+    CHECK(simultaneous_plays(match.state, 1));
+    match.worm(1, first).entity.block.speed_x = {};
+    match.record(1, first).control_state = WormState::TUMBLING;
+    update(match);
+    CHECK(simultaneous_plays(match.state, 1));
+
+    match.record(1, first).control_state = WormState::IDLE;
+    update(match);
+    CHECK_FALSE(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
+    CHECK(turn_of(match, 2).worm_turn_ended == 0);
+
+    // A shot of another team's still in flight doesn't hold it up, and with
+    // the last turn the window is over.
+    match.record(2, second).health = 0;
+    match.record(2, second).pending_damage = 40;
+    match.worm(2, second).entity.block.speed_x = wh::math::Fixed::from_int(1);
+    match.state.data.frame.physics_countdown = 0;
+    update(match);
+    CHECK(simultaneous_plays(match.state, 2));
+    match.worm(2, second).entity.block.speed_x = {};
+    match.state.data.frame.physics_countdown = 50;
+    update(match);
+    CHECK_FALSE(simultaneous_turn(match.state));
+
+    // Nor does a worm that is no longer there.
+    TestMatch drowned = immediate_match({2, 2});
+    drowned.state.settings.hurt_keeps_turn = true;
+    start(drowned, 1);
+    const std::uint32_t gone = drowned.state.data.teams.teams[0].active_worm;
+    drowned.record(1, gone).health = 0;
+    turn_of(drowned, 1).worm_turn_ended = 1;
+    drowned.state.objects.remove(drowned.worm_id(1, gone));
+    drowned.state.objects.sweep();
+    drowned.state.data.frame.physics_countdown = 0;
+    update(drowned);
+    CHECK_FALSE(simultaneous_plays(drowned.state, 1));
+    CHECK(simultaneous_plays(drowned.state, 2));
 }
 
 TEST_CASE("an Immediate team's clock waits for its own worm when the scheme says so",
