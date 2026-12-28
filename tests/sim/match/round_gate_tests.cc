@@ -804,10 +804,16 @@ TEST_CASE("allies divide shots before a round and pool what is left when it ends
         CHECK(stock.counts[ROPE] == 5);
     }
 
-    SECTION("the shares survive a save and change the checksum") {
+    SECTION("the shares and both showers survive a save and change the checksum") {
+        auto& gate = match.state.round_gate;
+        gate.showers[0] = {.started = true, .left = 3, .timer_ms = 80};
+        gate.showers[1] = {.started = true, .left = 2, .timer_ms = 120};
         const auto saved = write_state(match.state);
         const auto checksum = match_checksum(match.state);
         ++weapon_counts(match.state, 2)[GUN];
+        CHECK(match_checksum(match.state) != checksum);
+        --weapon_counts(match.state, 2)[GUN];
+        ++gate.showers[1].timer_ms;
         CHECK(match_checksum(match.state) != checksum);
         REQUIRE_FALSE(reload(match.state, saved).has_value());
         CHECK(match.state.round_gate == saved.round_gate);

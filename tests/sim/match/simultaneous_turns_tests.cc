@@ -32,6 +32,7 @@
 #include <wh/sim/match.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/reload.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/state_stream.hh>
 #include <wh/sim/state/wormhead_rules.hh>
@@ -2740,6 +2741,52 @@ TEST_CASE("a non-holder team's crate shower continues after the holder ends", "[
     tell(idle, MessageId::END_TURN, {1});
     update(idle);
     CHECK(idle.manager().turn.crate_shower_timer_ms == 100);
+}
+
+TEST_CASE("each team of an online Immediate round has a Crate Shower of its own", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1, 1});
+    shower_map(match);
+    match.state.setup.network = true;
+    match.state.wormhead_rules.value().turn_end = WormheadTurnEndPolicy::IMMEDIATE;
+    match.state.settings.crate_limit = 4;
+    match.state.settings.utilities_stack = true;
+    constexpr std::size_t SHOWER = weapon_index(Weapon::CRATE_SHOWER);
+    auto& inventories = match.state.data.teams.inventories;
+    inventories[0].counts[SHOWER] = 2;
+    inventories[1].counts[SHOWER] = 1;
+    start(match, 1);
+    update(match);
+
+    // The map has room for one crate. Team 2's shower finds none and is
+    // over, and team 1's goes on.
+    const auto& showers = match.state.round_gate.showers;
+    CHECK(showers[0] == RoundShower{.started = true, .left = 3, .timer_ms = 4000});
+    CHECK(showers[1] == RoundShower{.started = true, .left = 0, .timer_ms = 4000});
+    CHECK(showers[2] == RoundShower{});
+    CHECK(match.manager().turn.crate_shower_started == 0u);
+    CHECK(match.state.transient.crate_count == 1u);
+    CHECK(inventories[0].counts[SHOWER] == 1);
+    CHECK(inventories[1].counts[SHOWER] == 0);
+
+    // A team's second shower waits for another round.
+    update(match);
+    CHECK(inventories[0].counts[SHOWER] == 1);
+    CHECK(showers[0].timer_ms == 3980);
+    CHECK(showers[1].timer_ms == 4000);
+
+    // A shower stops with its team's worm, and with its team's turn.
+    SimultaneousTeamTurn& first = match.state.simultaneous_turns.value().teams[0];
+    first.worm_turn_ended = 1;
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 1));
+    CHECK(showers[0].timer_ms == 3980);
+    first.worm_turn_ended = 0;
+    first.shot_ended_turn = 1;
+    tell(match, MessageId::END_TURN, {1});
+    REQUIRE_FALSE(simultaneous_plays(match.state, 1));
+    update(match);
+    CHECK(showers[0].timer_ms == 3980);
+    CHECK(showers[0].left == 3u);
 }
 
 TEST_CASE("inactive simultaneous state does not suppress WA's owed ammo take", "[simultaneous turns]") {

@@ -133,12 +133,14 @@ The manager counts these rounds, leaving out manual placement. An endless
 supply stays endless for each team. Weapon delays stay with the alliance.
 
 A crate adds to the collecting team's share. Double Time, Damage x2,
-Crate Spy and Crate Shower take effect for the team that holds them. When
-the last turn ends, all unused shares and pickups return to the alliance,
-including those of a team that has left. If the last worm of an alliance
-leaves a weapons crate, it draws on the whole alliance's remaining stock.
-The shares are saved and checksummed with the gate. Between rounds the
-checksum covers the pooled stock and the manager's turn number.
+Crate Spy and Crate Shower take effect for the team that holds them. Each
+shower has its own clock and draws from its team's random numbers, so two
+showers can run together. When the last turn ends, all unused shares and
+pickups return to the alliance, including those of a team that has left.
+If the last worm of an alliance leaves a weapons crate, it draws on the
+whole alliance's remaining stock. The shares and showers are saved and
+checksummed with the gate. Between rounds the checksum covers the pooled
+stock and the manager's turn number.
 
 ### A team's own clock
 

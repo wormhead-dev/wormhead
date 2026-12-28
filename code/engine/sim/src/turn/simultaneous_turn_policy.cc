@@ -373,7 +373,15 @@ void update_simultaneous_turn(Manager& manager, MatchDelivery& delivery) {
         frame.gravity_percent = 100;
     }
 
-    if (turn.crate_shower_left != 0) {
+    if (rounds_gated(match)) {
+        for (std::uint32_t team = 1; team <= teams; ++team) {
+            RoundShower& shower = match.round_gate.showers[team - 1];
+            if (shower.left != 0 && simultaneous_plays(match, team) && state.teams[team - 1].worm_turn_ended == 0) {
+                const HandlingScope<MatchState> of_team(match, object_of_team(match, static_cast<std::int32_t>(team)));
+                shower_crate(delivery, shower.timer_ms, shower.left);
+            }
+        }
+    } else if (turn.crate_shower_left != 0) {
         const std::uint32_t owner = state.crate_shower_team != 0 ? state.crate_shower_team : turn.team;
         if (simultaneous_plays(match, owner) && state.teams[owner - 1].worm_turn_ended == 0) {
             const HandlingScope<MatchState> of_team(match, object_of_team(match, static_cast<std::int32_t>(owner)));

@@ -269,22 +269,25 @@ bool drop_crate(MatchDelivery& delivery, std::int32_t team, bool announce) {
 }
 
 void shower_crate(Manager& manager, MatchDelivery& delivery) {
+    shower_crate(delivery, manager.turn.crate_shower_timer_ms, manager.turn.crate_shower_left);
+}
+
+void shower_crate(MatchDelivery& delivery, std::int32_t& timer_ms, std::uint32_t& left) {
     MatchState& match = delivery.context();
-    ManagerTurnBlock& turn = manager.turn;
     if (!match.settings.rules().shower_lets_physics_settle()) {
         keep_physics_running(match);
     }
 
-    turn.crate_shower_timer_ms = math::wrapping_sub(turn.crate_shower_timer_ms, FRAME_MS);
+    timer_ms = math::wrapping_sub(timer_ms, FRAME_MS);
 
-    if (turn.crate_shower_timer_ms > 0) {
+    if (timer_ms > 0) {
         return;
     }
 
-    turn.crate_shower_timer_ms = SHOWER_INTERVAL_MS;
+    timer_ms = SHOWER_INTERVAL_MS;
     const std::optional<DropPoint> point = find_drop_point(match, false, true);
     if (!point) {
-        turn.crate_shower_left = 0;
+        left = 0;
         return;
     }
 
@@ -318,7 +321,7 @@ void shower_crate(Manager& manager, MatchDelivery& delivery) {
     }
 
     spawn_crate(delivery, contents, CrateEntry::DROPPED);
-    --turn.crate_shower_left;
+    --left;
 }
 
 void drop_periodic_crates(Manager& manager, MatchDelivery& delivery) {

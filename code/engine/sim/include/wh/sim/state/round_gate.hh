@@ -29,6 +29,14 @@ enum class RoundGatePhase : std::uint8_t {
 
 using WeaponCounts = std::array<std::int32_t, ids::WEAPON_COUNT>;
 
+struct RoundShower {
+    bool started = false;
+    std::uint32_t left = 0;
+    std::int32_t timer_ms = 0;
+
+    friend bool operator==(const RoundShower&, const RoundShower&) = default;
+};
+
 struct RoundGate {
     RoundGatePhase phase = RoundGatePhase::PASSED;
     std::uint8_t teams = 0;         // the teams the command keeps in the turn (team k as bit k - 1)
@@ -37,6 +45,7 @@ struct RoundGate {
 
     // Shares last until the last turn ends, even for a team that has left.
     std::array<std::optional<WeaponCounts>, SIMULTANEOUS_TEAM_SLOTS> shares{};
+    std::array<RoundShower, SIMULTANEOUS_TEAM_SLOTS> showers{};
 
     friend bool operator==(const RoundGate&, const RoundGate&) = default;
 };

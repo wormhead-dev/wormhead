@@ -285,6 +285,9 @@ bool in_effect(const MatchState& match, std::uint32_t team, Weapon utility) {
     if (utility == Weapon::DOUBLE_TIME) {
         return match.simultaneous_turns.value().teams.at(team - 1).time_doublings != 0;
     }
+    if (utility == Weapon::CRATE_SHOWER) {
+        return match.round_gate.showers.at(team - 1).started;
+    }
     const auto bit = match.setup.weapons.at(static_cast<std::size_t>(utility)).parameter & 31;
     return (match.data.teams.teams.at(team - 1).flags & (1U << bit)) != 0;
 }
@@ -292,7 +295,7 @@ bool in_effect(const MatchState& match, std::uint32_t team, Weapon utility) {
 }  // namespace
 
 TEST_CASE("allies keep their own automatic utilities from stock and from a crate", "[game][online][simultaneous]") {
-    const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY);
+    const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY, Weapon::CRATE_SHOWER);
     const bool pickup = GENERATE(false, true);
     CAPTURE(utility, pickup);
     StageRig rig({.turn_seconds = 15, .weapon_crates = 100, .allies = true});
@@ -321,6 +324,11 @@ TEST_CASE("allies keep their own automatic utilities from stock and from a crate
             CHECK(in_effect(match, 1, utility) == !pickup);
             CHECK(in_effect(match, 2, utility));
             CHECK(wh::sim::round_time_left_ms(match, 2) == recorded_time);
+            if (utility == Weapon::CRATE_SHOWER && !pickup) {
+                for (std::size_t index = 0; index < 2; ++index) {
+                    CHECK(match.round_gate.showers[index].left < match.settings.crate_limit);
+                }
+            }
         }
         played_x = team_worms(match, 2).front().x;
     });

@@ -258,15 +258,27 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
             counts[CRATE_SHOWER] = 0;
         }
 
-        if (turn.crate_shower_started == 0) {
+        // In a round each team has a shower of its own.
+        if (rounds_gated(match)) {
+            RoundShower& shower = match.round_gate.showers.at(team - 1);
+            if (shower.started) {
+                return;
+            }
+
+            shower = {.started = true, .left = settings.crate_limit};
+        } else {
+            if (turn.crate_shower_started != 0) {
+                return;
+            }
+
             turn.crate_shower_timer_ms = 0;
             turn.crate_shower_left = settings.crate_limit;
             turn.crate_shower_started = 1;
             turn_policy(match).crate_shower_started(match, team);
+        }
 
-            if (settings.utilities_stack) {
-                use_one(CRATE_SHOWER);
-            }
+        if (settings.utilities_stack) {
+            use_one(CRATE_SHOWER);
         }
     }
 }

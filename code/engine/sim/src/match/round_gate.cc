@@ -191,6 +191,8 @@ void return_round_stock(MatchState& match) {
             return_alliance_stock(match, static_cast<std::size_t>(alliance_of(match, team)));
         }
     }
+
+    match.round_gate.showers = {};
 }
 
 void wait_for_round(Manager& manager, MatchState& match) {
@@ -278,6 +280,11 @@ std::uint32_t round_gate_checksum(const MatchState& match) {
                 word(static_cast<std::uint32_t>(count));
             }
         }
+    }
+    for (const RoundShower& shower : gate.showers) {
+        bytes.push_back(shower.started ? 1 : 0);
+        word(shower.left);
+        word(static_cast<std::uint32_t>(shower.timer_ms));
     }
 
     return hash_bytes(bytes);

@@ -26,6 +26,7 @@ bool drop_crate(MatchDelivery& delivery, std::int32_t team, bool announce);
 // weapon's kind drawn when it is taken or seen. No place ends the shower.
 // Below logic version 484 the physics keeps running while it lasts.
 void shower_crate(Manager& manager, MatchDelivery& delivery);
+void shower_crate(MatchDelivery& delivery, std::int32_t& timer_ms, std::uint32_t& left);
 
 // The scheme's drop every 250 frames (SettingsBlock::periodic_weapon_drops; the
 // turn's hand over), at a step's start: unless a crate is moving, crates for
