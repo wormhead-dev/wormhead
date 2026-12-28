@@ -164,16 +164,21 @@ wh::sim::RoundResults play_match(std::uint8_t sudden_death, std::uint32_t seed) 
         }
     }
 
-    std::vector<wh::sim::RoundResults> results;
-    for (const auto& match : rig.matches) {
-        const auto over = match->finish_online(1);
+    wh::sim::RoundResults results;
+    for (std::size_t slot = 0; slot < PEERS; ++slot) {
+        CAPTURE(slot);
+        const auto over = rig.matches[slot]->finish_online(1);
         REQUIRE(over.has_value());
         REQUIRE(over.value().played.has_value());
-        results.push_back(over.value().played.value().results);
-        CHECK(results.back() == results.front());
+        const wh::sim::RoundResults& own = over.value().played.value().results;
+        if (slot == 0) {
+            results = own;
+        }
+
+        CHECK(own == results);
     }
 
-    return results.front();
+    return results;
 }
 
 }  // namespace
