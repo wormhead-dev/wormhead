@@ -25,6 +25,7 @@
 
 namespace assets = wh::assets;
 namespace sim = wh::sim;
+using wh::match_setup::asks_simultaneous_turns;
 using wh::match_setup::parse_wormhead_rules;
 using wh::match_setup::playable_wormhead_rules;
 using wh::match_setup::plays_wormhead_rules;
@@ -82,6 +83,17 @@ TEST_CASE("a WORMHEAD rules block converts to the simulation's rules", "[wormhea
     CHECK_FALSE(plain.map.finish_zone.has_value());
     CHECK_FALSE(plain.fog_of_war.has_value());
     CHECK_FALSE(plain.rising_water.has_value());
+}
+
+TEST_CASE("a block asks for simultaneous turns only when it reads and its turn mode says so", "[wormhead rules]") {
+    CHECK(asks_simultaneous_turns(block_of({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS})));
+
+    // Another active rule with turns one after another, no active rule, no
+    // block, and a block that doesn't read.
+    CHECK_FALSE(asks_simultaneous_turns(block_of({.ghost_worms = true})));
+    CHECK_FALSE(asks_simultaneous_turns(block_of({})));
+    CHECK_FALSE(asks_simultaneous_turns({}));
+    CHECK_FALSE(asks_simultaneous_turns(std::vector<std::uint8_t>{assets::WORMHEAD_RULES_VERSION, 1}));
 }
 
 TEST_CASE("an empty or default WORMHEAD block is a game without WORMHEAD rules", "[wormhead rules]") {

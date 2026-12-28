@@ -5,6 +5,7 @@
 #include <lobby/lobby_view.hh>
 #include <wire_text.hh>
 
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/network/endpoint.hh>
 #include <wh/protocol/lobby/chat_box.hh>
 
@@ -67,6 +68,32 @@ bool changes_team(lobby::Host& host, std::size_t slot, const std::function<void(
     const std::optional<lobby::TeamData> before = team_in_slot(host, slot);
     step(host);
     return before.has_value() && team_in_slot(host, slot) != before;
+}
+
+// The players with more than one team where each plays one, in the lobby's
+// order: a round of simultaneous turns records a player's first team alone
+// (docs/design/recording-stage.md).
+std::vector<std::string> players_with_several_teams(const lobby::Host& host) {
+    if (!match_setup::asks_simultaneous_turns(host.wormhead_rules())) {
+        return {};
+    }
+
+    std::array<std::size_t, lobby::PLAYER_ROWS> teams{};
+    for (const lobby::LobbyTeam& team : host.teams()) {
+        // A team's owner is a row that is in, as lobby_teams has it.
+        if (const std::size_t owner = team.data[lobby::team::OWNER]; owner < teams.size()) {
+            ++teams.at(owner);
+        }
+    }
+
+    std::vector<std::string> players;
+    for (std::size_t row = 0; row < teams.size(); ++row) {
+        if (teams.at(row) > 1) {
+            players.push_back(utf8_from_wire(lobby::row_text(host.rows().at(row), lobby::row::NICK)));
+        }
+    }
+
+    return players;
 }
 
 }  // namespace
@@ -265,7 +292,9 @@ LobbyStart HostedLobby::start_state() const {
                      .ready = plan.readiness != lobby::Readiness::CANNOT_START,
                      .unplayable = {},
                      .version_conflict = plan.version_conflict,
-                     .startable = plan.can_start()};
+                     .several_teams = players_with_several_teams(*lobby_),
+                     .startable = false};
+    start.startable = plan.can_start() && start.several_teams.empty();
     for (const lobby::BlockedRow& blocked : plan.blocked) {
         start.unplayable.push_back(
             {.nick = utf8_from_wire(lobby::row_text(lobby_->rows().at(blocked.row), lobby::row::NICK)),
@@ -278,7 +307,7 @@ LobbyStart HostedLobby::start_state() const {
 
 bool HostedLobby::start(std::uint32_t seed) {
     // The seed goes as WA.exe keeps it, a dword read as signed.
-    if (!lobby_ || !lobby_->start(std::bit_cast<std::int32_t>(seed))) {
+    if (!lobby_ || !start_state().startable || !lobby_->start(std::bit_cast<std::int32_t>(seed))) {
         return false;
     }
 
