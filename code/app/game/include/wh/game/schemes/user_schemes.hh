@@ -53,17 +53,29 @@ enum class SchemeNameError : std::uint8_t {
 // Whether the player has a scheme file named `name`, in any case.
 [[nodiscard]] bool has_user_scheme(const std::filesystem::path& game_folder, std::string_view name);
 
+// Why a scheme isn't saved or deleted, or not all of it.
+struct SchemeFileError {
+    // Why not, as the player can act on it.
+    std::string reason;
+    // Whether the scheme's own file is written or taken away all the same,
+    // so that only the ".wscx" file of its WORMHEAD rules is as it was.
+    bool rules_only = false;
+};
+
 // `scheme` saved as the file `name` (user_scheme_name's), as WA's Save writes
 // it: "SCHM", the oldest version that keeps it, and that much of its bytes.
 // Active WORMHEAD rules are written beside it to `name` with ".wscx"; default
-// rules write no ".wscx" and remove any stale one. A file of that name is
-// replaced whole, or left as it was. Why not, as the player can act on it.
-[[nodiscard]] std::expected<void, std::string> save_user_scheme(const std::filesystem::path& game_folder,
-                                                                std::string_view name, const MatchScheme& scheme);
+// rules write no ".wscx" and remove any stale one. Each of the two files is
+// replaced whole, or left as it was. The scheme goes first: where its rules
+// then can't be written, the rules file from before stays and the error says
+// that only the rules are left out.
+[[nodiscard]] std::expected<void, SchemeFileError> save_user_scheme(const std::filesystem::path& game_folder,
+                                                                    std::string_view name, const MatchScheme& scheme);
 
-// The player's file `name` taken away, as WA's Delete does, along with any
-// matching ".wscx" file beside it. Why not.
-[[nodiscard]] std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder,
-                                                                  std::string_view name);
+// The player's file `name` taken away, as WA's Delete does, and then any
+// matching ".wscx" file beside it. Where only that second file stays, the
+// error says so.
+[[nodiscard]] std::expected<void, SchemeFileError> delete_user_scheme(const std::filesystem::path& game_folder,
+                                                                      std::string_view name);
 
 }  // namespace wh::game
