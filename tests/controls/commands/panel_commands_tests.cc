@@ -268,6 +268,12 @@ TEST_CASE("between turns the manager opens the panel, unless no alliance has a w
         CHECK(match.input.take_cues() == std::vector{PanelCue::REFUSED});
     }
 
+    SECTION("weapons only in an ally's share of an online round") {
+        match.state.round_gate.shares[1].emplace()[static_cast<std::size_t>(BAZOOKA)] = 1;
+        static_cast<void>(click(match, MouseButton::RIGHT));
+        CHECK(match.input.panel().open());
+    }
+
     SECTION("no weapons") {
         static_cast<void>(click(match, MouseButton::RIGHT));
         CHECK_FALSE(match.input.panel().open());

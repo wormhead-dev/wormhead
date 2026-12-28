@@ -92,6 +92,7 @@ public:
     [[nodiscard]] std::int32_t alliance_index() const { return alliance_index_; }
 
     [[nodiscard]] std::int32_t alliance() const;
+    [[nodiscard]] std::int32_t count(const sim::MatchState& match, std::size_t weapon) const;
 
     [[nodiscard]] std::int32_t active_count() const { return active_count_; }
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/controls/panel/weapon_panel.hh>
+#include <wh/sim/state/rules.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/input_match.hh>
 
@@ -41,6 +43,67 @@ WeaponPanel built(InputMatch& match) {
 }
 
 }  // namespace
+
+TEST_CASE("allies see only the weapons and counts in their own share") {
+    InputMatch match(2);
+    match.state.settings.roster[1].alliance = 0;
+    match.state.data.teams.teams[2].previous_alliance_group = 0;
+    stock(match, BAZOOKA, 0);
+    stock(match, GRENADE, 1);
+    auto& first = match.state.round_gate.shares[0].emplace();
+    auto& second = match.state.round_gate.shares[1].emplace();
+    first[static_cast<std::size_t>(BAZOOKA)] = 3;
+    second[static_cast<std::size_t>(GRENADE)] = 2;
+    WeaponPanel panel = built(match);
+    REQUIRE(panel.grid().row_count == 1);
+    CHECK(panel.grid().cells[0][0] == BAZOOKA);
+    CHECK(panel.count(match.state, static_cast<std::size_t>(BAZOOKA)) == 3);
+    panel.set_team(match.state, 2);
+    panel.rebuild(match.state, 0, false);
+    REQUIRE(panel.grid().row_count == 1);
+    CHECK(panel.grid().cells[0][0] == GRENADE);
+    CHECK(panel.count(match.state, static_cast<std::size_t>(GRENADE)) == 2);
+    // Shown for no team's turn, the alliance has all its teams hold.
+    panel.clear_team();
+    panel.rebuild(match.state, 0, false);
+    REQUIRE(panel.grid().row_count == 2);
+    CHECK(panel.count(match.state, static_cast<std::size_t>(BAZOOKA)) == 4);
+    CHECK(panel.count(match.state, static_cast<std::size_t>(GRENADE)) == 3);
+}
+
+TEST_CASE("an open panel turns to the other ally's share when the turn shown becomes that ally's") {
+    InputMatch match(2);
+    match.state.settings.roster[1].alliance = 0;
+    match.state.data.teams.teams[2].previous_alliance_group = 0;
+    stock(match, BAZOOKA, 0);
+    stock(match, GRENADE, 1);
+    match.state.round_gate.shares[0].emplace()[static_cast<std::size_t>(BAZOOKA)] = 3;
+    match.state.round_gate.shares[1].emplace()[static_cast<std::size_t>(GRENADE)] = 2;
+    FocusStack pointer;
+    WeaponPanel panel = built(match);
+    panel.open_panel(pointer);
+    panel.update(match.state, 0, false, 0);
+    REQUIRE_FALSE(panel.stale());
+
+    SECTION("in an online round of simultaneous turns that end at once") {
+        match.state.setup.network = true;
+        match.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+        match.state.wormhead_rules = sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                                                        .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE};
+        panel.set_team(match.state, 1);
+        CHECK_FALSE(panel.stale());
+        panel.set_team(match.state, 2);
+        REQUIRE(panel.stale());
+        panel.update(match.state, 0, false, 0);
+        REQUIRE(panel.grid().row_count == 1);
+        CHECK(panel.grid().cells[0][0] == GRENADE);
+    }
+
+    SECTION("in no other match, where allies share one stock") {
+        panel.set_team(match.state, 2);
+        CHECK_FALSE(panel.stale());
+    }
+}
 
 TEST_CASE("the panel shows the alliances its player has a team in, and every one in a recording") {
     InputMatch match(3);

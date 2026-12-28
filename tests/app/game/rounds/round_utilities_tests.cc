@@ -8,13 +8,20 @@
 #include <wh/controls/devices/devices.hh>
 #include <wh/controls/events/key.hh>
 #include <wh/ids/weapon.hh>
+#include <wh/math/fixed.hh>
+#include <wh/sim/state/crate.hh>
 #include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using wh::controls::Devices;
@@ -23,6 +30,7 @@ using wh::game::RoundInput;
 using wh::game::testing::pick_weapon;
 using wh::game::testing::set_key;
 using wh::game::testing::StageRig;
+using wh::game::testing::team_worms;
 using wh::game::testing::worms_seen;
 using wh::game::testing::WormSeen;
 using wh::sim::MatchState;
@@ -239,4 +247,169 @@ TEST_CASE("Double Time in a round lengthens only the turn of the team that has i
         REQUIRE(played[step].at(PLAIN_WORM).x == plain[step].at(PLAIN_WORM).x);
     }
     CHECK(played.back().at(PLAIN_WORM).x == plain.back().at(PLAIN_WORM).x);
+}
+
+namespace {
+
+// Two allies, and an opponent away from the action. The second ally walks
+// over the crate at the same step on its stage and in the play-out.
+void put_crate(StageRig& rig, Weapon weapon) {
+    for (std::uint32_t team = 1; team <= 3; ++team) {
+        const auto x = static_cast<std::int32_t>(team) * 100;
+        rig.put_worm(team, 1, x);
+        rig.put_worm(team, 2, 300 + x);
+    }
+    for (auto& node : rig.match().objects) {
+        if (auto* crate = std::get_if<wh::sim::Crate>(&node.kind)) {
+            auto& contents = crate->block.contents;
+            contents.kind = wh::sim::CrateKind::UTILITY;
+            contents.weapon = weapon;
+            contents.amount = 1;
+            contents.hidden = wh::sim::CrateReveal::KNOWN;
+            crate->entity.block.x = wh::math::Fixed::from_int(225);
+            return;
+        }
+    }
+    FAIL("the round needs a crate");
+}
+
+void collect(int step, Devices& devices, const MatchState& /*match*/) {
+    set_key(devices, Key::RIGHT, (step > 400 && step < 460) || (step >= 880 && step < 900));
+}
+
+void idle(int /*step*/, Devices& /*devices*/, const MatchState& /*match*/) {}
+
+void ignore_step(const MatchState& /*match*/) {}
+
+bool in_effect(const MatchState& match, std::uint32_t team, Weapon utility) {
+    if (utility == Weapon::DOUBLE_TIME) {
+        return match.simultaneous_turns.value().teams.at(team - 1).time_doublings != 0;
+    }
+    const auto bit = match.setup.weapons.at(static_cast<std::size_t>(utility)).parameter & 31;
+    return (match.data.teams.teams.at(team - 1).flags & (1U << bit)) != 0;
+}
+
+}  // namespace
+
+TEST_CASE("allies keep their own automatic utilities from stock and from a crate", "[game][online][simultaneous]") {
+    const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY);
+    const bool pickup = GENERATE(false, true);
+    CAPTURE(utility, pickup);
+    StageRig rig({.turn_seconds = 15, .weapon_crates = 100, .allies = true});
+    put_crate(rig, utility);
+    give(rig.match(), 1, utility);
+    auto& stock = rig.match().data.teams.inventories[0];
+    const auto kind = static_cast<std::size_t>(utility);
+    stock.counts[kind] = pickup ? 0 : 2;
+    constexpr int AFTER_PICKUP = 520;
+    std::int32_t recorded_time = 0;
+    std::int32_t recorded_x = 0;
+    int frame = 0;
+    const auto first = rig.record(1, idle, ignore_step);
+    const auto second = rig.record(2, pickup ? collect : idle, [&](const MatchState& match) {
+        if (++frame == AFTER_PICKUP) {
+            REQUIRE(in_effect(match, 2, utility));
+            recorded_time = wh::sim::round_time_left_ms(match, 2).value();
+        }
+        recorded_x = team_worms(match, 2).front().x;
+    });
+    REQUIRE(frame >= AFTER_PICKUP);
+    frame = 0;
+    std::int32_t played_x = 0;
+    rig.play_on({first, second}, [&](const MatchState& match) {
+        if (++frame == AFTER_PICKUP) {
+            CHECK(in_effect(match, 1, utility) == !pickup);
+            CHECK(in_effect(match, 2, utility));
+            CHECK(wh::sim::round_time_left_ms(match, 2) == recorded_time);
+        }
+        played_x = team_worms(match, 2).front().x;
+    });
+    REQUIRE(frame >= AFTER_PICKUP);
+    CHECK(played_x == recorded_x);
+    CHECK(rig.match().data.teams.inventories[0].counts[kind] == 0);
+}
+
+TEST_CASE("an ally can spend a pickup at once or leave it for the next round", "[game][online][simultaneous]") {
+    const bool use = GENERATE(false, true);
+    StageRig rig({.turn_seconds = 15, .weapon_crates = 100, .allies = true});
+    put_crate(rig, Weapon::FASTWALK);
+    constexpr auto KIND = static_cast<std::size_t>(Weapon::FASTWALK);
+    rig.match().data.teams.inventories[0].flags[KIND] = 0;
+    const auto first = rig.record(1, idle, ignore_step);
+    const auto second = rig.record(
+        2,
+        [use](int step, Devices& devices, const MatchState& match) {
+            collect(step, devices, match);
+            if (use && step >= 500 && step < 530) {
+                pick_weapon(step, devices, match, 2, Weapon::FASTWALK, Key::GRAVE);
+            }
+            set_key(devices, Key::SPACE, use && step == 550);
+        },
+        ignore_step);
+    int frame = 0;
+    rig.play_on({first, second}, [&](const MatchState& match) {
+        if (++frame == 490) {
+            CHECK(wh::sim::weapon_counts(match, 1)[KIND] == 0);
+            CHECK(wh::sim::weapon_counts(match, 2)[KIND] == 1);
+        }
+    });
+    REQUIRE(frame >= 490);
+    CHECK(rig.match().data.teams.inventories[0].counts[KIND] == (use ? 0 : 1));
+}
+
+TEST_CASE("a dropped ally surrenders after the shares are fixed", "[game][online][simultaneous]") {
+    StageRig rig({.allies = true});
+    auto& match = rig.match();
+    wh::game::RoundPlayback playback(match, {}, 1, 0);
+    using wh::sim::MessageId;
+    playback.set_initial_commands({wh::sim::Command{.id = MessageId::SURRENDER, .payload = {2}, .size = 4}});
+    const auto commands = playback.produce(match);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.front().id == MessageId::OPEN_ROUND);
+    CHECK(commands.back().id == MessageId::SURRENDER);
+}
+
+TEST_CASE("only the ally with the last handgun can select it on stage and in play", "[game][online][simultaneous]") {
+    StageRig rig({.allies = true});
+    give(rig.match(), 1, Weapon::HANDGUN);
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        CAPTURE(round);
+        std::array<Seen, 3> recorded;
+        const auto play = [&](std::uint32_t team) {
+            return rig.record(
+                team,
+                [team](int step, Devices& devices, const MatchState& match) {
+                    if (team <= 2 && step >= PICKS_AT && step < TURNS_AT) {
+                        pick_weapon(step, devices, match, team, Weapon::HANDGUN, Key::F3);
+                    }
+                },
+                [&](const MatchState& match) { recorded.at(team - 1).push_back(team_worms(match, team)); });
+        };
+        const auto one = play(1);
+        const auto two = play(2);
+        const auto three = play(3);
+        std::size_t step = 0;
+        rig.play_on({one, two, three}, [&](const MatchState& match) {
+            for (std::uint32_t team = 1; team <= 3; ++team) {
+                const auto& stages = recorded.at(team - 1);
+                const auto worms = team_worms(match, team);
+                CAPTURE(team, step);
+                if (step < stages.size()) {
+                    REQUIRE(worms == stages.at(step));
+                }
+                if (step == USES_AT) {
+                    const bool gets_shot = team == 1 + round % 2;
+                    CHECK(wh::sim::weapon_counts(match, team)[static_cast<std::size_t>(Weapon::HANDGUN)] ==
+                          (gets_shot ? 1 : 0));
+                    for (const auto& worm : worms) {
+                        if (worm.has_turn != 0) {
+                            CHECK((worm.weapon == static_cast<std::uint32_t>(Weapon::HANDGUN)) == gets_shot);
+                        }
+                    }
+                }
+            }
+            ++step;
+        });
+        REQUIRE(step >= USES_AT);
+    }
 }

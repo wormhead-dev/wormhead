@@ -8,6 +8,8 @@
 #include <wh/sim/events/line_queued.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/messages/push.hh>
+#include <wh/sim/state/rules.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/raw_payload.hh>
 #include <support/test_match.hh>
@@ -322,6 +324,36 @@ TEST_CASE("the last worm of an alliance with weapons left leaves them in a crate
     const auto lines = match.events.told<LineQueued>();
     REQUIRE_FALSE(lines.empty());
     CHECK(lines.back().text.id == WEAPONS_LEFT_LIST);
+}
+
+TEST_CASE("a fallen alliance leaves both allies' shares in one weapons crate", "[worm death]") {
+    TestMatch match({1, 1, 1, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    match.state.settings.last_worm_leaves_weapons = true;
+    match.state.setup.network = true;
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.set_alliance(2, 0);
+    match.record(2, 1).control_state = WormState::DEAD;
+    match.record(2, 1).health = 0;
+    EventListener launcher{};
+    launcher.keys = {.first = 0, .second = 25};
+    match.state.objects.add(match.root, launcher);
+    constexpr std::size_t WEAPON = 10;
+    auto& shares = match.state.round_gate.shares;
+    shares[0].emplace()[WEAPON] = 3;
+    shares[1].emplace()[WEAPON] = 2;
+    blow(match, 1, 1);
+    REQUIRE(weapons_crates(match) == 1);
+    for (const auto& node : match.state.objects) {
+        if (const auto* crate = std::get_if<Crate>(&node.kind)) {
+            CHECK(crate->block.contents.weapons.at(WEAPON) == 5);
+        }
+    }
+    CHECK_FALSE(shares[0]);
+    CHECK_FALSE(shares[1]);
+    CHECK(match.state.data.teams.inventories[0].counts[WEAPON] == 5);
 }
 
 TEST_CASE("a gravestone it is, once the round is over or nothing is left to leave", "[worm death]") {

@@ -8,9 +8,15 @@
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/round_gate.hh>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace wh::sim {
+
+// An alliance pools its shares when its last worm leaves a weapons
+// crate. All other shares return together when the last turn ends.
+void return_alliance_stock(MatchState& match, std::size_t alliance);
+void return_round_stock(MatchState& match);
 
 // The next turn is ready to start: the match waits for its round to open.
 void wait_for_round(Manager& manager, MatchState& match);

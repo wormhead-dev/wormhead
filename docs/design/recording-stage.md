@@ -119,6 +119,27 @@ simultaneous match. The objects' numbers and the teams' effects are part of the
 match's saved state and of its checksum. A match without a gate has the game's
 one generator and its effects for the whole match, as the original does.
 
+### What allies can use
+
+In an online Immediate round, before any worm picks a weapon, the match
+divides each alliance's ammunition and utilities among its teams in play.
+The game works out the shares before a private stage ends the other turns
+and before the play-out applies any surrenders for players who left. Each
+ally sees its own share on the weapon panel during its turn. A panel open
+for no team's turn shows all the alliance holds. Two allies with five shots
+get three and two. The first spare shot goes to the first team in the first
+combat round, the second team in the next, and so on round the alliance.
+The manager counts these rounds, leaving out manual placement. An endless
+supply stays endless for each team. Weapon delays stay with the alliance.
+
+A crate adds to the collecting team's share. Double Time, Damage x2,
+Crate Spy and Crate Shower take effect for the team that holds them. When
+the last turn ends, all unused shares and pickups return to the alliance,
+including those of a team that has left. If the last worm of an alliance
+leaves a weapons crate, it draws on the whole alliance's remaining stock.
+The shares are saved and checksummed with the gate. Between rounds the
+checksum covers the pooled stock and the manager's turn number.
+
 ### A team's own clock
 
 Under Immediate each team's turn runs out by itself, so each has a clock of its

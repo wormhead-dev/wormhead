@@ -32,6 +32,16 @@ std::optional<std::uint32_t> word_in(std::span<const std::byte> bytes, std::int6
 
 }  // namespace
 
+const WeaponCounts& weapon_counts(const MatchState& match, std::uint32_t team) {
+    const auto& share = match.round_gate.shares.at(team - 1);
+    return share ? *share : inventory_of(match, team).counts;
+}
+
+WeaponCounts& weapon_counts(MatchState& match, std::uint32_t team) {
+    auto& share = match.round_gate.shares.at(team - 1);
+    return share ? *share : inventory_of(match, team).counts;
+}
+
 const AllianceInventory& inventory_of(const MatchState& match, std::uint32_t team) {
     const auto alliance = static_cast<std::size_t>(alliance_of(match, team));
     assert(alliance < match.data.teams.inventories.size());
@@ -103,7 +113,7 @@ std::int32_t available_ammo(const MatchState& match, std::uint32_t team, Weapon 
         return 0;
     }
 
-    return inventory.counts[index];
+    return weapon_counts(match, team)[index];
 }
 
 void set_active_worm(MatchState& match, std::uint32_t team, std::uint32_t worm) {

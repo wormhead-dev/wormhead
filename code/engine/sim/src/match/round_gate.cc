@@ -3,8 +3,10 @@
 
 #include <manager/turn.hh>
 #include <match/object_random.hh>
+#include <teams/team_records.hh>
 #include <turn/turn_policy.hh>
 
+#include <wh/math/wrapping.hh>
 #include <wh/sim/checksum/sync_hash.hh>
 #include <wh/sim/frame_rate.hh>
 #include <wh/sim/match/placement.hh>
@@ -12,6 +14,7 @@
 #include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -116,7 +119,84 @@ std::uint32_t round_longest_frames(const Settings& settings) {
     return round_most_frames(settings) + LAST_SHOT_SECONDS * static_cast<std::uint32_t>(FRAMES_A_SECOND);
 }
 
+namespace {
+
+// Use the roster at OPEN_ROUND, before a player who left while recording
+// surrenders in the play-out. Manual placements spend no combat rounds.
+void share_round_stock(MatchState& match, std::uint32_t round) {
+    auto& inventories = match.data.teams.inventories;
+    for (std::size_t alliance = 0; alliance < inventories.size(); ++alliance) {
+        std::array<std::uint32_t, SIMULTANEOUS_TEAM_SLOTS> allies{};
+        std::uint32_t size = 0;
+        for (std::uint32_t team = 1; team <= allies.size(); ++team) {
+            if (team_in_play(match, team) && std::cmp_equal(alliance_of(match, team), alliance)) {
+                allies[size++] = team;
+            }
+        }
+
+        if (size < 2) {
+            continue;
+        }
+
+        // Every stage sees all the allies here. The first spare shot goes
+        // to the next ally each round. Weapon delays stay with the alliance.
+        auto& stock = inventories[alliance].counts;
+        for (std::uint32_t offset = 0; offset < size; ++offset) {
+            const std::uint32_t team = allies[(round + offset) % size];
+            auto& share = match.round_gate.shares[team - 1].emplace();
+            for (std::size_t weapon = 0; weapon < stock.size(); ++weapon) {
+                const std::int32_t count = stock[weapon];
+                const auto teams = static_cast<std::int32_t>(size);
+                share[weapon] =
+                    count < 0 ? count : count / teams + (static_cast<std::int32_t>(offset) < count % teams ? 1 : 0);
+            }
+        }
+
+        stock.fill(0);
+    }
+}
+
+}  // namespace
+
+WeaponCounts alliance_stock(const MatchState& match, std::size_t alliance) {
+    WeaponCounts stock = match.data.teams.inventories.at(alliance).counts;
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        const auto& share = match.round_gate.shares[team - 1];
+        if (!share || !std::cmp_equal(alliance_of(match, team), alliance)) {
+            continue;
+        }
+
+        for (std::size_t weapon = 0; weapon < stock.size(); ++weapon) {
+            const std::int32_t left = (*share)[weapon];
+            stock[weapon] = stock[weapon] < 0 || left < 0 ? -1 : math::wrapping_add(stock[weapon], left);
+        }
+    }
+
+    return stock;
+}
+
+void return_alliance_stock(MatchState& match, std::size_t alliance) {
+    match.data.teams.inventories[alliance].counts = alliance_stock(match, alliance);
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        auto& share = match.round_gate.shares[team - 1];
+        if (share && std::cmp_equal(alliance_of(match, team), alliance)) {
+            share.reset();
+        }
+    }
+}
+
+void return_round_stock(MatchState& match) {
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if (match.round_gate.shares[team - 1]) {
+            return_alliance_stock(match, static_cast<std::size_t>(alliance_of(match, team)));
+        }
+    }
+}
+
 void wait_for_round(Manager& manager, MatchState& match) {
+    // An opening cancelled before the turn started has no last turn to
+    // return its shares.
+    return_round_stock(match);
     match.round_gate = {.phase = RoundGatePhase::WAITING, .placing_team = next_placing_team(manager, match)};
 }
 
@@ -150,6 +230,10 @@ bool round_overdue(const MatchState& match) {
 
 void receive_open_round(MatchState& match, const Message& message) {
     if (round_waiting(match)) {
+        if (match.round_gate.placing_team == 0) {
+            const Manager& manager = match.objects.get<Manager>(match.objects.root());
+            share_round_stock(match, static_cast<std::uint32_t>(manager.turn.turn_number));
+        }
         match.round_gate.phase = RoundGatePhase::OPENING;
         match.round_gate.teams = static_cast<std::uint8_t>(decode<OpenRound>(message).teams & ALL_ROUND_TEAMS);
     }
@@ -181,8 +265,19 @@ std::uint32_t round_gate_checksum(const MatchState& match) {
     std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(gate.phase), gate.teams, gate.placing_team};
     constexpr std::uint32_t BYTE_BITS = 8;
     constexpr std::uint32_t WORD_BITS = 32;
-    for (std::uint32_t shift = 0; shift < WORD_BITS; shift += BYTE_BITS) {
-        bytes.push_back(static_cast<std::uint8_t>(gate.frames >> shift));
+    const auto word = [&](std::uint32_t value) {
+        for (std::uint32_t shift = 0; shift < WORD_BITS; shift += BYTE_BITS) {
+            bytes.push_back(static_cast<std::uint8_t>(value >> shift));
+        }
+    };
+    word(gate.frames);
+    for (const auto& share : gate.shares) {
+        bytes.push_back(share ? 1 : 0);
+        if (share) {
+            for (const std::int32_t count : *share) {
+                word(static_cast<std::uint32_t>(count));
+            }
+        }
     }
 
     return hash_bytes(bytes);

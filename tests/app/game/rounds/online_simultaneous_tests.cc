@@ -102,8 +102,8 @@ OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view
 
 OnlineChoices simultaneous_choices(
     std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds = 10,
-    wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE,
-    bool place_by_hand = false) {
+    wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE, bool place_by_hand = false,
+    bool allies = false) {
     constexpr std::int32_t INTERMEDIATE = 2;
 
     OnlineChoices choices;
@@ -126,7 +126,8 @@ OnlineChoices simultaneous_choices(
         std::ranges::copy(blob, std::next(player.begin(), lobby::row::BLOB));
         player.at(lobby::row::PRESENT) = 1;
         choices.teams.at(row) =
-            human_team(static_cast<std::uint8_t>(row), static_cast<std::uint8_t>(row), std::format("Team{}", row));
+            human_team(static_cast<std::uint8_t>(row), static_cast<std::uint8_t>(allies && row == 1 ? 0 : row),
+                       std::format("Team{}", row));
     }
 
     choices.map_name = LIBRARY_MAP;
@@ -162,7 +163,7 @@ struct StreamWire {
 struct SimultaneousRig {
     explicit SimultaneousRig(std::size_t peer_count, std::uint8_t turn_seconds = 10,
                              wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE,
-                             bool place_by_hand = false)
+                             bool place_by_hand = false, bool allies = false)
         : wires(peer_count - 1) {
         constexpr std::size_t TABLE_SIZE = 1840;
         constexpr std::uint8_t TABLE_BYTE = 18;
@@ -188,7 +189,7 @@ struct SimultaneousRig {
 
             auto match = Match::start_online(
                 OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds,
-                                                            turn_end, place_by_hand),
+                                                            turn_end, place_by_hand, allies),
                             .links = std::move(links),
                             .before = std::nullopt,
                             .rounds_before = 0},
@@ -538,6 +539,31 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
     CHECK(rig.matches[0]->last_round_faults().empty());
     CHECK(rig.matches[2]->last_round_faults().empty());
+}
+
+TEST_CASE("two allies and their opponent agree at every Immediate round opening", "[game][online][simultaneous]") {
+    SimultaneousRig rig(3, 2, wh::assets::WormheadTurnEndPolicy::IMMEDIATE, false, true);
+    std::uint64_t now_ms = 0;
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        CAPTURE(round);
+        for (std::size_t peer = 0; peer < rig.matches.size(); ++peer) {
+            const auto input = rig.record(peer, peer == 1 ? Key::LEFT : Key::RIGHT, now_ms, 10);
+            REQUIRE(rig.matches.at(peer)->submit_online_round(
+                input, nonce_for(static_cast<std::uint8_t>(std::size_t{3} * round + peer))));
+        }
+        now_ms += 10 * FRAME_MS;
+        for (int tick = 0;
+             tick < 500 && std::ranges::any_of(
+                               rig.matches, [round](const auto& match) { return match->round_number() == round; });
+             ++tick) {
+            rig.advance_all(now_ms);
+        }
+        for (const auto& match : rig.matches) {
+            REQUIRE(match->round_number() == round + 1);
+            CHECK(match->last_round_faults().empty());
+            CHECK(match->checksum() == rig.matches.front()->checksum());
+        }
+    }
 }
 
 TEST_CASE("a Settle surrender finishes recording as soon as the private match stops", "[game][online][simultaneous]") {

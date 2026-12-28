@@ -4,6 +4,7 @@
 
 #include <wh/sim/messages/aim_position.hh>
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <cstddef>
 #include <utility>
@@ -24,7 +25,7 @@ void produce_automatic(ProduceContext& context, const sim::Team& team, TeamInput
         if ((inventory.flags[skip] != 0 &&
              (match.data.teams.worm_awaiting_spawn == 0 ||
               sim::Rules{match.setup.weapon_rules_version}.delays_hold_while_placing())) ||
-            inventory.counts[skip] == 0) {
+            sim::weapon_counts(match, static_cast<std::uint32_t>(block.team))[skip] == 0) {
             return;
         }
 

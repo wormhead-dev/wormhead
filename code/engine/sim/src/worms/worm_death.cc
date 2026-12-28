@@ -7,6 +7,7 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
 #include <teams/team_effects.hh>
@@ -131,6 +132,12 @@ bool leave_weapons_crate(Worm& worm, MatchDelivery& delivery) {
     const auto team = static_cast<std::uint32_t>(worm.block.team);
     const Rules rules = match.settings.rules();
     const std::int32_t own = alliance_of(match, team);
+    // The crate holds what the whole alliance has left. It may be picked
+    // up before the other alliances finish their turns.
+    if (rounds_gated(match)) {
+        return_alliance_stock(match, static_cast<std::size_t>(own));
+    }
+
     CrateContents contents{};
     contents.left_by = static_cast<std::int32_t>(team);
     contents.drop_x = worm.entity.block.x;
@@ -149,8 +156,8 @@ bool leave_weapons_crate(Worm& worm, MatchDelivery& delivery) {
             bool shared = false;
 
             for (std::int32_t other = 0; other < match.settings.alliance_count && other < 6; ++other) {
-                if (other != own && match.data.teams.inventories[static_cast<std::size_t>(other)]
-                                            .counts[static_cast<std::size_t>(weapon)] >= 0) {
+                if (other != own &&
+                    alliance_stock(match, static_cast<std::size_t>(other))[static_cast<std::size_t>(weapon)] >= 0) {
                     shared = true;
                 }
             }

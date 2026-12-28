@@ -6,6 +6,7 @@
 
 #include <wh/math/fixed.hh>
 #include <wh/math/wrapping.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <algorithm>
 #include <bit>
@@ -86,6 +87,19 @@ void WeaponPanel::start(const sim::MatchState& match, std::int32_t player, bool 
 }
 
 std::int32_t WeaponPanel::alliance() const { return active_alliance(alliance_index_); }
+
+std::int32_t WeaponPanel::count(const sim::MatchState& match, std::size_t weapon) const {
+    const std::int32_t shown = alliance();
+    if (team_ > 0 && match.settings.roster[static_cast<std::size_t>(team_ - 1)].alliance == shown) {
+        const auto& share = match.round_gate.shares.at(static_cast<std::size_t>(team_ - 1));
+        if (share) {
+            return share->at(weapon);
+        }
+    }
+
+    // Shown for no team of its own, an alliance has all its teams hold.
+    return sim::alliance_stock(match, static_cast<std::size_t>(shown)).at(weapon);
+}
 
 std::int32_t WeaponPanel::active_alliance(std::int32_t index) const {
     return index >= 0 && index < static_cast<std::int32_t>(MAX_ALLIANCES) ? active_[static_cast<std::size_t>(index)]
@@ -189,6 +203,9 @@ bool WeaponPanel::unusable(const sim::MatchState& match, sim::Weapon weapon) con
 }
 
 void WeaponPanel::set_team(const sim::MatchState& match, std::int32_t team) {
+    if (team_ != team && sim::rounds_gated(match)) {
+        stale_ = true;
+    }
     team_ = team;
 
     if (team == 0) {
@@ -362,7 +379,8 @@ void WeaponPanel::rebuild(const sim::MatchState& match, std::int32_t player, boo
             std::int32_t count = 0;
             for (std::int32_t kind = FIRST_KIND; kind <= LAST_KIND && count < WeaponGrid::COLUMNS; ++kind) {
                 const auto index = static_cast<std::size_t>(kind);
-                if (stock.counts[index] != 0 && (stock.flags[index] >= -1 || !settings.rules().panel_hides_delayed()) &&
+                if (this->count(match, index) != 0 &&
+                    (stock.flags[index] >= -1 || !settings.rules().panel_hides_delayed()) &&
                     match.setup.weapons[index].hotkey_group == group) {
                     grid_.cells[static_cast<std::size_t>(rows)][static_cast<std::size_t>(count++)] =
                         sim::weapon_kind(kind);

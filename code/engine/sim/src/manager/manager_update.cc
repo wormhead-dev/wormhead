@@ -147,8 +147,7 @@ void update_timer_box(ManagerTurnBlock& turn, MatchDelivery& delivery) {
 
 }  // namespace
 
-// The utilities the team's alliance
-// holds take effect: Damage x2 and the Crate Spy set a bit in the team's
+// The team's utilities take effect: Damage x2 and the Crate Spy set a bit in the team's
 // flags, Double Time gives more turn time, and the Crate Shower. Stacking
 // utilities count down instead of being used up.
 void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
@@ -159,18 +158,19 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
         return;
     }
 
-    AllianceInventory& inventory = match.data.teams.inventories[static_cast<std::size_t>(alliance_of(match, team))];
+    const AllianceInventory& inventory = inventory_of(match, team);
+    WeaponCounts& counts = weapon_counts(match, team);
     const bool placing_rule = match.data.teams.worm_awaiting_spawn != 0 &&
                               Rules{match.setup.weapon_rules_version}.placing_uses_delayed_utilities();
     const auto usable = [&](std::size_t weapon) { return inventory.flags[weapon] == 0 || placing_rule; };
     const auto use_one = [&](std::size_t weapon) {
-        if (inventory.counts[weapon] > 0) {
-            --inventory.counts[weapon];
+        if (counts[weapon] > 0) {
+            --counts[weapon];
         }
     };
 
     for (const auto weapon : {static_cast<std::size_t>(Weapon::DAMAGEX2), static_cast<std::size_t>(Weapon::CRATESPY)}) {
-        if (!usable(weapon) || inventory.counts[weapon] == 0) {
+        if (!usable(weapon) || counts[weapon] == 0) {
             continue;
         }
 
@@ -185,17 +185,17 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
         if (settings.utilities_stack) {
             use_one(weapon);
         } else {
-            inventory.counts[weapon] = 0;
+            counts[weapon] = 0;
         }
     }
 
     constexpr auto MORE_TIME = static_cast<std::size_t>(Weapon::DOUBLE_TIME);
 
-    if (usable(MORE_TIME) && inventory.counts[MORE_TIME] != 0) {
-        const std::int32_t amount = inventory.counts[MORE_TIME];
+    if (usable(MORE_TIME) && counts[MORE_TIME] != 0) {
+        const std::int32_t amount = counts[MORE_TIME];
 
         if (!settings.utilities_stack) {
-            inventory.counts[MORE_TIME] = 0;
+            counts[MORE_TIME] = 0;
         }
 
         const TurnPolicy& policy = turn_policy(match);
@@ -246,16 +246,16 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
             time_doublings += static_cast<std::uint32_t>(adjusted - 1);
 
             if (settings.utilities_stack && amount >= adjusted) {
-                inventory.counts[MORE_TIME] = amount - adjusted;
+                counts[MORE_TIME] = amount - adjusted;
             }
         }
     }
 
     constexpr auto CRATE_SHOWER = static_cast<std::size_t>(Weapon::CRATE_SHOWER);
 
-    if (usable(CRATE_SHOWER) && inventory.counts[CRATE_SHOWER] != 0) {
+    if (usable(CRATE_SHOWER) && counts[CRATE_SHOWER] != 0) {
         if (!settings.utilities_stack) {
-            inventory.counts[CRATE_SHOWER] = 0;
+            counts[CRATE_SHOWER] = 0;
         }
 
         if (turn.crate_shower_started == 0) {

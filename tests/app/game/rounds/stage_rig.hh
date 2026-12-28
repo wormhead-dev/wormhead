@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An online match of two players with simultaneous turns and Immediate turn
-// end on a made game folder, waiting at the gate before its first round: the
-// tests record a player's turn on a stage and play recordings out, both from
-// that same match.
+// An online match of two or three players with simultaneous turns and
+// Immediate turn end on a made game folder, waiting at the gate before its
+// first round: the tests record a player's turn on a stage and play
+// recordings out, both from that same match.
 #pragma once
 
 #include <resources/match_resources.hh>
@@ -100,6 +100,7 @@ struct StageRules {
     std::optional<std::uint8_t> round_seconds{};
     std::uint8_t sudden_death = 0;
     bool hurt_keeps_turn = false;
+    bool allies = false;  // teams 1 and 2 play together against a third player
 };
 
 class StageRig {
@@ -124,7 +125,7 @@ public:
         settings_ = set_up->built->settings;
         start_checksum_ = set_up->start_checksum;
 
-        for (std::size_t slot = 0; slot < PLAYERS; ++slot) {
+        for (std::size_t slot = 0; slot < settings_.participant_count; ++slot) {
             peers_.present.at(slot) = true;
             peers_.playing.at(slot) = true;
         }
@@ -300,14 +301,15 @@ private:
         made.builtin_scheme = -1;
 
         const lobby::VersionBlob blob = lobby::encode_version_info({});
-        for (std::size_t row = 0; row < PLAYERS; ++row) {
+        for (std::size_t row = 0; row < (rules.allies ? 3U : PLAYERS); ++row) {
             auto& player = made.players.at(row);
             const std::string nick = std::format("Player{}", row);
             std::ranges::transform(nick, std::next(player.begin(), lobby::row::NICK),
                                    [](char letter) { return static_cast<std::uint8_t>(letter); });
             std::ranges::copy(blob, std::next(player.begin(), lobby::row::BLOB));
             player.at(lobby::row::PRESENT) = 1;
-            made.teams.at(row) = human_team(static_cast<std::uint8_t>(row), std::format("Team{}", row));
+            made.teams.at(row) =
+                human_team(static_cast<std::uint8_t>(row), rules.allies && row == 1, std::format("Team{}", row));
         }
 
         made.map_name = MAP;
@@ -323,7 +325,7 @@ private:
         return made;
     }
 
-    static match_setup::OnlineTeam human_team(std::uint8_t player, std::string_view name) {
+    static match_setup::OnlineTeam human_team(std::uint8_t player, bool ally, std::string_view name) {
         constexpr std::size_t PLAYER = 0x00;
         constexpr std::size_t ALLIANCE = 0x01;
         constexpr std::size_t NAME = 0x03;
@@ -332,7 +334,7 @@ private:
 
         match_setup::OnlineTeam selector{};
         selector[PLAYER] = player;
-        selector[ALLIANCE] = player;
+        selector[ALLIANCE] = ally ? std::uint8_t{0} : player;
         std::ranges::transform(name, std::next(selector.begin(), NAME),
                                [](char letter) { return static_cast<std::uint8_t>(letter); });
         selector[WORMS] = 2;

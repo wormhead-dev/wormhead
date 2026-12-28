@@ -3,6 +3,7 @@
 
 #include <manager/standings.hh>
 #include <manager/turn.hh>
+#include <match/round_gate.hh>
 
 #include <wh/sim/state/manager.hh>
 
@@ -90,7 +91,7 @@ RoundResults round_results(const MatchState& match, EndState end_state) {
         count_of(static_cast<std::int32_t>(region.alliance_group_count), region.inventories.size());
     for (std::size_t group = 0; group < groups; ++group) {
         std::array<std::int16_t, WEAPON_KINDS>& row = results.alliance_ammo.emplace_back();
-        std::ranges::transform(region.inventories[group].counts, row.begin(),
+        std::ranges::transform(alliance_stock(match, group), row.begin(),
                                [](std::int32_t count) { return static_cast<std::int16_t>(count); });
     }
 

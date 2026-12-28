@@ -8,6 +8,7 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
@@ -48,6 +49,10 @@ void close_window(Manager& manager, MatchDelivery& delivery) {
     turn.worm = 0;
     turn.worm_turn_ended = 0;
     turn.crate_shower_left = 0;
+    if (rounds_gated(match)) {
+        return_round_stock(match);
+    }
+
     turn.timer_target = 0;
     reset_focus(delivery, ALL_FOCUS_REASONS);
     if (match.settings.round_ends_with_turn) {
@@ -458,8 +463,7 @@ bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapo
         return false;
     }
 
-    AllianceInventory& inventory = inventory_of(match, team);
-    std::int32_t& count = inventory.counts[weapon_index(weapon)];
+    std::int32_t& count = weapon_counts(match, team)[weapon_index(weapon)];
     if (count > 0) {
         --count;
     }

@@ -5,6 +5,7 @@
 #include <manager/turn.hh>
 #include <match/round_gate.hh>
 #include <match/simultaneous_turns.hh>
+#include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
@@ -724,6 +725,117 @@ TEST_CASE("a player's team in a round is the first that can still play", "[simul
     CHECK_FALSE(team_in_play(match.state, SIMULTANEOUS_TEAM_SLOTS + 1));
     match.state.data.teams.teams[0].worm_count = 0;
     CHECK_FALSE(team_in_play(match.state, 1));
+}
+
+TEST_CASE("a departure at the opening cannot change the other ally's share", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1, 1});
+    match.set_alliance(2, 0);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    auto& stock = match.state.data.teams.inventories[0];
+    stock.counts[GUN] = 3;
+    update(match);
+    REQUIRE(round_waiting(match.state));
+    const auto checksum = match_checksum(match.state);
+    ++stock.counts[GUN];
+    CHECK(match_checksum(match.state) != checksum);
+    --stock.counts[GUN];
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    tell(match, MessageId::SURRENDER, {1});
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 2));
+    CHECK(weapon_counts(match.state, 2)[GUN] == 1);
+    on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
+    CHECK(stock.counts[GUN] == 3);
+}
+
+TEST_CASE("allies divide shots before a round and pool what is left when it ends", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1, 1});
+    match.set_alliance(2, 0);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    constexpr auto ROPE = static_cast<std::size_t>(Weapon::NINJA_ROPE);
+    constexpr auto BOMB = static_cast<std::size_t>(Weapon::GRENADE);
+    constexpr auto DELAYED = static_cast<std::size_t>(Weapon::TELEPORT);
+    auto& stock = match.state.data.teams.inventories[0];
+    stock.counts[GUN] = 1;
+    stock.counts[ROPE] = 5;
+    stock.counts[BOMB] = -1;
+    stock.counts[DELAYED] = 3;
+    stock.flags[DELAYED] = 10;
+    wait_for_round(match.manager(), match.state);
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    REQUIRE(weapon_counts(match.state, 1)[GUN] == 1);
+    REQUIRE(weapon_counts(match.state, 2)[GUN] == 0);
+    CHECK(weapon_counts(match.state, 1)[ROPE] == 3);
+    CHECK(weapon_counts(match.state, 2)[ROPE] == 2);
+    CHECK(available_ammo(match.state, 1, Weapon::GRENADE) == -1);
+    CHECK(available_ammo(match.state, 2, Weapon::GRENADE) == -1);
+    CHECK(available_ammo(match.state, 1, Weapon::TELEPORT) == 0);
+    CHECK_FALSE(match.state.round_gate.shares[2].has_value());
+    CHECK_FALSE(reserve_simultaneous_ammo(match.state, 2, Weapon::HANDGUN, false));
+
+    SECTION("one ally leaves with shots to spare and the round closes early") {
+        REQUIRE(reserve_simultaneous_ammo(match.state, 2, Weapon::NINJA_ROPE, false));
+        tell(match, MessageId::SURRENDER, {2});
+        REQUIRE_FALSE(simultaneous_plays(match.state, 2));
+        CHECK(weapon_counts(match.state, 1)[ROPE] == 3);
+        CHECK(alliance_stock(match.state, 0)[ROPE] == 4);
+        match.state.round_gate.frames = round_longest_frames(match.state.settings);
+        on_manager(match, [](Manager& manager, MatchDelivery& delivery) { run_round_time(manager, delivery); });
+        CHECK_FALSE(simultaneous_turn(match.state));
+        CHECK(stock.counts[ROPE] == 4);
+        CHECK(stock.counts[GUN] == 1);
+        CHECK(stock.counts[BOMB] == -1);
+        CHECK(stock.counts[DELAYED] == 3);
+    }
+
+    SECTION("the next round gives the spare shot to the other ally") {
+        on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
+        REQUIRE(stock.counts[GUN] == 1);
+        wait_for_round(match.manager(), match.state);
+        tell(match, open_round(ALL_ROUND_TEAMS));
+        update(match);
+        CHECK_FALSE(reserve_simultaneous_ammo(match.state, 1, Weapon::HANDGUN, false));
+        CHECK(reserve_simultaneous_ammo(match.state, 2, Weapon::HANDGUN, false));
+        CHECK(weapon_counts(match.state, 1)[ROPE] == 2);
+        CHECK(weapon_counts(match.state, 2)[ROPE] == 3);
+        on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
+        CHECK(stock.counts[GUN] == 0);
+        CHECK(stock.counts[ROPE] == 5);
+    }
+
+    SECTION("the shares survive a save and change the checksum") {
+        const auto saved = write_state(match.state);
+        const auto checksum = match_checksum(match.state);
+        ++weapon_counts(match.state, 2)[GUN];
+        CHECK(match_checksum(match.state) != checksum);
+        REQUIRE_FALSE(reload(match.state, saved).has_value());
+        CHECK(match.state.round_gate == saved.round_gate);
+        CHECK(match_checksum(match.state) == checksum);
+    }
+}
+
+TEST_CASE("two alliances in a round each divide and pool their own shots", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1, 1, 1});
+    match.set_alliance(2, 0);
+    match.set_alliance(4, 2);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    auto& inventories = match.state.data.teams.inventories;
+    inventories[0].counts[GUN] = 3;
+    inventories[2].counts[GUN] = 5;
+    wait_for_round(match.manager(), match.state);
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    CHECK(weapon_counts(match.state, 1)[GUN] == 2);
+    CHECK(weapon_counts(match.state, 2)[GUN] == 1);
+    CHECK(weapon_counts(match.state, 3)[GUN] == 3);
+    CHECK(weapon_counts(match.state, 4)[GUN] == 2);
+    CHECK(alliance_stock(match.state, 0)[GUN] == 3);
+    CHECK(alliance_stock(match.state, 2)[GUN] == 5);
+    REQUIRE(reserve_simultaneous_ammo(match.state, 4, Weapon::HANDGUN, false));
+    on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
+    CHECK(inventories[0].counts[GUN] == 3);
+    CHECK(inventories[2].counts[GUN] == 4);
 }
 
 TEST_CASE("a saved online match comes back at its gate", "[simultaneous turns][round gate]") {

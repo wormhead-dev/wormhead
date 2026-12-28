@@ -7,8 +7,12 @@
 // checksum and its saved state; no other match has one.
 #pragma once
 
+#include <wh/ids/weapon.hh>
 #include <wh/sim/command.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -23,17 +27,29 @@ enum class RoundGatePhase : std::uint8_t {
     OPENING,  // the command has come; the turn starts at the end of the step
 };
 
+using WeaponCounts = std::array<std::int32_t, ids::WEAPON_COUNT>;
+
 struct RoundGate {
     RoundGatePhase phase = RoundGatePhase::PASSED;
     std::uint8_t teams = 0;         // the teams the command keeps in the turn (team k as bit k - 1)
     std::uint8_t placing_team = 0;  // the team whose turn places a worm; 0 when every team plays
     std::uint32_t frames = 0;       // since the round opened
 
+    // Shares last until the last turn ends, even for a team that has left.
+    std::array<std::optional<WeaponCounts>, SIMULTANEOUS_TEAM_SLOTS> shares{};
+
     friend bool operator==(const RoundGate&, const RoundGate&) = default;
 };
 
 // Every team, for OPEN_ROUND.
 inline constexpr std::uint8_t ALL_ROUND_TEAMS = 0x3F;
+
+// The team's share during an allied turn, otherwise the alliance's stock.
+[[nodiscard]] const WeaponCounts& weapon_counts(const MatchState& match, std::uint32_t team);
+
+// All an alliance holds: its stock and, during an allied turn, its teams'
+// shares with it. An endless supply anywhere is endless here.
+[[nodiscard]] WeaponCounts alliance_stock(const MatchState& match, std::size_t alliance);
 
 // Whether `match` waits at a gate between its turns.
 [[nodiscard]] bool rounds_gated(const MatchState& match);

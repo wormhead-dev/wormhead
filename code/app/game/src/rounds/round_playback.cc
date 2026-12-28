@@ -29,8 +29,15 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
 }
 
 std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
-    std::vector<sim::Command> commands = std::exchange(initial_commands_, {});
-    if (opening_.holds(match, commands)) {
+    std::vector<sim::Command> commands;
+    const bool waiting = opening_.holds(match, commands);
+    // OPEN_ROUND divides the stock among the allies who recorded. Only
+    // then may a missing ally surrender, still before the first input.
+    if (!initial_commands_.empty() && (!waiting || !commands.empty())) {
+        commands.insert(commands.end(), initial_commands_.begin(), initial_commands_.end());
+        initial_commands_.clear();
+    }
+    if (waiting) {
         return commands;
     }
 
