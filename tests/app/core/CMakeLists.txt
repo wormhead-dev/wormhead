@@ -21,6 +21,7 @@ add_executable(wh-app-core-tests
     online/lobby_start_tests.cc
     online/online_match_tests.cc
     online/refusal_text_tests.cc
+    overlays/fallback_notices_tests.cc
     overlays/match_mark_tests.cc
     overlays/simultaneous_hud_tests.cc
     overlays/toast_tests.cc

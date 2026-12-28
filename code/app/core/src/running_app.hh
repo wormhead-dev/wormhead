@@ -13,6 +13,7 @@
 #include <online/joined_game.hh>
 #include <online/lobby_game.hh>
 #include <online/online_match.hh>
+#include <overlays/fallback_notices.hh>
 #include <overlays/match_mark.hh>
 #include <overlays/shown_page.hh>
 #include <overlays/simultaneous_hud.hh>
@@ -578,15 +579,9 @@ private:
         std::unexpected(assets::BuiltinSchemesFailure{.error = assets::BuiltinSchemesError::NO_PROGRAM});
     // Says why a recording didn't play.
     Toast toast_;
-    // Several screens may need the same fallback. Tell the player once,
-    // after any notice already on the screen.
-    bool fallback_pending_ = false;
-    bool fallback_shown_ = false;
-    // Global illumination's fallback uses ordinary lighting but keeps the
-    // saved switch; tell the player once, after any notice on the screen.
-    bool global_illumination_fallback_pending_ = false;
-    bool global_illumination_fallback_logged_ = false;
-    bool global_illumination_fallback_shown_ = false;
+    // Tells of palette rendering and of ordinary lighting in place of global
+    // illumination, which keeps the saved switch.
+    FallbackNotices fallback_notices_;
     // Names this build over a match that SDL draws.
     MatchMark match_mark_;
     // Shows countdown or waiting status over a simultaneous online round.
