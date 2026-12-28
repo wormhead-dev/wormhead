@@ -887,6 +887,15 @@ std::uint32_t& SimultaneousTurnPolicy::retreat_time_ms(MatchState& match, Manage
     return sequential_policy().retreat_time_ms(match, turn, team);
 }
 
+bool SimultaneousTurnPolicy::retreat_runs(const MatchState& match, const ManagerTurnBlock& turn,
+                                          std::uint32_t team) const {
+    if (!simultaneous_turn(match)) {
+        return sequential_policy().retreat_runs(match, turn, team);
+    }
+
+    return simultaneous_plays(match, team) && match.simultaneous_turns.value().teams[team - 1].retreat_active != 0;
+}
+
 void SimultaneousTurnPolicy::crate_shower_started(MatchState& match, std::uint32_t team) const {
     if (simultaneous_turn(match)) {
         match.simultaneous_turns.value().crate_shower_team = static_cast<std::uint8_t>(team);

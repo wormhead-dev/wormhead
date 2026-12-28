@@ -2596,6 +2596,76 @@ TEST_CASE("a WORMHEAD lobby rejects invalid rules updates and leaves state uncha
     }
 }
 
+TEST_CASE("new rules and their scheme are taken together or not at all", "[lobby][host]") {
+    const Bytes initial = hex("01");
+    const Bytes updated = hex("01 02 03");
+    const lobby::HostedScheme scheme{.builtin = 3, .modified = false, .body = {}, .oldest_version = -7};
+    lobby::HostOptions options = host_options();
+    options.wormhead_rules = initial;
+
+    const auto joined = [&initial](Lobby& lobby) {
+        const std::size_t slot = lobby.host.accept(LOOPBACK).value();
+        lobby.from(slot, join("Worm"));
+        REQUIRE(lobby.to(slot) == std::vector<Bytes>{lobby::wormhead_greeting(initial).value()});
+        lobby.from(slot, lobby::bare(Opcode::WORMHEAD_ANSWER));
+        lobby.from(slot, player_info("Worm"));
+        REQUIRE(lobby.host.step(slot) == SlotStep::LOBBY);
+        REQUIRE(lobby.host.bring_team(0, stored_team("Robaki")));
+        lobby.host.press_ready();
+        lobby.clear();
+        return slot;
+    };
+
+    SECTION("in the lobby the rules go, then the scheme") {
+        Lobby lobby(options);
+        const std::size_t slot = joined(lobby);
+        REQUIRE(lobby.host.set_scheme_with_rules(scheme, updated));
+        CHECK(lobby.host.wormhead_rules() == updated);
+        CHECK(lobby.host.scheme().builtin == 3);
+        CHECK(lobby.host.rows()[0][lobby::row::READY] == 0);
+        CHECK(lobby.to(slot) ==
+              std::vector<Bytes>{lobby::wormhead_rules_update(updated).value(), lobby::builtin_scheme(3)});
+    }
+
+    SECTION("with the rules the lobby has, the scheme goes alone") {
+        Lobby lobby(options);
+        const std::size_t slot = joined(lobby);
+        REQUIRE(lobby.host.set_scheme_with_rules(scheme, initial));
+        CHECK(lobby.host.wormhead_rules() == initial);
+        CHECK(lobby.host.scheme().builtin == 3);
+        CHECK(lobby.to(slot) == std::vector<Bytes>{lobby::builtin_scheme(3)});
+    }
+
+    SECTION("rules that don't read leave the scheme") {
+        Lobby lobby(options);
+        const std::size_t slot = joined(lobby);
+        CHECK_FALSE(lobby.host.set_scheme_with_rules(scheme, {}));
+        CHECK(lobby.host.wormhead_rules() == initial);
+        CHECK(lobby.host.scheme().builtin == 5);
+        CHECK(lobby.host.rows()[0][lobby::row::READY] == 1);
+        CHECK(lobby.to(slot).empty());
+    }
+
+    SECTION("a locked scheme leaves both") {
+        options.scheme_locked = true;
+        Lobby lobby(options);
+        const std::size_t slot = joined(lobby);
+        CHECK_FALSE(lobby.host.set_scheme_with_rules(scheme, updated));
+        CHECK(lobby.host.wormhead_rules() == initial);
+        CHECK(lobby.host.scheme().builtin == 5);
+        CHECK(lobby.to(slot).empty());
+    }
+
+    SECTION("a WA compatibility lobby leaves its scheme") {
+        Lobby lobby;
+        const std::size_t slot = lobby.joined("Worm");
+        CHECK_FALSE(lobby.host.set_scheme_with_rules(scheme, updated));
+        CHECK(lobby.host.wormhead_rules().empty());
+        CHECK(lobby.host.scheme().builtin == 5);
+        CHECK(lobby.to(slot).empty());
+    }
+}
+
 TEST_CASE("a WORMHEAD lobby updates rules, clears ready flags, and keeps mid-handshake joiners current",
           "[lobby][host]") {
     const Bytes initial = hex("01");

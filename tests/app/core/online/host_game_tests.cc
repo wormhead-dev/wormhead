@@ -2809,8 +2809,17 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
             return game.teams().size() == 2 && joined.teams().size() == 2;
         }));
 
+        // Simultaneous turns first, which also make the scheme the player's
+        // own. The rules asked for then go to the lobby alone, since its
+        // scheme is the same.
         wh::game::MatchScheme edited = game.scheme();
+        edited.set_wormhead_rules(WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS});
+        game.set_scheme(edited, hosting.ui);
+        CHECK_FALSE(game.take_scheme_notice().has_value());
+        CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+
         const WormheadRules rules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+        edited = game.scheme();
         edited.set_wormhead_rules(rules);
         game.set_scheme(edited, hosting.ui);
         CHECK_FALSE(game.take_scheme_notice().has_value());

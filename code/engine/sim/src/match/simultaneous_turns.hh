@@ -4,8 +4,6 @@
 #pragma once
 
 #include <match/handlers.hh>
-#include <turn/attack_binding.hh>
-#include <turn/attack_scope.hh>
 
 #include <wh/ids/weapon.hh>
 #include <wh/sim/messages/message.hh>
@@ -88,11 +86,6 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
 // Clears the window's damage source fields once its turns have ended, so
 // damage sent between windows is not credited to the window's last shooter.
 void clear_simultaneous_source(MatchState& match);
-
-// The attack source binding and scope used by shared weapon code and the
-// simultaneous tests: neutral scopes whose policy records the source.
-using SimultaneousAttackBinding = AttackBinding;
-using SimultaneousAttackScope = AttackScope;
 
 // Counts `team`'s resolved or damaged shots into their shooters' statistics
 // and clears the ready marks. Doing nothing outside active simultaneous side

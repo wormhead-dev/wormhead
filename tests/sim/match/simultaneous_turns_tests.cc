@@ -11,6 +11,8 @@
 #include <objects/fire.hh>
 #include <objects/mine.hh>
 #include <objects/oil_drum.hh>
+#include <turn/attack_binding.hh>
+#include <turn/attack_scope.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/arrow.hh>
 #include <weapons/dragon_ball.hh>
@@ -2919,12 +2921,12 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     // A nested attack from the other team advances its own shot but leaves
     // the outer source in place.
     {
-        const SimultaneousAttackScope outer(match.state, 1);
+        const AttackScope outer(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
         {
-            const SimultaneousAttackScope inner(match.state, 2);
+            const AttackScope inner(match.state, 2);
             CHECK(state.source_team == 2);
             CHECK(state.source_shot == 1);
             CHECK(state.source_depth == 2);
@@ -2950,7 +2952,7 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     mutable_state.source_worm = 1;
     mutable_state.source_depth = 0;
     {
-        const SimultaneousAttackScope cross(match.state, 1);
+        const AttackScope cross(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
@@ -2968,7 +2970,7 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     mutable_state.source_worm = 1;
     mutable_state.source_depth = 0;
     {
-        const SimultaneousAttackScope same(match.state, 1);
+        const AttackScope same(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
@@ -2996,8 +2998,8 @@ TEST_CASE("out-of-order projectile damage binds to the shooter's own shot", "[si
     SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[1];
     REQUIRE(team_turn.shots.size() == 2);
     const auto damage_shot = [&](std::uint32_t worm, std::int32_t damage) {
-        const SimultaneousAttackBinding binding(match.state, worm);
-        const SimultaneousAttackScope scope(match.state, 2);
+        const AttackBinding binding(match.state, worm);
+        const AttackScope scope(match.state, 2);
         tell(match, MessageId::HEALTH_LOST, {1, 1, damage, 1});
     };
 
@@ -3053,7 +3055,7 @@ TEST_CASE("a multi-explosion shot keeps its damage on one shot through every bla
         match.worm(2, worm).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
     }
 
-    const SimultaneousAttackBinding binding(match.state, first);
+    const AttackBinding binding(match.state, first);
     tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 20, 2});
     CHECK(team_turn.shots[0].damage_dealt == 20u);
     CHECK(team_turn.shots[0].resolved == 1);
@@ -3095,8 +3097,8 @@ TEST_CASE("an environmental blast damages without stealing a team's shot", "[sim
     REQUIRE(team_turn.shots.size() == 1);
 
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackBinding binding(match.state, 1, true);
+        const AttackScope scope(match.state, 1);
         CHECK(match.state.simultaneous_turns.value().source_environmental == 1);
         tell(match, MessageId::HEALTH_LOST, {2, 1, 25, 1});
     }
@@ -3448,11 +3450,11 @@ TEST_CASE("a real fire's push resolves its shooter's shot and does not steal ano
 TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback paths", "[simultaneous turns]") {
     TestMatch inactive({1});
     {
-        const SimultaneousAttackBinding binding(inactive.state, 1);
+        const AttackBinding binding(inactive.state, 1);
         CHECK_FALSE(inactive.state.simultaneous_turns.has_value());
     }
     {
-        const SimultaneousAttackScope scope(inactive.state, 1);
+        const AttackScope scope(inactive.state, 1);
         CHECK_FALSE(inactive.state.simultaneous_turns.has_value());
     }
 
@@ -3460,7 +3462,7 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     TestMatch no_side = simultaneous_match({1});
     no_side.state.simultaneous_turns.reset();
     {
-        const SimultaneousAttackBinding binding(no_side.state, 1);
+        const AttackBinding binding(no_side.state, 1);
         CHECK_FALSE(no_side.state.simultaneous_turns.has_value());
     }
 
@@ -3475,16 +3477,16 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     REQUIRE(state.source_shot == 1);
 
     {
-        const SimultaneousAttackBinding binding(match.state, 9);
+        const AttackBinding binding(match.state, 9);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_environmental == 0u);
     }
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true);
+        const AttackBinding binding(match.state, 1, true);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
-        const SimultaneousAttackScope scope(match.state, 0);
+        const AttackScope scope(match.state, 0);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3503,11 +3505,11 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     // An environmental binding of a valid source team overrides the blast's
     // team; one with no worm, or a team past the slots, falls back.
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true, 2, false);
+        const AttackBinding binding(match.state, 1, true, 2, false);
         CHECK(state.attack_worm == 1u);
         CHECK(state.attack_team == 2u);
         CHECK(state.attack_environmental == 1u);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 2u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3518,13 +3520,13 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     CHECK(state.source_shot == 1u);
     CHECK(state.attack_team == 0u);
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true, 9, false);
+        const AttackBinding binding(match.state, 1, true, 9, false);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
     }
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true, 1, false);
+        const AttackBinding binding(match.state, 0, true, 1, false);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
@@ -3533,9 +3535,9 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     // One marked to preserve keeps the enclosing source even when the blast
     // has a team; a team without a shooter preserves it too.
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true, 0, true);
+        const AttackBinding binding(match.state, 0, true, 0, true);
         CHECK(state.attack_environmental == 2u);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3543,8 +3545,8 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     }
     state.teams[0].shooter_worm = 0;
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackBinding binding(match.state, 0, true);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3554,7 +3556,7 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
 
     // A non-environmental attack for no team keeps a source with no shot.
     {
-        const SimultaneousAttackScope scope(match.state, 0);
+        const AttackScope scope(match.state, 0);
         CHECK(state.source_team == 0u);
         CHECK(state.source_worm == 0u);
         CHECK(state.source_shot == 0u);
@@ -4209,8 +4211,8 @@ TEST_CASE("environmental damage with no source falls back to the manager's last 
         match.manager().turn.last_worm = 1;
         restore_simultaneous_source(match.state, 0, 0, 0, 0, false);
         {
-            const SimultaneousAttackBinding binding(match.state, 0, true);
-            const SimultaneousAttackScope scope(match.state, 0);
+            const AttackBinding binding(match.state, 0, true);
+            const AttackScope scope(match.state, 0);
             tell(match, MessageId::HEALTH_LOST, {1, 1, 25, 1});
         }
         CHECK(match.record(1, 1).damage_received == 25u);
@@ -5172,15 +5174,15 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     wa.set_worm_choice(sequential.state, 1, false);
     CHECK(sequential.state.data.frame.worm_select == 0u);
     {
-        const SimultaneousAttackBinding binding(sequential.state, 1);
-        const SimultaneousAttackScope scope(sequential.state, 1);
+        const AttackBinding binding(sequential.state, 1);
+        const AttackScope scope(sequential.state, 1);
         CHECK_FALSE(sequential.state.simultaneous_turns.has_value());
     }
 
     TestMatch no_side = simultaneous_match({1});
     no_side.state.simultaneous_turns.reset();
     {
-        const SimultaneousAttackScope scope(no_side.state, 1);
+        const AttackScope scope(no_side.state, 1);
     }
 
     TestMatch quiet = simultaneous_match({1, 1});
@@ -5199,6 +5201,10 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     turn.turn_time_left_ms = 10000;
     turn.retreat_time_ms = 7;
     CHECK(&policy.retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
+    CHECK_FALSE(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 1;
+    CHECK(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 0;
     policy.crate_shower_started(quiet.state, 1);
     CHECK_FALSE(policy.blocks_weapon_select(quiet.state, turn, 1));
 
@@ -5227,6 +5233,31 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
 
     start_window(sequential);
     CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
+}
+
+TEST_CASE("a team's retreat in a simultaneous window is the team's own", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    start(match, 1);
+    REQUIRE(simultaneous_turn(match.state));
+    const TurnPolicy& policy = turn_policy(match.state);
+    ManagerTurnBlock& turn = match.manager().turn;
+
+    // The manager's one retreat mark is no team's while the window is open.
+    turn.retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
+    turn.retreat_active = 0;
+
+    SimultaneousTurnState& window = match.state.simultaneous_turns.value();
+    window.teams[1].retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK(policy.retreat_runs(match.state, turn, 2));
+
+    // No team past the six has one, nor a team that is out of the window.
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 0));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 7));
+    window.playing = 0x01;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
 }
 
 TEST_CASE("Immediate waits for a triggered mine before deciding the round", "[simultaneous turns]") {

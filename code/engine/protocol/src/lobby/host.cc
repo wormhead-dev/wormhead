@@ -1148,6 +1148,13 @@ bool Host::set_scheme(const HostedScheme& scheme) {
         return false;
     }
 
+    take_scheme(scheme);
+    return true;
+}
+
+// The scheme kept and sent to every player in the lobby, every ready flag
+// cleared.
+void Host::take_scheme(const HostedScheme& scheme) {
     options_.scheme = scheme;
 
     if (scheme.builtin >= 0 && !scheme.modified) {
@@ -1161,7 +1168,6 @@ bool Host::set_scheme(const HostedScheme& scheme) {
     }
 
     clear_ready();
-    return true;
 }
 
 // The map, to every player, and the map library's choice for a map of the
@@ -1208,6 +1214,17 @@ bool Host::set_wormhead_rules(std::vector<std::uint8_t> rules) {
     }
 
     clear_ready();
+    return true;
+}
+
+bool Host::set_scheme_with_rules(const HostedScheme& scheme, std::vector<std::uint8_t> rules) {
+    // The rules are refused wherever a scheme alone would be, so one answer
+    // stands for both.
+    if (!set_wormhead_rules(std::move(rules))) {
+        return false;
+    }
+
+    take_scheme(scheme);
     return true;
 }
 

@@ -92,6 +92,10 @@ public:
     [[nodiscard]] virtual bool rope_rethrow_starts_new_shot(const MatchState& match) const = 0;
     [[nodiscard]] virtual std::uint32_t& retreat_time_ms(MatchState& match, ManagerTurnBlock& turn,
                                                          std::uint32_t team) const = 0;
+    // Whether `team`'s retreat runs: the turn's, or the team's own where
+    // every team keeps its own.
+    [[nodiscard]] virtual bool retreat_runs(const MatchState& match, const ManagerTurnBlock& turn,
+                                            std::uint32_t team) const = 0;
     virtual void crate_shower_started(MatchState& match, std::uint32_t team) const = 0;
 
     // Damage attribution, shot statistics and reactions.
