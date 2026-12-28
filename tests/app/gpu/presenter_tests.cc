@@ -774,7 +774,7 @@ TEST_CASE("the presenter shows a CPU picture as it shows the renderer's target",
         for (const std::optional<std::int32_t> clear : {std::optional<std::int32_t>{}, std::optional(index_at(3, 2))}) {
             const std::optional<std::uint8_t> clear_index =
                 clear ? std::optional<std::uint8_t>(static_cast<std::uint8_t>(*clear)) : std::nullopt;
-            Presenter presenter = must(Presenter::create(gpu.device, format, clear_index));
+            const Presenter presenter = must(Presenter::create(gpu.device, format, clear_index));
             for (const ClipRect& place : PLACES) {
                 INFO("format " << static_cast<int>(format) << ", place " << place.left << ", " << place.top << ", "
                                << place.right << ", " << place.bottom << ", clear " << clear.value_or(-1));
