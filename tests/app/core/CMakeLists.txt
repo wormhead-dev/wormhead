@@ -49,6 +49,7 @@ add_executable(wh-app-core-tests
     pages/team_texts_tests.cc
     pages/weapon_names_tests.cc
     pages/welcome_page_tests.cc
+    screens/immediate_matches_tests.cc
     screens/immediate_rounds_tests.cc
     screens/loop_rig.hh
     screens/match_exit_tests.cc

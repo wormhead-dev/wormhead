@@ -89,11 +89,42 @@ struct LoopRules {
     // A round of so many seconds that ends as its time does, rather than the
     // scheme's.
     std::optional<std::uint8_t> round_seconds{};
+    // The scheme's sudden death once that time is over, rather than the round's
+    // end.
+    std::uint8_t sudden_death = 0;
+    // Weapons without limit or delay, mines and oil drums, a crate of some
+    // kind every turn, and worms with much energy that go on with their turn
+    // when hurt.
+    bool eventful = false;
     // The worms' sprites play as the game's do, so that a worm gets up again.
     bool worms_animated = false;
     // The machine that starts from another seed than the rest.
     std::optional<std::uint8_t> other_seed_slot{};
 };
+
+inline void make_eventful(OnlineChoices& choices) {
+    constexpr std::size_t WEAPON_BYTES = 4;
+    constexpr std::size_t DELAY = 2;
+    constexpr std::uint8_t UNLIMITED = 10;
+    constexpr std::uint8_t MINES_AND_DRUMS = 5;
+    constexpr std::uint8_t MOST_ENERGY = 250;
+    constexpr std::uint8_t ONE_IN_THREE = 33;
+    for (std::size_t weapon = 0; weapon < wh::assets::SCHEME_WEAPON_COUNT; ++weapon) {
+        const std::size_t settings = wh::assets::SCHEME_WEAPONS_OFFSET + WEAPON_BYTES * weapon;
+        choices.scheme.at(settings) = UNLIMITED;
+        choices.scheme.at(settings + DELAY) = 0;
+    }
+
+    choices.scheme.at(std::to_underlying(SchemeOption::HAZARDOUS_OBJECTS)) = MINES_AND_DRUMS;
+    choices.scheme.at(std::to_underlying(SchemeOption::INITIAL_WORM_ENERGY)) = MOST_ENERGY;
+    for (const SchemeOption crates : {SchemeOption::WEAPON_CRATE_PROBABILITY, SchemeOption::HEALTH_CRATE_PROBABILITY,
+                                      SchemeOption::UTILITY_CRATE_PROBABILITY}) {
+        choices.scheme.at(std::to_underlying(crates)) = ONE_IN_THREE;
+    }
+
+    choices.scheme.at(wh::assets::SCHEME_EXTENDED_OFFSET +
+                      std::to_underlying(wh::assets::ExtendedOption::LOSS_OF_CONTROL_DOESNT_END_TURN)) = 1;
+}
 
 inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds,
                                           std::size_t team_count, const LoopRules& rules) {
@@ -109,11 +140,13 @@ inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t l
         choices.scheme.at(std::to_underlying(SchemeOption::MANUAL_WORM_PLACEMENT)) = 1;
     }
     if (rules.round_seconds) {
-        constexpr std::uint8_t ROUND_ENDS = 0;
         // Negative: seconds, not minutes.
         choices.scheme.at(std::to_underlying(SchemeOption::ROUND_TIME)) =
             static_cast<std::uint8_t>(-*rules.round_seconds);
-        choices.scheme.at(std::to_underlying(SchemeOption::SUDDEN_DEATH)) = ROUND_ENDS;
+        choices.scheme.at(std::to_underlying(SchemeOption::SUDDEN_DEATH)) = rules.sudden_death;
+    }
+    if (rules.eventful) {
+        make_eventful(choices);
     }
     choices.builtin_scheme = -1;
 
