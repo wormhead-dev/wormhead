@@ -608,8 +608,9 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         assert(turn.team == 0);
 
         // A live explosion can still change the result, even though Immediate
-        // does not wait for physics when handing control to another team.
-        if (immediate_turn_end(match) &&
+        // does not wait for physics when handing control to another team. What
+        // never comes to rest doesn't keep an online round open for ever.
+        if (immediate_turn_end(match) && !round_overdue(match) &&
             (match.data.frame.physics_countdown != 0 || match.transient.lose_control_timer > 0)) {
             return;
         }
@@ -691,6 +692,7 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     run_turn_clocks(turn, delivery);
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
+    run_round_time(manager, delivery);
     turn_policy(match).advance_turn(manager, delivery);
 }
 

@@ -576,6 +576,91 @@ TEST_CASE("the most a round may take follows the scheme's times", "[simultaneous
     CHECK(round_most_frames(settings) == (5U + 180U + 2U * 4U + 10U) * 50U);
 }
 
+TEST_CASE("a turn that never ends is over once its round has had its longest time",
+          "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    const auto longest = static_cast<int>(round_longest_frames(match.state.settings));
+    CHECK(longest > static_cast<int>(round_most_frames(match.state.settings)));
+    update(match);
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 1));
+
+    // Its worm is never done with what it is doing; the other's turn has ended
+    // by itself.
+    const std::uint32_t worm = match.state.data.teams.teams[0].active_worm;
+    match.record(1, worm).turn_running = 1;
+    update(match, longest);
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    update(match);
+    CHECK_FALSE(simultaneous_turn(match.state));
+    CHECK(match.state.data.frame.turn_team == 0u);
+    match.record(1, worm).turn_running = 0;
+    update(match, 3);
+    REQUIRE(round_waiting(match.state));
+
+    // The next round has its whole time.
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK(match.state.round_gate.frames == 0u);
+    const std::uint32_t opened = round_gate_checksum(match.state);
+    update(match, 10);
+    CHECK(match.state.round_gate.frames == 10u);
+    CHECK(round_gate_checksum(match.state) != opened);
+
+    // Between two turns there is none to end.
+    TestMatch between = online_match({1, 1});
+    between.state.round_gate.frames = static_cast<std::uint32_t>(longest);
+    update(between);
+    CHECK(round_waiting(between.state));
+    CHECK(between.state.round_gate.frames == 0u);
+
+    // A match without a gate has no such time.
+    TestMatch offline = immediate_match({1, 1});
+    start(offline, 1);
+    offline.record(1, offline.state.data.teams.teams[0].active_worm).turn_running = 1;
+    update(offline, longest + 1);
+    CHECK(simultaneous_plays(offline.state, 1));
+    CHECK(offline.state.round_gate.frames == 0u);
+}
+
+TEST_CASE("a turn that places a worm ends with its round's longest time too", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    match.manager().turn.cursors.placing_worms = 1;
+    match.record(1, 1).control_state = WormState::AWAITING_SPAWN;
+    update(match);
+    REQUIRE(round_waiting(match.state));
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    REQUIRE(match.state.data.frame.turn_team != 0u);
+    REQUIRE_FALSE(simultaneous_turn(match.state));
+    match.state.round_gate.frames = round_longest_frames(match.state.settings);
+    update(match);
+    CHECK(match.manager().turn.turn_end_phase != 0u);
+    CHECK(match.manager().turn.team == 0u);
+}
+
+TEST_CASE("a match is decided once its last round has had its longest time", "[simultaneous turns][round gate]") {
+    const auto decided = [](std::uint32_t frames) {
+        TestMatch match = online_match({1, 1});
+        match.state.round_gate.frames = frames;
+        match.record(2, 1).health = 0;
+        match.record(2, 1).control_state = WormState::DEAD;
+        match.state.data.teams.teams[1].eliminated = 1;
+        for (int step = 0; step < 5; ++step) {
+            // Something never comes to rest.
+            match.state.data.frame.physics_countdown = 12;
+            on_manager(match, [](Manager& manager, MatchDelivery& delivery) { finish_turn_frame(manager, delivery); });
+        }
+
+        return match.manager().turn.round_over != 0;
+    };
+    CHECK_FALSE(decided(0));
+    CHECK(decided(round_longest_frames(online_match({1, 1}).state.settings) + 1));
+}
+
 TEST_CASE("a player's team in a round is the first that can still play", "[simultaneous turns][round gate]") {
     TestMatch match = online_match({1, 1, 1});
     match.state.settings.roster[2].player = 0;

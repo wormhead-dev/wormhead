@@ -20,6 +20,13 @@ void wait_for_round(Manager& manager, MatchState& match);
 // match waits again, for a round of that worm's team.
 [[nodiscard]] bool pass_round_gate(Manager& manager, MatchState& match);
 
+// Counts a step of the round under way, and ends the turns that outlast it
+// (round_longest_frames).
+void run_round_time(Manager& manager, MatchDelivery& delivery);
+
+// Whether the round under way has lasted as long as one may.
+[[nodiscard]] bool round_overdue(const MatchState& match);
+
 // Command OPEN_ROUND, which only a waiting match hears.
 void receive_open_round(MatchState& match, const Message& message);
 

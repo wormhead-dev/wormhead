@@ -27,6 +27,7 @@ struct RoundGate {
     RoundGatePhase phase = RoundGatePhase::PASSED;
     std::uint8_t teams = 0;         // the teams the command keeps in the turn (team k as bit k - 1)
     std::uint8_t placing_team = 0;  // the team whose turn places a worm; 0 when every team plays
+    std::uint32_t frames = 0;       // since the round opened
 
     friend bool operator==(const RoundGate&, const RoundGate&) = default;
 };
@@ -70,5 +71,12 @@ inline constexpr std::uint8_t ALL_ROUND_TEAMS = 0x3F;
 // retreat. Placing a worm by hand always fits, and a turn without end has a
 // limit of its own.
 [[nodiscard]] std::uint32_t round_most_frames(const Settings& settings);
+
+// How long a round's turns may last while they are played out: as long as the
+// longest recording, and then what a worm or its shot may still take to come to
+// its end. A turn that isn't over by then ends, whatever its worm is doing, so
+// that no round goes on for ever. The match itself keeps the time, so it ends
+// at the same step for every player.
+[[nodiscard]] std::uint32_t round_longest_frames(const Settings& settings);
 
 }  // namespace wh::sim

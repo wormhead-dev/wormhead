@@ -12,9 +12,9 @@
 #include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 namespace wh::sim {
 
@@ -111,6 +111,11 @@ std::uint32_t round_most_frames(const Settings& settings) {
            static_cast<std::uint32_t>(FRAMES_A_SECOND);
 }
 
+std::uint32_t round_longest_frames(const Settings& settings) {
+    constexpr std::uint32_t LAST_SHOT_SECONDS = 60;
+    return round_most_frames(settings) + LAST_SHOT_SECONDS * static_cast<std::uint32_t>(FRAMES_A_SECOND);
+}
+
 void wait_for_round(Manager& manager, MatchState& match) {
     match.round_gate = {.phase = RoundGatePhase::WAITING, .placing_team = next_placing_team(manager, match)};
 }
@@ -124,6 +129,23 @@ bool pass_round_gate(Manager& manager, MatchState& match) {
     match.round_gate.phase = RoundGatePhase::PASSED;
     give_objects_random(match);
     return true;
+}
+
+void run_round_time(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    if (!rounds_gated(match) || match.round_gate.phase != RoundGatePhase::PASSED) {
+        return;
+    }
+
+    ++match.round_gate.frames;
+    if (round_overdue(match) && match.data.frame.turn_team != 0) {
+        turn_policy(match).end_turn(manager, delivery);
+        manager.turn.turn_end_phase = 1;
+    }
+}
+
+bool round_overdue(const MatchState& match) {
+    return rounds_gated(match) && match.round_gate.frames > round_longest_frames(match.settings);
 }
 
 void receive_open_round(MatchState& match, const Message& message) {
@@ -156,7 +178,14 @@ std::uint32_t round_gate_checksum(const MatchState& match) {
     }
 
     const RoundGate& gate = match.round_gate;
-    return hash_bytes(std::array{static_cast<std::uint8_t>(gate.phase), gate.teams, gate.placing_team});
+    std::vector<std::uint8_t> bytes{static_cast<std::uint8_t>(gate.phase), gate.teams, gate.placing_team};
+    constexpr std::uint32_t BYTE_BITS = 8;
+    constexpr std::uint32_t WORD_BITS = 32;
+    for (std::uint32_t shift = 0; shift < WORD_BITS; shift += BYTE_BITS) {
+        bytes.push_back(static_cast<std::uint8_t>(gate.frames >> shift));
+    }
+
+    return hash_bytes(bytes);
 }
 
 }  // namespace wh::sim
