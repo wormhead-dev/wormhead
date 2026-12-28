@@ -125,6 +125,7 @@ void RoundExchange::note_progress() {
     progressed_ = true;
     PeerSlot& own = peers_[session_.local()];
     own.heard = true;
+    own.left_out = false;
     own.quiet_ticks = 0;
     // The host hears of it and takes its announcement back.
     if (!session_.host() && closing_ == RoundClosing::STOOD_STILL) {
@@ -368,6 +369,7 @@ bool RoundExchange::process_decoded(std::size_t peer, const RoundMessage& decode
 
     // A sign of life counts at once, whichever round the sender is in.
     PeerSlot& from = peers_[peer];
+    from.left_out = false;
     if (std::holds_alternative<ProgressMessage>(decoded)) {
         from.heard = true;
         from.quiet_ticks = 0;
@@ -822,14 +824,33 @@ void RoundExchange::check_progress(std::uint32_t elapsed_ticks) {
 }
 
 bool RoundExchange::waits_for(std::size_t peer) const {
-    return session_.playing(peer) && peers_[peer].state != PeerState::COMMITTED;
+    return session_.playing(peer) && peers_[peer].state != PeerState::COMMITTED && !peers_[peer].left_out;
+}
+
+// Whether a peer that is waited for has shown nothing for as long as it may.
+bool RoundExchange::stands_still(const PeerSlot& slot) const {
+    const std::uint32_t allowed =
+        slot.heard ? options_.stall_ticks : std::max(options_.stall_ticks, options_.first_progress_ticks);
+    return options_.stall_ticks > 0 && slot.quiet_ticks >= allowed;
+}
+
+// The round goes on without the recordings that haven't come. Who stood still
+// all the while isn't waited for again until it is heard.
+void RoundExchange::close_without_the_silent() {
+    for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+        if (waits_for(peer) && stands_still(peers_[peer])) {
+            peers_[peer].left_out = true;
+        }
+    }
+
+    static_cast<void>(close_round());
 }
 
 void RoundExchange::check_commits(std::uint32_t elapsed_ticks) {
     phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
     const std::uint32_t counted = std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED);
     bool all_committed = true;
-    bool all_stand_still = options_.stall_ticks > 0;
+    bool all_stand_still = true;
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         if (!waits_for(peer)) {
             continue;
@@ -837,10 +858,8 @@ void RoundExchange::check_commits(std::uint32_t elapsed_ticks) {
 
         PeerSlot& slot = peers_[peer];
         slot.quiet_ticks = saturating_add(slot.quiet_ticks, counted);
-        const std::uint32_t allowed =
-            slot.heard ? options_.stall_ticks : std::max(options_.stall_ticks, options_.first_progress_ticks);
         all_committed = false;
-        all_stand_still = all_stand_still && slot.quiet_ticks >= allowed;
+        all_stand_still = all_stand_still && stands_still(slot);
     }
 
     if (all_committed) {
@@ -867,7 +886,7 @@ void RoundExchange::check_commits(std::uint32_t elapsed_ticks) {
     }
 
     if (closing_ && closing_ticks_ >= options_.closing_grace_ticks) {
-        static_cast<void>(close_round());
+        close_without_the_silent();
     }
 }
 

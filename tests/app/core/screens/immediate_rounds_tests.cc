@@ -426,6 +426,59 @@ TEST_CASE("a machine that stops for good in an Immediate turn does not hold up t
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
 }
 
+TEST_CASE("a machine that stays stopped is waited for once, and plays again as it comes back", "[app]") {
+    LoopRig rig(3, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(3);
+    constexpr std::uint64_t STOPS_AT_MS = 2000;
+    constexpr std::uint64_t LONGEST_MS = 200'000;
+    constexpr std::uint32_t STOPPED_ROUNDS = 3;
+    const auto step = [&](bool stopped) {
+        rig.pump(now_ms);
+        for (const std::size_t slot : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+            if (slot != 1 || !stopped) {
+                rig.step(slot, now_ms, devices[slot]);
+            }
+        }
+        rig.pump(now_ms);
+        now_ms += FRAME_MS;
+    };
+    std::vector<std::uint64_t> took_ms;
+    for (std::uint32_t round = 0; round < STOPPED_ROUNDS; ++round) {
+        const std::uint64_t start_ms = now_ms;
+        while (now_ms < LONGEST_MS &&
+               (rig.matches[0]->round_number() == round || rig.matches[2]->round_number() == round)) {
+            step(now_ms >= STOPS_AT_MS);
+        }
+
+        REQUIRE(rig.matches[0]->round_number() == round + 1);
+        REQUIRE(rig.matches[2]->round_number() == round + 1);
+        took_ms.push_back(now_ms - start_ms);
+    }
+
+    // A turn of four seconds and its play-out, and the wait only once.
+    constexpr std::uint64_t WITHOUT_WAIT_MS = 15'000;
+    CHECK(took_ms.at(0) >= 30'000);
+    CHECK(took_ms.at(1) <= WITHOUT_WAIT_MS);
+    CHECK(took_ms.at(2) <= WITHOUT_WAIT_MS);
+
+    // Back again, it sees what it missed, and its next turn counts.
+    const auto behind = [&] {
+        return std::ranges::any_of(rig.matches,
+                                   [](const auto& match) { return match->round_number() <= STOPPED_ROUNDS; });
+    };
+    while (now_ms < LONGEST_MS && behind()) {
+        step(false);
+    }
+
+    for (const auto& match : rig.matches) {
+        CHECK(match->round_number() == STOPPED_ROUNDS + 1);
+        CHECK(match->last_round_faults().empty());
+        CHECK_FALSE(match->last_round_left_out());
+        CHECK(match->checksum() == rig.matches[0]->checksum());
+    }
+}
+
 TEST_CASE("a host that stops for good ends the Immediate match for the others", "[app]") {
     LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;

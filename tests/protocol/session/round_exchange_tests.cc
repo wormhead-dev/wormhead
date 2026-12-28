@@ -3076,6 +3076,79 @@ TEST_CASE("a player still in the last round is told that the next one's time is 
     CHECK(mesh.exchanges[0]->result().verified.size() == 3);
 }
 
+TEST_CASE("a player left out for standing still is waited for again only once heard", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.closing_grace_ticks = 40;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    mesh.exchanges[1]->note_progress();
+    mesh.pump(4);
+
+    // It stops altogether for three rounds: how long each takes the others.
+    std::vector<int> waited;
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+            if (round > 0) {
+                mesh.exchanges[slot]->start_round(round);
+            }
+            submit(mesh, slot, round);
+        }
+
+        int ticks = 0;
+        for (; ticks < 200 && mesh.exchanges[2]->phase() != session::RoundPhase::COMPLETE; ++ticks) {
+            for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+                mesh.sessions[slot]->service();
+                mesh.exchanges[slot]->tick();
+            }
+        }
+
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[0]->result().verified.size() == 2);
+        CHECK(mesh.exchanges[0]->result().left_peers.empty());
+        waited.push_back(ticks);
+    }
+
+    // The wait and the grace once, and then nothing.
+    CHECK(waited.at(0) >= 55);
+    CHECK(waited.at(0) <= 70);
+    CHECK(waited.at(1) <= 10);
+    CHECK(waited.at(2) <= 10);
+
+    // It moves again as the others play the next round, and catches up.
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+        mesh.exchanges[slot]->start_round(3);
+    }
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        if (round > 0) {
+            mesh.exchanges[1]->start_round(round);
+        }
+        for (int step = 0; step < 8; ++step) {
+            mesh.exchanges[1]->note_progress();
+            mesh.step();
+        }
+        REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[1]->result().verified.size() == 2);
+    }
+
+    // Its next turn is waited for as anybody's, and so is its next stop.
+    submit(mesh, 0, 3);
+    submit(mesh, 2, 3);
+    mesh.exchanges[1]->start_round(3);
+    for (int step = 0; step < 100; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    }
+
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+    mesh.pump(30);
+    CHECK(mesh.exchanges[0]->closing());
+    CHECK(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+    submit(mesh, 1, 3);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[2]->result().verified.size() == 3);
+}
+
 TEST_CASE("the longest start of a recording that the round takes can be committed", "[round][exchange]") {
     session::RoundExchangeOptions options = patient_options();
     const session::RoundPayload whole = make_team_payload(0, 2, 200, 0, 200);

@@ -15,7 +15,8 @@
 //      play commits what it has then; one that was stopped and moves again in
 //      time takes the closing back by its PROGRESS and plays its turn on,
 //      unless the round has had its longest time. Any peer omitted plays with
-//      empty input.
+//      empty input. One omitted for standing still is not waited for in the
+//      next rounds either, until it is heard again.
 //   2. REVEALING: listed peers send chunked reveals paced through Session's
 //      per-peer 0x1000 outbound queues and 75% backlog limit. The host buffers
 //      and validates each peer's chunks, payload and SHA-256 digest before
@@ -184,6 +185,9 @@ private:
         std::uint32_t start_checksum = 0;
         std::uint32_t quiet_ticks = 0;  // since its last sign of life in this phase
         bool heard = false;             // it has shown progress in this match
+        // A round closed without it as it stood still, and nothing has been
+        // heard of it since.
+        bool left_out = false;
         RevealReassembler reassembler;
         std::vector<std::vector<std::uint8_t>> buffered_chunks;
         std::optional<RoundPayload> payload;
@@ -215,6 +219,8 @@ private:
     void check_commits(std::uint32_t elapsed_ticks);
     void tell_progress(std::uint32_t elapsed_ticks);
     [[nodiscard]] bool waits_for(std::size_t peer) const;
+    [[nodiscard]] bool stands_still(const PeerSlot& slot) const;
+    void close_without_the_silent();
     void refuse_version(std::size_t peer);
     void finish_if_ready();
 
