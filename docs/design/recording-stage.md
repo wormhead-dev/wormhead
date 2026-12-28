@@ -231,7 +231,9 @@ as the round's longest time runs out. A machine that still shows the last
 play-out may get a `CLOSING` for the round after it. That it stood still says
 nothing about a turn it has not begun, and it ignores that. That the time is over
 stays true, so it commits as soon as it begins the round. A reveal may stand
-still for the same half a minute.
+still for the same half a minute. Under Immediate the host counts only new
+chunks as progress on a reveal, not `PROGRESS`. After a minute from the list
+it drops any peer still sending its recording, even if chunks keep arriving.
 
 After the 20 seconds the host sends the list with whoever committed; a machine
 left out of it plays the round with empty input and stays in the match. Its

@@ -79,6 +79,10 @@ struct RoundExchangeOptions {
     std::uint32_t first_progress_ticks = 0;
     std::uint32_t closing_grace_ticks = 0;
     std::uint32_t host_silence_ticks = 0;
+    // The most a reveal may take in all. With it set, a reveal stands still
+    // while no new chunk of it comes, whatever else its sender shows. 0 is
+    // without end, and any sign of life keeps a reveal going.
+    std::uint32_t reveal_limit_ticks = 0;
     // The time between two PROGRESS messages; 0 sends none.
     std::uint32_t progress_interval_ticks = 0;
 };
@@ -183,8 +187,9 @@ private:
         PeerState state = PeerState::NONE;
         sha256::Digest hash{};
         std::uint32_t start_checksum = 0;
-        std::uint32_t quiet_ticks = 0;  // since its last sign of life in this phase
-        bool heard = false;             // it has shown progress in this match
+        std::uint32_t quiet_ticks = 0;         // since its last sign of life in this phase
+        std::uint32_t reveal_quiet_ticks = 0;  // since the last chunk of its reveal
+        bool heard = false;                    // it has shown progress in this match
         // A round closed without it as it stood still, and nothing has been
         // heard of it since.
         bool left_out = false;

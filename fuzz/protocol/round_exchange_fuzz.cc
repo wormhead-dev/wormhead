@@ -118,6 +118,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     options.require_known_team_owner = true;
     options.commit_timeout_ticks = 8;
     options.reveal_timeout_ticks = 8;
+    options.reveal_limit_ticks = 16;
     options.stall_ticks = 4;
     options.first_progress_ticks = 6;
     options.closing_grace_ticks = 2;

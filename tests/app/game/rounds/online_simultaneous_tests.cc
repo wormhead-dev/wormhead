@@ -51,6 +51,7 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -1081,6 +1082,71 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
     CHECK(now30 >= REVEAL_WAIT_MS - 100);
     CHECK(now30 < REVEAL_WAIT_MS + 1000);
     CHECK(rig30.matches[0]->last_round_faults() ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+}
+
+TEST_CASE("an Immediate host gives up on a peer that shows progress but keeps its recording back",
+          "[game][online][simultaneous]") {
+    // A recording of several chunks, and a peer that commits to it.
+    constexpr std::uint16_t FRAMES = 1500;
+    session::RoundTeamInput team{.team = 2, .frame_count = FRAMES, .frames = {}};
+    for (std::uint16_t index = 0; index < FRAMES; ++index) {
+        session::RoundActionFrame frame;
+        frame.frame_index = index;
+        frame.elapsed = index + 1;
+        frame.held = {std::uint64_t{index} * 0x1111ULL, std::uint64_t{1} << (index % 40)};
+        team.frames.push_back(frame);
+    }
+    const session::RoundPayload payload{.round = 0, .teams = {std::move(team)}};
+    const auto bytes = session::encode_round_payload(payload, {.expected_round = 0, .sender_slot = 1}).value();
+    const auto nonce = nonce_for(99);
+    const auto chunks = session::chunk_round_reveal(0, nonce, bytes).value();
+    REQUIRE(chunks.size() > 4);
+
+    SimultaneousRig rig(2, 30, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    Match& host = *rig.matches[0];
+    const auto from_peer = [&rig](std::span<const std::uint8_t> message) {
+        rig.wires[0].host_end.push(wh::protocol::framing::frame(
+            wh::protocol::framing::Channel::GAME,
+            session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, message)));
+    };
+    Devices idle;
+    std::uint64_t now_ms = 0;
+    REQUIRE(host.submit_online_round(RoundInput{.team = 1, .frames = {}}, nonce_for(9)));
+    from_peer(session::encode_commit({.round = 0, .hash = session::round_commit_hash(0, 1, nonce, bytes)}));
+    host.advance(now_ms, idle);
+    REQUIRE(host.online_round_phase() == session::RoundPhase::REVEALING);
+
+    constexpr std::uint64_t SECOND_MS = 1000;
+    constexpr std::uint64_t STEP_MS = 200;
+    std::uint64_t given_up_ms = 0;
+    SECTION("only its progress comes, each second") {
+        given_up_ms = REVEAL_WAIT_MS;
+        while (now_ms < given_up_ms + SECOND_MS && host.last_round_faults().empty()) {
+            if (now_ms % SECOND_MS == 0) {
+                from_peer(session::encode_progress({.round = 0}));
+            }
+
+            now_ms += STEP_MS;
+            host.advance(now_ms, idle);
+        }
+    }
+    SECTION("a chunk of it comes every twenty seconds") {
+        constexpr std::uint64_t CHUNK_EVERY_MS = 20'000;
+        given_up_ms = 2 * REVEAL_WAIT_MS;
+        while (now_ms < given_up_ms + SECOND_MS && host.last_round_faults().empty()) {
+            if (now_ms % CHUNK_EVERY_MS == 0) {
+                from_peer(chunks.at(static_cast<std::size_t>(now_ms / CHUNK_EVERY_MS)));
+            }
+
+            now_ms += STEP_MS;
+            host.advance(now_ms, idle);
+        }
+    }
+    CHECK(now_ms >= given_up_ms);
+    CHECK(now_ms < given_up_ms + SECOND_MS);
+    CHECK(host.online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(host.last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 

@@ -2860,6 +2860,52 @@ void submit(Mesh& mesh, std::size_t slot, std::uint32_t round = 0, std::uint32_t
 
 }  // namespace
 
+TEST_CASE("a peer owes the host its recording even while it sends progress", "[round][exchange]") {
+    auto options = patient_options();
+    options.reveal_timeout_ticks = 10;
+    options.reveal_limit_ticks = 30;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    const auto recording = make_team_payload(0, 2, 200, 0, 200);
+    REQUIRE(mesh.exchanges[1]->submit_local(make_nonce(2), recording));
+    mesh.exchanges[1]->tick();
+    mesh.exchanges[2]->tick();
+    mesh.step();
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::REVEALING);
+
+    // Peer 1 never reads the list. Send its messages one at a time.
+    const auto step = [&] {
+        mesh.wires[0].client_end.inbox.clear();
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    };
+    SECTION("only progress arrives") {
+        for (std::uint32_t tick = 0; tick < options.reveal_timeout_ticks; ++tick) {
+            step();
+        }
+    }
+    SECTION("new chunks keep coming within the inactivity timeout") {
+        const auto bytes = session::encode_round_payload(recording, {}).value();
+        const auto chunks = session::chunk_round_reveal(0, make_nonce(2), bytes).value();
+        constexpr std::size_t INTERVAL = 6;
+        for (std::size_t tick = 0; tick < options.reveal_limit_ticks; ++tick) {
+            REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::REVEALING);
+            if (tick % INTERVAL == 0) {
+                mesh.wires[0].host_end.inbox.push_back(session::packet(
+                    {.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunks.at(tick / INTERVAL)));
+            }
+            step();
+        }
+    }
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+    CHECK(mesh.exchanges[0]->result().left_peers ==
+          std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
+    mesh.pump(4);
+    CHECK(mesh.exchanges[2]->phase() == session::RoundPhase::COMPLETE);
+}
+
 TEST_CASE("a round stays open while the player it waits for still plays", "[round][exchange]") {
     Mesh mesh(3, patient_options());
     mesh.start_all(0);

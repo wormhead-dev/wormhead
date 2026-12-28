@@ -50,6 +50,9 @@ constexpr std::uint32_t FIRST_PROGRESS_TICKS = 3000;
 // than that. It has as long to answer once the turns are to be shown.
 constexpr std::uint32_t CLOSING_GRACE_TICKS = 1000;
 constexpr std::uint32_t REVEAL_TIMEOUT_TICKS = STALL_TICKS + CLOSING_GRACE_TICKS;
+// A recording that keeps coming, a chunk now and then, has twice as long in
+// all.
+constexpr std::uint32_t REVEAL_LIMIT_TICKS = 2 * REVEAL_TIMEOUT_TICKS;
 // The host may be silent for this long.
 constexpr std::uint32_t HOST_SILENCE_TICKS = 3000;
 // What a round may take beyond its longest recording: the play-out before it
@@ -184,6 +187,10 @@ void OnlinePlay::enable_rounds(const sim::MatchState& match, std::size_t action_
     options.closing_grace_ticks = CLOSING_GRACE_TICKS;
     options.host_silence_ticks = HOST_SILENCE_TICKS;
     options.progress_interval_ticks = PROGRESS_INTERVAL_TICKS;
+    if (sim::rounds_gated(match)) {
+        options.reveal_limit_ticks = REVEAL_LIMIT_TICKS;
+    }
+
     const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());
     for (std::size_t index = 0; index < teams; ++index) {
         options.team_owners.at(index) = settings.roster.at(index).player;
