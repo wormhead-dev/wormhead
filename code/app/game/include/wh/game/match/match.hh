@@ -258,6 +258,13 @@ public:
     // move, then follows the match again.
     void pan_camera(std::int32_t dx, std::int32_t dy);
 
+    // A line of WORMHEAD's own, `text`, in the game's font under the board of
+    // the frames from now on; empty for none. Only a simultaneous online match
+    // shows it: any other is drawn as WA.exe draws it.
+    void show_round_label(std::string text);
+    // The line the frames show.
+    [[nodiscard]] const std::string& round_label() const;
+
     // The match as it is now. Every frame of ops must reach the GPU, which
     // keeps the pictures the next one reads. No ops while not shown.
     [[nodiscard]] MatchFrame frame();
