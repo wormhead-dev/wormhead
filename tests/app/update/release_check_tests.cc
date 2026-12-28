@@ -14,6 +14,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <format>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -63,6 +65,17 @@ ReleaseCheckOptions looked_up_as(const Addresses& addresses) {
 // A lookup that never has its answer.
 HostLookup never_done(std::string_view) {
     return [] { return std::optional<Addresses>(); };
+}
+
+// Sets a variable of the environment for the checks that follow. An empty
+// value is no value: curl reads it as a variable that isn't there.
+void set_environment(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): no check runs while a test sets it.
+    setenv(name, value.c_str(), 1);
+#endif
 }
 
 }  // namespace
@@ -161,6 +174,31 @@ TEST_CASE("the release check asks only HTTPS, and plain HTTP on this machine alo
     CHECK(error_of(check_release("http://127.0.0.1.example.com/releases/latest", THIS_BUILD, no_lookup)) ==
           "the release address isn't HTTPS");
     CHECK(error_of(check_release("not a url", THIS_BUILD, no_lookup)) == "the release address doesn't read");
+}
+
+TEST_CASE("the release check asks no proxy, whatever the environment names", "[update]") {
+    ReleaseServer server;
+    server.answer(release_answer("v0.3.0"));
+    // The environment names a proxy on this machine, which would answer with
+    // another release, and no host to reach without it.
+    ReleaseServer proxy;
+    proxy.answer(release_answer("v9.9.9"));
+    set_environment("http_proxy", std::format("http://127.0.0.1:{}", proxy.port()));
+    set_environment("no_proxy", "");
+    set_environment("NO_PROXY", "");
+
+    wh::utils::Background<ReleaseAnswer> check([&] { return check_release(server.url(), THIS_BUILD, {}); });
+    const bool done = wh::test::until([&] {
+        server.update();
+        proxy.update();
+        return check.done();
+    });
+    set_environment("http_proxy", "");
+
+    REQUIRE(done);
+    CHECK(check.take() == newer("0.3.0"));
+    CHECK(server.requests().size() == 1);
+    CHECK(proxy.requests().empty());
 }
 
 TEST_CASE("the release check says why it couldn't tell", "[update]") {
