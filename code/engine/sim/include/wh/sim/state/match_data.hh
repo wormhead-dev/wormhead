@@ -27,7 +27,7 @@ struct FrameBlock {
     std::int32_t lowest_spawn_y;     // the lowest y a worm may be placed at
     std::int32_t water_level_copy;   // a second copy of water_level
     std::uint32_t worm_select;  // the turn's worm may still be chosen (messages KEY_PRESSED, WEAPON_USED, TIMEOUT)
-    std::uint32_t movement_speed;    // 1 normal, 2 fast
+    std::uint32_t movement_speed;    // what damage is multiplied by: 1, or 2 under Damage x2
     std::int32_t gravity_percent;    // 100, or 50 for a team with low gravity
     std::int32_t most_team_health;   // the highest team health total, the health bars' full width
     std::uint32_t turn_team;         // the team whose turn it is, 0 once it has ended

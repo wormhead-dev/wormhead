@@ -2,6 +2,7 @@
 #include <effects/effects.hh>
 
 #include <match/draws.hh>
+#include <teams/team_effects.hh>
 #include <world/line.hh>
 
 #include <wh/math/angle.hh>
@@ -156,8 +157,8 @@ void shed(MatchDelivery& delivery, std::int32_t hit, math::Fixed x, math::Fixed 
                                 .spread = spread,
                                 .jitter = jitter,
                                 .second_sprite = match.data.random.particle_event_variant != 0,
-                                .gravity = match.world.water.gravity,
-                                .match_random = match.data.random.match_random,
+                                .gravity = felt_gravity(match),
+                                .match_random = match_random_state(match),
                                 .frame = match.data.frame.frame});
 
     for (std::int32_t particle = -spread; particle <= spread; ++particle) {

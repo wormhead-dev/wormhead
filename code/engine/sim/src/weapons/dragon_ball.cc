@@ -6,10 +6,12 @@
 
 #include <manager/turn.hh>
 #include <match/camera.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/weapon_settings.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -81,6 +83,7 @@ bool reach(DragonBall& ball, MatchDelivery& delivery) {
             }
         }
 
+        const ImmediateShotScope source(delivery.context(), delivery.self());
         const AttackBinding binding(match, static_cast<std::uint32_t>(block.launch.worm));
         const math::Angle angle{static_cast<std::uint16_t>(Fixed::from_int(block.degrees).raw() / 360)};
         const std::int32_t across = block.launch.speed_x.raw() < 0 ? -PUSH_TENTHS : PUSH_TENTHS;
@@ -158,7 +161,8 @@ void throw_dragon_ball(MatchDelivery& delivery, const WeaponDef& weapon, const L
     block.launch = launch;
     block.x = launch.x;
     block.y = launch.y;
-    match.objects.add(owner, ball);
+    const ObjectId id = add_object(match, owner, ball);
+    keep_immediate_shot_object(match, id);
     hold_physics(match, HELD_PHYSICS_FRAMES);
 }
 

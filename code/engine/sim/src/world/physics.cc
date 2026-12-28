@@ -2,6 +2,7 @@
 #include <world/physics.hh>
 
 #include <match/draws.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -9,6 +10,7 @@
 #include <world/wind_field.hh>
 
 #include <wh/math/wrapping.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <algorithm>
 #include <array>
@@ -148,12 +150,12 @@ void apply_forces(MatchState& match, ObjectId id, EntityBase& entity) {
     // which pulls it on its line by the gravity it is given.
     const bool mode_10 = match.settings.emulation_bucket == 10;
     if (!mode_10 && block.projectile_physics != 0) {
-        pull_on_line(block, match.world.water.gravity);
+        pull_on_line(block, felt_gravity(match));
         return;
     }
 
     fill_default_forces(match, entity, id);
-    std::optional<std::int32_t> gravity = match.world.water.gravity;
+    std::optional<std::int32_t> gravity = felt_gravity(match);
 
     if (match.settings.wind_delivery != WindDelivery::NONE && match.settings.emulation_bucket != 9) {
         gravity = feel_field(match, id, entity);
@@ -197,6 +199,16 @@ void roll(MatchState& match, EntityBlock& block) {
     block.angle = static_cast<std::uint32_t>(wrapping_add(static_cast<std::int32_t>(block.angle), block.spin));
 }
 
+// Whether a resting entity is looked at in this step: every thirteenth, by its
+// place in the world's order. Where every player records apart, what the others
+// fire changes that place in the play-out, and a worm whose ground is gone would
+// fall sooner or later than its player saw, so there each is looked at in every
+// step.
+bool looked_at(const MatchState& match, std::int32_t order) {
+    constexpr std::uint32_t LOOKED_AT_EVERY = 13;
+    return rounds_gated(match) || (static_cast<std::uint32_t>(order) + match.data.frame.frame) % LOOKED_AT_EVERY == 0;
+}
+
 // One entity's physics for the step.
 void settle(MatchDelivery& delivery, ObjectId id, std::int32_t order) {
     MatchState& match = delivery.context();
@@ -210,7 +222,7 @@ void settle(MatchDelivery& delivery, ObjectId id, std::int32_t order) {
 
     if (entity->block.resting > 0) {
         const bool active = physically_active(entity->block);
-        if ((static_cast<std::uint32_t>(order) + match.data.frame.frame) % 13 != 0 && !active) {
+        if (!looked_at(match, order) && !active) {
             if (match.data.random.quake_shake != 0) {
                 nudge(delivery, id, *entity);
             }
@@ -336,6 +348,7 @@ void run_physics(MatchDelivery& delivery) {
             continue;
         }
 
+        const HandlingScope<MatchState> handled(match, id);
         // The stagger counts from 1 (it moves the cursor first).
         settle(delivery, id, static_cast<std::int32_t>(index + 1));
         // A destroyed entity stays in the tree until the step's sweep.

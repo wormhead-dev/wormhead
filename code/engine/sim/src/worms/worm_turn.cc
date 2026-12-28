@@ -587,8 +587,7 @@ bool receive_turn_message(Worm& worm, const Message& message, MatchDelivery& del
         return true;
     case MessageId::ROUND_END_BEGINS:
         if (block.placement_owed != 0) {
-            std::int32_t& count = match.data.teams.inventories[static_cast<std::size_t>(alliance_of(match, block.team))]
-                                      .counts[static_cast<std::size_t>(Weapon::TELEPORT)];
+            std::int32_t& count = weapon_counts(match, block.team)[static_cast<std::size_t>(Weapon::TELEPORT)];
             if (count > 0) {
                 --count;
             }

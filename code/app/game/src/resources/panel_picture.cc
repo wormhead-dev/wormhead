@@ -232,7 +232,7 @@ std::optional<match_view::WeaponPanelError> PanelPicture::follow(const sim::Matc
                 if (const auto alliance = shown_alliance(match, panel); alliance && at < ids::WEAPON_COUNT) {
                     const auto& stock = match.data.teams.inventories.at(*alliance);
                     scene.hovered_delay = stock.flags.at(at);
-                    scene.hovered_count = stock.counts.at(at);
+                    scene.hovered_count = panel.count(match, at);
                 }
 
                 keep(match_view::draw_weapon_panel_name_line(scene, look_, picture_, text,

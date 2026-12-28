@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A worm taking crates: what each kind gives, the utilities the scheme uses
 // at once, the crates passed over, and the repeat from logic version 434.
+#include <match/round_gate.hh>
 #include <objects/crate.hh>
 #include <worms/worm_physics.hh>
 #include <worms/worm_pickup.hh>
@@ -14,7 +15,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -29,7 +32,7 @@ namespace {
 
 // Worm (1, 1) at (20, 20) may pick crates up; team 2 is another alliance.
 struct Pickup : TestWorld {
-    Pickup() : TestWorld({1, 1}) {
+    Pickup(std::initializer_list<int> worms_per_team = {1, 1}) : TestWorld(worms_per_team) {
         EventListener listener{};
         listener.keys = {.first = 0, .second = 25};
         launcher = state.objects.add(root, listener);
@@ -187,6 +190,32 @@ TEST_CASE("a team's weapons crate gives every weapon and empties the leaver's al
     only.weapons.at(weapon_index(Weapon::BAZOOKA)) = 1;
     quiet.drop(only);
     CHECK(quiet.take(nullptr) == CrateKind::WEAPONS);
+}
+
+TEST_CASE("in an allied round a team's weapons crate goes to the share of the team that takes it", "[worm pickup]") {
+    // Teams 1 and 3 are allies, each with its share of the round's Bazookas.
+    Pickup pickup({1, 1, 1});
+    pickup.set_alliance(3, 0);
+    constexpr std::size_t BAZOOKA = weapon_index(Weapon::BAZOOKA);
+    auto& shares = pickup.state.round_gate.shares;
+    shares[0].emplace()[BAZOOKA] = 1;
+    shares[2].emplace()[BAZOOKA] = 4;
+    CrateContents contents{};
+    contents.kind = CrateKind::WEAPONS;
+    contents.left_by = 2;
+    contents.weapons.at(BAZOOKA) = 2;
+    pickup.count(1, Weapon::BAZOOKA) = 2;
+    pickup.drop(contents);
+    CHECK(pickup.take() == CrateKind::WEAPONS);
+    CHECK(shares[0].value()[BAZOOKA] == 3);
+    CHECK(shares[2].value()[BAZOOKA] == 4);
+    CHECK(pickup.count(0, Weapon::BAZOOKA) == 0);
+    CHECK(pickup.count(1, Weapon::BAZOOKA) == 0);
+
+    // The round's end puts them with the rest of the alliance's.
+    return_round_stock(pickup.state);
+    CHECK(pickup.count(0, Weapon::BAZOOKA) == 7);
+    CHECK(pickup.count(1, Weapon::BAZOOKA) == 0);
 }
 
 TEST_CASE("a pickup's board line names what was taken", "[worm pickup]") {

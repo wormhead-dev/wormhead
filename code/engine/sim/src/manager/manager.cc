@@ -10,9 +10,11 @@
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_scope.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 #include <world/physics.hh>
 
@@ -120,7 +122,14 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
     bool environmental = false;
-    policy.resolve_damage_source(match, turn, shooter_team, shooter_worm, environmental);
+    const ImmediateShotTurn* const shot_turn = immediate_damage_source(match);
+    const bool late_hit = shot_turn != nullptr && shot_turn->closed;
+    if (shot_turn != nullptr) {
+        shooter_team = static_cast<std::int32_t>(shot_turn->team);
+        shooter_worm = static_cast<std::int32_t>(shot_turn->worm);
+    } else {
+        policy.resolve_damage_source(match, turn, shooter_team, shooter_worm, environmental);
+    }
 
     if (shooter_team == 0 || shooter_worm == 0) {
         return;
@@ -179,6 +188,14 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         return;
     }
 
+    if (shot_turn != nullptr) {
+        record_immediate_shot_damage(match, bits, victim.health == 0);
+        if (late_hit) {
+            delivery.forward(message);
+            return;
+        }
+    }
+
     // The kill statistics.
     if (turn.highest_damage_team == 0 || static_cast<std::uint32_t>(damage) > turn.highest_damage) {
         turn.highest_damage = static_cast<std::uint32_t>(damage);
@@ -211,9 +228,10 @@ void record_damage(Manager& manager, const Message& message, MatchDelivery& deli
         ++turn.kills;
     }
 
-    policy.record_shot_damage(match, turn, static_cast<std::uint32_t>(shooter_team),
-                              static_cast<std::uint32_t>(shooter_worm), static_cast<std::uint32_t>(damage),
-                              victim.health == 0, environmental);
+    if (shot_turn == nullptr) {
+        policy.record_shot_damage(match, turn, static_cast<std::uint32_t>(shooter_team),
+                                  static_cast<std::uint32_t>(shooter_worm), bits, victim.health == 0, environmental);
+    }
 
     delivery.forward(message);
 }
@@ -228,7 +246,7 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     const auto effect = decode<UtilityEffect>(message);
     const Weapon utility = effect.code;
     if (utility == Weapon::DAMAGEX2 || utility == Weapon::CRATESPY) {
-        if (utility == Weapon::DAMAGEX2) {
+        if (utility == Weapon::DAMAGEX2 && !rounds_gated(match)) {
             match.data.frame.movement_speed = 2;
         }
 
@@ -253,11 +271,13 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     }
 
     const std::uint8_t limit = match.settings.utility_turn_limit;
-    if (limit != 0 && static_cast<std::int32_t>(turn.turn_time_doublings) >= limit) {
+    std::uint32_t& doublings =
+        turn_policy(match).turn_time_doublings(match, turn, static_cast<std::uint32_t>(effect.team));
+    if (limit != 0 && static_cast<std::int32_t>(doublings) >= limit) {
         return;
     }
 
-    ++turn.turn_time_doublings;
+    ++doublings;
 
     if (!match.settings.rules().turn_time_extension_reported()) {
         return;
@@ -266,7 +286,7 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     send_registered(delivery, 0, RegistryKind::MANAGER,
                     TurnTimeExtended{.team = static_cast<std::int32_t>(turn.team),
                                      .amount = 1,
-                                     .doublings = static_cast<std::int32_t>(turn.turn_time_doublings)});
+                                     .doublings = static_cast<std::int32_t>(doublings)});
 }
 
 }  // namespace
@@ -315,6 +335,7 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
         delivery.forward(message);
         return;
     case MessageId::ROUND_OVER:
+        finish_immediate_round_shots(match);
         delivery.forward(message);
         frame.crowd_called = 1;
         return;
@@ -357,6 +378,7 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
 
         const Rain rain = decode<Rain>(message);
         frame.rain_parameter = rain.parameter;
+        match.immediate_shots.rain_shot = rain.count == 0 ? 0 : match.immediate_shot_in_scope;
         frame.rain_left = rain.count;
         frame.rain_timer_ms = 0;
         frame.rain_interval_ms = rain.interval_ms;
@@ -523,7 +545,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn_policy(match).weapon_done(manager, message, delivery);
         return;
     case MessageId::CRATE_BONUS: {
-        const std::uint32_t team = turn.last_team;
+        const TurnPolicy& policy = turn_policy(match);
+        const std::uint32_t team = policy.message_team(match, turn, message);
         if (team == 0) {
             return;
         }
@@ -533,15 +556,22 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         receive_base(manager, message, delivery);
         // Read again after the children, as WA.exe does.
         const auto seconds = static_cast<std::uint32_t>(decode<CrateBonus>(message).seconds);
-        turn.turn_time_left_ms =
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(turn.turn_time_left_ms) + 1000u * seconds);
+        std::int32_t& time_left_ms = policy.turn_time_left_ms(match, turn, team);
+        time_left_ms = static_cast<std::int32_t>(static_cast<std::uint32_t>(time_left_ms) + 1000u * seconds);
         return;
     }
     case MessageId::WAIT:
-        turn.timer_frozen = 1;
+    case MessageId::TEAM_READY: {
+        const TurnPolicy& policy = turn_policy(match);
+        const std::uint32_t team = policy.message_team(match, turn, message);
+        policy.hold_turn_time(match, turn, team, message.id == MessageId::WAIT);
         return;
-    case MessageId::TEAM_READY:
-        turn.timer_frozen = 0;
+    }
+    case MessageId::OPEN_ROUND:
+        receive_open_round(match, message);
+        return;
+    case MessageId::TURN_TIME_UP:
+        receive_turn_time_up(manager, match, message);
         return;
     case MessageId::UTILITY_EFFECT:
         utility_effect(manager, message, delivery);

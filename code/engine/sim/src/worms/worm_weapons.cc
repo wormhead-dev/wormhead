@@ -9,6 +9,7 @@
 #include <match/draws.hh>
 #include <match/handles.hh>
 #include <match/send.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/launch.hh>
@@ -914,7 +915,8 @@ void fire_key(Worm& worm, MatchDelivery& delivery) {
     // From rules 487 the key does nothing while the turn's retreat runs (the
     // manager's round query, its word 5).
     if (match.settings.rules().retreat_ignores_fire_key() &&
-        match.objects.get<Manager>(match.objects.root()).turn.retreat_active != 0) {
+        turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                        worm.block.team)) {
         return;
     }
 
@@ -1228,7 +1230,7 @@ bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
                                   .y = worm.entity.block.y,
                                   .facing = worm.block.facing,
                                   .shotgun = aimed_type(weapon) == AimedType::SHOTGUN,
-                                  .gravity = match.world.water.gravity,
+                                  .gravity = felt_gravity(match),
                                   .secondary_random = match.data.random.secondary_random});
         draw_secondary_random(match);
         draw_secondary_random(match);

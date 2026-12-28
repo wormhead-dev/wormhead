@@ -9,6 +9,7 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <objects/fire.hh>
@@ -331,7 +332,7 @@ ObjectId spawn_crate(MatchDelivery& delivery, const CrateContents& contents, Cra
         held.kind = CrateKind::UTILITY;
     }
 
-    const ObjectId id = match.objects.add(owner, std::move(crate));
+    const ObjectId id = add_object(match, owner, std::move(crate));
     join_world(match, id, Layer::CRATES);
     Crate& placed = match.objects.get<Crate>(id);
     CrateBlock& block = placed.block;

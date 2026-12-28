@@ -4,8 +4,6 @@
 #pragma once
 
 #include <match/handlers.hh>
-#include <turn/attack_binding.hh>
-#include <turn/attack_scope.hh>
 
 #include <wh/ids/weapon.hh>
 #include <wh/sim/messages/message.hh>
@@ -29,6 +27,11 @@ void end_simultaneous_turns(Manager& manager, MatchDelivery& delivery);
 // Ends one team's turn in the window: its TURN_ENDS, WORM_TURN_OVER and
 // RETREAT_ENDS, and closes the window when it was the last team playing.
 void end_simultaneous_team(Manager& manager, MatchDelivery& delivery, std::uint32_t team);
+
+// Shows the longest clock of the teams still using theirs as the turn's, held
+// while all of them wait out their hot seat delay; the timer box goes away
+// when no team is left. IMMEDIATE's teams each keep their own clock.
+void show_team_clocks(const MatchState& match, ManagerTurnBlock& turn);
 
 // Sets whether `team` may choose its worm now: the holder's choice is WA's
 // frame flag, another playing team's its bit in the side state.
@@ -83,11 +86,6 @@ void restore_simultaneous_source(MatchState& match, std::uint8_t team, std::uint
 // Clears the window's damage source fields once its turns have ended, so
 // damage sent between windows is not credited to the window's last shooter.
 void clear_simultaneous_source(MatchState& match);
-
-// The attack source binding and scope used by shared weapon code and the
-// simultaneous tests: neutral scopes whose policy records the source.
-using SimultaneousAttackBinding = AttackBinding;
-using SimultaneousAttackScope = AttackScope;
 
 // Counts `team`'s resolved or damaged shots into their shooters' statistics
 // and clears the ready marks. Doing nothing outside active simultaneous side

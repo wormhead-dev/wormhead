@@ -208,10 +208,12 @@ bool supported_wormhead_rules(const sim::WormheadRules& rules) {
     }
 
     return rules.game_mode == sim::WormheadGameMode::STANDARD &&
-           rules.turn_mode == sim::WormheadTurnMode::SIMULTANEOUS &&
-           rules.turn_end == sim::WormheadTurnEndPolicy::SETTLE && !rules.ghost_worms &&
-           !sim::any_rule(rules.community) && !rules.map.spawn_zone.has_value() && !rules.map.finish_zone.has_value() &&
-           !rules.fog_of_war.has_value() && !rules.rising_water.has_value();
+           (rules.turn_mode == sim::WormheadTurnMode::SEQUENTIAL ||
+            rules.turn_mode == sim::WormheadTurnMode::SIMULTANEOUS) &&
+           (rules.turn_end == sim::WormheadTurnEndPolicy::SETTLE ||
+            rules.turn_end == sim::WormheadTurnEndPolicy::IMMEDIATE) &&
+           !rules.ghost_worms && !sim::any_rule(rules.community) && !rules.map.spawn_zone.has_value() &&
+           !rules.map.finish_zone.has_value() && !rules.fog_of_war.has_value() && !rules.rising_water.has_value();
 }
 
 std::optional<setup::SetupStop> playable_wormhead_rules(const sim::WormheadRules& rules) {

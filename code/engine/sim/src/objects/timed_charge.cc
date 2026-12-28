@@ -9,9 +9,11 @@
 #include <match/bubbles.hh>
 #include <match/camera.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <objects/gas_cloud.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
 #include <world/entity_sound.hh>
@@ -76,6 +78,7 @@ void destroy_charge(MatchDelivery& delivery, ObjectId self) {
 // Then it explodes where it is and goes.
 void blow_up(TimedCharge& charge, MatchDelivery& delivery) {
     const EntityBlock& entity = charge.entity.block;
+    const ImmediateShotScope source(delivery.context(), delivery.self());
     const AttackBinding binding(delivery.context(), static_cast<std::uint32_t>(charge.block.launch.worm));
     explode(delivery, entity.x, entity.y, BLAST_PUSH_PERCENT, charge.block.settings.blast_strength, 0,
             charge.block.launch.team);
@@ -224,7 +227,8 @@ ObjectId construct_timed_charge(MatchState& match, const TimedChargeSettings& se
 
     TimedCharge charge{};
     charge.entity.block = new_entity_block(match, CHARGE_LAYER, CHARGE_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(charge));
+    const ObjectId id = add_object(match, owner, std::move(charge));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, CHARGE_LAYER);
     TimedCharge& placed = match.objects.get<TimedCharge>(id);
     TimedChargeBlock& block = placed.block;

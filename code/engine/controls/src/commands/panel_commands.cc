@@ -7,6 +7,7 @@
 #include <wh/math/fixed.hh>
 #include <wh/math/wrapping.hh>
 #include <wh/sim/messages/weapon_choice.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <algorithm>
 #include <array>
@@ -86,7 +87,7 @@ public:
         const auto& inventories = match.data.teams.inventories;
         const std::size_t alliances = std::min<std::size_t>(match.settings.alliance_count, inventories.size());
         for (std::size_t alliance = 0; alliance < alliances; ++alliance) {
-            const auto& counts = inventories[alliance].counts;
+            const sim::WeaponCounts counts = sim::alliance_stock(match, alliance);
             if (std::any_of(counts.begin() + FIRST_KIND, counts.begin() + LAST_KIND + 1,
                             [](std::int32_t count) { return count != 0; })) {
                 return false;

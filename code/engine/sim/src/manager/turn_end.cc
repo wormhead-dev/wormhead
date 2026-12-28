@@ -10,6 +10,7 @@
 #include <match/draws.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/messages/signal.hh>
@@ -378,22 +379,24 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
     return surrendered;
 }
 
-bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
-    MatchState& match = delivery.context();
+namespace {
+
+void clear_turn_reactions(ManagerTurnBlock& turn) {
+    turn.kills = 0;
+    turn.damage_dealt = 0;
+    turn.fired = 0;
+    turn.status_teams.fill(0);
+    turn.killed_by_team = 0;
+    turn.ally_kill_team = 0;
+    turn.self_kill_team = 0;
+    turn.worm_died = 0;
+    turn.highest_damage = 0;
+    turn.highest_damage_team = 0;
+}
+
+void record_turn_shot_stats(Manager& manager, MatchState& match) {
     ManagerTurnBlock& turn = manager.turn;
     turn_policy(match).finish_shot_stats(match);
-    const auto done = [&] {
-        turn.kills = 0;
-        turn.damage_dealt = 0;
-        turn.fired = 0;
-        turn.status_teams.fill(0);
-        turn.killed_by_team = 0;
-        turn.ally_kill_team = 0;
-        turn.self_kill_team = 0;
-        turn.worm_died = 0;
-        turn.highest_damage = 0;
-        turn.highest_damage_team = 0;
-    };
 
     // The shooter's statistics.
     if (turn.last_team != 0 && turn.fired != 0) {
@@ -412,6 +415,21 @@ bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
             worm.most_damage_in_a_turn = static_cast<std::int32_t>(turn.damage_dealt);
         }
     }
+}
+
+}  // namespace
+
+void finish_turn_stats(Manager& manager, MatchState& match) {
+    close_immediate_shot_turns(match);
+    record_turn_shot_stats(manager, match);
+    clear_turn_reactions(manager.turn);
+}
+
+bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    ManagerTurnBlock& turn = manager.turn;
+    const auto done = [&] { clear_turn_reactions(turn); };
+    record_turn_shot_stats(manager, match);
 
     // The turn's line, one at most, in a team's voice.
     using ids::SpeechCategory;

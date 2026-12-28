@@ -119,9 +119,9 @@ void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
         return;
     }
 
-    round_loop_.before_advance(match_, now_ms);
+    round_loop_.before_advance(match_);
     match_.advance(now_ms, devices);
-    round_loop_.after_advance(match_, now_ms);
+    round_loop_.after_advance(match_);
 }
 
 void MatchScreen::set_bindings(const controls::BindingSet& bindings) {

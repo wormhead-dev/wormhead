@@ -136,10 +136,9 @@ bool same_hosted_scheme(const protocol::lobby::HostedScheme& left, const protoco
 }
 
 Toast::Words unplayable_rules_notice(std::string_view scheme_name) {
-    return Toast::Words{
-        .heading = "WORMHEAD rules aren't playable yet",
-        .name = std::string(scheme_name),
-        .reason = "Only Standard mode with Sequential or Simultaneous turns (Settle) can be played online yet."};
+    return Toast::Words{.heading = "WORMHEAD rules aren't playable yet",
+                        .name = std::string(scheme_name),
+                        .reason = "Only Standard mode with Sequential or Simultaneous turns can be played online yet."};
 }
 
 // Encodes `rules` for a WORMHEAD lobby when this build can play them; nullopt
@@ -441,11 +440,7 @@ std::vector<std::string> HostGame::step_scheme(const assets::BuiltinSchemes& bui
         }
     }
 
-    if (*rules != host->wormhead_rules() && !lobby_->set_wormhead_rules(*rules)) {
-        return {};
-    }
-
-    if (!host->set_scheme(hosted_scheme(next))) {
+    if (!host->set_scheme_with_rules(hosted_scheme(next), *rules)) {
         return {};
     }
 
@@ -510,13 +505,10 @@ void HostGame::set_scheme(const game::MatchScheme& scheme, rmlui::UI& ui) {
         return;
     }
 
-    const bool rules_changed = *rules != host->wormhead_rules();
-    if (rules_changed && !lobby_->set_wormhead_rules(*rules)) {
-        return;
-    }
-
+    // New rules with the scheme the lobby has go alone.
     const protocol::lobby::HostedScheme hosted = hosted_scheme(scheme);
-    if ((!rules_changed || !same_hosted_scheme(host->scheme(), hosted)) && !host->set_scheme(hosted)) {
+    const bool rules_alone = *rules != host->wormhead_rules() && same_hosted_scheme(host->scheme(), hosted);
+    if (!(rules_alone ? lobby_->set_wormhead_rules(*rules) : host->set_scheme_with_rules(hosted, *rules))) {
         return;
     }
 

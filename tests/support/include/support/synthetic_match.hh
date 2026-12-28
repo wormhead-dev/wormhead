@@ -23,6 +23,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/font_record.hh>
 #include <support/level_archive_builder.hh>
+#include <support/sprite_record.hh>
 #include <support/synthetic_game.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -78,12 +79,42 @@ inline void add_sprites(std::vector<match_setup::test::ArchiveRecord>& records,
     }
 }
 
+// Sprite `file` with more than the one frame the other sprites get, and a real
+// pace: what a worm does while it plays takes its time.
+inline match_setup::test::ArchiveRecord animated_sprite(std::string file) {
+    constexpr std::uint32_t FRAMES_PER_SECOND = 25U << 16U;
+    const renderer::testing::FrameRecord pixel{.right = 1, .bottom = 1, .pixels = {1}};
+    return {std::move(file), renderer::testing::sprite_record(1, 1, {pixel, pixel}, 0, 0, FRAMES_PER_SECOND)};
+}
+
+// The worm calling its Teleport: a worm is placed once this has played.
+inline match_setup::test::ArchiveRecord placement_sprite() { return animated_sprite("wteltlk.spr"); }
+
+// Every sprite of a worm like that, for a match in which worms do more than
+// stand: a worm that lands hard or winds up a punch waits for the sprite to end.
+inline std::vector<match_setup::test::ArchiveRecord> animated_worm_sprites() {
+    constexpr char WORM = 'w';
+    std::vector<match_setup::test::ArchiveRecord> records;
+    for (const assets::SpriteTableEntry& entry : assets::gfx_sprites()) {
+        const std::string name(entry.file);
+        if (name.starts_with(WORM) &&
+            std::ranges::none_of(records, [&name](const auto& record) { return record.name == name; })) {
+            records.push_back(animated_sprite(name));
+        }
+    }
+
+    return records;
+}
+
+// `sprites` take the place of the one-frame sprites of the same names.
 inline void install_match_files(const match_setup::test::SyntheticGame& game, Sky sky = Sky::PAINTED,
-                                WindArrows arrows = WindArrows::DRAWN) {
+                                WindArrows arrows = WindArrows::DRAWN,
+                                std::span<const match_setup::test::ArchiveRecord> sprites = {}) {
     constexpr std::uint32_t GENERATED_THEMES = 29;
     const auto solid = [](std::uint16_t, std::uint16_t) { return true; };
 
     std::vector<match_setup::test::ArchiveRecord> gfx = match_setup::test::gfx_records();
+    gfx.insert(gfx.end(), sprites.begin(), sprites.end());
     for (const assets::HudFontFile& font : assets::hud_font_files()) {
         gfx.push_back({std::string(font.file), small_font()});
     }

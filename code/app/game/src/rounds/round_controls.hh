@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What a player's private recording and the play-out of every recording have
+// in common: the step that opens the round, and the controls that play a
+// team's frames. Both start from the match waiting between two turns, open the
+// round with the same command and build the controls the same way, so a team's
+// controls hear the same turn start and make the same commands of the same
+// frames.
+#pragma once
+
+#include <wh/controls/commands/recorded_input.hh>
+#include <wh/sim/command.hh>
+#include <wh/sim/state/match_state.hh>
+
+#include <cstdint>
+#include <vector>
+
+namespace wh::game {
+
+// The controls that play `log`'s frames for `team` of `match`, as its player
+// plays them. `panel_line_height` is font 15's line height, for the weapon
+// panel. A team whose turn is on already hears it start.
+[[nodiscard]] controls::RecordedInput round_controls(const sim::MatchState& match, controls::ActionLog log,
+                                                     std::int32_t team, std::int32_t panel_line_height);
+
+// Opens the round a match waits for between two turns (sim::RoundGate). In a
+// match without the wait the round is open from the start.
+class RoundOpening {
+public:
+    // `teams`: who plays the turn, team k as bit k - 1.
+    RoundOpening(const sim::MatchState& match, std::uint8_t teams);
+
+    [[nodiscard]] bool gated() const { return gated_; }
+
+    // Whether the coming step comes before the round's first: nobody's frames
+    // are played yet. Adds the command that opens the round to `commands` when
+    // the match first waits for it.
+    [[nodiscard]] bool holds(const sim::MatchState& match, std::vector<sim::Command>& commands);
+
+    // Whether the round has opened: its turn is on or past.
+    [[nodiscard]] bool opened(const sim::MatchState& match) const;
+
+    // Whether the match waits for the round after this one. That is so too when
+    // this round never opened, since the player whose worm it was to place had
+    // left: the next one is that worm's successor's.
+    [[nodiscard]] bool over(const sim::MatchState& match) const;
+
+private:
+    bool gated_ = false;
+    bool asked_ = false;
+    std::uint8_t teams_ = 0;
+};
+
+}  // namespace wh::game

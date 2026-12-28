@@ -2747,3 +2747,138 @@ TEST_CASE("WORMHEAD lobby stays active after returning from a round and broadcas
     }));
     CHECK(hosting.logs.warnings().empty());
 }
+
+TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultaneous and launches", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadRules;
+    using wh::assets::WormheadTurnEndPolicy;
+    using wh::assets::WormheadTurnMode;
+    using wh::wormnet::ListedGame;
+
+    for (const WormheadTurnMode mode : {WormheadTurnMode::SEQUENTIAL, WormheadTurnMode::SIMULTANEOUS}) {
+        CAPTURE(mode);
+        Hosting hosting;
+        const wh::match_setup::test::SyntheticGame match_game;
+        wh::testing::install_match_files(match_game);
+        const wh::assets::BuiltinSchemes folder_builtins =
+            wh::testing::folder_builtin_schemes(match_game.folder().root());
+        const wh::app::HostingOptions options = hosting.local_options();
+        HostGame game(wh::app::HostingOptions{options}, THROUGH_WORMNAT2);
+        game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+        game.choose_rules(true, hosting.ui);
+        game.type_name("Immediate lobby");
+        game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+        REQUIRE(game.opened());
+        CHECK(game.wormhead_lobby());
+        wh::testing::install_library_map(match_game, game.map_name());
+
+        const auto team = [](std::string_view name) {
+            wh::assets::Team saved;
+            saved.name = wh::assets::make_team_name(name);
+            return saved;
+        };
+
+        wh::app::JoinedGame joined;
+        const ListedGame listed{.name = "Immediate lobby",
+                                .host = "Ola",
+                                .channel = "",
+                                .topic = "",
+                                .country = "",
+                                .password = false,
+                                .local_network = true,
+                                .address = "127.0.0.1",
+                                .port = options.game_at.port,
+                                .id = 0};
+        REQUIRE_FALSE(joined.join(listed, "Ewa", folder_builtins, ANY_RANDOM, hosting.ui));
+        const auto tick = [&] {
+            std::ignore = hosting.frame(game);
+            return joined.follow(hosting.ui, true, hosting.now_ms);
+        };
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return game.removable_players().size() == 1 &&
+                   logged(hosting.logs, "in the game Immediate lobby of Ola") == 1;
+        }));
+        REQUIRE(game.bring_team(0, team("Robaki"), hosting.ui).has_value());
+        REQUIRE(joined.bring_team(0, team("Krety"), hosting.ui).has_value());
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            return game.teams().size() == 2 && joined.teams().size() == 2;
+        }));
+
+        // Simultaneous turns first, which also make the scheme the player's
+        // own. The rules asked for then go to the lobby alone, since its
+        // scheme is the same.
+        wh::game::MatchScheme edited = game.scheme();
+        edited.set_wormhead_rules(WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS});
+        game.set_scheme(edited, hosting.ui);
+        CHECK_FALSE(game.take_scheme_notice().has_value());
+        CHECK(game.scheme().wormhead_rules().turn_mode == WormheadTurnMode::SIMULTANEOUS);
+
+        const WormheadRules rules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+        edited = game.scheme();
+        edited.set_wormhead_rules(rules);
+        game.set_scheme(edited, hosting.ui);
+        CHECK_FALSE(game.take_scheme_notice().has_value());
+        CHECK(game.scheme().wormhead_rules().turn_mode == mode);
+        CHECK(game.scheme().wormhead_rules().turn_end == WormheadTurnEndPolicy::IMMEDIATE);
+
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            const auto scheme = joined.scheme();
+            return scheme.has_value() && scheme->builtin == wh::game::MatchScheme::CUSTOM;
+        }));
+        game.press_ready(hosting.ui);
+        joined.press_ready(hosting.ui);
+        REQUIRE(wh::test::until([&] {
+            CHECK_FALSE(tick().has_value());
+            if (game.round() == nullptr) {
+                game.start({}, ANY_RANDOM, hosting.ui);
+            }
+            return game.round() != nullptr && joined.round() != nullptr;
+        }));
+        const auto* const host_round = game.round();
+        const auto* const joined_round = joined.round();
+        REQUIRE(host_round != nullptr);
+        REQUIRE(joined_round != nullptr);
+        const auto encoded = wh::assets::write_wormhead_rules(rules);
+        REQUIRE(encoded.has_value());
+        CHECK(host_round->choices.wormhead_rules == *encoded);
+        CHECK(joined_round->choices.wormhead_rules == *encoded);
+
+        // Sessions borrow the lobby's links and must release them before teardown.
+        {
+            auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
+                                                             .links = host_round->links,
+                                                             .before = std::nullopt,
+                                                             .rounds_before = host_round->rounds_before},
+                                                            match_game.folder().root(), folder_builtins,
+                                                            wh::controls::default_bindings());
+            auto client_match = wh::game::Match::start_online({.choices = joined_round->choices,
+                                                               .links = joined_round->links,
+                                                               .before = std::nullopt,
+                                                               .rounds_before = joined_round->rounds_before},
+                                                              match_game.folder().root(), folder_builtins,
+                                                              wh::controls::default_bindings());
+            REQUIRE(host_match.has_value());
+            REQUIRE(client_match.has_value());
+            const bool expected_simultaneous = mode == WormheadTurnMode::SIMULTANEOUS;
+            CHECK(host_match.value().simultaneous() == expected_simultaneous);
+            CHECK(client_match.value().simultaneous() == expected_simultaneous);
+            CHECK(host_match->save_recording() == std::nullopt);
+            CHECK(client_match->save_recording() == std::nullopt);
+        }
+
+        std::ignore = game.round_played({}, hosting.ui);
+        std::ignore = joined.round_played({}, hosting.ui);
+        REQUIRE(wh::test::until([&] {
+            std::ignore = hosting.frame(game);
+            std::ignore = joined.follow(hosting.ui, false, hosting.now_ms);
+            return !joined.connected();
+        }));
+        CHECK(hosting.logs.warnings().empty());
+    }
+}

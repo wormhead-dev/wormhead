@@ -49,6 +49,7 @@ add_library(wh-sim STATIC
     include/wh/sim/messages/poisoned.hh
     include/wh/sim/messages/push.hh
     include/wh/sim/messages/rain.hh
+    include/wh/sim/messages/round_messages.hh
     include/wh/sim/messages/set_cursor_way.hh
     include/wh/sim/messages/set_target_handle.hh
     include/wh/sim/messages/set_wind_target.hh
@@ -115,6 +116,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/fire.hh
     include/wh/sim/state/gas_cloud.hh
     include/wh/sim/state/gravestone.hh
+    include/wh/sim/state/immediate_shots.hh
     include/wh/sim/state/kind_tag.hh
     include/wh/sim/state/landscape.hh
     include/wh/sim/state/landscape_entity.hh
@@ -132,6 +134,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/projectile.hh
     include/wh/sim/state/simultaneous_turns.hh
     include/wh/sim/state/roster_record.hh
+    include/wh/sim/state/round_gate.hh
     include/wh/sim/state/roster_worm.hh
     include/wh/sim/state/rules.hh
     include/wh/sim/state/scheme.hh
@@ -200,12 +203,16 @@ add_library(wh-sim STATIC
     src/match/handlers.hh
     src/match/handles.cc
     src/match/handles.hh
+    src/match/object_random.cc
+    src/match/object_random.hh
     src/match/presence.cc
     src/match/presence.hh
     src/match/simultaneous_turns.hh
     src/match/registry.cc
     src/match/registry.hh
     src/match/reload.cc
+    src/match/round_gate.cc
+    src/match/round_gate.hh
     src/match/round_results.cc
     src/match/send.hh
     src/match/spawn_keys.cc
@@ -273,12 +280,16 @@ add_library(wh-sim STATIC
     src/teams/team.cc
     src/teams/team_construct.cc
     src/teams/team_construct.hh
+    src/teams/team_effects.cc
+    src/teams/team_effects.hh
     src/teams/team_records.cc
     src/teams/team_records.hh
     src/turn/attack_binding.cc
     src/turn/attack_binding.hh
     src/turn/attack_scope.cc
     src/turn/attack_scope.hh
+    src/turn/immediate_shots.cc
+    src/turn/immediate_shots.hh
     src/turn/sequential_turn_policy.cc
     src/turn/sequential_turn_policy.hh
     src/turn/simultaneous_turn_policy.cc

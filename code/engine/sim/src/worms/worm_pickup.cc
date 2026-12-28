@@ -104,10 +104,10 @@ bool used_at_once(MatchDelivery& delivery, std::uint32_t team, std::uint32_t slo
     return true;
 }
 
-// The alliance's count grows by the amount, or
+// The team's count grows by the amount, or
 // becomes endless for a negative one; an endless count stays.
 void add_to_count(MatchState& match, std::uint32_t team, std::int32_t amount, Weapon weapon) {
-    std::int32_t& count = inventory_of(match, team).counts.at(weapon_index(weapon));
+    std::int32_t& count = weapon_counts(match, team).at(weapon_index(weapon));
     if (count < 0) {
         return;
     }
@@ -177,7 +177,7 @@ CrateKind take_crate(MatchDelivery& delivery, const Found& found, const EntityBl
 
             take_weapon(delivery, team, slot, amount, weapon_kind(weapon));
             // The alliance of the team that left it loses them.
-            inventory_of(match, static_cast<std::uint32_t>(contents.left_by)).counts.at(weapon) = 0;
+            weapon_counts(match, static_cast<std::uint32_t>(contents.left_by)).at(weapon) = 0;
             announce(delivery, team, weapon_kind(weapon), amount,
                      match.settings.rules().endless_pickup_named_alone() && amount < 0);
 

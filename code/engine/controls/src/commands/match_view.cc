@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <commands/match_view.hh>
 
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/teams/cursor_view.hh>
 
 #include <algorithm>
@@ -102,7 +103,7 @@ std::int32_t available_ammo(const sim::MatchState& match, std::int32_t team, sim
         return 0;
     }
 
-    return inventory.counts[index];
+    return sim::weapon_counts(match, static_cast<std::uint32_t>(team))[index];
 }
 
 }  // namespace wh::controls

@@ -11,6 +11,7 @@
 #include <wh/math/random.hh>
 #include <wh/sim/events/camera.hh>
 #include <wh/sim/events/line_queued.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/match_checks.hh>
 #include <support/test_match.hh>
@@ -1139,6 +1140,72 @@ TEST_CASE("between turns a queued line is said before a beaten team drops off", 
     update(match);
     CHECK(match.state.transient.standings.teams[2].drop_state == DropState::NONE);
     CHECK(match.manager().turn.team == 0u);
+}
+
+TEST_CASE("an Immediate turn does not wait for the team panel to show what the last one did", "[manager update]") {
+    const auto immediate = [] {
+        TestMatch match = between_turns({1, 1, 1});
+        match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+        match.state.wormhead_rules =
+            WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+        match.manager().frame.team_count = 3;
+        build_standings(match.state);
+        return match;
+    };
+
+    // The damage, the standings' order and a beaten team's fall start at
+    // once, and so does the next turn.
+    TestMatch hurt = immediate();
+    hurt.record(2, 1).pending_damage = 10;
+    hurt.state.data.teams.turn_kills = 2;
+    update(hurt);
+    CHECK(hurt.manager().frame.panel_target == 0x10000);
+    CHECK(hurt.state.data.teams.turn_kills == 0u);
+    CHECK(hurt.manager().turn.team == 1u);
+
+    TestMatch swapped = immediate();
+    swapped.record(1, 1).health = 50;
+    update(swapped);
+    CHECK(swapped.state.transient.standings.alliances.swap_index == 0);
+    CHECK(swapped.manager().turn.team == 1u);
+
+    TestMatch beaten = immediate();
+    beaten.state.data.teams.teams[2].eliminated = 1;
+    update(beaten);
+    CHECK(beaten.state.transient.standings.teams[2].drop_state == DropState::FALLING);
+    CHECK(beaten.manager().turn.team == 1u);
+}
+
+TEST_CASE("an Immediate round ends once the last explosion is over", "[manager update]") {
+    TestMatch match = between_turns();
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.state.data.random.game_state = GameState::OVER;
+    match.state.data.frame.physics_countdown = 2;
+    update(match);
+    CHECK(match.manager().turn.standing_cursor == 0u);
+    match.state.data.frame.physics_countdown = 0;
+    match.state.transient.lose_control_timer = 3;
+    update(match);
+    CHECK(match.manager().turn.standing_cursor == 0u);
+    match.state.transient.lose_control_timer = 0;
+    update(match);
+    CHECK(match.manager().turn.standing_cursor == 1u);
+}
+
+TEST_CASE("a dead worm blows up in an Immediate turn as in any other", "[manager update]") {
+    TestMatch match = turn_match({1, 2});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.state.data.frame.physics_countdown = 0;
+    match.manager().frame.team_count = 2;
+    match.manager().turn.worm_turn_ended = 1;
+    match.record(2, 1).health = 0;
+    update(match);
+    CHECK(match.worm(2, 1).block.landing_kind == LandingKind::FALLEN);
+    CHECK(match.manager().turn.team == 1u);
 }
 
 TEST_CASE("the round's end first marks where its announcements start", "[manager update]") {

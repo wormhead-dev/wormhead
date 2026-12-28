@@ -11,6 +11,12 @@ class SequentialTurnPolicy final : public TurnPolicy {
 public:
     std::uint32_t state_checksum(const MatchState& match) const override;
     bool timer_runs(MatchState& match, const ManagerTurnBlock& turn) const override;
+    void count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const override;
+    void hold_turn_time(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team, bool held) const override;
+    std::int32_t& turn_time_left_ms(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) const override;
+    std::uint32_t& turn_time_doublings(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) const override;
+    std::uint32_t message_team(const MatchState& match, const ManagerTurnBlock& turn,
+                               const Message& message) const override;
     void start_turn_extension(Manager& manager, MatchDelivery& delivery) const override;
     void end_turn(Manager& manager, MatchDelivery& delivery) const override;
     void advance_turn(Manager& manager, MatchDelivery& delivery) const override;
@@ -31,6 +37,7 @@ public:
     bool take_reserved_ammo(MatchState& match, std::uint32_t team) const override;
     bool rope_rethrow_starts_new_shot(const MatchState& match) const override;
     std::uint32_t& retreat_time_ms(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) const override;
+    bool retreat_runs(const MatchState& match, const ManagerTurnBlock& turn, std::uint32_t team) const override;
     void crate_shower_started(MatchState& match, std::uint32_t team) const override;
     void resolve_damage_source(const MatchState& match, const ManagerTurnBlock& turn, std::int32_t& shooter_team,
                                std::int32_t& shooter_worm, bool& environmental) const override;

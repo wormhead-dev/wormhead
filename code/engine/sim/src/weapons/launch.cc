@@ -10,6 +10,7 @@
 #include <objects/mine.hh>
 #include <objects/timed_charge.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/air_strike.hh>
 #include <weapons/arrow.hh>
 #include <weapons/baseball_bat.hh>
@@ -173,6 +174,7 @@ void detonate_nuclear_bomb(MatchDelivery& delivery, const WeaponDef& weapon, std
 
 void launch_shot(MatchDelivery& delivery, const WeaponDef& weapon, const LaunchParams& launch) {
     MatchState& match = delivery.context();
+    const ImmediateShotScope shot(match, weapon.ends_turn != 0 ? launch.team : 0, launch.worm);
 
     switch (weapon.aim_style) {
     case AimStyle::AIMED:

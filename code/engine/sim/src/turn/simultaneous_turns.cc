@@ -8,11 +8,13 @@
 #include <manager/turn.hh>
 #include <match/camera.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 
 #include <wh/sim/checksum/sync_hash.hh>
 #include <wh/sim/messages/team_message.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/rules.hh>
 #include <wh/sim/state/wormhead_rules.hh>
 
@@ -26,24 +28,6 @@ namespace wh::sim {
 namespace {
 
 std::uint8_t team_bit(std::uint32_t team) { return static_cast<std::uint8_t>(1U << (team - 1U)); }
-
-bool in_play(const MatchState& match, std::uint32_t team) {
-    const TeamRecord& record = match.data.teams.teams[team - 1];
-    if (record.eliminated != 0 || record.worm_count <= 0 ||
-        match.settings.roster[static_cast<std::size_t>(team - 1)].passive != 0) {
-        return false;
-    }
-
-    const auto count =
-        static_cast<std::size_t>(std::clamp(record.worm_count, 0, static_cast<std::int32_t>(record.worms.size())));
-    std::uint32_t health = 0;
-
-    for (std::size_t worm = 0; worm < count; ++worm) {
-        health += static_cast<std::uint32_t>(record.worms[worm].health);
-    }
-
-    return static_cast<std::int32_t>(health) > 0;
-}
 
 bool active_rules(const MatchState& match) {
     return match.settings.rules().wormhead() && match.wormhead_rules && any_rule(match.wormhead_rules.value());
@@ -65,6 +49,10 @@ void close_window(Manager& manager, MatchDelivery& delivery) {
     turn.worm = 0;
     turn.worm_turn_ended = 0;
     turn.crate_shower_left = 0;
+    if (rounds_gated(match)) {
+        return_round_stock(match);
+    }
+
     turn.timer_target = 0;
     reset_focus(delivery, ALL_FOCUS_REASONS);
     if (match.settings.round_ends_with_turn) {
@@ -73,6 +61,10 @@ void close_window(Manager& manager, MatchDelivery& delivery) {
 
     match.data.frame.turn_team = 0;
     turn.turn_end_phase = 1;
+    if (immediate_turn_end(match)) {
+        turn.timer_frozen = 0;
+    }
+
     match.simultaneous_turns.value().expired = 0;
     match.simultaneous_turns.value().crate_shower_team = 0;
 }
@@ -158,13 +150,12 @@ void set_source_to_shot(MatchState& match, std::uint32_t team, std::uint32_t sho
 
 void enable_simultaneous_turns(MatchState& match) { match.simultaneous_turns.emplace(); }
 
-bool simultaneous_active(const MatchState& match) {
-    if (!active_rules(match)) {
-        return false;
-    }
+bool immediate_turn_end(const MatchState& match) {
+    return active_rules(match) && match.wormhead_rules.value().turn_end == WormheadTurnEndPolicy::IMMEDIATE;
+}
 
-    const WormheadRules& rules = match.wormhead_rules.value();
-    return rules.turn_mode == WormheadTurnMode::SIMULTANEOUS && rules.turn_end == WormheadTurnEndPolicy::SETTLE;
+bool simultaneous_active(const MatchState& match) {
+    return active_rules(match) && match.wormhead_rules.value().turn_mode == WormheadTurnMode::SIMULTANEOUS;
 }
 
 bool simultaneous_turn(const MatchState& match) {
@@ -175,6 +166,52 @@ bool simultaneous_turn(const MatchState& match) {
 bool simultaneous_plays(const MatchState& match, std::uint32_t team) {
     return team >= 1 && team <= SIMULTANEOUS_TEAM_SLOTS && simultaneous_turn(match) &&
            (match.simultaneous_turns.value().playing & team_bit(team)) != 0;
+}
+
+bool simultaneous_time_over(const MatchState& match, std::uint32_t team) {
+    if (!simultaneous_plays(match, team)) {
+        return false;
+    }
+
+    const SimultaneousTurnState& state = match.simultaneous_turns.value();
+    if (!immediate_turn_end(match)) {
+        return state.expired != 0;
+    }
+
+    const SimultaneousTeamTurn& team_turn = state.teams[team - 1];
+    return team_turn.time_left_ms <= 0 && team_turn.timer_held == 0;
+}
+
+bool simultaneous_clock_shown(const MatchState& match, std::uint32_t team) {
+    if (!simultaneous_plays(match, team)) {
+        return false;
+    }
+
+    const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+    return team_turn.retreat_active == 0 && team_turn.retreat_time_ms == 0 && team_turn.retreat_expired == 0;
+}
+
+void show_team_clocks(const MatchState& match, ManagerTurnBlock& turn) {
+    bool shown = false;
+    bool held = true;
+    std::int32_t longest = 0;
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if (!simultaneous_clock_shown(match, team)) {
+            continue;
+        }
+
+        const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
+        shown = true;
+        held = held && team_turn.timer_held != 0;
+        longest = std::max(longest, team_turn.time_left_ms);
+    }
+
+    turn.timer_frozen = shown && held ? 1 : 0;
+    if (shown) {
+        turn.turn_time_left_ms = longest;
+    } else {
+        turn.timer_target = 0;
+    }
 }
 
 bool may_choose_worm(const MatchState& match, std::uint32_t team) {
@@ -214,7 +251,7 @@ void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed) {
 }
 
 bool simultaneous_settled(const MatchState& match) {
-    if (!simultaneous_active(match)) {
+    if (!simultaneous_active(match) || immediate_turn_end(match)) {
         return true;
     }
 
@@ -262,17 +299,28 @@ void start_simultaneous_turns(Manager& manager, MatchDelivery& delivery) {
     state.teams[turn.team - 1].shooter_worm = static_cast<std::uint8_t>(turn.worm);
     state.source_team = static_cast<std::uint8_t>(turn.team);
     state.source_worm = static_cast<std::uint8_t>(turn.worm);
+    const bool own_clocks = immediate_turn_end(match);
+    if (own_clocks) {
+        // The holder's hot seat delay began with its turn, before the window.
+        state.teams[turn.team - 1].time_left_ms = turn.turn_time_left_ms;
+        state.teams[turn.team - 1].timer_held = turn.timer_frozen != 0 ? 1 : 0;
+    }
+
     team_record(match, turn.team).flags &= ~0x17u;
     const std::uint32_t teams = std::min<std::uint32_t>(match.data.teams.team_count, SIMULTANEOUS_TEAM_SLOTS);
 
     for (std::uint32_t team = 1; team <= teams; ++team) {
-        if (team == turn.team || !in_play(match, team)) {
+        if (team == turn.team || !team_in_play(match, team)) {
             continue;
         }
 
         const auto number = static_cast<std::int32_t>(team);
         team_record(match, team).flags &= ~0x17u;
         state.playing = static_cast<std::uint8_t>(state.playing | team_bit(team));
+        if (own_clocks) {
+            state.teams[team - 1].time_left_ms = turn.turn_time_left_ms;
+        }
+
         if (starts_with_worm_choice(match, team)) {
             state.choosing_worm = static_cast<std::uint8_t>(state.choosing_worm | team_bit(team));
         }
@@ -345,6 +393,7 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
     }
 
     const SimultaneousTurnState& state = match.simultaneous_turns.value();
+    const bool own_clocks = immediate_turn_end(match);
     std::vector<std::uint8_t> bytes{state.playing,
                                     state.choosing_worm,
                                     state.ending,
@@ -387,6 +436,11 @@ std::uint32_t simultaneous_checksum(const MatchState& match) {
             put_word(bytes, shot.damage_dealt);
             put_word(bytes, shot.kills);
         }
+        if (own_clocks) {
+            put_word(bytes, static_cast<std::uint32_t>(team.time_left_ms));
+            put_word(bytes, team.time_doublings);
+            bytes.push_back(team.timer_held);
+        }
     }
 
     return hash_bytes(bytes);
@@ -409,8 +463,7 @@ bool reserve_simultaneous_ammo(MatchState& match, std::uint32_t team, ids::Weapo
         return false;
     }
 
-    AllianceInventory& inventory = inventory_of(match, team);
-    std::int32_t& count = inventory.counts[weapon_index(weapon)];
+    std::int32_t& count = weapon_counts(match, team)[weapon_index(weapon)];
     if (count > 0) {
         --count;
     }
@@ -696,7 +749,7 @@ bool simultaneous_blocks_action(MatchState& match, std::uint32_t team, MessageId
                id == MessageId::SET_COUNT || id == MessageId::SET_BOUNCE || id == MessageId::SET_TARGET;
     }
 
-    if (match.simultaneous_turns.value().expired == 0) {
+    if (!simultaneous_time_over(match, team)) {
         return false;
     }
 

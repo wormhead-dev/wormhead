@@ -7,11 +7,14 @@
 #include <manager/turn.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <objects/crate.hh>
 #include <objects/gravestone.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
+#include <turn/immediate_shots.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entity_sound.hh>
@@ -129,6 +132,12 @@ bool leave_weapons_crate(Worm& worm, MatchDelivery& delivery) {
     const auto team = static_cast<std::uint32_t>(worm.block.team);
     const Rules rules = match.settings.rules();
     const std::int32_t own = alliance_of(match, team);
+    // The crate holds what the whole alliance has left. It may be picked
+    // up before the other alliances finish their turns.
+    if (rounds_gated(match)) {
+        return_alliance_stock(match, static_cast<std::size_t>(own));
+    }
+
     CrateContents contents{};
     contents.left_by = static_cast<std::int32_t>(team);
     contents.drop_x = worm.entity.block.x;
@@ -147,8 +156,8 @@ bool leave_weapons_crate(Worm& worm, MatchDelivery& delivery) {
             bool shared = false;
 
             for (std::int32_t other = 0; other < match.settings.alliance_count && other < 6; ++other) {
-                if (other != own && match.data.teams.inventories[static_cast<std::size_t>(other)]
-                                            .counts[static_cast<std::size_t>(weapon)] >= 0) {
+                if (other != own &&
+                    alliance_stock(match, static_cast<std::size_t>(other))[static_cast<std::size_t>(weapon)] >= 0) {
                     shared = true;
                 }
             }
@@ -249,7 +258,10 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
         set_state(worm, WormState::FLYING, delivery);
     }
 
+    const Fixed before_x = entity.speed_x;
+    const Fixed before_y = entity.speed_y;
     receive_as_entity(worm.entity, message, delivery);
+    const bool pushed = before_x != entity.speed_x || before_y != entity.speed_y;
     std::int32_t hit = entity.impulse_total;
     entity.impulse_total = 0;
 
@@ -268,7 +280,7 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
     }
 
     shed_particles(delivery, hit, entry_x, entry_y, blast.x, blast.y);
-    spend_health(worm, hit, false, static_cast<std::int32_t>(match.data.frame.movement_speed), delivery);
+    spend_health(worm, hit, false, damage_multiplier(match, blast.team), delivery);
 
     if (entity.halve_impulse != 0) {
         return;
@@ -278,6 +290,9 @@ void hit_by_explosion(Worm& worm, const Message& message, MatchDelivery& deliver
     const std::int32_t speed =
         math::wrapping_add(math::wrapping_abs(entity.speed_y.raw()), math::wrapping_abs(speed_x));
     set_state(worm, speed >= TUMBLING_SPEED ? WormState::TUMBLING : WormState::FLYING, delivery);
+    if (pushed) {
+        transfer_immediate_knockback(match, delivery.self());
+    }
 
     if (speed_x < -FACING_SPEED) {
         worm.block.facing = -1;
@@ -340,7 +355,10 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
         break;
     }
 
+    const Fixed before_x = entity.speed_x;
+    const Fixed before_y = entity.speed_y;
     receive_as_entity(worm.entity, message, delivery);
+    const bool pushed = before_x != entity.speed_x || before_y != entity.speed_y;
     std::int32_t hit = push.damage;
     if (hit != 0) {
         block.recent_hits = math::wrapping_add(block.recent_hits, hit);
@@ -395,6 +413,9 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
                   : push.kind == PushKind::ARROW ? WormState::TUMBLING
                                                  : WormState::FLYING,
                   delivery);
+        if (pushed) {
+            transfer_immediate_knockback(match, delivery.self());
+        }
     }
 
     if (hit == 0 && push.kind != PushKind::AXE) {
@@ -415,7 +436,7 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
         return;
     }
 
-    spend_health(worm, hit, false, static_cast<std::int32_t>(match.data.frame.movement_speed), delivery);
+    spend_health(worm, hit, false, damage_multiplier(match, push.team), delivery);
 }
 
 void blow_up(Worm& worm, MatchDelivery& delivery) {

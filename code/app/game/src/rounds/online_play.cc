@@ -11,6 +11,8 @@
 #include <wh/sim/setup/built_match.hh>
 #include <wh/sim/setup/next_round.hh>
 #include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <spdlog/spdlog.h>
 
@@ -32,13 +34,41 @@ namespace wh::game {
 
 namespace {
 
+// The longest recording under Settle, whatever the scheme's turn time.
+constexpr std::uint32_t SETTLE_MOST_FRAMES = 1500;
+
+// The waits of a round, in the session's ticks of 20 ms. A player's machine
+// tells of its match every second. Once everybody still waited for has stood
+// still for ten, one that runs but doesn't play, being minimised, sends what it
+// has.
+constexpr std::uint32_t PROGRESS_INTERVAL_TICKS = 50;
+constexpr std::uint32_t STALL_TICKS = 500;
+// The first round waits for machines that are still loading.
+constexpr std::uint32_t FIRST_PROGRESS_TICKS = 3000;
+// One that has stopped altogether has twenty more to come back and play on, so
+// a stop of half a minute costs its player nothing, and the others no more
+// than that. It has as long to answer once the turns are to be shown.
+constexpr std::uint32_t CLOSING_GRACE_TICKS = 1000;
+constexpr std::uint32_t REVEAL_TIMEOUT_TICKS = STALL_TICKS + CLOSING_GRACE_TICKS;
+// A recording that keeps coming, a chunk now and then, has twice as long in
+// all.
+constexpr std::uint32_t REVEAL_LIMIT_TICKS = 2 * REVEAL_TIMEOUT_TICKS;
+// The host may be silent for this long.
+constexpr std::uint32_t HOST_SILENCE_TICKS = 3000;
+// A host that has yet to be heard may still be loading, and has as long
+// again.
+constexpr std::uint32_t HOST_STARTUP_TICKS = HOST_SILENCE_TICKS + FIRST_PROGRESS_TICKS;
+// What a round may take beyond its longest recording: the play-out before it
+// ends at other times on other machines, and a slow one falls behind.
+constexpr std::uint32_t COMMIT_SLACK_TICKS = 3000;
+
 constexpr std::uint64_t MS_A_SECOND = 1000;
 // The session's ticks a frame catches up at most, once the app fell behind:
 // ours, as WA's network timer runs beside its frames and misses none.
 constexpr std::uint64_t MOST_SERVICE_TICKS = 5;
 constexpr int MOST_PRE_DEADLINE_POLLS = 16;
-// Finite per-phase deferral cap so sustained control spam cannot stall
-// close_round() or reveal deadlines indefinitely.
+// Finite per-phase deferral cap so sustained control spam cannot stall reveal
+// deadlines indefinitely.
 constexpr int MOST_PHASE_DEFER_CALLS = 4;
 
 // After a match (the first round or another): a round that did not end leaves
@@ -72,18 +102,16 @@ protocol::lobby::RoundOver round_over(const sim::setup::MatchRequest& played, co
     return over;
 }
 
-std::uint16_t round_frame_limit(const sim::Settings& settings, std::optional<std::uint16_t> override_limit) {
-    constexpr auto HARD_MAX = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
-    if (override_limit) {
-        return std::min(*override_limit, HARD_MAX);
+// The longest recording of one of `match`'s rounds, in frames.
+std::uint16_t round_frame_limit(const sim::MatchState& match) {
+    constexpr auto HARD_MOST = static_cast<std::uint32_t>(protocol::session::ROUND_MAX_FRAMES);
+    if (sim::immediate_turn_end(match)) {
+        return static_cast<std::uint16_t>(std::min(sim::round_most_frames(match.settings), HARD_MOST));
     }
 
-    if (settings.turn_seconds == 0) {
-        return HARD_MAX;
-    }
-
-    const std::size_t scaled = std::size_t{settings.turn_seconds} * static_cast<std::size_t>(sim::FRAMES_A_SECOND);
-    return static_cast<std::uint16_t>(std::min<std::size_t>(scaled, HARD_MAX));
+    const std::uint32_t turn =
+        std::uint32_t{match.settings.turn_seconds} * static_cast<std::uint32_t>(sim::FRAMES_A_SECOND);
+    return static_cast<std::uint16_t>(turn == 0 ? SETTLE_MOST_FRAMES : std::min(turn, SETTLE_MOST_FRAMES));
 }
 
 void set_menu(sim::setup::BuiltMatch& built, const match_setup::OnlineMenu& menu) {
@@ -148,14 +176,22 @@ OnlinePlay::OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim:
     , launched_(std::move(launched))
     , named_map_(std::move(named_map)) {}
 
-void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action_count,
-                               std::optional<std::uint16_t> max_frames) {
-    max_frames_ = round_frame_limit(settings, max_frames);
+void OnlinePlay::enable_rounds(const sim::MatchState& match, std::size_t action_count) {
+    const sim::Settings& settings = match.settings;
+    max_frames_ = round_frame_limit(match);
     protocol::session::RoundExchangeOptions options;
     options.max_frames = max_frames_;
     options.action_count = action_count;
     options.require_known_team_owner = true;
-    options.reveal_timeout_ticks = DEFAULT_REVEAL_TIMEOUT_TICKS;
+    options.commit_timeout_ticks = std::uint32_t{max_frames_} + COMMIT_SLACK_TICKS;
+    options.reveal_timeout_ticks = REVEAL_TIMEOUT_TICKS;
+    options.reveal_limit_ticks = REVEAL_LIMIT_TICKS;
+    options.stall_ticks = STALL_TICKS;
+    options.first_progress_ticks = FIRST_PROGRESS_TICKS;
+    options.closing_grace_ticks = CLOSING_GRACE_TICKS;
+    options.host_silence_ticks = HOST_SILENCE_TICKS;
+    options.host_startup_ticks = HOST_STARTUP_TICKS;
+    options.progress_interval_ticks = PROGRESS_INTERVAL_TICKS;
     const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());
     for (std::size_t index = 0; index < teams; ++index) {
         options.team_owners.at(index) = settings.roster.at(index).player;
@@ -173,8 +209,9 @@ protocol::session::RoundPhase OnlinePlay::round_phase() const {
 
 bool OnlinePlay::round_submitted() const { return round_exchange_ && round_exchange_->local_submitted(); }
 
-std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& input,
-                                                          const protocol::session::RoundNonce& nonce) {
+std::expected<std::size_t, std::string> OnlinePlay::submit_round(const RoundInput& input,
+                                                                 const protocol::session::RoundNonce& nonce,
+                                                                 std::uint32_t start_checksum) {
     if (!round_exchange_) {
         return std::unexpected("the match does not use simultaneous online rounds");
     }
@@ -184,12 +221,32 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
         return std::unexpected(std::move(payload.error()));
     }
 
-    if (const auto submitted = round_exchange_->submit_local(nonce, *payload); !submitted) {
+    // Minutes of a mouse in constant motion may outgrow the wire: the start of
+    // them still counts.
+    const auto fitting = round_exchange_->longest_payload(*payload);
+    if (!fitting) {
+        return std::unexpected(
+            std::format("the round input can't be sent (error {})", std::to_underlying(fitting.error())));
+    }
+
+    const std::size_t sent = fitting->teams.empty() ? std::size_t{0} : std::size_t{fitting->teams.back().frame_count};
+    if (sent < input.frames.size()) {
+        spdlog::warn("the recording of round {} is too large: its first {} of {} frames are sent", round_number_, sent,
+                     input.frames.size());
+    }
+
+    if (const auto submitted = round_exchange_->submit_local(nonce, *fitting, start_checksum); !submitted) {
         return std::unexpected(
             std::format("the round input could not be committed (error {})", std::to_underlying(submitted.error())));
     }
 
-    return {};
+    return sent;
+}
+
+void OnlinePlay::note_progress() {
+    if (round_exchange_) {
+        round_exchange_->note_progress();
+    }
 }
 
 bool OnlinePlay::drain_buffered_round(int& polls_left) {
@@ -204,41 +261,6 @@ bool OnlinePlay::drain_buffered_round(int& polls_left) {
     }
 
     return false;
-}
-
-std::expected<void, std::string> OnlinePlay::close_round(std::uint64_t now_ms) {
-    if (!round_exchange_ || !session_->host() ||
-        round_exchange_->phase() != protocol::session::RoundPhase::COMMITTING) {
-        return std::unexpected("only the host can close an active committing round");
-    }
-
-    const std::uint64_t due = now_ms * static_cast<std::uint64_t>(protocol::session::SERVICE_RATE) / MS_A_SECOND;
-    int polls_left = MOST_PRE_DEADLINE_POLLS;
-    const bool drained = drain_buffered_round(polls_left);
-    if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
-        pending_close_ms_.reset();
-        phase_defer_calls_ = 0;
-        next_tick_ = next_tick_ ? std::max(*next_tick_, due) : due;
-        return {};
-    }
-
-    if (!drained && phase_defer_calls_ < MOST_PHASE_DEFER_CALLS) {
-        ++phase_defer_calls_;
-        pending_close_ms_ = pending_close_ms_ ? std::min(*pending_close_ms_, now_ms) : now_ms;
-        return {};
-    }
-
-    pending_close_ms_.reset();
-    phase_defer_calls_ = 0;
-    if (round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING && !round_exchange_->close_round()) {
-        return std::unexpected("only the host can close an active committing round");
-    }
-
-    if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
-        next_tick_ = next_tick_ ? std::max(*next_tick_, due) : due;
-    }
-
-    return {};
 }
 
 bool OnlinePlay::has_pending_round_delivery() const { return round_exchange_ && round_exchange_->delivery_pending(); }
@@ -283,7 +305,6 @@ void OnlinePlay::next_round() {
 
     ++round_number_;
     completed_taken_ = false;
-    pending_close_ms_.reset();
     pending_reveal_drain_ = false;
     phase_defer_calls_ = 0;
     round_exchange_->start_round(round_number_);
@@ -303,10 +324,10 @@ void OnlinePlay::service(std::uint64_t now_ms) {
     const std::uint32_t round_before = round_number_;
     std::uint64_t service_ticks = 0;
     bool phase_changed = false;
-    // Drain reveals and deferred closes before charging deadline ticks,
-    // including ordinary 20 ms ticks with one tick remaining. If the budget
-    // runs out while input is still arriving, defer charging ticks so
-    // buffered commits/reveals finish draining on the next service() call.
+    // Drain reveals before charging deadline ticks, including ordinary 20 ms
+    // ticks with one tick remaining. If the budget runs out while input is
+    // still arriving, defer charging ticks so buffered reveals finish draining
+    // on the next service() call.
     int pre_deadline_polls_left = MOST_PRE_DEADLINE_POLLS;
     bool drain_complete = true;
     const auto try_reveal_drain = [&] {
@@ -332,30 +353,6 @@ void OnlinePlay::service(std::uint64_t now_ms) {
             drain_complete = true;
         }
     };
-    if (round_exchange_ && pending_close_ms_) {
-        const std::uint64_t close_ms = *pending_close_ms_;
-        const bool drained = round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING
-                                 ? drain_buffered_round(pre_deadline_polls_left)
-                                 : true;
-        if (!drained && phase_defer_calls_ < MOST_PHASE_DEFER_CALLS) {
-            ++phase_defer_calls_;
-            drain_complete = false;
-        } else {
-            pending_close_ms_.reset();
-            phase_defer_calls_ = 0;
-            if (round_exchange_->phase() == protocol::session::RoundPhase::COMMITTING) {
-                static_cast<void>(round_exchange_->close_round());
-            }
-
-            if (round_exchange_->phase() == protocol::session::RoundPhase::REVEALING) {
-                const std::uint64_t close_due =
-                    close_ms * static_cast<std::uint64_t>(protocol::session::SERVICE_RATE) / MS_A_SECOND;
-                next = std::max(next, close_due);
-            }
-
-            phase_changed = round_exchange_->phase() != phase_before || round_exchange_->round() != round_before;
-        }
-    }
     if (round_exchange_ && pending_reveal_drain_) {
         if (round_exchange_->phase() != protocol::session::RoundPhase::REVEALING) {
             pending_reveal_drain_ = false;

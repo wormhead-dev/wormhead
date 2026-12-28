@@ -2,19 +2,31 @@
 // A turn's end and the round's (turn_end.cc): the teardown, the round's end
 // test, the instant replay's request, the alliances that surrender, the
 // damage shown, the dead worm blown up and the speech that follows a turn.
+#include <manager/manager_update.hh>
 #include <manager/standings.hh>
 #include <manager/turn.hh>
+#include <match/send.hh>
+#include <weapons/weapon_settings.hh>
 #include <worms/worm.hh>
+#include <worms/worm_weapons.hh>
 
 #include <wh/math/random.hh>
+#include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/messages/team_message.hh>
+#include <wh/sim/reload.hh>
+#include <wh/sim/state/state_stream.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/test_match.hh>
+#include <support/test_world.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 using namespace wh::sim;
 using wh::math::Fixed;
@@ -734,4 +746,214 @@ TEST_CASE("with an empty panel nobody stands when the round ran out of time", "[
     CHECK_FALSE(announce(match));
     CHECK(match.worm(1, 1).block.celebrating == 0u);
     CHECK(match.manager().turn.standing_cursor == 3u);
+}
+
+TEST_CASE("Immediate credits a projectile after its shooter hands off the turn", "[turn end]") {
+    WormheadTurnMode mode = WormheadTurnMode::SEQUENTIAL;
+    SECTION("Sequential") {}
+    SECTION("Simultaneous") { mode = WormheadTurnMode::SIMULTANEOUS; }
+
+    testing::TestWorld match({1, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    match.state.settings.fixed_wind = true;
+    match.state.settings.turn_seconds = 30;
+    match.state.settings.shots_keep_turn = true;
+    match.state.wormhead_rules = WormheadRules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.state.setup.map_width = 64;
+    match.state.setup.side_limit = 2000;
+    match.state.setup.map_right = Fixed::from_int(64);
+    match.state.data.handles.free_slots[0] = 9;
+    match.state.data.handles.free_slots[1] = 10;
+    match.state.data.handles.free_slot_count = 2;
+    match.manager().turn.scheduler_team_count = 2;
+    match.manager().turn.cursors.teams[0] = 1;
+    match.manager().turn.cursors.teams[1] = 2;
+    match.manager().turn.cursors.alliance = 1;
+
+    EventListener launcher{};
+    launcher.keys.second = static_cast<std::uint8_t>(RegistryKind::LAUNCHER);
+    match.state.objects.add(match.root, launcher);
+    // The stone is allocated before the shots and streamed after them.
+    const ObjectId stone = match.add_stone(60, 3);
+    match.place_worm(2, 1, 20, 20);
+
+    const auto kind = weapon_index(Weapon::BAZOOKA);
+    match.state.data.teams.inventories[0].counts[kind] = 10;
+    WeaponDef& weapon = match.state.setup.weapons[kind];
+    weapon.ends_turn = 1;
+    weapon.aim_style = AimStyle::AIMED;
+    weapon.options = std::to_underlying(FiringMode::CHARGED);
+    change_weapon_settings<LaunchSettings>(weapon, [](LaunchSettings& launch) {
+        launch.shots.shape = static_cast<std::int32_t>(testing::PIXEL_SHAPE);
+        ShotConfig shot{};
+        shot.explosion_size = 20;
+        shot.speed_percent = 100;
+        shot.fuse_ms = 80;
+        shot.flight = Flight::BALLISTIC;
+        launch.shots.first_shot = shot;
+    });
+    as_manager(match, [](Manager& manager, MatchDelivery& delivery) { start_turn(manager, delivery, 1); });
+    REQUIRE(match.manager().turn.team == 1);
+
+    const auto fire_at = [&](std::int32_t x, std::int32_t y) {
+        match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+                object.block.weapon = static_cast<std::uint32_t>(kind);
+                object.block.shots = 1;
+                object.block.shot_limit = 1;
+                object.block.burst_shots = 1;
+                object.block.burst_length = 1;
+                const LaunchAim aim{.x = Fixed::from_int(x), .y = Fixed::from_int(y), .dx = {}, .dy = {}};
+                REQUIRE(fire_from(object, aim, delivery));
+            }
+        });
+    };
+    fire_at(20, 20);
+    fire_at(60, 60);
+    REQUIRE(match.record(1, 1).shots_fired == 2);
+
+    as_manager(match, [&](Manager&, MatchDelivery& delivery) {
+        send_manager(delivery, EndTurn{.team = 1});
+        if (mode == WormheadTurnMode::SIMULTANEOUS) {
+            send_manager(delivery, EndTurn{.team = 2});
+        }
+    });
+    REQUIRE(match.manager().turn.team == 0);
+    match.manager().turn.water_rise_pending = 0;
+    match.manager().turn.drop_pending = 0;
+    match.state.data.frame.physics_countdown = 12;
+    for (int frame = 0; frame < 5 && match.manager().turn.team == 0; ++frame) {
+        as_manager(match, [](Manager& manager, MatchDelivery& delivery) { update_turn(manager, delivery); });
+    }
+    REQUIRE(match.manager().turn.team == 2);
+    CHECK(match.record(1, 1).shots_missed == 0);
+    CHECK(match.record(2, 1).health == 100);
+
+    const auto saved_checksum = match_checksum(match.state);
+    const auto snapshot = write_state(match.state);
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    CHECK(match_checksum(match.state) == saved_checksum);
+
+    std::vector<ObjectId> shots;
+    for (const auto& node : match.state.objects) {
+        if (std::holds_alternative<Projectile>(node.kind)) {
+            shots.push_back(node.id);
+        }
+    }
+    REQUIRE(shots.size() == 2);
+    CHECK(shots.front() == stone);
+    for (int frame = 0; frame < 10; ++frame) {
+        for (const ObjectId shot : shots) {
+            match.deliver(shot, Message{.id = MessageId::FRAME});
+        }
+    }
+    REQUIRE(match.state.objects.at(shots[0]).removed);
+    REQUIRE(match.state.objects.at(shots[1]).removed);
+    step(match.state, {});
+    CHECK(match.record(2, 1).health == 80);
+    CHECK(match.record(2, 1).damage_received == 20);
+    CHECK(match.record(2, 1).killer_team == 1);
+    CHECK(match.record(2, 1).killer_slot == 1);
+    CHECK(match.record(1, 1).damage_to_enemies == 20);
+    CHECK(match.record(2, 1).damage_to_allies == 0);
+    CHECK(match.record(1, 1).shots_fired == 2);
+    CHECK(match.record(1, 1).shots_missed == 1);
+    CHECK(match.record(1, 1).most_damage_in_a_turn == 20);
+}
+
+TEST_CASE("Immediate credits a Prod's impact after the turn ends", "[turn end]") {
+    const bool water = GENERATE(false, true);
+    CAPTURE(water);
+    WormheadTurnMode mode = WormheadTurnMode::SEQUENTIAL;
+    SECTION("Sequential") {}
+    SECTION("Simultaneous") { mode = WormheadTurnMode::SIMULTANEOUS; }
+
+    testing::TestWorld match({1, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    match.state.settings.fixed_wind = true;
+    match.state.settings.turn_seconds = 30;
+    match.state.settings.fall_damage = 18;
+    match.state.settings.gravity = Fixed::ONE_RAW;
+    match.state.wormhead_rules = WormheadRules{.turn_mode = mode, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.state.setup.map_width = 256;
+    match.state.setup.map_height = 256;
+    match.state.setup.side_limit = 2000;
+    match.state.setup.map_right = Fixed::from_int(256);
+    match.state.landscape.mask = testing::empty_mask(256, 256);
+    match.solid(19, 81, 22, 82);
+    if (!water) {
+        match.solid(0, 180, 256, 181);
+    }
+    match.state.world.water.gravity = Fixed::ONE_RAW;
+    match.state.data.frame.water_level = water ? 140 : 900;
+    match.state.world.water.water_level = match.state.data.frame.water_level;
+    match.manager().frame.water_rise_progress = -1;
+    match.state.data.frame.gravity_percent = 100;
+    match.manager().turn.scheduler_team_count = 2;
+    match.manager().turn.cursors.teams[0] = 1;
+    match.manager().turn.cursors.teams[1] = 2;
+    match.manager().turn.cursors.alliance = 1;
+    match.place_worm(1, 1, 20, 80).gravity_scale = Fixed::from_int(1);
+    EntityBlock& victim = match.place_worm(2, 1, 26, 80);
+    victim.gravity_scale = Fixed::from_int(1);
+    victim.air_resistance = Fixed::from_int(1);
+
+    const auto kind = weapon_index(Weapon::PROD);
+    match.state.data.teams.inventories[0].counts[kind] = 1;
+    WeaponDef& weapon = match.state.setup.weapons[kind];
+    weapon.ends_turn = 1;
+    weapon.aim_style = AimStyle::IN_PLACE;
+    weapon.type = std::to_underlying(InPlaceType::PROD);
+    change_weapon_settings<ProdSettings>(weapon, [](ProdSettings& prod) { prod.strength = 120; });
+
+    as_manager(match, [](Manager& manager, MatchDelivery& delivery) { start_turn(manager, delivery, 1); });
+    match.call(match.worm_id(1, 1), [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Worm>) {
+            object.block.weapon = static_cast<std::uint32_t>(kind);
+            object.block.shots = 1;
+            object.block.shot_limit = 1;
+            object.block.burst_shots = 1;
+            object.block.burst_length = 1;
+            const LaunchAim aim{.x = object.entity.block.x, .y = object.entity.block.y, .dx = {}, .dy = {}};
+            REQUIRE(fire_from(object, aim, delivery));
+        }
+    });
+    REQUIRE(victim.speed_y.raw() < 0);
+    REQUIRE(match.record(2, 1).health == 100);
+
+    as_manager(match, [&](Manager&, MatchDelivery& delivery) {
+        send_manager(delivery, EndTurn{.team = 1});
+        if (mode == WormheadTurnMode::SIMULTANEOUS) {
+            send_manager(delivery, EndTurn{.team = 2});
+        }
+    });
+    match.manager().turn.water_rise_pending = 0;
+    match.manager().turn.drop_pending = 0;
+    as_manager(match, [](Manager& manager, MatchDelivery& delivery) { update_turn(manager, delivery); });
+    REQUIRE(match.manager().turn.team == 2);
+    CHECK(match.record(1, 1).shots_fired == 1);
+    CHECK(match.record(1, 1).shots_missed == 0);
+
+    const auto checksum = match_checksum(match.state);
+    REQUIRE_FALSE(reload(match.state, write_state(match.state)).has_value());
+    CHECK(match_checksum(match.state) == checksum);
+
+    for (int frame = 0; frame < 60 && match.record(2, 1).health == 100; ++frame) {
+        step(match.state, {});
+    }
+    const auto damage = static_cast<std::uint32_t>(100 - match.record(2, 1).health);
+    REQUIRE(damage > 0);
+    if (water) {
+        CHECK(damage == 100);
+        CHECK(match.record(1, 1).kills == 1u);
+    } else {
+        CHECK(damage < 100);
+    }
+    CHECK(match.record(2, 1).killer_team == 1);
+    CHECK(match.record(2, 1).killer_slot == 1);
+    CHECK(match.record(1, 1).damage_to_enemies == damage);
+    CHECK(match.record(1, 1).shots_missed == 0);
+    CHECK(match.record(1, 1).most_damage_in_a_turn == static_cast<std::int32_t>(damage));
 }

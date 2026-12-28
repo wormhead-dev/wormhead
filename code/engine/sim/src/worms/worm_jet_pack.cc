@@ -2,6 +2,7 @@
 #include <worms/worm_jet_pack.hh>
 
 #include <match/ease.hh>
+#include <teams/team_effects.hh>
 #include <world/entities.hh>
 #include <worms/animation.hh>
 #include <worms/worm.hh>
@@ -57,7 +58,7 @@ void enter_jet_pack(Worm& worm, const MatchState& match) {
 void jet_pack_keys(Worm& worm, MatchDelivery& delivery) {
     const MatchState& match = delivery.context();
     WormBlock& block = worm.block;
-    const std::int32_t lift = wrapping_mul(5, match.world.water.gravity) / 3;
+    const std::int32_t lift = wrapping_mul(5, felt_gravity(match)) / 3;
     std::int32_t push_x = 0;
     std::int32_t push_y = 0;
     if (block.left_held != block.right_held) {

@@ -58,7 +58,8 @@ struct Fixture {
         MatchStage stage(state.objects, state);
         stage.call(stone, [&](auto& object, MatchDelivery& delivery) {
             if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, Gravestone>) {
-                hit = blast_push(delivery, object.entity, push_percent, strength, x, y);
+                hit = blast_push(delivery, object.entity,
+                                 Explosion{.x = x, .y = y, .push_percent = push_percent, .strength = strength});
             }
         });
         return hit;

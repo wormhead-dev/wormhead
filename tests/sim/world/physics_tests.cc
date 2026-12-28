@@ -6,6 +6,9 @@
 #include <world/physics.hh>
 #include <worms/worm.hh>
 
+#include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/wormhead_rules.hh>
+
 #include <support/match_checks.hh>
 #include <support/test_world.hh>
 
@@ -121,6 +124,28 @@ TEST_CASE("a resting entity is looked at only every thirteenth frame", "[physics
     CHECK(world.entity(stone).resting == 0);
     CHECK(world.entity(stone).speed_y == px(1));
     CHECK(world.entity(stone).y == px(11));
+}
+
+TEST_CASE("in a match that waits between its rounds a resting entity is looked at every frame", "[physics]") {
+    TestWorld world = heavy();
+    world.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    world.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    world.state.setup.network = true;
+    REQUIRE(rounds_gated(world.state));
+    const ObjectId standing = world.add_stone(10, 10);
+    const ObjectId falling = world.add_stone(20, 10);
+    world.solid(10, 11, 11, 12);
+    // What it stands on goes: it falls at once, whatever came before it into
+    // the world.
+    for (const ObjectId stone : {standing, falling}) {
+        world.entity(stone).resting = 1;
+    }
+    run(world);
+    CHECK(world.entity(standing).resting == 1);
+    CHECK(world.entity(standing).y == px(10));
+    CHECK(world.entity(falling).resting == 0);
+    CHECK(world.entity(falling).y == px(11));
 }
 
 TEST_CASE("gravity pulls an entity unless it rests on something", "[physics]") {

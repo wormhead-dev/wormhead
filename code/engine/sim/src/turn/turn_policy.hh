@@ -47,6 +47,19 @@ public:
 
     // The turn's clock, lifecycle and frame.
     [[nodiscard]] virtual bool timer_runs(MatchState& match, const ManagerTurnBlock& turn) const = 0;
+    // One frame off the turn's time.
+    virtual void count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const = 0;
+    // `team`'s hot seat delay begins or is over.
+    virtual void hold_turn_time(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team, bool held) const = 0;
+    // `team`'s turn time and the doublings it has had.
+    [[nodiscard]] virtual std::int32_t& turn_time_left_ms(MatchState& match, ManagerTurnBlock& turn,
+                                                          std::uint32_t team) const = 0;
+    [[nodiscard]] virtual std::uint32_t& turn_time_doublings(MatchState& match, ManagerTurnBlock& turn,
+                                                             std::uint32_t team) const = 0;
+    // The team a message from a team or from its worm counts for: the turn's
+    // shown team or, when every team keeps its own clock, the sender's.
+    [[nodiscard]] virtual std::uint32_t message_team(const MatchState& match, const ManagerTurnBlock& turn,
+                                                     const Message& message) const = 0;
     virtual void start_turn_extension(Manager& manager, MatchDelivery& delivery) const = 0;
     virtual void end_turn(Manager& manager, MatchDelivery& delivery) const = 0;
     virtual void advance_turn(Manager& manager, MatchDelivery& delivery) const = 0;
@@ -79,6 +92,10 @@ public:
     [[nodiscard]] virtual bool rope_rethrow_starts_new_shot(const MatchState& match) const = 0;
     [[nodiscard]] virtual std::uint32_t& retreat_time_ms(MatchState& match, ManagerTurnBlock& turn,
                                                          std::uint32_t team) const = 0;
+    // Whether `team`'s retreat runs: the turn's, or the team's own where
+    // every team keeps its own.
+    [[nodiscard]] virtual bool retreat_runs(const MatchState& match, const ManagerTurnBlock& turn,
+                                            std::uint32_t team) const = 0;
     virtual void crate_shower_started(MatchState& match, std::uint32_t team) const = 0;
 
     // Damage attribution, shot statistics and reactions.
@@ -104,8 +121,9 @@ public:
     virtual void end_attack_scope(MatchState& match, AttackScopeState& state) const = 0;
 };
 
-// The policy `match`'s active rules select: simultaneous only under the
-// WORMHEAD active-rules turn mode and SETTLE policy, otherwise sequential.
+// The policy `match`'s active rules select: simultaneous under WORMHEAD's
+// active-rules SIMULTANEOUS turn mode (for either SETTLE or IMMEDIATE turn
+// end), otherwise sequential.
 [[nodiscard]] const TurnPolicy& turn_policy(const MatchState& match);
 
 [[nodiscard]] const TurnPolicy& sequential_policy();

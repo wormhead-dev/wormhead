@@ -13,7 +13,9 @@
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <objects/drop_point.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/traits.hh>
 
 #include <wh/math/wrapping.hh>
@@ -25,6 +27,7 @@
 #include <wh/sim/messages/weapon_choice.hh>
 #include <wh/sim/messages/weapon_put_away.hh>
 #include <wh/sim/messages/weapon_used.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <cstdint>
 #include <optional>
@@ -157,11 +160,11 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
     if (turn.team != 0) {
         use_team_utilities(manager, delivery, turn.team);
         const std::uint32_t flags = team_record(match, turn.team).flags;
-        if ((flags & 0x10) != 0) {
+        if ((flags & DOUBLE_DAMAGE_FLAG) != 0) {
             frame.movement_speed = 2;
         }
 
-        if ((flags & 1) != 0) {
+        if ((flags & LOW_GRAVITY_FLAG) != 0) {
             frame.gravity_percent = 50;
         } else if (settings.rules().gravity_restored()) {
             frame.gravity_percent = 100;
@@ -235,7 +238,7 @@ bool run_turn(Manager& manager, MatchDelivery& delivery) {
             }
         });
 
-        if (!busy) {
+        if (!busy || immediate_turn_end(match)) {
             hold_physics(match, 12);
             end_turn(manager, delivery);
             turn.turn_end_phase = 1;
@@ -260,6 +263,41 @@ bool SequentialTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock&
     }
 
     return !match.settings.timer_waits_for_worm || worm_record(match, turn.team, turn.worm).turn_running == 0;
+}
+
+void SequentialTurnPolicy::count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const {
+    if (turn.turn_time_left_ms == 0) {
+        return;
+    }
+
+    // The turn's frame counts are statistics. The time running out ticks
+    // its last tick.
+    turn.turn_time_left_ms = math::wrapping_sub(turn.turn_time_left_ms, FRAME_MS);
+
+    if (turn.turn_time_left_ms <= 0) {
+        turn.turn_time_left_ms = 0;
+        queue_countdown_tick(delivery, 0);
+    }
+}
+
+void SequentialTurnPolicy::hold_turn_time(MatchState& /*match*/, ManagerTurnBlock& turn, std::uint32_t /*team*/,
+                                          bool held) const {
+    turn.timer_frozen = held ? 1 : 0;
+}
+
+std::int32_t& SequentialTurnPolicy::turn_time_left_ms(MatchState& /*match*/, ManagerTurnBlock& turn,
+                                                      std::uint32_t /*team*/) const {
+    return turn.turn_time_left_ms;
+}
+
+std::uint32_t& SequentialTurnPolicy::turn_time_doublings(MatchState& /*match*/, ManagerTurnBlock& turn,
+                                                         std::uint32_t /*team*/) const {
+    return turn.turn_time_doublings;
+}
+
+std::uint32_t SequentialTurnPolicy::message_team(const MatchState& /*match*/, const ManagerTurnBlock& turn,
+                                                 const Message& /*message*/) const {
+    return turn.last_team;
 }
 
 void SequentialTurnPolicy::start_turn_extension(Manager& /*manager*/, MatchDelivery& /*delivery*/) const {}
@@ -317,7 +355,7 @@ void SequentialTurnPolicy::advance_turn(Manager& manager, MatchDelivery& deliver
         match.unported.note("the scheme's setup queue");
     }
 
-    if (match.data.frame.physics_countdown != 0) {
+    if (match.data.frame.physics_countdown != 0 && !(turn.team == 0 && immediate_turn_end(match))) {
         return;
     }
 
@@ -390,6 +428,10 @@ void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message,
 
     const WeaponDef& definition = weapon_def(match.setup, weapon);
 
+    if (definition.ends_turn != 0 && used.burst_shots <= 1 && (used.shots <= 1 || settings.shots_keep_turn)) {
+        start_immediate_shot(match, used.team, used.worm);
+    }
+
     if (used.repeats_pending == 0 || !settings.rules().repeating_weapons_keep_retreat()) {
         set_weapon_retreat(manager, match, weapon);
     }
@@ -425,7 +467,7 @@ void SequentialTurnPolicy::weapon_used(Manager& manager, const Message& message,
         }
     }
 
-    if (definition.ends_turn != 0) {
+    if (definition.ends_turn != 0 && !immediate_turn_end(match)) {
         turn.fired = 1;
     }
 
@@ -551,6 +593,11 @@ bool SequentialTurnPolicy::rope_rethrow_starts_new_shot(const MatchState& /*matc
 std::uint32_t& SequentialTurnPolicy::retreat_time_ms(MatchState& /*match*/, ManagerTurnBlock& turn,
                                                      std::uint32_t /*team*/) const {
     return turn.retreat_time_ms;
+}
+
+bool SequentialTurnPolicy::retreat_runs(const MatchState& /*match*/, const ManagerTurnBlock& turn,
+                                        std::uint32_t /*team*/) const {
+    return turn.retreat_active != 0;
 }
 
 void SequentialTurnPolicy::crate_shower_started(MatchState& /*match*/, std::uint32_t /*team*/) const {}

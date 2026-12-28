@@ -25,14 +25,17 @@ add_executable(wh-sim-tests
     match/camera_tests.cc
     match/events_tests.cc
     match/handles_tests.cc
+    match/immediate_shots_tests.cc
     match/instant_replay_tests.cc
     match/local_request_tests.cc
+    match/object_random_tests.cc
     match/presence_tests.cc
     match/simultaneous_turns_tests.cc
     match/recorded_matches_tests.cc
     match/recording_tests.cc
     match/registry_tests.cc
     match/reload_tests.cc
+    match/round_gate_tests.cc
     match/round_results_tests.cc
     match/setup_recordings_tests.cc
     match/spawn_keys_tests.cc
@@ -94,6 +97,7 @@ add_executable(wh-sim-tests
     state/wormhead_rules_tests.cc
     teams/cursor_view_tests.cc
     teams/team_cursor_tests.cc
+    teams/team_effects_tests.cc
     teams/team_records_tests.cc
     teams/team_sound_tests.cc
     teams/team_tests.cc

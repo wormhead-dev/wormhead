@@ -69,7 +69,8 @@ void check_exchange(const session::RoundExchange& exchange, std::size_t peer_cou
         require(!verified.at(entry.peer));
         require(!has_prev || entry.peer > prev);
         if (!accepted.at(entry.peer)) {
-            require(entry.fault == session::RoundPeerFault::DISCONNECTED);
+            require(entry.fault == session::RoundPeerFault::DISCONNECTED ||
+                    entry.fault == session::RoundPeerFault::OTHER_VERSION);
         }
 
         has_prev = true;
@@ -117,6 +118,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     options.require_known_team_owner = true;
     options.commit_timeout_ticks = 8;
     options.reveal_timeout_ticks = 8;
+    options.reveal_limit_ticks = 16;
+    options.host_startup_ticks = 128;
+    options.stall_ticks = 4;
+    options.first_progress_ticks = 6;
+    options.closing_grace_ticks = 2;
+    options.host_silence_ticks = 64;
+    options.progress_interval_ticks = 3;
     session::RoundExchange host_ex(host, options);
     session::RoundExchange client_ex(client, options);
     host_ex.start_round(0);
@@ -142,6 +150,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             second.inbox.emplace_back(Message(packet.begin(), packet.end()));
         } else {
             to_host.inbox.emplace_back(Message(packet.begin(), packet.end()));
+        }
+
+        if ((control & 0x10U) != 0) {
+            host_ex.note_progress();
+            client_ex.note_progress();
         }
 
         host.service();

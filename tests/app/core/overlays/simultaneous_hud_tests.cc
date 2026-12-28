@@ -58,10 +58,12 @@
 #error "WH_PROTOCOL_DATASET_DIR must name the repository's recordings"
 #endif
 
+using wh::app::lost_turn_toast;
 using wh::app::MatchScreen;
 using wh::app::RoundFaultNotice;
 using wh::app::SimultaneousHud;
 using wh::app::Toast;
+using wh::app::TurnLoss;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
@@ -302,6 +304,12 @@ TEST_CASE("SimultaneousHud shows ceiling countdown, waiting text, lets clicks th
         CHECK(hud_words(shown.ui) == expected);
     }
 
+    // A recording whose clock doesn't run, as while a shot is in the air.
+    hud.follow(shown.ui, {.remaining_ms = std::nullopt, .waiting = false, .recording = true});
+    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
+    CHECK(hud.shown());
+    CHECK(hud_words(shown.ui) == SimultaneousHud::RECORDING_TEXT);
+
     const auto box_found = shown.ui.box("simultaneous-hud", "simultaneous-hud");
     REQUIRE(box_found.has_value());
     const wh::rmlui::PageBox box = box_found.value_or(wh::rmlui::PageBox{});
@@ -350,6 +358,7 @@ TEST_CASE("round_fault_toast formats single, fallback and multiple peer faults c
         std::pair{RoundPeerFault::REVEAL_TIMEOUT, "Did not reveal round input in time."},
         std::pair{RoundPeerFault::HASH_MISMATCH, "Sent round input that did not match the commit."},
         std::pair{RoundPeerFault::INVALID_REVEAL, "Sent invalid round input data."},
+        std::pair{RoundPeerFault::OTHER_VERSION, "Plays with another version of WORMHEAD."},
     };
     for (const auto& [fault, expected_reason] : single_cases) {
         const std::array<RoundFaultNotice, 1> notice{{{.peer = 1, .name = "Alice", .fault = fault}}};
@@ -370,6 +379,33 @@ TEST_CASE("round_fault_toast formats single, fallback and multiple peer faults c
     CHECK(multi_words.heading == "Players left the round");
     CHECK(multi_words.name == "Alice (disconnected), Player 2 (timed out)");
     CHECK(multi_words.reason == "Their remaining worms were surrendered.");
+}
+
+TEST_CASE("lost_turn_toast says what became of the player's own turn", "[app]") {
+    const auto left_out = lost_turn_toast({.loss = TurnLoss::LEFT_OUT});
+    CHECK(left_out.heading == "Your turn was left out");
+    CHECK(left_out.reason == "This machine stood still for too long, and the others went on without it.");
+    const auto cut_short = lost_turn_toast({.loss = TurnLoss::CUT_SHORT, .seconds_sent = 128});
+    CHECK(cut_short.heading == "Your turn was cut short");
+    CHECK(cut_short.reason == "There was too much of it to send. Only its first 128 seconds count.");
+    const auto not_sent = lost_turn_toast({.loss = TurnLoss::NOT_SENT});
+    CHECK(not_sent.heading == "Your turn was lost");
+    CHECK(not_sent.reason == "It could not be sent to the others.");
+    const auto minimised = lost_turn_toast({.loss = TurnLoss::MINIMISED});
+    CHECK(minimised.heading == "Your turn ended early");
+    CHECK(minimised.reason == "The window was minimised for too long. What you had played until then counts.");
+    const auto time_over = lost_turn_toast({.loss = TurnLoss::TIME_OVER});
+    CHECK(time_over.heading == "Your turn ended early");
+    CHECK(time_over.reason == "The round's time was up. What you had played until then counts.");
+}
+
+TEST_CASE("parted_toast names every player whose match has parted from this one", "[app]") {
+    CHECK(wh::app::parted_toast({}).heading.empty());
+    const std::array<std::string, 2> names{wh::app::player_label(0, "Alice"), wh::app::player_label(3, "")};
+    const Toast::Words words = wh::app::parted_toast(names);
+    CHECK(words.heading == "Out of sync");
+    CHECK(words.name == "Alice, Player 4");
+    CHECK(words.reason == "Their match is no longer the same as yours.");
 }
 
 TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden states and reports faults once per round",
@@ -402,9 +438,10 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     host.advance(now_ms, host_devices);
     peer1->advance(now_ms, peer1_devices);
     peer2->advance(now_ms, peer2_devices);
-    const auto remaining = host.simultaneous_round_remaining_ms(now_ms);
+    const auto remaining = host.simultaneous_round_remaining_ms();
     REQUIRE(remaining.has_value());
-    CHECK(remaining.value_or(0) == std::uint64_t{2000});
+    CHECK(host.recording_round());
+    CHECK(remaining.value_or(0) + FRAME_MS >= std::uint64_t{2000});
     hud.follow(shown.ui, {.remaining_ms = remaining, .waiting = host.waiting_for_others()});
     shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
     CHECK(hud_words(shown.ui) == "Recording: 2s");
@@ -416,8 +453,9 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         host.advance(now_ms, host_devices);
     }
     REQUIRE(host.waiting_for_others());
+    CHECK_FALSE(host.recording_round());
     hud.follow(shown.ui,
-               {.remaining_ms = host.simultaneous_round_remaining_ms(now_ms), .waiting = host.waiting_for_others()});
+               {.remaining_ms = host.simultaneous_round_remaining_ms(), .waiting = host.waiting_for_others()});
     shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
     CHECK(hud_words(shown.ui) == SimultaneousHud::WAITING_TEXT);
 
@@ -440,8 +478,8 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         peer2->advance(now_ms, peer2_devices);
         rig.pump();
         if (host.match().playing_out()) {
-            hud.follow(shown.ui, {.remaining_ms = host.simultaneous_round_remaining_ms(now_ms),
-                                  .waiting = host.waiting_for_others()});
+            hud.follow(shown.ui,
+                       {.remaining_ms = host.simultaneous_round_remaining_ms(), .waiting = host.waiting_for_others()});
             CHECK_FALSE(hud.shown());
             if (!toast.shown()) {
                 CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
@@ -587,14 +625,14 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultan
     SimultaneousHud hud(hud_page());
     Devices devices;
 
-    const auto check_hidden = [&](MatchScreen& screen, std::uint64_t now_ms) {
+    const auto check_hidden = [&](MatchScreen& screen) {
         CHECK_FALSE(screen.match().simultaneous());
-        CHECK_FALSE(screen.simultaneous_round_remaining_ms(now_ms).has_value());
+        CHECK_FALSE(screen.simultaneous_round_remaining_ms().has_value());
         CHECK_FALSE(screen.waiting_for_others());
         CHECK(screen.take_new_round_faults().empty());
         CHECK_FALSE(screen.match().last_round_faults_round().has_value());
-        hud.follow(shown.ui, {.remaining_ms = screen.simultaneous_round_remaining_ms(now_ms),
-                              .waiting = screen.waiting_for_others()});
+        hud.follow(shown.ui,
+                   {.remaining_ms = screen.simultaneous_round_remaining_ms(), .waiting = screen.waiting_for_others()});
         CHECK_FALSE(hud.shown());
         CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
     };
@@ -604,7 +642,7 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultan
     MatchScreen online_screen =
         must(MatchScreen::create(std::move(*standard_online.matches[0]), shown.device, FORMAT, SCREEN_SIZE, {}));
     online_screen.advance(0, devices);
-    check_hidden(online_screen, 0);
+    check_hidden(online_screen);
 
     // Offline match.
     const auto builtins = wh::testing::folder_builtin_schemes(standard_online.game.folder().root());
@@ -624,7 +662,7 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultan
     offline->set_backend(wh::game::DrawBackend::CPU);
     MatchScreen offline_screen = must(MatchScreen::create(std::move(*offline), shown.device, FORMAT, SCREEN_SIZE, {}));
     offline_screen.advance(0, devices);
-    check_hidden(offline_screen, 0);
+    check_hidden(offline_screen);
 
     // Replay match.
     auto replay = Match::load(WH_PROTOCOL_DATASET_DIR "/offline-500-short.WAgame", standard_online.game.folder().root(),
@@ -633,5 +671,5 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultan
     replay->set_backend(wh::game::DrawBackend::CPU);
     MatchScreen replay_screen = must(MatchScreen::create(std::move(*replay), shown.device, FORMAT, SCREEN_SIZE, {}));
     replay_screen.advance(0, devices);
-    check_hidden(replay_screen, 0);
+    check_hidden(replay_screen);
 }

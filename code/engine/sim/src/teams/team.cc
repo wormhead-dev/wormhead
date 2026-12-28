@@ -119,10 +119,8 @@ void end_wait(Team& team, MatchDelivery& delivery) {
 void take_owed_ammo(Team& team, MatchState& match) {
     team.block.ammo_owed = 0;
     if (!turn_policy(match).take_reserved_ammo(match, static_cast<std::uint32_t>(team.block.team))) {
-        AllianceInventory& inventory =
-            match.data.teams
-                .inventories[static_cast<std::size_t>(alliance_of(match, static_cast<std::uint32_t>(team.block.team)))];
-        std::int32_t& count = inventory.counts[weapon_index(team.block.weapon)];
+        std::int32_t& count =
+            weapon_counts(match, static_cast<std::uint32_t>(team.block.team))[weapon_index(team.block.weapon)];
         if (count > 0) {
             --count;
         }
@@ -202,9 +200,7 @@ void give_worm_weapon(Team& team, MatchDelivery& delivery, std::int32_t worm) {
     WormRecord& record = worm_record(match, team_index, static_cast<std::uint32_t>(worm));
     Weapon weapon = Weapon::NONE;
     if (record.control_state == WormState::AWAITING_SPAWN) {
-        std::int32_t& placements =
-            match.data.teams.inventories[static_cast<std::size_t>(alliance_of(match, team_index))]
-                .counts[static_cast<std::size_t>(Weapon::TELEPORT)];
+        std::int32_t& placements = weapon_counts(match, team_index)[static_cast<std::size_t>(Weapon::TELEPORT)];
         if (placements >= 0) {
             ++placements;
         }
@@ -365,7 +361,7 @@ bool count_down_delays(Team& team, MatchDelivery& delivery) {
             continue;
         }
 
-        if (!rules.freed_weapons_need_ammo() || inventory.counts[weapon] != 0) {
+        if (!rules.freed_weapons_need_ammo() || weapon_counts(match, team_index)[weapon] != 0) {
             ++freed;
         }
     }
@@ -519,10 +515,8 @@ void weapon_used(Team& team, const Message& message, MatchDelivery& delivery) {
     team.block.ammo_owed = 1;
     const auto used = decode<WeaponUsed>(message);
     if (used.repeats_pending != 0 && used.burst_shots > 1) {
-        AllianceInventory& inventory =
-            match.data.teams
-                .inventories[static_cast<std::size_t>(alliance_of(match, static_cast<std::uint32_t>(team.block.team)))];
-        std::int32_t& count = inventory.counts[weapon_index(team.block.weapon)];
+        std::int32_t& count =
+            weapon_counts(match, static_cast<std::uint32_t>(team.block.team))[weapon_index(team.block.weapon)];
         if (count > 0) {
             --count;
         }
@@ -705,7 +699,8 @@ void weapon_chosen(Team& team, const Message& message, MatchDelivery& delivery) 
         if ((block.player == match.settings.local_player || block.player >= 0) &&
             (traits.aims_at_point != 0 || traits.aims_with_direction != 0) &&
             !(rules.retreat_holds_cursor() &&
-              match.objects.get<Manager>(match.objects.root()).turn.retreat_active != 0)) {
+              turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                              static_cast<std::uint32_t>(block.team)))) {
             take_cursor(team, delivery);
         }
 

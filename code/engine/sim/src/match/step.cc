@@ -4,6 +4,7 @@
 #include <match/handlers.hh>
 #include <match/presence.hh>
 #include <teams/team_records.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/weapon_settings.hh>
 
 #include <wh/ids/weapon.hh>
@@ -395,6 +396,7 @@ void finish_step(MatchStage& stage, MatchState& state, ObjectId root) {
     }
 
     state.objects.sweep();
+    finish_immediate_shots(state);
     state.data.frame.stepping = 0;
     ++state.data.frame.frame;
     sync_point(stage, state, root);

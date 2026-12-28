@@ -11,6 +11,8 @@
 #include <objects/fire.hh>
 #include <objects/mine.hh>
 #include <objects/oil_drum.hh>
+#include <turn/attack_binding.hh>
+#include <turn/attack_scope.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/arrow.hh>
 #include <weapons/dragon_ball.hh>
@@ -32,6 +34,7 @@
 #include <wh/sim/match.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/reload.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/state_stream.hh>
 #include <wh/sim/state/wormhead_rules.hh>
@@ -159,6 +162,12 @@ bool active(TestMatch& match, std::uint32_t team) {
     return simultaneous_plays(match.state, team) && match.team(team).block.has_turn != 0;
 }
 
+// Whether two saved matches have the same bytes in the original game's stream,
+// whatever WORMHEAD keeps beside it.
+bool same_stream(const StateImage& left, const StateImage& right) {
+    return left.hashed == right.hashed && left.unhashed == right.unhashed;
+}
+
 }  // namespace
 
 TEST_CASE("simultaneous turns start every team in play in one window", "[simultaneous turns]") {
@@ -218,19 +227,28 @@ TEST_CASE("a simultaneous window starts only when its rules are active and no wo
     CHECK_FALSE(plain.state.simultaneous_turns.has_value());
     CHECK(plain.team(2).block.has_turn == 0);
 
-    // A sequential rule, or simultaneous turns that do not settle, stay on WA's path.
-    for (const WormheadRules& rules :
-         {WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE},
-          WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}}) {
-        TestMatch other({1, 1});
-        other.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
-        other.state.settings.fixed_wind = true;
-        other.state.wormhead_rules = rules;
-        start(other, 1);
-        CHECK_FALSE(simultaneous_active(other.state));
-        CHECK_FALSE(other.state.simultaneous_turns.has_value());
-        CHECK(other.team(2).block.has_turn == 0);
-    }
+    // Sequential rules keep simultaneous mode inactive with no side state.
+    TestMatch sequential_immediate({1, 1});
+    sequential_immediate.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    sequential_immediate.state.settings.fixed_wind = true;
+    sequential_immediate.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(sequential_immediate, 1);
+    CHECK_FALSE(simultaneous_active(sequential_immediate.state));
+    CHECK_FALSE(sequential_immediate.state.simultaneous_turns.has_value());
+    CHECK(sequential_immediate.team(2).block.has_turn == 0);
+
+    // Simultaneous turns with IMMEDIATE still run simultaneous windows.
+    TestMatch simultaneous_immediate({1, 1});
+    simultaneous_immediate.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    simultaneous_immediate.state.settings.fixed_wind = true;
+    simultaneous_immediate.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(simultaneous_immediate, 1);
+    CHECK(simultaneous_active(simultaneous_immediate.state));
+    CHECK(immediate_turn_end(simultaneous_immediate.state));
+    CHECK(simultaneous_immediate.state.simultaneous_turns.has_value());
+    CHECK(simultaneous_immediate.team(2).block.has_turn == 1);
 
     // Worms waiting to be placed keep WA's one-team placement turn.
     TestMatch placing = simultaneous_match({1, 1});
@@ -977,7 +995,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     enable_simultaneous_turns(match.state);
     match.state.simultaneous_turns.value().playing = 0x03;
     match.state.simultaneous_turns.value().teams[1].fired = 1;
-    CHECK(write_state(match.state) == without);
+    CHECK(same_stream(write_state(match.state), without));
     CHECK(match_checksum(match.state) == wa_checksum);
     CHECK(simultaneous_checksum(match.state) == 0u);
 
@@ -997,7 +1015,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
     CHECK(simultaneous_checksum(match.state) != 0u);
     match.state.simultaneous_turns.value().teams[1].retreat_time_ms = 20;
     CHECK(match_checksum(match.state) != with_state);
-    CHECK(write_state(match.state) == wormhead_stream);
+    CHECK(same_stream(write_state(match.state), wormhead_stream));
 
     // Every side-state field is in the checksum: each changes it alone while
     // the WA stream stays identical.
@@ -1010,7 +1028,7 @@ TEST_CASE("a side state stays out of WA's stream and enters the checksum only un
         change(side);
         CHECK(match_checksum(match.state) != base_checksum);
         CHECK(simultaneous_checksum(match.state) != base_side);
-        CHECK(write_state(match.state) == wormhead_stream);
+        CHECK(same_stream(write_state(match.state), wormhead_stream));
         side = saved;
     };
     field_changes_checksum([](SimultaneousTurnState& value) { value.playing = 1; });
@@ -1119,9 +1137,10 @@ TEST_CASE("a reload restores the simultaneous side state saved with the snapshot
     const StateImage snapshot = write_state(match.state);
     const std::uint32_t checksum = match_checksum(match.state);
     CHECK(snapshot.simultaneous_turns == saved);
-    StateImage same_stream = snapshot;
-    same_stream.simultaneous_turns.reset();
-    CHECK(same_stream == snapshot);
+    StateImage without_turns = snapshot;
+    without_turns.simultaneous_turns.reset();
+    CHECK(same_stream(without_turns, snapshot));
+    CHECK_FALSE(without_turns == snapshot);
     StateImage other_hashed = snapshot;
     other_hashed.hashed.push_back(0);
     CHECK_FALSE(other_hashed == snapshot);
@@ -1241,7 +1260,7 @@ TEST_CASE("sequential WORMHEAD rules keep WA's turn path and stream", "[simultan
     CHECK(state_after(true) == state_after(false));
 }
 
-TEST_CASE("multiple shots keep WA's sequential path and stats identical", "[simultaneous turns]") {
+TEST_CASE("sequential Settle keeps WA's multiple-shot path and stats", "[simultaneous turns]") {
     const auto state_after = [](bool sequential_rules) {
         TestMatch match({1, 2, 1});
         match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
@@ -1253,7 +1272,7 @@ TEST_CASE("multiple shots keep WA's sequential path and stats identical", "[simu
         match.state.data.teams.inventories[0].counts[weapon_index(Weapon::BAZOOKA)] = 3;
         if (sequential_rules) {
             match.state.wormhead_rules =
-                WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+                WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::SETTLE};
         }
 
         start(match, 1);
@@ -2726,6 +2745,52 @@ TEST_CASE("a non-holder team's crate shower continues after the holder ends", "[
     CHECK(idle.manager().turn.crate_shower_timer_ms == 100);
 }
 
+TEST_CASE("each team of an online Immediate round has a Crate Shower of its own", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1, 1});
+    shower_map(match);
+    match.state.setup.network = true;
+    match.state.wormhead_rules.value().turn_end = WormheadTurnEndPolicy::IMMEDIATE;
+    match.state.settings.crate_limit = 4;
+    match.state.settings.utilities_stack = true;
+    constexpr std::size_t SHOWER = weapon_index(Weapon::CRATE_SHOWER);
+    auto& inventories = match.state.data.teams.inventories;
+    inventories[0].counts[SHOWER] = 2;
+    inventories[1].counts[SHOWER] = 1;
+    start(match, 1);
+    update(match);
+
+    // The map has room for one crate. Team 2's shower finds none and is
+    // over, and team 1's goes on.
+    const auto& showers = match.state.round_gate.showers;
+    CHECK(showers[0] == RoundShower{.started = true, .left = 3, .timer_ms = 4000});
+    CHECK(showers[1] == RoundShower{.started = true, .left = 0, .timer_ms = 4000});
+    CHECK(showers[2] == RoundShower{});
+    CHECK(match.manager().turn.crate_shower_started == 0u);
+    CHECK(match.state.transient.crate_count == 1u);
+    CHECK(inventories[0].counts[SHOWER] == 1);
+    CHECK(inventories[1].counts[SHOWER] == 0);
+
+    // A team's second shower waits for another round.
+    update(match);
+    CHECK(inventories[0].counts[SHOWER] == 1);
+    CHECK(showers[0].timer_ms == 3980);
+    CHECK(showers[1].timer_ms == 4000);
+
+    // A shower stops with its team's worm, and with its team's turn.
+    SimultaneousTeamTurn& first = match.state.simultaneous_turns.value().teams[0];
+    first.worm_turn_ended = 1;
+    update(match);
+    REQUIRE(simultaneous_plays(match.state, 1));
+    CHECK(showers[0].timer_ms == 3980);
+    first.worm_turn_ended = 0;
+    first.shot_ended_turn = 1;
+    tell(match, MessageId::END_TURN, {1});
+    REQUIRE_FALSE(simultaneous_plays(match.state, 1));
+    update(match);
+    CHECK(showers[0].timer_ms == 3980);
+    CHECK(showers[0].left == 3u);
+}
+
 TEST_CASE("inactive simultaneous state does not suppress WA's owed ammo take", "[simultaneous turns]") {
     TestMatch match({1});
     match.state.simultaneous_turns = SimultaneousTurnState{};
@@ -2856,12 +2921,12 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     // A nested attack from the other team advances its own shot but leaves
     // the outer source in place.
     {
-        const SimultaneousAttackScope outer(match.state, 1);
+        const AttackScope outer(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
         {
-            const SimultaneousAttackScope inner(match.state, 2);
+            const AttackScope inner(match.state, 2);
             CHECK(state.source_team == 2);
             CHECK(state.source_shot == 1);
             CHECK(state.source_depth == 2);
@@ -2887,7 +2952,7 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     mutable_state.source_worm = 1;
     mutable_state.source_depth = 0;
     {
-        const SimultaneousAttackScope cross(match.state, 1);
+        const AttackScope cross(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
@@ -2905,7 +2970,7 @@ TEST_CASE("nested and cross-team attack scopes restore the previous source", "[s
     mutable_state.source_worm = 1;
     mutable_state.source_depth = 0;
     {
-        const SimultaneousAttackScope same(match.state, 1);
+        const AttackScope same(match.state, 1);
         CHECK(state.source_team == 1);
         CHECK(state.source_shot == 1);
         CHECK(state.source_depth == 1);
@@ -2933,8 +2998,8 @@ TEST_CASE("out-of-order projectile damage binds to the shooter's own shot", "[si
     SimultaneousTeamTurn& team_turn = match.state.simultaneous_turns.value().teams[1];
     REQUIRE(team_turn.shots.size() == 2);
     const auto damage_shot = [&](std::uint32_t worm, std::int32_t damage) {
-        const SimultaneousAttackBinding binding(match.state, worm);
-        const SimultaneousAttackScope scope(match.state, 2);
+        const AttackBinding binding(match.state, worm);
+        const AttackScope scope(match.state, 2);
         tell(match, MessageId::HEALTH_LOST, {1, 1, damage, 1});
     };
 
@@ -2990,7 +3055,7 @@ TEST_CASE("a multi-explosion shot keeps its damage on one shot through every bla
         match.worm(2, worm).entity.block.state = std::to_underlying(WormState::KAMIKAZE);
     }
 
-    const SimultaneousAttackBinding binding(match.state, first);
+    const AttackBinding binding(match.state, first);
     tell(match, MessageId::PUSH, {0, 0, 0, 0, 0, 20, 2});
     CHECK(team_turn.shots[0].damage_dealt == 20u);
     CHECK(team_turn.shots[0].resolved == 1);
@@ -3032,8 +3097,8 @@ TEST_CASE("an environmental blast damages without stealing a team's shot", "[sim
     REQUIRE(team_turn.shots.size() == 1);
 
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackBinding binding(match.state, 1, true);
+        const AttackScope scope(match.state, 1);
         CHECK(match.state.simultaneous_turns.value().source_environmental == 1);
         tell(match, MessageId::HEALTH_LOST, {2, 1, 25, 1});
     }
@@ -3385,11 +3450,11 @@ TEST_CASE("a real fire's push resolves its shooter's shot and does not steal ano
 TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback paths", "[simultaneous turns]") {
     TestMatch inactive({1});
     {
-        const SimultaneousAttackBinding binding(inactive.state, 1);
+        const AttackBinding binding(inactive.state, 1);
         CHECK_FALSE(inactive.state.simultaneous_turns.has_value());
     }
     {
-        const SimultaneousAttackScope scope(inactive.state, 1);
+        const AttackScope scope(inactive.state, 1);
         CHECK_FALSE(inactive.state.simultaneous_turns.has_value());
     }
 
@@ -3397,7 +3462,7 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     TestMatch no_side = simultaneous_match({1});
     no_side.state.simultaneous_turns.reset();
     {
-        const SimultaneousAttackBinding binding(no_side.state, 1);
+        const AttackBinding binding(no_side.state, 1);
         CHECK_FALSE(no_side.state.simultaneous_turns.has_value());
     }
 
@@ -3412,16 +3477,16 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     REQUIRE(state.source_shot == 1);
 
     {
-        const SimultaneousAttackBinding binding(match.state, 9);
+        const AttackBinding binding(match.state, 9);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_environmental == 0u);
     }
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true);
+        const AttackBinding binding(match.state, 1, true);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
-        const SimultaneousAttackScope scope(match.state, 0);
+        const AttackScope scope(match.state, 0);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3440,11 +3505,11 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     // An environmental binding of a valid source team overrides the blast's
     // team; one with no worm, or a team past the slots, falls back.
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true, 2, false);
+        const AttackBinding binding(match.state, 1, true, 2, false);
         CHECK(state.attack_worm == 1u);
         CHECK(state.attack_team == 2u);
         CHECK(state.attack_environmental == 1u);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 2u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3455,13 +3520,13 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     CHECK(state.source_shot == 1u);
     CHECK(state.attack_team == 0u);
     {
-        const SimultaneousAttackBinding binding(match.state, 1, true, 9, false);
+        const AttackBinding binding(match.state, 1, true, 9, false);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
     }
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true, 1, false);
+        const AttackBinding binding(match.state, 0, true, 1, false);
         CHECK(state.attack_worm == 0u);
         CHECK(state.attack_team == 0u);
         CHECK(state.attack_environmental == 1u);
@@ -3470,9 +3535,9 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     // One marked to preserve keeps the enclosing source even when the blast
     // has a team; a team without a shooter preserves it too.
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true, 0, true);
+        const AttackBinding binding(match.state, 0, true, 0, true);
         CHECK(state.attack_environmental == 2u);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3480,8 +3545,8 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
     }
     state.teams[0].shooter_worm = 0;
     {
-        const SimultaneousAttackBinding binding(match.state, 0, true);
-        const SimultaneousAttackScope scope(match.state, 1);
+        const AttackBinding binding(match.state, 0, true);
+        const AttackScope scope(match.state, 1);
         CHECK(state.source_team == 1u);
         CHECK(state.source_worm == 1u);
         CHECK(state.source_shot == 0u);
@@ -3491,7 +3556,7 @@ TEST_CASE("simultaneous attack bindings and scopes cover inactive and fallback p
 
     // A non-environmental attack for no team keeps a source with no shot.
     {
-        const SimultaneousAttackScope scope(match.state, 0);
+        const AttackScope scope(match.state, 0);
         CHECK(state.source_team == 0u);
         CHECK(state.source_worm == 0u);
         CHECK(state.source_shot == 0u);
@@ -4146,8 +4211,8 @@ TEST_CASE("environmental damage with no source falls back to the manager's last 
         match.manager().turn.last_worm = 1;
         restore_simultaneous_source(match.state, 0, 0, 0, 0, false);
         {
-            const SimultaneousAttackBinding binding(match.state, 0, true);
-            const SimultaneousAttackScope scope(match.state, 0);
+            const AttackBinding binding(match.state, 0, true);
+            const AttackScope scope(match.state, 0);
             tell(match, MessageId::HEALTH_LOST, {1, 1, 25, 1});
         }
         CHECK(match.record(1, 1).damage_received == 25u);
@@ -5109,15 +5174,15 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     wa.set_worm_choice(sequential.state, 1, false);
     CHECK(sequential.state.data.frame.worm_select == 0u);
     {
-        const SimultaneousAttackBinding binding(sequential.state, 1);
-        const SimultaneousAttackScope scope(sequential.state, 1);
+        const AttackBinding binding(sequential.state, 1);
+        const AttackScope scope(sequential.state, 1);
         CHECK_FALSE(sequential.state.simultaneous_turns.has_value());
     }
 
     TestMatch no_side = simultaneous_match({1});
     no_side.state.simultaneous_turns.reset();
     {
-        const SimultaneousAttackScope scope(no_side.state, 1);
+        const AttackScope scope(no_side.state, 1);
     }
 
     TestMatch quiet = simultaneous_match({1, 1});
@@ -5136,6 +5201,10 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     turn.turn_time_left_ms = 10000;
     turn.retreat_time_ms = 7;
     CHECK(&policy.retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
+    CHECK_FALSE(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 1;
+    CHECK(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 0;
     policy.crate_shower_started(quiet.state, 1);
     CHECK_FALSE(policy.blocks_weapon_select(quiet.state, turn, 1));
 
@@ -5164,4 +5233,202 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
 
     start_window(sequential);
     CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
+}
+
+TEST_CASE("a team's retreat in a simultaneous window is the team's own", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    start(match, 1);
+    REQUIRE(simultaneous_turn(match.state));
+    const TurnPolicy& policy = turn_policy(match.state);
+    ManagerTurnBlock& turn = match.manager().turn;
+
+    // The manager's one retreat mark is no team's while the window is open.
+    turn.retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
+    turn.retreat_active = 0;
+
+    SimultaneousTurnState& window = match.state.simultaneous_turns.value();
+    window.teams[1].retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK(policy.retreat_runs(match.state, turn, 2));
+
+    // No team past the six has one, nor a team that is out of the window.
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 0));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 7));
+    window.playing = 0x01;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
+}
+
+TEST_CASE("Immediate waits for a triggered mine before deciding the round", "[simultaneous turns]") {
+    BlastScene scene;
+    scene.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    scene.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+    scene.place_worm(1, 1, 200, 200);
+    scene.open_shot();
+    scene.record(1, 1).health = 0;
+    scene.record(1, 1).control_state = WormState::DEAD;
+    scene.record(2, 1).health = 10;
+    tell(scene, MessageId::END_TURN, {1});
+    tell(scene, MessageId::END_TURN, {2});
+    const auto& turn = scene.manager().turn;
+    REQUIRE(turn.team == 0u);
+    REQUIRE(standing_alliances(scene.state) == 1);
+
+    const MineLaunch launch{.team = 0,
+                            .worm = 0,
+                            .x = wh::math::Fixed::from_int(20),
+                            .y = wh::math::Fixed::from_int(10),
+                            .speed_x = {},
+                            .speed_y = {},
+                            .shot = {}};
+    const ObjectId mine = construct_mine(scene.state, scene.root, simultaneous_mine(50), launch, false, true);
+    auto& mine_block = scene.state.objects.get<Mine>(mine).block;
+    mine_block.set_off = 1;
+    mine_block.fuse_ms = 80;
+    for (int step = 0; step < 3; ++step) {
+        scene.deliver(mine, Message{.id = MessageId::FRAME});
+        update(scene);
+        CHECK(turn.standing_cursor == 0u);
+        CHECK(turn.round_over == 0u);
+        CHECK(mine_block.set_off != 0);
+    }
+
+    scene.deliver(mine, Message{.id = MessageId::FRAME});
+    CHECK(scene.state.objects.at(mine).removed);
+    CHECK(scene.record(2, 1).health == 0);
+    CHECK(standing_alliances(scene.state) == 0);
+}
+
+TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy projectiles continue",
+          "[simultaneous turns]") {
+    const auto make_match = [](WormheadTurnEndPolicy policy) {
+        TestMatch match({1, 1});
+        match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+        match.state.settings.win_condition = WinCondition::LAST_ALLIANCE;
+        match.state.settings.fixed_wind = true;
+        match.state.settings.turn_seconds = 30;
+        match.state.wormhead_rules = WormheadRules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = policy};
+        ManagerTurnBlock& turn = match.manager().turn;
+        turn.scheduler_team_count = 2;
+        turn.cursors.teams[0] = 1;
+        turn.cursors.teams[1] = 2;
+        turn.cursors.alliance = 1;
+        return match;
+    };
+
+    // SETTLE waits for busy projectiles and physics_countdown before advancing.
+    TestMatch settle = make_match(WormheadTurnEndPolicy::SETTLE);
+    start(settle, 1);
+    settle.manager().turn.retreat_expired = 1;
+    settle.manager().turn.worm_turn_ended = 1;
+    settle.team(1).block.busy = 1;
+    settle.state.data.frame.physics_countdown = 12;
+    update(settle);
+    CHECK(settle.manager().turn.team == 1u);
+    CHECK(settle.team(1).block.has_turn == 1);
+    settle.team(1).block.busy = 0;
+    update(settle);
+    CHECK(settle.manager().turn.team == 0u);
+    CHECK(settle.manager().turn.turn_end_phase == 1u);
+    update(settle);
+    CHECK(settle.manager().turn.team == 0u);
+
+    // IMMEDIATE ends the turn even while busy, skips status-line and reaction
+    // delays, and starts the next team's turn while physics_countdown stays
+    // nonzero.
+    TestMatch immediate = make_match(WormheadTurnEndPolicy::IMMEDIATE);
+    start(immediate, 1);
+    CHECK(immediate_turn_end(immediate.state));
+    CHECK_FALSE(simultaneous_active(immediate.state));
+    CHECK_FALSE(immediate.state.simultaneous_turns.has_value());
+    // Team 1's opening turn-start line is still queued in the line buffer.
+    CHECK(immediate.state.transient.lines.head != immediate.state.transient.lines.tail);
+    immediate.manager().turn.retreat_expired = 1;
+    immediate.manager().turn.worm_turn_ended = 1;
+    immediate.team(1).block.busy = 1;
+    immediate.state.data.frame.physics_countdown = 12;
+    update(immediate);
+    CHECK(immediate.manager().turn.team == 0u);
+    CHECK(immediate.manager().turn.turn_end_phase == 1u);
+    CHECK(immediate.team(1).block.has_turn == 0);
+
+    // Next update starts team 2 despite physics_countdown, busy, and the
+    // queued turn-start line, without queueing a premature "missed" line.
+    immediate.state.data.frame.physics_countdown = 12;
+    immediate.manager().frame.team_count = 2;
+    immediate.manager().frame.panel_shown = 0;
+    immediate.record(1, 1).pending_damage = 1;
+    immediate.worm(1, 1).block.damage_taken = 1;
+    immediate.manager().turn.water_rise_pending = 0;
+    immediate.manager().turn.drop_pending = 0;
+    immediate.state.settings.hurt_keeps_turn = false;
+    immediate.manager().turn.poison_pending = 1;
+    immediate.worm(2, 1).block.poison = 10;
+    update(immediate);
+    CHECK(immediate.record(2, 1).health == 90);
+    CHECK(immediate.record(2, 1).pending_damage == 0u);
+    CHECK(immediate.manager().turn.team == 2u);
+    CHECK(immediate.team(2).block.has_turn == 1);
+    CHECK(immediate.team(1).block.busy == 1);
+    CHECK(immediate.state.data.frame.physics_countdown == 12);
+    tell(immediate, MessageId::WALK_LEFT, {2});
+    CHECK(immediate.worm(2, 1).block.left_held == 1u);
+    CHECK(immediate.record(1, 1).pending_damage == 0u);
+    // Team 2's TURN_START_LIST replaced team 1's line (clear = 1), no extra
+    // reaction line was appended.
+    CHECK(immediate.state.transient.lines.head == 1u);
+    CHECK(immediate.state.transient.lines.tail == 0u);
+}
+
+TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy effects continue",
+          "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    start(match, 1);
+
+    CHECK(immediate_turn_end(match.state));
+    CHECK(simultaneous_active(match.state));
+    CHECK(simultaneous_settled(match.state));
+    // Window 1's opening turn-start line is still queued in the line buffer.
+    CHECK(match.state.transient.lines.head != match.state.transient.lines.tail);
+
+    match.state.data.frame.physics_countdown = 12;
+    match.state.transient.lose_control_timer = 12;
+    match.team(1).block.busy = 1;
+    match.team(2).block.walking_shots = 1;
+    match.team(2).block.detonators_out = 1;
+    CHECK(simultaneous_settled(match.state));
+
+    // A team whose retreat expired ends its turn immediately even while busy.
+    match.state.simultaneous_turns.value().teams[0].retreat_expired = 1;
+    match.state.simultaneous_turns.value().teams[1].retreat_expired = 1;
+    update(match);
+    CHECK_FALSE(simultaneous_turn(match.state));
+    CHECK(match.manager().turn.team == 0u);
+    CHECK(match.manager().turn.turn_end_phase == 1u);
+
+    // Next update starts window 2 immediately while physics, busy, and the
+    // queued turn-start line are still present.
+    match.state.data.frame.physics_countdown = 12;
+    match.manager().frame.team_count = 2;
+    match.manager().turn.water_rise_pending = 0;
+    match.manager().turn.drop_pending = 0;
+    match.state.settings.hurt_keeps_turn = false;
+    match.manager().turn.poison_pending = 1;
+    match.worm(2, 1).block.poison = 10;
+    update(match);
+    CHECK(match.manager().turn.turn_time_left_ms == 1000 * match.state.settings.turn_seconds);
+    CHECK(match.record(2, 1).health == 90);
+    CHECK(match.record(2, 1).pending_damage == 0u);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK(simultaneous_turn(match.state));
+    CHECK(active(match, 1));
+    CHECK(active(match, 2));
+    CHECK(match.team(1).block.busy == 1);
+    CHECK(match.state.data.frame.physics_countdown == 12);
+    tell(match, MessageId::WALK_LEFT, {2});
+    CHECK(match.worm(2, 1).block.left_held == 1u);
 }

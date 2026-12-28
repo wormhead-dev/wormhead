@@ -4,6 +4,7 @@
 #include <wh/rmlui/ui.hh>
 
 #include <cstdint>
+#include <deque>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -42,7 +43,12 @@ public:
     // toast shown before goes. The same words still shown stay as they are,
     // so a held key doesn't start them over.
     void show(rmlui::UI& ui, const Words& words);
-    // The toast's time starts on its first moment, and ends it.
+    // `words` over the pages once no toast is shown, after those that wait
+    // already, for SHOWN_MS of their own. Words shown or waiting aren't said
+    // again.
+    void show_next(const Words& words);
+    // The toast's time starts on its first moment, and ends it; the one that
+    // waits next takes its place. Not followed, a toast keeps its time.
     void follow(rmlui::UI& ui, std::uint64_t now_ms);
 
     [[nodiscard]] bool shown() const { return shown_; }
@@ -52,6 +58,7 @@ private:
     Words words_;
     bool shown_ = false;
     std::optional<std::uint64_t> until_ms_;
+    std::deque<Words> waiting_;
 };
 
 }  // namespace wh::app

@@ -9,9 +9,11 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/weapon_load.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -151,6 +153,7 @@ void strike(Arrow& arrow, ObjectId hit, MatchDelivery& delivery) {
         push.dy = math::wrapping_neg(push.dy);
     }
 
+    const ImmediateShotScope source(delivery.context(), delivery.self());
     const AttackBinding binding(match, static_cast<std::uint32_t>(block.launch.worm));
     send_to(delivery, hit, push);
 }
@@ -375,7 +378,8 @@ void shoot_arrow(MatchDelivery& delivery, const WeaponDef& weapon, const LaunchP
 
     Arrow arrow{};
     arrow.entity.block = new_entity_block(match, Layer::ARROWS, RESTING_SHAPE);
-    const ObjectId id = match.objects.add(owner, std::move(arrow));
+    const ObjectId id = add_object(match, owner, std::move(arrow));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::ARROWS);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, Arrow>) {

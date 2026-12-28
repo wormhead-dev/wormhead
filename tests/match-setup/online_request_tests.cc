@@ -371,6 +371,11 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
                                                            .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
                                  .value();
+    const auto immediate = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
+    REQUIRE(immediate.has_value());
+    REQUIRE(immediate->live.request.wormhead_rules.has_value());
+    CHECK(immediate->live.request.wormhead_rules.value().turn_end == wh::sim::WormheadTurnEndPolicy::IMMEDIATE);
+    choices.wormhead_rules = assets::write_wormhead_rules({.ghost_worms = true}).value();
     const auto unsupported = wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes());
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
@@ -386,8 +391,8 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     // round at this build's gate; a default state with no active rule is
     // preserved.
     wh::sim::setup::MatchRequest counted = plain->live.request;
-    counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
-                                                    .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
+    counted.wormhead_rules =
+        wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS, .ghost_worms = true};
     OnlineChoices next_choices = two_players();
     next_choices.seed = 0x5EED;
     const auto next =

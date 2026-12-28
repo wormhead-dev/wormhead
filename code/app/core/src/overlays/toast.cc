@@ -6,7 +6,12 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace wh::app {
@@ -47,19 +52,29 @@ void Toast::show(rmlui::UI& ui, const Words& words) {
     until_ms_.reset();
 }
 
-void Toast::follow(rmlui::UI& ui, std::uint64_t now_ms) {
-    if (!shown_) {
+void Toast::show_next(const Words& words) {
+    if ((shown_ && words == words_) || std::ranges::contains(waiting_, words)) {
         return;
     }
 
-    if (!until_ms_) {
-        until_ms_ = now_ms + SHOWN_MS;
-    }
+    waiting_.push_back(words);
+}
 
-    if (now_ms >= *until_ms_) {
+void Toast::follow(rmlui::UI& ui, std::uint64_t now_ms) {
+    if (shown_ && until_ms_ && now_ms >= *until_ms_) {
         ui.hide(PAGE_NAME);
         shown_ = false;
         until_ms_.reset();
+    }
+
+    if (!shown_ && !waiting_.empty()) {
+        const Words next = std::move(waiting_.front());
+        waiting_.pop_front();
+        show(ui, next);
+    }
+
+    if (shown_ && !until_ms_) {
+        until_ms_ = now_ms + SHOWN_MS;
     }
 }
 

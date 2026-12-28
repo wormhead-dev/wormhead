@@ -185,9 +185,7 @@ struct wh::app::test::AppAccess {
         return app.running_->simultaneous_hud_;
     }
 
-    static void follow_simultaneous_hud(App& app, MatchScreen* match, std::uint64_t now_ms) {
-        app.running_->follow_simultaneous_hud(match, now_ms);
-    }
+    static void follow_simultaneous_hud(App& app, MatchScreen* match) { app.running_->follow_simultaneous_hud(match); }
 
     [[nodiscard]] static ResetStep reset_step(const App& app) { return app.running_->reset_step(); }
 

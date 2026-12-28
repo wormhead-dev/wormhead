@@ -97,3 +97,20 @@ TEST_CASE("at() is an object that must be there, get() its kind", "[object tree]
     CHECK_THROWS_AS(tree.at(ObjectId{named.value + 1}), std::out_of_range);
     CHECK_THROWS_AS(tree.get<int>(named), std::bad_variant_access);
 }
+
+TEST_CASE("a visit meets every object once, an owner before what it owns", "[object tree]") {
+    Tree tree;
+    std::string met;
+    const auto meet = [&](ObjectId id) { met += tree.at(id).kind; };
+    tree.visit(meet);
+    CHECK(met.empty());
+
+    const ObjectId root = tree.add_root("a");
+    const ObjectId team = tree.add(root, "b");
+    const ObjectId gone = tree.add(team, "x");
+    tree.add(team, "c");
+    tree.add(root, "d");
+    tree.remove(gone);
+    tree.visit(meet);
+    CHECK(met == "abcd");
+}

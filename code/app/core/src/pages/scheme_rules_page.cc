@@ -68,8 +68,8 @@ constexpr std::array<WormheadRuleName, 15> WORMHEAD_RULE_NAMES{{
      .action = "turn-end",
      .value = "wormhead_turn_end",
      .title = "Turn end",
-     .help = "Settle: the next turn waits for physics to finish. Immediate: it starts after the last input frame (not "
-             "playable yet)."},
+     .help = "Settle: the next turn waits for physics to finish. Immediate: the next turn starts right away while "
+             "physics continues."},
     {.rule = WormheadRule::GHOST_WORMS,
      .action = "ghost-worms",
      .value = "wormhead_ghost_worms",

@@ -12,7 +12,9 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <turn/turn_policy.hh>
 
@@ -28,6 +30,7 @@
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/messages/turn_time_extended.hh>
 #include <wh/sim/messages/water_rise.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
 #include <array>
@@ -53,21 +56,12 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // death.
 void run_turn_clocks(ManagerTurnBlock& turn, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    if (!turn_policy(match).timer_runs(match, turn)) {
+    const TurnPolicy& policy = turn_policy(match);
+    if (!policy.timer_runs(match, turn)) {
         return;
     }
 
-    if (turn.turn_time_left_ms != 0) {
-        // The turn's frame counts are statistics. The time running out ticks
-        // its last tick.
-        turn.turn_time_left_ms = wrapping_sub(turn.turn_time_left_ms, FRAME_MS);
-
-        if (turn.turn_time_left_ms <= 0) {
-            turn.turn_time_left_ms = 0;
-            queue_countdown_tick(delivery, 0);
-        }
-    }
-
+    policy.count_turn_time(turn, delivery);
     match.data.frame.turn_time_ms += FRAME_MS;
     const auto delay = static_cast<std::int32_t>(turn.round_time_left_ms);
     if (delay == 0 || turn.cursors.placing_worms != 0) {
@@ -153,8 +147,7 @@ void update_timer_box(ManagerTurnBlock& turn, MatchDelivery& delivery) {
 
 }  // namespace
 
-// The utilities the team's alliance
-// holds take effect: Damage x2 and the Crate Spy set a bit in the team's
+// The team's utilities take effect: Damage x2 and the Crate Spy set a bit in the team's
 // flags, Double Time gives more turn time, and the Crate Shower. Stacking
 // utilities count down instead of being used up.
 void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t team) {
@@ -165,18 +158,19 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
         return;
     }
 
-    AllianceInventory& inventory = match.data.teams.inventories[static_cast<std::size_t>(alliance_of(match, team))];
+    const AllianceInventory& inventory = inventory_of(match, team);
+    WeaponCounts& counts = weapon_counts(match, team);
     const bool placing_rule = match.data.teams.worm_awaiting_spawn != 0 &&
                               Rules{match.setup.weapon_rules_version}.placing_uses_delayed_utilities();
     const auto usable = [&](std::size_t weapon) { return inventory.flags[weapon] == 0 || placing_rule; };
     const auto use_one = [&](std::size_t weapon) {
-        if (inventory.counts[weapon] > 0) {
-            --inventory.counts[weapon];
+        if (counts[weapon] > 0) {
+            --counts[weapon];
         }
     };
 
     for (const auto weapon : {static_cast<std::size_t>(Weapon::DAMAGEX2), static_cast<std::size_t>(Weapon::CRATESPY)}) {
-        if (!usable(weapon) || inventory.counts[weapon] == 0) {
+        if (!usable(weapon) || counts[weapon] == 0) {
             continue;
         }
 
@@ -191,21 +185,24 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
         if (settings.utilities_stack) {
             use_one(weapon);
         } else {
-            inventory.counts[weapon] = 0;
+            counts[weapon] = 0;
         }
     }
 
     constexpr auto MORE_TIME = static_cast<std::size_t>(Weapon::DOUBLE_TIME);
 
-    if (usable(MORE_TIME) && inventory.counts[MORE_TIME] != 0) {
-        const std::int32_t amount = inventory.counts[MORE_TIME];
+    if (usable(MORE_TIME) && counts[MORE_TIME] != 0) {
+        const std::int32_t amount = counts[MORE_TIME];
 
         if (!settings.utilities_stack) {
-            inventory.counts[MORE_TIME] = 0;
+            counts[MORE_TIME] = 0;
         }
 
+        const TurnPolicy& policy = turn_policy(match);
+        std::int32_t& time_left_ms = policy.turn_time_left_ms(match, turn, team);
+        std::uint32_t& time_doublings = policy.turn_time_doublings(match, turn, team);
         const std::int32_t limit = settings.utility_turn_limit;
-        const auto doublings = static_cast<std::int32_t>(turn.turn_time_doublings);
+        const auto doublings = static_cast<std::int32_t>(time_doublings);
         if (limit == 0 || doublings < limit) {
             std::int32_t adjusted = amount;
 
@@ -217,10 +214,10 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
                 adjusted = 1;
             }
 
-            ++turn.turn_time_doublings;
-            const std::uint32_t count = turn.turn_time_doublings;
+            ++time_doublings;
+            const std::uint32_t count = time_doublings;
 
-            std::uint32_t& retreat_time_ms = turn_policy(match).retreat_time_ms(match, turn, team);
+            std::uint32_t& retreat_time_ms = policy.retreat_time_ms(match, turn, team);
             if (adjusted >= 0) {
                 if (settings.rules().double_time_lengthens_retreat()) {
                     retreat_time_ms += static_cast<std::uint32_t>(adjusted) * retreat_time_ms / count;
@@ -228,16 +225,15 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
 
                 if (!settings.rules().double_time_spares_long_turns() ||
                     static_cast<std::int32_t>(turn.smoothed_turn_time_ms) < 32768000) {
-                    turn.turn_time_left_ms =
-                        wrapping_add(turn.turn_time_left_ms, math::wrapping_mul(adjusted, turn.turn_time_left_ms) /
-                                                                 static_cast<std::int32_t>(count));
+                    time_left_ms = wrapping_add(
+                        time_left_ms, math::wrapping_mul(adjusted, time_left_ms) / static_cast<std::int32_t>(count));
                 }
             } else {
                 if (static_cast<std::int32_t>(retreat_time_ms) > 0) {
                     retreat_time_ms = 0x7FFFFFFF;
                 }
 
-                turn.turn_time_left_ms = 0x7FFFFFFF;
+                time_left_ms = 0x7FFFFFFF;
             }
 
             if (settings.rules().turn_time_extension_reported()) {
@@ -247,30 +243,42 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
                                                  .doublings = static_cast<std::int32_t>(count)});
             }
 
-            turn.turn_time_doublings += static_cast<std::uint32_t>(adjusted - 1);
+            time_doublings += static_cast<std::uint32_t>(adjusted - 1);
 
             if (settings.utilities_stack && amount >= adjusted) {
-                inventory.counts[MORE_TIME] = amount - adjusted;
+                counts[MORE_TIME] = amount - adjusted;
             }
         }
     }
 
     constexpr auto CRATE_SHOWER = static_cast<std::size_t>(Weapon::CRATE_SHOWER);
 
-    if (usable(CRATE_SHOWER) && inventory.counts[CRATE_SHOWER] != 0) {
+    if (usable(CRATE_SHOWER) && counts[CRATE_SHOWER] != 0) {
         if (!settings.utilities_stack) {
-            inventory.counts[CRATE_SHOWER] = 0;
+            counts[CRATE_SHOWER] = 0;
         }
 
-        if (turn.crate_shower_started == 0) {
+        // In a round each team has a shower of its own.
+        if (rounds_gated(match)) {
+            RoundShower& shower = match.round_gate.showers.at(team - 1);
+            if (shower.started) {
+                return;
+            }
+
+            shower = {.started = true, .left = settings.crate_limit};
+        } else {
+            if (turn.crate_shower_started != 0) {
+                return;
+            }
+
             turn.crate_shower_timer_ms = 0;
             turn.crate_shower_left = settings.crate_limit;
             turn.crate_shower_started = 1;
             turn_policy(match).crate_shower_started(match, team);
+        }
 
-            if (settings.utilities_stack) {
-                use_one(CRATE_SHOWER);
-            }
+        if (settings.utilities_stack) {
+            use_one(CRATE_SHOWER);
         }
     }
 }
@@ -303,19 +311,57 @@ void poll_replay_keys(MatchDelivery& delivery) {
 
 namespace {
 
+// The next team's turn starts.
+void start_next_turn(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    ManagerTurnBlock& turn = manager.turn;
+    turn.turn_end_phase = 0;
+    // The game log's lines are statistics.
+    const std::int32_t next = next_turn_team(manager, match);
+    start_turn(manager, delivery, next);
+
+    if (turn.sudden_death != 0) {
+        turn.water_rise_pending = 1;
+    }
+
+    turn.poison_pending = 1;
+    turn.drop_pending = 1;
+}
+
+// An online round has opened: its turn starts, and the teams that take no
+// part in it end theirs.
+void open_next_round(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    if (!pass_round_gate(manager, match)) {
+        return;
+    }
+
+    start_next_turn(manager, delivery);
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if ((match.round_gate.teams & (1U << (team - 1U))) == 0) {
+            end_simultaneous_team(manager, delivery, team);
+        }
+    }
+}
+
 // The turn's end has been played out; what comes before the next turn.
 bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
     const Settings& settings = match.settings;
 
-    if (say_queued_reaction(manager, delivery)) {
-        return true;
-    }
+    const bool immediate = immediate_turn_end(match);
+    if (immediate) {
+        finish_turn_stats(manager, match);
+    } else {
+        if (say_queued_reaction(manager, delivery)) {
+            return true;
+        }
 
-    if (react_to_turn(manager, delivery)) {
-        hold_physics(match, 100);
-        return true;
+        if (react_to_turn(manager, delivery)) {
+            hold_physics(match, 100);
+            return true;
+        }
     }
 
     turn_policy(match).clear_damage_source(match);
@@ -335,7 +381,14 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         (!settings.rules().poison_waits_for_sudden_death() || turn.sudden_death_turns == 0)) {
         send_manager(delivery, Poison{});
         turn.poison_pending = 0;
-        return true;
+        if (!immediate) {
+            return true;
+        }
+        // The next worm must not treat poison from between turns as a hit
+        // during its own turn.
+        if (damage_to_show(manager, match)) {
+            show_damage(manager, delivery);
+        }
     }
 
     if (turn.water_rise_pending != 0 &&
@@ -445,8 +498,9 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
     }
 
     // WA.exe waits here for the line queue; every line said since the
-    // turn's update looked at it has returned (0x5605xx).
-    assert(no_lines_queued(match));
+    // turn's update looked at it has returned (0x5605xx). IMMEDIATE starts
+    // the next turn without waiting for an earlier turn's status line to fade.
+    assert(immediate_turn_end(match) || no_lines_queued(match));
 
     if (!worm_awaits_placement(match)) {
         if (turn.event_queue_index < settings.event_queue_count) {
@@ -472,17 +526,13 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         hold_physics(match, 50);
     }
 
-    turn.turn_end_phase = 0;
-    // The game log's lines are statistics.
-    const std::int32_t next = next_turn_team(manager, match);
-    start_turn(manager, delivery, next);
-
-    if (turn.sudden_death != 0) {
-        turn.water_rise_pending = 1;
+    // An online round's recordings all begin here, with the turn's own start.
+    if (rounds_gated(match)) {
+        wait_for_round(manager, match);
+        return true;
     }
 
-    turn.poison_pending = 1;
-    turn.drop_pending = 1;
+    start_next_turn(manager, delivery);
     return true;
 }
 
@@ -503,28 +553,33 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
+    const bool immediate_handoff = immediate_turn_end(match) && turn.team == 0 && !round_over(manager, match);
+    const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
+
     if (damage_to_show(manager, match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             show_damage(manager, delivery);
             match.data.teams.teams[0].previous_alliance_group = 0;
             match.data.teams.turn_kills = 0;
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (standings_need_reorder(match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             standings_begin_reorder(match);
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (dead_worm_standing(manager, match)) {
@@ -543,25 +598,34 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    if (!no_lines_queued(match)) {
+    if (!immediate_turn_end(match) && !no_lines_queued(match)) {
         return;
     }
 
     if (standings_need_drop(match)) {
-        const bool panel_shown = manager.frame.panel_shown == Fixed::ONE_RAW;
         manager.frame.panel_target = Fixed::ONE_RAW;
 
-        if (panel_shown) {
+        if (panel_shown || immediate_handoff) {
             standings_begin_drop(match);
         }
 
-        return;
+        if (!immediate_handoff) {
+            return;
+        }
     }
 
     if (turn.round_over == 0 && round_over(manager, match)) {
         // WA.exe ends a running turn first; during a turn the round was not
         // over when the update asked above, and nothing since has changed it.
         assert(turn.team == 0);
+
+        // A live explosion can still change the result, even though Immediate
+        // does not wait for physics when handing control to another team. What
+        // never comes to rest doesn't keep an online round open for ever.
+        if (immediate_turn_end(match) && !round_overdue(match) &&
+            (match.data.frame.physics_countdown != 0 || match.transient.lose_control_timer > 0)) {
+            return;
+        }
 
         if (say_queued_reaction(manager, delivery)) {
             return;
@@ -621,6 +685,15 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
+    if (match.round_gate.phase == RoundGatePhase::WAITING) {
+        return;
+    }
+
+    if (match.round_gate.phase == RoundGatePhase::OPENING) {
+        open_next_round(manager, delivery);
+        return;
+    }
+
     before_next_turn(manager, delivery);
 }
 
@@ -631,6 +704,7 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     run_turn_clocks(turn, delivery);
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
+    run_round_time(manager, delivery);
     turn_policy(match).advance_turn(manager, delivery);
 }
 

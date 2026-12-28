@@ -6,6 +6,7 @@
 #include <match/draws.hh>
 #include <match/handlers.hh>
 #include <match/registry.hh>
+#include <teams/team_effects.hh>
 #include <world/crater.hh>
 #include <world/explosions.hh>
 #include <world/wind.hh>
@@ -44,11 +45,11 @@ void explosion(LandscapeEntity&, const Message& message, MatchDelivery& delivery
     MatchState& match = delivery.context();
     // 118's words are an explosion's too.
     const auto blast = decode<Explosion>(message);
-    const auto speed = static_cast<std::int32_t>(match.data.frame.movement_speed);
+    const std::int32_t multiplier = damage_multiplier(match, blast.team);
     delivery.emit(ExplosionEffects{.blast = blast,
                                    .cause = message.id,
                                    .secondary_random = match.data.random.secondary_random,
-                                   .crater_radius = math::wrapping_mul(blast.strength, speed)});
+                                   .crater_radius = math::wrapping_mul(blast.strength, multiplier)});
 
     // Its sound: one of three explosions by the draw's low byte, or for the
     // minigun's to the Uzi's a ricochet one time in sixteen.
@@ -62,7 +63,7 @@ void explosion(LandscapeEntity&, const Message& message, MatchDelivery& delivery
         queue_blast_sound(delivery, blast, ids::EffectSample::RICOCHET, 6);
     }
 
-    cut_crater(match, math::wrapping_mul(blast.strength, speed), pixel_of(blast.x), pixel_of(blast.y));
+    cut_crater(match, math::wrapping_mul(blast.strength, multiplier), pixel_of(blast.x), pixel_of(blast.y));
     // strength / 6 embers at speeds up to strength / 8.
     constexpr std::int32_t EMBER_SHARE = 6;
     constexpr std::int32_t SPEED_SHARE = 8;

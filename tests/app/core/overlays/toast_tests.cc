@@ -9,6 +9,7 @@
 #include <wh/sdl/window/window.hh>
 
 #include <support/captured_logs.hh>
+#include <support/shown_words.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -22,6 +23,7 @@
 using wh::app::Toast;
 using wh::rmlui::PageLayer;
 using wh::rmlui::UI;
+using wh::rmlui::test::shown_words;
 
 namespace {
 
@@ -143,6 +145,66 @@ TEST_CASE("a toast shown again with the same words keeps its time, and shows aga
     toast.follow(shown.ui, LATER_MS);
     toast.follow(shown.ui, LATER_MS + Toast::SHOWN_MS - 1);
     CHECK(shown.ui.shows(PageLayer::OVERLAY));
+}
+
+TEST_CASE("toasts that wait for each other show in turn, each its whole time", "[app]") {
+    constexpr std::uint64_t SECOND_MS = START_MS + Toast::SHOWN_MS;
+    constexpr std::uint64_t THIRD_MS = SECOND_MS + Toast::SHOWN_MS;
+
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    ToastUI shown;
+    Toast toast(toast_page());
+    const auto said = [&]() -> std::string {
+        shown.ui.update({.width = WIDTH, .height = HEIGHT});
+        return toast.shown() ? shown_words(shown.ui, "toast", "toast-name").value_or(std::string()) : std::string();
+    };
+    toast.show_next(words("a"));
+    CHECK_FALSE(toast.shown());
+    toast.follow(shown.ui, START_MS);
+    CHECK(said() == "a");
+    // What is shown or waits already isn't said twice.
+    toast.show_next(words("a"));
+    toast.show_next(words("b"));
+    toast.show_next(words("c"));
+    toast.show_next(words("b"));
+    toast.follow(shown.ui, SECOND_MS - 1);
+    CHECK(said() == "a");
+    toast.follow(shown.ui, SECOND_MS);
+    CHECK(said() == "b");
+    toast.follow(shown.ui, THIRD_MS - 1);
+    CHECK(said() == "b");
+    toast.follow(shown.ui, THIRD_MS);
+    CHECK(said() == "c");
+    toast.follow(shown.ui, THIRD_MS + Toast::SHOWN_MS);
+    CHECK_FALSE(toast.shown());
+    CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
+}
+
+TEST_CASE("a toast shown at once takes the place of the one shown, and those that wait come after it", "[app]") {
+    constexpr std::uint64_t AT_ONCE_MS = START_MS + 1000;
+
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    ToastUI shown;
+    Toast toast(toast_page());
+    const auto said = [&] {
+        shown.ui.update({.width = WIDTH, .height = HEIGHT});
+        return shown_words(shown.ui, "toast", "toast-name");
+    };
+    toast.show_next(words("a"));
+    toast.show_next(words("b"));
+    toast.follow(shown.ui, START_MS);
+    CHECK(said() == "a");
+    toast.show(shown.ui, words("now"));
+    toast.follow(shown.ui, AT_ONCE_MS);
+    CHECK(said() == "now");
+    toast.follow(shown.ui, AT_ONCE_MS + Toast::SHOWN_MS);
+    CHECK(said() == "b");
 }
 
 TEST_CASE("a toast whose page doesn't open isn't shown, and says why", "[app]") {

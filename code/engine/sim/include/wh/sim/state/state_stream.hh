@@ -25,13 +25,16 @@ namespace wh::sim {
 struct StateImage {
     std::vector<std::uint8_t> hashed;    // record 0
     std::vector<std::uint8_t> unhashed;  // record 1
-    // WORMHEAD's simultaneous side state saved alongside the two records,
-    // outside WA's stream and checksum. The streamed image is what compares.
+    // What WORMHEAD's own turn rules keep, saved alongside the two records,
+    // outside the original game's stream.
     std::optional<SimultaneousTurnState> simultaneous_turns;
+    ImmediateShots immediate_shots{};
+    RoundGate round_gate{};
+    // Each object's own random numbers, in the order the records hold the
+    // objects; none for a match that doesn't wait between its rounds.
+    std::vector<std::optional<std::uint32_t>> object_random{};
 
-    friend bool operator==(const StateImage& left, const StateImage& right) {
-        return left.hashed == right.hashed && left.unhashed == right.unhashed;
-    }
+    friend bool operator==(const StateImage&, const StateImage&) = default;
 };
 
 enum class StateError {

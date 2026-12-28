@@ -9,6 +9,7 @@
 #include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
+#include <wh/sim/match/placement.hh>
 #include <wh/sim/messages/set_wind_target.hh>
 #include <wh/sim/messages/team_header.hh>
 #include <wh/sim/messages/team_message.hh>
@@ -397,7 +398,7 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     turn.speech_team = turn.team;
 
     if (worm_record(match, turn.team, turn.worm).control_state == WormState::AWAITING_SPAWN) {
-        turn.turn_time_left_ms = 10000;
+        turn.turn_time_left_ms = MANUAL_PLACEMENT_TIME_MS;
     }
 
     frame.movement_speed = 1;

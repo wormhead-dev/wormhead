@@ -24,6 +24,11 @@ std::uint32_t saturating_add(std::uint32_t value, std::uint32_t delta) {
                                                                      : value + delta;
 }
 
+// The faults of a peer that has nothing to reveal.
+bool left_without_reveal(RoundPeerFault fault) {
+    return fault == RoundPeerFault::DISCONNECTED || fault == RoundPeerFault::OTHER_VERSION;
+}
+
 }  // namespace
 
 RoundExchange::RoundExchange(Session& session, RoundExchangeOptions options)
@@ -95,6 +100,8 @@ void RoundExchange::start_round(std::uint32_t round) {
     round_ = round;
     phase_ = RoundPhase::COMMITTING;
     phase_ticks_ = 0;
+    closing_.reset();
+    closing_ticks_ = 0;
     local_submitted_ = false;
     local_nonce_ = {};
     local_payload_ = {};
@@ -105,6 +112,8 @@ void RoundExchange::start_round(std::uint32_t round) {
     for (PeerSlot& slot : peers_) {
         slot.state = PeerState::NONE;
         slot.hash = {};
+        slot.start_checksum = 0;
+        slot.quiet_ticks = 0;
         slot.reassembler.reset(round_, options_.max_payload_bytes);
         slot.buffered_chunks.clear();
         slot.payload.reset();
@@ -112,7 +121,34 @@ void RoundExchange::start_round(std::uint32_t round) {
     }
 }
 
-std::expected<void, RoundError> RoundExchange::submit_local(const RoundNonce& nonce, const RoundPayload& payload) {
+void RoundExchange::note_progress() {
+    progressed_ = true;
+    PeerSlot& own = peers_[session_.local()];
+    own.heard = true;
+    own.left_out = false;
+    own.quiet_ticks = 0;
+    // The host hears of it and takes its announcement back.
+    if (!session_.host() && closing_ == RoundClosing::STOOD_STILL) {
+        closing_.reset();
+    }
+}
+
+bool RoundExchange::closing() const {
+    if (session_.host() || closing_ != RoundClosing::STOOD_STILL) {
+        return closing_.has_value();
+    }
+
+    // A client that was stopped reads the announcement as it goes on, perhaps
+    // before its match has moved.
+    return peers_[session_.local()].quiet_ticks > options_.progress_interval_ticks;
+}
+
+std::expected<RoundPayload, RoundError> RoundExchange::longest_payload(const RoundPayload& payload) const {
+    return longest_round_payload(payload, rules_for(session_.local()));
+}
+
+std::expected<void, RoundError> RoundExchange::submit_local(const RoundNonce& nonce, const RoundPayload& payload,
+                                                            std::uint32_t start_checksum) {
     if (phase_ != RoundPhase::COMMITTING || local_submitted_) {
         return std::unexpected(RoundError::WRONG_ROUND);
     }
@@ -131,9 +167,10 @@ std::expected<void, RoundError> RoundExchange::submit_local(const RoundNonce& no
 
     peers_[local].state = PeerState::COMMITTED;
     peers_[local].hash = local_hash_;
+    peers_[local].start_checksum = start_checksum;
 
     if (!session_.host()) {
-        enqueue_own(encode_commit({.round = round_, .hash = local_hash_}));
+        enqueue_own(encode_commit({.round = round_, .start_checksum = start_checksum, .hash = local_hash_}));
     }
 
     return {};
@@ -154,7 +191,9 @@ bool RoundExchange::close_round() {
     CloseListMessage close_list{.round = round_, .entries = {}};
     for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
         if (peers_[peer].state == PeerState::COMMITTED) {
-            close_list.entries.push_back({.peer = static_cast<std::uint8_t>(peer), .hash = peers_[peer].hash});
+            close_list.entries.push_back({.peer = static_cast<std::uint8_t>(peer),
+                                          .start_checksum = peers_[peer].start_checksum,
+                                          .hash = peers_[peer].hash});
         }
     }
 
@@ -176,6 +215,7 @@ void RoundExchange::tick(std::uint32_t elapsed_ticks) {
     }
 
     check_progress(elapsed_ticks);
+    tell_progress(elapsed_ticks);
     drain_pending();
 }
 
@@ -327,6 +367,15 @@ bool RoundExchange::process_decoded(std::size_t peer, const RoundMessage& decode
         return false;
     }
 
+    // A sign of life counts at once, whichever round the sender is in.
+    PeerSlot& from = peers_[peer];
+    from.left_out = false;
+    if (std::holds_alternative<ProgressMessage>(decoded)) {
+        from.heard = true;
+        from.quiet_ticks = 0;
+        return true;
+    }
+
     const std::uint32_t msg_round = message_round(decoded);
     if (msg_round > round_) {
         if (!session_.host() && peer == 0) {
@@ -339,6 +388,13 @@ bool RoundExchange::process_decoded(std::size_t peer, const RoundMessage& decode
                 return false;
             }
 
+            return true;
+        }
+
+        // That it stood still is not kept: it is about the host's wait as it
+        // was, not about a turn this machine has yet to begin.
+        const auto* const closing = std::get_if<ClosingMessage>(&decoded);
+        if (closing != nullptr && closing->reason == RoundClosing::STOOD_STILL) {
             return true;
         }
 
@@ -418,7 +474,9 @@ void RoundExchange::consume_inbound() {
                     return;
                 }
 
-                if (phase_ == RoundPhase::REVEALING && slot.state == PeerState::WAITING_REVEAL) {
+                if (decoded.error() == RoundError::BAD_VERSION) {
+                    refuse_version(peer);
+                } else if (phase_ == RoundPhase::REVEALING && slot.state == PeerState::WAITING_REVEAL) {
                     mark_peer_left(peer, RoundPeerFault::INVALID_REVEAL);
                 }
 
@@ -446,6 +504,7 @@ void RoundExchange::handle_message(std::size_t sender, const RoundMessage& messa
         if (phase_ == RoundPhase::COMMITTING && peers_[sender].state == PeerState::NONE && session_.playing(sender)) {
             peers_[sender].state = PeerState::COMMITTED;
             peers_[sender].hash = commit->hash;
+            peers_[sender].start_checksum = commit->start_checksum;
         }
 
         return;
@@ -459,6 +518,19 @@ void RoundExchange::handle_message(std::size_t sender, const RoundMessage& messa
             }
 
             enter_revealing(*close_list);
+        }
+
+        return;
+    }
+
+    if (const auto* closing = std::get_if<ClosingMessage>(&message)) {
+        if (!session_.host()) {
+            if (phase_ != RoundPhase::COMMITTING) {
+                enter_host_lost();
+                return;
+            }
+
+            closing_ = closing->reason;
         }
 
         return;
@@ -478,7 +550,7 @@ void RoundExchange::handle_message(std::size_t sender, const RoundMessage& messa
 
         PeerSlot& slot = peers_[left.peer];
         if (phase_ == RoundPhase::COMMITTING) {
-            if (left.fault != RoundPeerFault::DISCONNECTED || announced_left_[left.peer]) {
+            if (!left_without_reveal(left.fault) || announced_left_[left.peer]) {
                 enter_host_lost();
                 return;
             }
@@ -486,7 +558,7 @@ void RoundExchange::handle_message(std::size_t sender, const RoundMessage& messa
             mark_peer_left(left.peer, left.fault);
         } else if (phase_ == RoundPhase::REVEALING && !announced_left_[left.peer] &&
                    (slot.state == PeerState::WAITING_REVEAL ||
-                    (slot.state == PeerState::NONE && left.fault == RoundPeerFault::DISCONNECTED))) {
+                    (slot.state == PeerState::NONE && left_without_reveal(left.fault)))) {
             mark_peer_left(left.peer, left.fault);
         } else {
             enter_host_lost();
@@ -516,6 +588,8 @@ void RoundExchange::handle_reveal_chunk(std::size_t sender, const RevealChunkMes
         return;
     }
 
+    slot.quiet_ticks = 0;
+    slot.reveal_quiet_ticks = 0;
     if (session_.host()) {
         slot.buffered_chunks.emplace_back(raw.begin(), raw.end());
     }
@@ -581,9 +655,8 @@ void RoundExchange::apply_round_final(const RoundFinalMessage& final_msg) {
         const std::uint32_t bit = std::uint32_t{1} << entry.peer;
         const bool accepted = (accepted_mask & bit) != 0;
         const PeerSlot& slot = peers_[entry.peer];
-        if (entry.peer == 0 || entry.peer == session_.local() ||
-            (!accepted && entry.fault != RoundPeerFault::DISCONNECTED) || slot.state == PeerState::VERIFIED ||
-            (slot.state == PeerState::LEFT && slot.fault != entry.fault) ||
+        if (entry.peer == 0 || entry.peer == session_.local() || (!accepted && !left_without_reveal(entry.fault)) ||
+            slot.state == PeerState::VERIFIED || (slot.state == PeerState::LEFT && slot.fault != entry.fault) ||
             (slot.state != PeerState::LEFT && announced_left_[entry.peer])) {
             enter_host_lost();
             return;
@@ -626,6 +699,7 @@ void RoundExchange::enter_revealing(const CloseListMessage& close_list) {
 
     phase_ = RoundPhase::REVEALING;
     phase_ticks_ = 0;
+    closing_.reset();
     accepted_ = close_list.entries;
 
     for (PeerSlot& slot : peers_) {
@@ -635,6 +709,8 @@ void RoundExchange::enter_revealing(const CloseListMessage& close_list) {
 
         slot.state = PeerState::NONE;
         slot.hash = {};
+        slot.quiet_ticks = 0;
+        slot.reveal_quiet_ticks = 0;
         slot.reassembler.reset(round_, options_.max_payload_bytes);
         slot.buffered_chunks.clear();
         slot.payload.reset();
@@ -721,43 +797,144 @@ void RoundExchange::check_progress(std::uint32_t elapsed_ticks) {
             return;
         }
 
-        phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
-        const bool all_committed = [&] {
-            for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
-                if (session_.playing(peer) && peers_[peer].state != PeerState::COMMITTED) {
-                    return false;
-                }
-            }
-
-            return true;
-        }();
-        if (all_committed || (options_.commit_timeout_ticks > 0 && phase_ticks_ >= options_.commit_timeout_ticks)) {
-            static_cast<void>(close_round());
-        }
-
+        check_commits(elapsed_ticks);
         return;
     }
 
     if (phase_ == RoundPhase::REVEALING) {
-        phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
         if (!session_.host()) {
             // Clients wait for authoritative ROUND_FINAL from the host.
             return;
         }
 
+        phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
+        const bool time_up = options_.reveal_limit_ticks > 0 && phase_ticks_ >= options_.reveal_limit_ticks;
         for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
-            if (peers_[peer].state != PeerState::WAITING_REVEAL) {
+            PeerSlot& slot = peers_[peer];
+            if (slot.state != PeerState::WAITING_REVEAL) {
                 continue;
             }
 
+            // Only a new chunk counts here: a peer that shows progress still
+            // owes its recording.
+            slot.reveal_quiet_ticks = saturating_add(slot.reveal_quiet_ticks, elapsed_ticks);
             if (!session_.playing(peer)) {
                 mark_peer_left(peer, RoundPeerFault::DISCONNECTED);
-            } else if (options_.reveal_timeout_ticks > 0 && phase_ticks_ >= options_.reveal_timeout_ticks) {
+            } else if (time_up || (options_.reveal_timeout_ticks > 0 &&
+                                   slot.reveal_quiet_ticks >= options_.reveal_timeout_ticks)) {
                 mark_peer_left(peer, RoundPeerFault::REVEAL_TIMEOUT);
             }
         }
 
         finish_if_ready();
+    }
+}
+
+bool RoundExchange::waits_for(std::size_t peer) const {
+    return session_.playing(peer) && peers_[peer].state != PeerState::COMMITTED && !peers_[peer].left_out;
+}
+
+// Whether a peer that is waited for has shown nothing for as long as it may.
+bool RoundExchange::stands_still(const PeerSlot& slot) const {
+    const std::uint32_t allowed =
+        slot.heard ? options_.stall_ticks : std::max(options_.stall_ticks, options_.first_progress_ticks);
+    return options_.stall_ticks > 0 && slot.quiet_ticks >= allowed;
+}
+
+// The round goes on without the recordings that haven't come. Who stood still
+// all the while isn't waited for again until it is heard.
+void RoundExchange::close_without_the_silent() {
+    for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+        if (waits_for(peer) && stands_still(peers_[peer])) {
+            peers_[peer].left_out = true;
+        }
+    }
+
+    static_cast<void>(close_round());
+}
+
+void RoundExchange::check_commits(std::uint32_t elapsed_ticks) {
+    phase_ticks_ = saturating_add(phase_ticks_, elapsed_ticks);
+    const std::uint32_t counted = std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED);
+    bool all_committed = true;
+    bool all_stand_still = true;
+    for (std::size_t peer = 0; peer < peers_.size(); ++peer) {
+        if (!waits_for(peer)) {
+            continue;
+        }
+
+        PeerSlot& slot = peers_[peer];
+        slot.quiet_ticks = saturating_add(slot.quiet_ticks, counted);
+        all_committed = false;
+        all_stand_still = all_stand_still && stands_still(slot);
+    }
+
+    if (all_committed) {
+        static_cast<void>(close_round());
+        return;
+    }
+
+    std::optional<RoundClosing> reason;
+    if (options_.commit_timeout_ticks > 0 && phase_ticks_ >= options_.commit_timeout_ticks) {
+        reason = RoundClosing::TIME_OVER;
+    } else if (all_stand_still) {
+        reason = RoundClosing::STOOD_STILL;
+    }
+
+    // Whoever goes on standing still as the time runs out isn't given the grace
+    // twice.
+    const bool still_closing = closing_ && (reason == closing_ || all_stand_still);
+    closing_ticks_ = still_closing ? saturating_add(closing_ticks_, counted) : 0;
+    if (reason != closing_) {
+        closing_ = reason;
+        if (reason && options_.closing_grace_ticks > 0) {
+            enqueue_own(encode_closing({.round = round_, .reason = *reason}));
+        }
+    }
+
+    if (closing_ && closing_ticks_ >= options_.closing_grace_ticks) {
+        close_without_the_silent();
+    }
+}
+
+void RoundExchange::tell_progress(std::uint32_t elapsed_ticks) {
+    if (phase_ == RoundPhase::IDLE || phase_ == RoundPhase::HOST_LOST) {
+        return;
+    }
+
+    if (!session_.host()) {
+        // While it runs: a pause it only now comes back from doesn't count.
+        std::uint32_t& own_quiet_ticks = peers_[session_.local()].quiet_ticks;
+        own_quiet_ticks = saturating_add(own_quiet_ticks, std::min(elapsed_ticks, std::uint32_t{1}));
+
+        PeerSlot& host = peers_[0];
+        const std::uint32_t wait = host.heard ? options_.host_silence_ticks : options_.host_startup_ticks;
+        if (wait > 0) {
+            host.quiet_ticks =
+                saturating_add(host.quiet_ticks, std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED));
+            if (host.quiet_ticks >= wait) {
+                enter_host_lost();
+                return;
+            }
+        }
+    }
+
+    progress_ticks_ = saturating_add(progress_ticks_, elapsed_ticks);
+    if (options_.progress_interval_ticks == 0 || progress_ticks_ < options_.progress_interval_ticks ||
+        (!session_.host() && !progressed_)) {
+        return;
+    }
+
+    progress_ticks_ = 0;
+    progressed_ = false;
+    enqueue_own(encode_progress({.round = round_}));
+}
+
+void RoundExchange::refuse_version(std::size_t peer) {
+    const PeerState state = peers_[peer].state;
+    if ((phase_ == RoundPhase::COMMITTING || phase_ == RoundPhase::REVEALING) &&
+        (state == PeerState::NONE || state == PeerState::WAITING_REVEAL) && !announced_left_[peer]) {
+        mark_peer_left(peer, RoundPeerFault::OTHER_VERSION);
     }
 }
 

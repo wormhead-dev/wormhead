@@ -14,6 +14,7 @@
 #include <wh/sim/state/fire.hh>
 #include <wh/sim/state/gas_cloud.hh>
 #include <wh/sim/state/gravestone.hh>
+#include <wh/sim/state/immediate_shots.hh>
 #include <wh/sim/state/landscape.hh>
 #include <wh/sim/state/landscape_entity.hh>
 #include <wh/sim/state/local_input.hh>
@@ -24,6 +25,7 @@
 #include <wh/sim/state/mine.hh>
 #include <wh/sim/state/oil_drum.hh>
 #include <wh/sim/state/projectile.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/settings.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/spawn_keys.hh>
@@ -86,6 +88,15 @@ struct MatchState {
     // well, kept by the reload, and in the checksum only under the WORMHEAD
     // active-rules predicate.
     std::optional<SimultaneousTurnState> simultaneous_turns;
+    ImmediateShots immediate_shots;
+    // The gate between an online Immediate match's turns (round_gate.hh): outside
+    // the stream, kept by the reload, and in that match's checksum.
+    RoundGate round_gate;
+    // Set only while delivering a launch or an attack.
+    std::uint32_t immediate_shot_in_scope = 0;
+    // Set only while an object of a match that waits between its rounds is
+    // handled (round_gate.hh).
+    ObjectId handled_object = NO_OBJECT;
 };
 
 }  // namespace wh::sim

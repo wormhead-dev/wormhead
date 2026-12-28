@@ -64,6 +64,7 @@
 #include <wh/game/teams/team_store.hh>
 #include <wh/match_setup/game_schemes.hh>
 #include <wh/match_setup/live_request.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/menu/menu_page.hh>
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/rmlui/page_layer.hh>
@@ -749,7 +750,7 @@ void RunningApp::follow_escape_menu(MatchScreen& match) {
     }
 }
 
-void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_ms) {
+void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
     if (match == nullptr || !match->match().simultaneous()) {
         simultaneous_hud_.follow(ui_, {});
         return;
@@ -759,8 +760,9 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_m
     if (end) {
         simultaneous_hud_.follow(ui_, {});
     } else {
-        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(now_ms),
-                                       .waiting = match->waiting_for_others()});
+        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(),
+                                       .waiting = match->waiting_for_others(),
+                                       .recording = match->recording_round()});
     }
 
     if (end == game::MatchEnd::HOST_LOST) {
@@ -775,7 +777,21 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_m
                 {.peer = fault.peer, .name = match->match().online_peer_name(fault.peer), .fault = fault.fault});
         }
 
-        toast_.show(ui_, round_fault_toast(notices));
+        toast_.show_next(round_fault_toast(notices));
+    }
+
+    if (const std::vector<std::uint8_t> parted = match->take_parted_peers(); !parted.empty()) {
+        std::vector<std::string> names;
+        names.reserve(parted.size());
+        for (const std::uint8_t peer : parted) {
+            names.push_back(player_label(peer, match->match().online_peer_name(peer)));
+        }
+
+        toast_.show_next(parted_toast(names));
+    }
+
+    if (const std::optional<LostTurn> lost = match->take_lost_turn()) {
+        toast_.show_next(lost_turn_toast(*lost));
     }
 }
 
@@ -1059,6 +1075,7 @@ void RunningApp::start_match() {
     const MatchChoices& choices = menu->choices();
     const game::PlayedRound* last = menu->rounds() && offline_ ? offline_->last() : nullptr;
     const bool next_round = last != nullptr;
+    std::vector<std::uint8_t> wormhead_rules;
     if (!next_round) {
         if (choices.scheme.wormhead_rules().turn_mode == assets::WormheadTurnMode::SIMULTANEOUS) {
             refuse("simultaneous turns are only for online WORMHEAD lobbies.");
@@ -1066,8 +1083,13 @@ void RunningApp::start_match() {
         }
 
         if (choices.scheme.has_wormhead_rules()) {
-            refuse("this scheme's WORMHEAD rules are not playable in local matches.");
-            return;
+            const auto encoded = assets::write_wormhead_rules(choices.scheme.wormhead_rules());
+            if (!encoded || !match_setup::plays_wormhead_rules(*encoded)) {
+                refuse("this scheme's WORMHEAD rules are not playable in local matches.");
+                return;
+            }
+
+            wormhead_rules = *encoded;
         }
     }
 
@@ -1083,7 +1105,8 @@ void RunningApp::start_match() {
         offline_.emplace(game::LocalChoices{.scheme = choices.scheme,
                                             .teams = choices.teams,
                                             .map = choices.map.value_or(game::seeded_map(sdl::random_bits())),
-                                            .rolling_seed = sdl::random_bits()});
+                                            .rolling_seed = sdl::random_bits(),
+                                            .wormhead_rules = std::move(wormhead_rules)});
     }
 
     const OfflineMatch& offline = offline_.value();
@@ -1646,7 +1669,12 @@ void RunningApp::advance(std::uint64_t now_ms) {
         play_round();
     }
 
-    toast_.follow(ui_, now_ms);
+    // What a toast tells is for the player to see, so its time waits while the
+    // window is minimised.
+    if (!sdl::is_minimized(window_)) {
+        toast_.follow(ui_, now_ms);
+    }
+
     if (fallback_pending_ && !toast_.shown()) {
         toast_.show(ui_, {.heading = "Switched to palette rendering",
                           .name = {},
@@ -1685,7 +1713,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         match->scroll(game_input_.devices(), now_ms);
         match->advance(now_ms, game_input_.devices());
         follow_escape_menu(*match);
-        follow_simultaneous_hud(match, now_ms);
+        follow_simultaneous_hud(match);
     } else if (auto* shown = std::get_if<MenuScreen>(&screen_)) {
         simultaneous_hud_.follow(ui_, {});
         shown->advance(now_ms);

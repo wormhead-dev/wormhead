@@ -6,10 +6,13 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/handles.hh>
+#include <match/object_random.hh>
 #include <match/send.hh>
 #include <objects/fire.hh>
+#include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
+#include <turn/immediate_shots.hh>
 #include <weapons/homing_shot.hh>
 #include <weapons/projectile_sound.hh>
 #include <weapons/traits.hh>
@@ -214,6 +217,7 @@ void scatter_fragments(Projectile& projectile, Fixed x, Fixed y, MatchDelivery& 
 // vase, heard from the shot.
 void explode_shot(Projectile& projectile, Fixed x, Fixed y, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
+    const ImmediateShotScope source(match, delivery.self());
     const ProjectileBlock& block = projectile.block;
     const ShotConfig& shot = block.shot;
     if (shot.sprite == VASE_SPRITE) {
@@ -314,7 +318,7 @@ void dig(Projectile& projectile, MatchDelivery& delivery) {
     }
 
     const Rules rules = match.settings.rules();
-    const std::int32_t gravity = match.world.water.gravity;
+    const std::int32_t gravity = felt_gravity(match);
     block.dig_time = wrapping_add(block.dig_time, DIG_STEP);
     const std::int32_t time = block.dig_time;
     const std::int32_t next = wrapping_add(time, DIG_STEP);
@@ -904,7 +908,8 @@ void spawn_projectile(MatchDelivery& delivery, ObjectId owner, const ShotSet& sh
     MatchState& match = delivery.context();
     Projectile projectile{};
     projectile.entity.block = new_entity_block(match, Layer::PROJECTILES, static_cast<std::uint32_t>(shots.shape));
-    const ObjectId id = match.objects.add(owner, std::move(projectile));
+    const ObjectId id = add_object(match, owner, std::move(projectile));
+    keep_immediate_shot_object(match, id);
     join_world(match, id, Layer::PROJECTILES);
     delivery.call(id, [&](auto& object, MatchDelivery& own) {
         if constexpr (std::same_as<std::remove_cvref_t<decltype(object)>, Projectile>) {
@@ -1091,6 +1096,7 @@ bool projectile_confirm_hit(Projectile& projectile, ObjectId other, HitSide dire
     base_confirm_hit(delivery, projectile.entity, other, direction);
 
     if (bounces && shot.bounce_explosion_size != 0) {
+        const ImmediateShotScope source(match, delivery.self());
         const Fixed x = entity.x;
         const Fixed y = entity.y;
 

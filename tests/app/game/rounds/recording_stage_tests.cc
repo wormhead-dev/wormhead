@@ -22,6 +22,7 @@
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/ops.hh>
 #include <wh/renderer/gpu/texture.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <support/builtin_schemes_program.hh>
 #include <support/input_match.hh>
@@ -31,6 +32,7 @@
 #include <support/synthetic_match.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -288,17 +290,6 @@ TEST_CASE("RoundPlayback applies panel_line_height to each team's WeaponPanel", 
     CHECK(with_height.team_input(1)->panel().height() == zero_height.team_input(1)->panel().height() + 12);
     CHECK(with_height.team_input(2)->panel().height() == zero_height.team_input(2)->panel().height() + 12);
     CHECK(with_height.team_input(9) == nullptr);
-}
-
-TEST_CASE("RecordingStage finds the local player's team, not team 1 by assumption", "[game]") {
-    using wh::controls::testing::InputMatch;
-    InputMatch match(2);
-    match.state.settings.local_player = 1;
-    const auto local = wh::game::RecordingStage::local_team(match.state);
-    REQUIRE(local.has_value());
-    CHECK(local.value() == 2);
-    match.state.settings.local_player = 9;
-    CHECK_FALSE(wh::game::RecordingStage::local_team(match.state).has_value());
 }
 
 TEST_CASE("the recording stage copies a lit picture's sky shadows", "[game]") {
@@ -638,7 +629,7 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     CHECK(match.checksum() != checksum_after_round0);
 }
 
-TEST_CASE("uncommitted pointer motion is counted once across begin_frame calls and survives held steps", "[game]") {
+TEST_CASE("the recording takes the pointer's motion once and keeps it over held steps", "[game]") {
     namespace sim = wh::sim;
     SyntheticGame game;
     wh::testing::install_match_files(game);
@@ -668,34 +659,18 @@ TEST_CASE("uncommitted pointer motion is counted once across begin_frame calls a
         [] { return std::uint64_t{0}; }, WIDTH, HEIGHT);
     REQUIRE(stage.has_value());
 
-    // Team 1 holds the pointer above the manager while turn_running keeps both
-    // move_cursor_frame() and produce_cursor() from committing devices.motion().
+    // begin_frame() takes the motion, so what the devices give next is new.
     Devices devices;
-    sim::MatchState& stage_state = stage->get()->match();
-    stage_state.data.teams.teams[0].worms[0].turn_running = 1;
-    stage->get()->input().on_event(sim::TurnStarts{.team = 1});
-    stage->get()->input().on_event(sim::CursorTaken{.team = 1, .x = 0, .y = 0});
-    stage->get()->input().settle(stage_state, devices);
-    // Keep team 1's worm running across the first three steps.
-    for (auto& node : stage_state.objects) {
-        if (auto* team = std::get_if<sim::Team>(&node.kind);
-            !node.removed && team != nullptr && team->block.team == 1) {
-            team->block.has_turn = 1;
-            team->block.worm = 1;
-            team->block.worm_done = 1;
-        }
-    }
-
     devices.apply(wh::controls::PointerMotion{.dx = 5, .dy = -3});
     stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
-    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{});
     REQUIRE(stage->get()->step().steps == 1);
     stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
-    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 5, .dy = -3});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{});
     REQUIRE(stage->get()->step().steps == 1);
     devices.apply(wh::controls::PointerMotion{.dx = 2, .dy = 1});
     stage->get()->begin_frame(devices, {.elapsed = wh::math::Fixed::ONE_RAW});
-    REQUIRE(devices.motion() == wh::controls::PointerMotion{.dx = 7, .dy = -2});
+    REQUIRE(devices.motion() == wh::controls::PointerMotion{});
     REQUIRE(stage->get()->step().steps == 1);
 
     // Held step 0 preserves motion, repeated stroke and elapsed for step 1.
@@ -811,11 +786,21 @@ TEST_CASE("RecordingStage skips eliminated local teams when selecting the team t
             team->block.player = state.settings.local_player;
         }
     }
-    REQUIRE(wh::game::RecordingStage::local_team(state) == 1);
+    for (std::size_t slot = 0; slot < 2; ++slot) {
+        state.settings.roster.at(slot).player = static_cast<std::int8_t>(state.settings.local_player);
+    }
+    REQUIRE(wh::sim::round_team(state, state.settings.local_player) == 1U);
 
-    // Eliminate team 1 while team 2 stays alive: RecordingStage selects and records team 2.
-    state.data.teams.teams.at(0).eliminated = 1;
-    CHECK(wh::game::RecordingStage::local_team(state) == 2);
+    // Team 1 is out while team 2 stays alive, whether it was eliminated or all
+    // of its worms have died: RecordingStage selects and records team 2.
+    if (GENERATE(true, false)) {
+        state.data.teams.teams.at(0).eliminated = 1;
+    } else {
+        for (wh::sim::WormRecord& worm : state.data.teams.teams.at(0).worms) {
+            worm.health = 0;
+        }
+    }
+    CHECK(wh::sim::round_team(state, state.settings.local_player) == 2U);
 
     auto resources = wh::game::MatchResources::load(game.folder(), wh::assets::BASE_LANGUAGE,
                                                     std::move(set_up->land_dat), set_up->built->settings, WIDTH);
@@ -832,5 +817,9 @@ TEST_CASE("RecordingStage skips eliminated local teams when selecting the team t
 
     // When every local team is eliminated, no team is selected.
     state.data.teams.teams.at(1).eliminated = 1;
-    CHECK_FALSE(wh::game::RecordingStage::local_team(state).has_value());
+    CHECK(wh::sim::round_team(state, state.settings.local_player) == 0U);
+    CHECK_FALSE(wh::game::RecordingStage::start(
+                    state, set_up->built->settings, set_up->start_checksum, live_input, **resources, world, nullptr,
+                    [] { return std::uint64_t{0}; }, WIDTH, HEIGHT)
+                    .has_value());
 }

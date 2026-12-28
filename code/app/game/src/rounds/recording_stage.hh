@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The recording stage's private copy of a round: the match state copied from
 // the real match, the land and picture through a cloned MatchWorld and the sound
-// through a copied MatchSound. Only this machine's local team supplies input;
-// every step's held actions are recorded as one ActionFrame. The real match,
+// through a copied MatchSound. Only this machine's local team supplies input:
+// every step's held actions are recorded as one ActionFrame, and it is that
+// frame that the team's controls play, as the play-out will. The real match,
 // its world and its sound are never advanced, so ending the stage puts the
 // real picture back at once.
+//
+// In a match that waits between its rounds (sim::RoundGate) the copy opens the
+// round for the local team alone, and the recording is over when the copy ends
+// that team's turn, its retreat included.
 #pragma once
 
 #include <resources/match_resources.hh>
+#include <rounds/round_controls.hh>
 #include <world/match_world.hh>
 
 #include <wh/controls/commands/match_input.hh>
@@ -25,10 +31,11 @@ namespace wh::game {
 
 class RecordingStage {
 public:
-    // Starts the private copy of `real_match` as it is now. `live_input` is
-    // this machine's controls at the round start (its cursor, panel and chat
-    // line are copied); `resources`, `world` and `sound` are the real
-    // picture's, which stay untouched. `clock` is the engine's timing clock.
+    // Starts the private copy of `real_match` as it is now, for the local
+    // player's team (sim::round_team). `live_input` is this machine's controls,
+    // whose bindings the held actions are read with; `resources`, `world` and
+    // `sound` are the real picture's, which stay untouched. `clock` is the
+    // engine's timing clock.
     [[nodiscard]] static std::expected<std::unique_ptr<RecordingStage>, std::string> start(
         const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
         const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
@@ -39,19 +46,22 @@ public:
     RecordingStage& operator=(const RecordingStage&) = delete;
     ~RecordingStage();
 
-    // The first living team the match's local player plays, 1..6; none when
-    // the match has no living local team.
-    [[nodiscard]] static std::optional<std::int32_t> local_team(const sim::MatchState& match);
-
     // One displayed frame's input before its due engine steps: samples the
-    // held actions and pointer motion once, updates the private controls
-    // (input.frame) once, and prepares the per-step frames that follow.
+    // held actions and takes the pointer's motion, which wait for the next
+    // recorded frame when no step is due.
     void begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame);
 
-    // One private engine step of the displayed frame; logs one ActionFrame
-    // (motion and repeated strokes belong to the first step only) when a step
-    // was taken.
+    // One private engine step of the displayed frame, which records and plays
+    // one ActionFrame once the round is open; the pointer's motion, the repeated
+    // strokes and the time passed go to the first of them.
     match_engine::EngineFrame step();
+
+    // Whether the recording is complete: the team's turn is over, or the match.
+    [[nodiscard]] bool over() const;
+
+    // What the team has left of its turn or its retreat, in ms; none before the
+    // turn starts, and in a match without the wait between rounds.
+    [[nodiscard]] std::optional<std::int32_t> time_left_ms() const;
 
     [[nodiscard]] sim::MatchState& match() { return engine_->match(); }
 
@@ -65,9 +75,9 @@ public:
 
     [[nodiscard]] std::shared_ptr<sound::MatchSound> sound_shared() const { return sound_; }
 
-    [[nodiscard]] controls::MatchInput& input() { return input_->input; }
+    [[nodiscard]] controls::MatchInput& input() { return input_->controls.input(); }
 
-    [[nodiscard]] const controls::ActionLog& log() const { return log_; }
+    [[nodiscard]] const controls::ActionLog& log() const { return input_->controls.log(); }
 
     [[nodiscard]] std::int32_t team() const { return team_; }
 
@@ -78,36 +88,30 @@ public:
 private:
     class Input final : public match_engine::LiveInput {
     public:
-        Input(const controls::MatchInput& live, std::int32_t team, sim::SessionPeers peers);
+        Input(const controls::MatchInput& live, const sim::MatchState& match, std::int32_t team,
+              sim::SessionPeers peers, std::int32_t panel_line_height);
 
-        void begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
-                         const controls::EngineFrame& engine_frame);
-        void prepare_step();
-        void commit_step();
+        void begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame);
         std::vector<sim::Command> produce(const sim::MatchState& state) override;
         sim::LocalInput keys(const sim::MatchState& state) override;
-        std::vector<sim::PlacementProbe> probes() override;
+
+        std::vector<sim::PlacementProbe> probes() override { return controls.take_probes(); }
 
         [[nodiscard]] sim::SessionPeers peers() const override { return peers_; }
 
-        void hear(const sim::MatchEvent& event) { input.on_event(event); }
+        void hear(const sim::MatchEvent& event) { controls.input().on_event(event); }
 
-        [[nodiscard]] const controls::ActionFrame& captured() const { return frame_; }
-
-        controls::MatchInput input;
-        controls::Devices fallback_devices;
-        controls::Devices* devices = &fallback_devices;
-        controls::ActionCapture capture;
+        RoundOpening opening;
+        controls::RecordedInput controls;
 
     private:
+        // This machine's controls, whose bindings the capture reads.
+        controls::MatchInput live_;
+        controls::ActionCapture capture_;
         sim::SessionPeers peers_{};
-        controls::ActionFrame first_frame_{};
-        controls::ActionFrame frame_{};
-        controls::PointerMotion last_uncommitted_motion_{};
-        controls::PointerMotion pending_motion_{};
-        controls::ActionBits pending_repeated_{};
-        std::int32_t pending_elapsed_ = 0;
-        std::size_t step_index_ = 0;
+        // The next frame to record: the actions held at the last sample, and
+        // what has gathered since the last recorded frame.
+        controls::ActionFrame next_{};
     };
 
     class Observer final : public sim::MatchObserver {
@@ -145,7 +149,6 @@ private:
     std::unique_ptr<Input> input_;
     Observer observer_{*this};
     std::unique_ptr<match_engine::Engine> engine_;
-    controls::ActionLog log_;
 };
 
 }  // namespace wh::game

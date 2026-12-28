@@ -3,6 +3,7 @@
 #pragma once
 
 #include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +27,9 @@ namespace wh::sim {
 // records.
 [[nodiscard]] std::int32_t alliance_of(const MatchState& match, std::uint32_t team);
 
+// The counts to spend or add to, including the team's own pickups.
+[[nodiscard]] WeaponCounts& weapon_counts(MatchState& match, std::uint32_t team);
+
 // The inventory of a team's alliance (by alliance).
 [[nodiscard]] const AllianceInventory& inventory_of(const MatchState& match, std::uint32_t team);
 [[nodiscard]] AllianceInventory& inventory_of(MatchState& match, std::uint32_t team);
@@ -33,7 +37,7 @@ namespace wh::sim {
 // Whether a team has more than one worm with health left.
 [[nodiscard]] bool has_two_living_worms(const MatchState& match, std::uint32_t team);
 
-// How many of a weapon a team can use now: its alliance's count, or 0 while
+// How many of a weapon a team can use now: its count, or 0 while
 // the weapon's delay holds it back, and 0 for the Select Worm when the team
 // has a single worm left.
 [[nodiscard]] std::int32_t available_ammo(const MatchState& match, std::uint32_t team, Weapon weapon);
