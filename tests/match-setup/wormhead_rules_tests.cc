@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // wh::match_setup::wormhead_rules: the assets rules together with the
 // simulation's, the combinations that cannot make a playable game, the
-// build's gate before Phase 1 plays any rule, and the request setup applying a
-// rule state under WORMHEAD's logic version.
+// build's gate that refuses a rule no match plays yet, and the request setup
+// applying a rule state under WORMHEAD's logic version.
 #include <wormhead_apply.hh>
 
 #include <wh/assets/game_files/wormhead_rules.hh>
@@ -103,7 +103,7 @@ TEST_CASE("an empty or default WORMHEAD block is a game without WORMHEAD rules",
     CHECK_FALSE(playable_wormhead_rules(sim::WormheadRules{}).has_value());
 }
 
-TEST_CASE("unreadable WORMHEAD rules stop as unreadable and an active rule as unplayable until Phase 1 plays it",
+TEST_CASE("unreadable WORMHEAD rules stop as unreadable, and a rule no match plays yet as unplayable",
           "[wormhead rules]") {
     const std::vector<std::uint8_t> malformed{assets::WORMHEAD_RULES_VERSION, 1};
     const auto unreadable = parse_wormhead_rules(malformed);
@@ -159,7 +159,8 @@ TEST_CASE("semantic combinations that cannot be played are refused", "[wormhead 
     CHECK_FALSE(plays_wormhead_rules(finish_block));
 
     // Ghost worms compose with simultaneous turns, and a race with a finish
-    // zone; the rules still wait for Phase 1's simulation.
+    // zone; no match plays ghost worms or a race yet, so the build refuses
+    // them.
     const assets::WormheadRules composed{.game_mode = assets::WormheadGameMode::RACE,
                                          .turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
                                          .ghost_worms = true,
