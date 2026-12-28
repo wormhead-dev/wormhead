@@ -251,7 +251,8 @@ TEST_CASE("a scheme that can't be saved says why, and the file before stays", "[
     const auto over =
         wh::game::save_user_scheme(game.folder.root(), "Mine", MatchScheme(wh::assets::test::made_builtin_schemes()));
     REQUIRE_FALSE(over.has_value());
-    CHECK(over.error().starts_with("User\\Schemes\\Mine.wsc "));
+    CHECK(over.error().reason.starts_with("User\\Schemes\\Mine.wsc "));
+    CHECK_FALSE(over.error().rules_only);
     CHECK(game.bytes_of("Mine.wsc") == builtin_file(1));
 
     // No folder for the schemes can be made where a file is.
@@ -260,7 +261,7 @@ TEST_CASE("a scheme that can't be saved says why, and the file before stays", "[
     std::ofstream(blocked.root() / "User" / "Schemes") << "in the way";
     CHECK(wh::game::save_user_scheme(blocked.root(), "Mine", MatchScheme(wh::assets::test::made_builtin_schemes()))
               .error()
-              .starts_with("User\\Schemes\\Mine.wsc can't be written: "));
+              .reason.starts_with("User\\Schemes\\Mine.wsc can't be written: "));
 }
 
 #if !defined(_WIN32)
@@ -269,7 +270,8 @@ TEST_CASE("a new scheme file that can't be finished is no file, and says why", "
     // A disk that fills up: the bytes never all land.
     std::filesystem::create_symlink("/dev/full", game.schemes / "Mine.wsc.new");
     CHECK(wh::game::save_user_scheme(game.folder.root(), "Mine", MatchScheme(wh::assets::test::made_builtin_schemes()))
-              .error() == "the disk User\\Schemes\\Mine.wsc is on is full");
+              .error()
+              .reason == "the disk User\\Schemes\\Mine.wsc is on is full");
     CHECK(game.files().empty());
 }
 #endif
@@ -322,13 +324,15 @@ TEST_CASE("a scheme file deleted is gone, by its name in any case", "[user-schem
     game.put("Other.wsc", builtin_file(1));
     REQUIRE(wh::game::delete_user_scheme(game.folder.root(), "mine"));
     CHECK(game.files() == std::vector<std::string>{"Other.wsc"});
-    CHECK(wh::game::delete_user_scheme(game.folder.root(), "Mine").error() ==
-          "User\\Schemes\\Mine.wsc isn't there any more");
+    const auto gone = wh::game::delete_user_scheme(game.folder.root(), "Mine");
+    REQUIRE_FALSE(gone.has_value());
+    CHECK(gone.error().reason == "User\\Schemes\\Mine.wsc isn't there any more");
+    CHECK_FALSE(gone.error().rules_only);
 
     std::filesystem::create_directories(game.schemes / "Folder.wsc");
     CHECK(wh::game::delete_user_scheme(game.folder.root(), "Folder")
               .error()
-              .starts_with("User\\Schemes\\Folder.wsc can't be deleted: "));
+              .reason.starts_with("User\\Schemes\\Folder.wsc can't be deleted: "));
     CHECK(std::filesystem::is_directory(game.schemes / "Folder.wsc"));
 }
 
@@ -460,7 +464,9 @@ TEST_CASE("rules that can't be written leave the scheme's files as they were", "
     });
     const auto bad = wh::game::save_user_scheme(game.folder.root(), "Bad", invalid);
     REQUIRE_FALSE(bad.has_value());
-    CHECK(bad.error() == "User\\Schemes\\Bad.wscx can't be written: a rule in it is out of its range");
+    CHECK(bad.error().reason == "User\\Schemes\\Bad.wscx can't be written: a rule in it is out of its range");
+    // Nothing of the scheme is written then, so it isn't the rules alone.
+    CHECK_FALSE(bad.error().rules_only);
     CHECK(game.files().empty());
 
     const auto existing_rules = wh::assets::write_wormhead_rules(
@@ -470,7 +476,7 @@ TEST_CASE("rules that can't be written leave the scheme's files as they were", "
     game.put("Keep.wscx", *existing_rules);
     const auto bad_over = wh::game::save_user_scheme(game.folder.root(), "Keep", invalid);
     REQUIRE_FALSE(bad_over.has_value());
-    CHECK(bad_over.error() == "User\\Schemes\\Keep.wscx can't be written: a rule in it is out of its range");
+    CHECK(bad_over.error().reason == "User\\Schemes\\Keep.wscx can't be written: a rule in it is out of its range");
     CHECK(game.bytes_of("Keep.wsc") == builtin_file(2));
     CHECK(game.bytes_of("Keep.wscx") == *existing_rules);
 }
@@ -495,7 +501,8 @@ TEST_CASE("a rules file that can't be saved or taken away says why, and the rule
     std::filesystem::create_directories(game.schemes / "Over.wscx.new" / "in the way");
     const auto blocked = wh::game::save_user_scheme(game.folder.root(), "Over", updated);
     REQUIRE_FALSE(blocked.has_value());
-    CHECK(blocked.error().starts_with("User\\Schemes\\Over.wscx "));
+    CHECK(blocked.error().reason.starts_with("User\\Schemes\\Over.wscx "));
+    CHECK(blocked.error().rules_only);
     CHECK(game.bytes_of("Over.wsc") == wh::assets::write_scheme(body));
     CHECK(game.bytes_of("Over.wscx") == *old_rules);
 
@@ -506,7 +513,8 @@ TEST_CASE("a rules file that can't be saved or taken away says why, and the rule
     const auto stale =
         wh::game::save_user_scheme(game.folder.root(), "Folder", MatchScheme(wh::assets::test::made_builtin_schemes()));
     REQUIRE_FALSE(stale.has_value());
-    CHECK(stale.error().starts_with("User\\Schemes\\Folder.wscx can't be deleted: "));
+    CHECK(stale.error().reason.starts_with("User\\Schemes\\Folder.wscx can't be deleted: "));
+    CHECK(stale.error().rules_only);
     CHECK(std::filesystem::is_directory(game.schemes / "Folder.wscx"));
 }
 
@@ -525,7 +533,7 @@ TEST_CASE("deleting a scheme takes its .wscx with it, in any case", "[user-schem
 
     // A scheme that isn't there leaves a rules file of its name alone.
     game.put("Ghost.wscx", *encoded_rules);
-    CHECK(wh::game::delete_user_scheme(game.folder.root(), "Ghost").error() ==
+    CHECK(wh::game::delete_user_scheme(game.folder.root(), "Ghost").error().reason ==
           "User\\Schemes\\Ghost.wsc isn't there any more");
     CHECK(game.bytes_of("Ghost.wscx") == *encoded_rules);
 
@@ -535,7 +543,8 @@ TEST_CASE("deleting a scheme takes its .wscx with it, in any case", "[user-schem
     std::filesystem::create_directories(game.schemes / "Blocked.wscx");
     const auto blocked = wh::game::delete_user_scheme(game.folder.root(), "Blocked");
     REQUIRE_FALSE(blocked.has_value());
-    CHECK(blocked.error().starts_with("User\\Schemes\\Blocked.wscx can't be deleted: "));
+    CHECK(blocked.error().reason.starts_with("User\\Schemes\\Blocked.wscx can't be deleted: "));
+    CHECK(blocked.error().rules_only);
     CHECK_FALSE(wh::game::has_user_scheme(game.folder.root(), "Blocked"));
     CHECK(std::filesystem::is_directory(game.schemes / "Blocked.wscx"));
 }

@@ -2750,10 +2750,9 @@ std::vector<std::pair<std::string, std::vector<std::uint8_t>>> scheme_files(cons
     return files;
 }
 
-// Match setup's SAVE AS, pressed, with `name` typed in its window and Enter
-// pressed on it.
-void save_as_typed(App& app, const char* name) {
-    to_match_setup(app);
+// On Match setup with its scheme lit, SAVE AS pressed, with `name` typed in
+// its window and Enter pressed on it.
+void save_as_from_scheme(App& app, const char* name) {
     // Down from the scheme through its quick options, Weapons and All rules
     // to SAVE AS, where Enter opens the window with the focus in its box.
     for (int row = 0; row < 9; ++row) {
@@ -2764,6 +2763,12 @@ void save_as_typed(App& app, const char* name) {
     push_text(name);
     app.handle_events();
     key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+}
+
+// The same from the app's first page.
+void save_as_typed(App& app, const char* name) {
+    to_match_setup(app);
+    save_as_from_scheme(app, name);
 }
 
 // DELETE, beside SAVE AS, pressed, and DELETE in its window, right of
@@ -2873,6 +2878,70 @@ TEST_CASE("a scheme file that can't be deleted stays the scheme's, and a toast s
     key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
     key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
     CHECK(logged(logs, "the scheme Mine isn't deleted: ") == 2);
+}
+
+TEST_CASE("a scheme whose WORMHEAD rules can't be written is saved without them, and a toast says so", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    const std::filesystem::path schemes = game.game.folder().root() / "User" / "Schemes";
+    // A scheme with a WORMHEAD rule to step to, and a folder where the new
+    // file of rules is written first.
+    wh::game::MatchScheme simultaneous(wh::assets::test::made_builtin_schemes());
+    simultaneous.set_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
+    REQUIRE(wh::game::save_user_scheme(game.game.folder().root(), "Sim", simultaneous).has_value());
+    std::filesystem::create_directories(schemes / "Simple.wscx.new" / "in the way");
+    App app = hidden_app(game.settings());
+    const wh::testing::CapturedLogs logs;
+    to_match_setup(app);
+    // Down from Intermediate: Beginner, then the file.
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    REQUIRE(menu_of(app).choices().scheme.name() == "Sim");
+
+    // The window opens on the file's name, which the letters typed make
+    // "Simple".
+    save_as_from_scheme(app, "ple");
+    CHECK(shown_words(AppAccess::ui(app), "toast", "toast-heading") == "This scheme's WORMHEAD rules aren't saved");
+    CHECK(logged(logs, "the scheme Simple is saved, its WORMHEAD rules aren't: User\\Schemes\\Simple.wscx ") == 1);
+    CHECK(logged(logs, "the scheme Simple isn't saved: ") == 0);
+    CHECK(std::filesystem::is_regular_file(schemes / "Simple.wsc"));
+    CHECK_FALSE(std::filesystem::exists(schemes / "Simple.wscx"));
+
+    // The scheme is the file's now, as after any save, and keeps the rules
+    // the player gave it.
+    CHECK(menu_of(app).choices().scheme.name() == "Simple");
+    CHECK(menu_of(app).choices().scheme.file() == "Simple");
+    CHECK(menu_of(app).choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SIMULTANEOUS);
+}
+
+TEST_CASE("a scheme deleted without its WORMHEAD rules file is gone all the same, and a toast says what stays",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const GameWithRecordings game;
+    const std::filesystem::path schemes = game.game.folder().root() / "User" / "Schemes";
+    App app = hidden_app(game.settings());
+    const wh::testing::CapturedLogs logs;
+    save_as_typed(app, "Mine");
+    REQUIRE(scheme_files(game).size() == 1);
+    // A folder of the rules file's name can't be taken away as a file.
+    std::filesystem::create_directories(schemes / "Mine.wscx");
+
+    delete_on_match_setup(app);
+    CHECK(shown_words(AppAccess::ui(app), "toast", "toast-heading") == "This scheme's WORMHEAD rules aren't deleted");
+    CHECK(logged(logs, "the scheme Mine is deleted, its WORMHEAD rules aren't: User\\Schemes\\Mine.wscx ") == 1);
+    CHECK(logged(logs, "the scheme Mine isn't deleted: ") == 0);
+    CHECK_FALSE(std::filesystem::exists(schemes / "Mine.wsc"));
+    CHECK(std::filesystem::is_directory(schemes / "Mine.wscx"));
+
+    // The scheme is no file's any more, so DELETE has nothing to ask about.
+    CHECK(menu_of(app).choices().scheme.name() == "[ User defined ]");
+    CHECK_FALSE(menu_of(app).choices().scheme.file().has_value());
 }
 
 TEST_CASE("without the game's folder Match setup's scheme stays put, as the built-ins come from the game", "[app]") {

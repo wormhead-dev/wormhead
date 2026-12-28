@@ -140,12 +140,15 @@ std::expected<MatchScheme, std::string> read_scheme_file(const filesystem::GameF
     return MatchScheme::from_file(std::string(name), read->body.bytes, rules);
 }
 
-// The scheme `name`'s .wscx file taken away. A scheme that has none is as it
-// should be.
-std::expected<void, std::string> remove_rules_file(const filesystem::GameFolder& folder, std::string_view name) {
+// The scheme `name`'s .wscx file taken away, once the scheme's own file is
+// written or gone. A scheme that has none is as it should be.
+std::expected<void, SchemeFileError> remove_rules_file(const filesystem::GameFolder& folder, std::string_view name) {
     const auto removed = folder.remove(relative_path(name, RULES_EXTENSION));
     if (!removed && removed.error() != std::errc::no_such_file_or_directory) {
-        return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "deleted", removed.error()));
+        return std::unexpected(SchemeFileError{
+            .reason = write_failure(shown_path(name, RULES_EXTENSION), "deleted", removed.error()),
+            .rules_only = true,
+        });
     }
 
     return {};
@@ -199,14 +202,17 @@ bool has_user_scheme(const std::filesystem::path& game_folder, std::string_view 
     return filesystem::GameFolder(game_folder).read(relative_path(name, EXTENSION)).has_value();
 }
 
-std::expected<void, std::string> save_user_scheme(const std::filesystem::path& game_folder, std::string_view name,
-                                                  const MatchScheme& scheme) {
+std::expected<void, SchemeFileError> save_user_scheme(const std::filesystem::path& game_folder, std::string_view name,
+                                                      const MatchScheme& scheme) {
     std::optional<std::vector<std::uint8_t>> rules_file;
     if (scheme.has_wormhead_rules()) {
         auto encoded = assets::write_wormhead_rules(scheme.wormhead_rules());
         if (!encoded) {
-            return std::unexpected(std::format("{} can't be written: {}", shown_path(name, RULES_EXTENSION),
-                                               rules_error_text(encoded.error())));
+            return std::unexpected(SchemeFileError{
+                .reason = std::format("{} can't be written: {}", shown_path(name, RULES_EXTENSION),
+                                      rules_error_text(encoded.error())),
+                .rules_only = false,
+            });
         }
 
         rules_file = std::move(*encoded);
@@ -218,10 +224,13 @@ std::expected<void, std::string> save_user_scheme(const std::filesystem::path& g
 
     // Each file is replaced whole or left as it was. The scheme goes first:
     // where its rules then can't be written, the file of rules it had stays
-    // and the player is told.
+    // and the player is told that the scheme is saved without them.
     const filesystem::GameFolder folder(game_folder);
     if (const auto saved = folder.save(relative_path(name, EXTENSION), file); !saved) {
-        return std::unexpected(write_failure(shown_path(name, EXTENSION), "written", saved.error()));
+        return std::unexpected(SchemeFileError{
+            .reason = write_failure(shown_path(name, EXTENSION), "written", saved.error()),
+            .rules_only = false,
+        });
     }
 
     if (!rules_file) {
@@ -229,16 +238,23 @@ std::expected<void, std::string> save_user_scheme(const std::filesystem::path& g
     }
 
     if (const auto saved = folder.save(relative_path(name, RULES_EXTENSION), *rules_file); !saved) {
-        return std::unexpected(write_failure(shown_path(name, RULES_EXTENSION), "written", saved.error()));
+        return std::unexpected(SchemeFileError{
+            .reason = write_failure(shown_path(name, RULES_EXTENSION), "written", saved.error()),
+            .rules_only = true,
+        });
     }
 
     return {};
 }
 
-std::expected<void, std::string> delete_user_scheme(const std::filesystem::path& game_folder, std::string_view name) {
+std::expected<void, SchemeFileError> delete_user_scheme(const std::filesystem::path& game_folder,
+                                                        std::string_view name) {
     const filesystem::GameFolder folder(game_folder);
     if (const auto removed = folder.remove(relative_path(name, EXTENSION)); !removed) {
-        return std::unexpected(write_failure(shown_path(name, EXTENSION), "deleted", removed.error()));
+        return std::unexpected(SchemeFileError{
+            .reason = write_failure(shown_path(name, EXTENSION), "deleted", removed.error()),
+            .rules_only = false,
+        });
     }
 
     return remove_rules_file(folder, name);

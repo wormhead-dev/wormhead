@@ -2660,13 +2660,25 @@ void RunningApp::save_scheme() {
         return;
     }
 
-    if (const auto saved = game::save_user_scheme(game_folder_, save.name, menu->choices().scheme); !saved) {
-        spdlog::warn("the scheme {} isn't saved: {}", shown, saved.error());
-        toast_.show(ui_, {.heading = "This scheme isn't saved", .name = shown, .reason = sentence(saved.error())});
+    const auto saved = game::save_user_scheme(game_folder_, save.name, menu->choices().scheme);
+    if (!saved && !saved.error().rules_only) {
+        spdlog::warn("the scheme {} isn't saved: {}", shown, saved.error().reason);
+        toast_.show(ui_,
+                    {.heading = "This scheme isn't saved", .name = shown, .reason = sentence(saved.error().reason)});
         return;
     }
 
-    spdlog::info("saved the scheme {}", shown);
+    if (saved) {
+        spdlog::info("saved the scheme {}", shown);
+    } else {
+        // The scheme's own file is written, so the scheme is saved: only the
+        // file of its WORMHEAD rules is as it was.
+        spdlog::warn("the scheme {} is saved, its WORMHEAD rules aren't: {}", shown, saved.error().reason);
+        toast_.show(ui_, {.heading = "This scheme's WORMHEAD rules aren't saved",
+                          .name = shown,
+                          .reason = sentence(saved.error().reason)});
+    }
+
     menu->scheme_saved(ui_);
 }
 
@@ -2679,14 +2691,23 @@ void RunningApp::delete_scheme() {
     const std::string file = *menu->choices().scheme.file();
     const std::string name = filesystem::utf8_file_name(file).value_or(file);
     const auto deleted = game::delete_user_scheme(game_folder_, file);
-    if (!deleted) {
-        spdlog::warn("the scheme {} isn't deleted: {}", name, deleted.error());
-        toast_.show(ui_, {.heading = "This scheme isn't deleted", .name = name, .reason = sentence(deleted.error())});
-    } else {
+    // The scheme is gone once its own file is, also where the file of its
+    // WORMHEAD rules stays behind.
+    const bool gone = deleted.has_value() || deleted.error().rules_only;
+    if (deleted) {
         spdlog::info("deleted the scheme {}", name);
+    } else if (gone) {
+        spdlog::warn("the scheme {} is deleted, its WORMHEAD rules aren't: {}", name, deleted.error().reason);
+        toast_.show(ui_, {.heading = "This scheme's WORMHEAD rules aren't deleted",
+                          .name = name,
+                          .reason = sentence(deleted.error().reason)});
+    } else {
+        spdlog::warn("the scheme {} isn't deleted: {}", name, deleted.error().reason);
+        toast_.show(ui_,
+                    {.heading = "This scheme isn't deleted", .name = name, .reason = sentence(deleted.error().reason)});
     }
 
-    menu->scheme_deleted(deleted.has_value(), ui_);
+    menu->scheme_deleted(gone, ui_);
 }
 
 void RunningApp::list_saved_maps() {
