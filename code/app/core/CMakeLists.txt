@@ -113,8 +113,6 @@ add_library(wh-app-core STATIC
     src/pages/team_steps.hh
     src/pages/team_texts.cc
     src/pages/team_texts.hh
-    src/pages/update_line.cc
-    src/pages/update_line.hh
     src/pages/version_line.cc
     src/pages/version_line.hh
     src/pages/weapon_names.cc

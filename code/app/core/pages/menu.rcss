@@ -311,7 +311,7 @@ hint-glyph {
 
 /* The wordmark, with the build's version small under it. A dev build's
    version ("0.1.0 (1a2b3c4d5e6f-modified)") is wider than the wordmark: the
-   corner grows to hold it and the tabs give way. */
+   corner grows to hold it and the tabs move over. */
 #brand {
     min-width: 136dp;
     flex-shrink: 0;
@@ -326,13 +326,6 @@ hint-glyph {
     font-effect: shadow(1dp 2dp #1E1420);
 }
 
-#version-line {
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6dp;
-}
-
 #build-version {
     font-family: "JetBrains Mono";
     font-weight: bold;
@@ -342,17 +335,36 @@ hint-glyph {
     white-space: nowrap;
 }
 
-#update-notice {
+/* The notice of a newer release, on the version's line beside the corner:
+   a wordmark's line down, one line tall. It is the first of the bar's words
+   to give way. Its place narrows once Quit's corner has no more room to
+   give, and what doesn't fit on its one line goes to a second, which doesn't
+   show: first "available", then the release with it. Settings > General
+   names the release at any size. */
+#update-place {
+    flex: 0 1 auto;
+    height: 12dp;
+    margin-top: 26dp;
+    overflow: hidden;
     font-family: "JetBrains Mono";
     font-weight: bold;
     font-size: 10dp;
     line-height: 12dp;
     color: #FFC531;
-    white-space: nowrap;
 }
 
+/* The gap after the version. It starts the line, so a release that doesn't
+   fit beside it wraps whole. */
+#update-line-start {
+    display: inline-block;
+    width: 6dp;
+    height: 1dp;
+}
+
+/* The tabs take the room that is left and keep their words whole: in a
+   window too narrow for the bar, Quit's corner gives way instead. */
 #tabs {
-    flex: 1;
+    flex: 1 0 auto;
     display: flex;
     flex-direction: row;
     align-items: center;
@@ -386,8 +398,12 @@ hint-glyph {
     background-color: #FFC531;
 }
 
+/* Quit's corner is as wide as the wordmark's, so the tabs sit in the
+   middle of the bar. In a narrow window it is the first to give way, down
+   to its button. */
 #quit-place {
-    width: 136dp;
+    flex: 0 1000 136dp;
+    min-width: 28dp;
     display: flex;
     flex-direction: row;
     justify-content: flex-end;

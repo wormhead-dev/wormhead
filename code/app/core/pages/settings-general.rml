@@ -6,8 +6,8 @@
 <!--
 WA's folder, the player's name, Reset all settings and the Open button for
 the releases page, from the data model "settings" (made by the app,
-pages/settings_page.cc); the update notice reads the data model "update"
-(pages/update_line.cc). The folder's button opens the folder dialog, and the
+pages/settings_page.cc); the update notice reads the data model "version"
+(pages/version_line.cc). The folder's button opens the folder dialog, and the
 name's field says each change as it is typed. Reset all settings asks to be
 pressed again (`reset_step`), and the app takes that back once another
 control is lit. The card on the right, and the help under the page, tell
@@ -50,10 +50,10 @@ opens with the focus on the folder's button.
 <div class="small-drop"><div id="reset-settings" class="face small-face" action="settings:reset" action-hint="Reset" focus-shows="settings.about=reset">{{ reset_step == 'asked' ? 'SURE?' : 'RESET' }}</div></div>
 </div>
 <div class="setting" focus-lights="">
-<div class="setting-text" data-model="update">
+<div class="setting-text" data-model="version">
 <div>Updates</div>
-<div id="settings-update-notice" class="note" data-if="available">{{ notice }}</div>
-<div class="note" data-if="!available">Open the releases page on GitHub</div>
+<div id="settings-update-notice" class="note" data-if="update_available">Update {{ update_version }} available</div>
+<div class="note" data-if="!update_available">Open the releases page on GitHub</div>
 </div>
 <div class="small-drop"><div id="open-releases" class="face small-face" action="settings:releases" action-hint="Open" focus-shows="settings.about=updates">OPEN</div></div>
 </div>

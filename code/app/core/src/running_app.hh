@@ -19,7 +19,6 @@
 #include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
-#include <pages/update_line.hh>
 #include <pages/welcome_shown.hh>
 #include <screens/loading_screen.hh>
 #include <screens/match_exit.hh>

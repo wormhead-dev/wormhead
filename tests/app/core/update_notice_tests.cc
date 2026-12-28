@@ -111,7 +111,7 @@ TEST_CASE("the menu says when GitHub has a release newer than this build", "[app
     CHECK_FALSE(notice(app));
 
     REQUIRE(frames_until_logged(app, server, logs, "a newer release 999.0.0 is available"));
-    CHECK(notice(app) == "Update 999.0.0 available");
+    CHECK(notice(app) == "Update&nbsp;999.0.0 available");
 }
 
 TEST_CASE("the menu shows no notice when no release is newer, or when GitHub doesn't say", "[app]") {

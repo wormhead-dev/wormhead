@@ -22,7 +22,6 @@
 #include <pages/settings_page.hh>
 #include <pages/team_editor_page.hh>
 #include <pages/team_steps.hh>
-#include <pages/update_line.hh>
 #include <pages/version_line.hh>
 #include <pages/welcome_page.hh>
 #include <screens/loading_screen.hh>
@@ -457,10 +456,6 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
     }
 
     if (const auto model = add_version_model(*ui); !model) {
-        return std::unexpected(model.error());
-    }
-
-    if (const auto model = add_update_model(*ui); !model) {
         return std::unexpected(model.error());
     }
 
