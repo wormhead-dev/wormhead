@@ -32,7 +32,7 @@ namespace {
 
 // Worm (1, 1) at (20, 20) may pick crates up; team 2 is another alliance.
 struct Pickup : TestWorld {
-    explicit Pickup(std::initializer_list<int> worms_per_team = {1, 1}) : TestWorld(worms_per_team) {
+    Pickup(std::initializer_list<int> worms_per_team = {1, 1}) : TestWorld(worms_per_team) {
         EventListener listener{};
         listener.keys = {.first = 0, .second = 25};
         launcher = state.objects.add(root, listener);
