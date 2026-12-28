@@ -4,6 +4,8 @@
 
 #include <wormnet/text.hh>
 
+#include <wh/ids/ascii.hh>
+
 #include <algorithm>
 #include <format>
 
@@ -25,8 +27,7 @@ constexpr int LAST_ATTEMPT = 9;
 constexpr std::uint8_t FIRST_PRINTABLE = 0x20;
 
 bool nick_letter(char letter) {
-    const bool alphabetic = (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
-    return alphabetic || is_digit(letter) || NICK_SYMBOLS.find(letter) != std::string_view::npos;
+    return ids::ascii_letter(letter) || is_digit(letter) || NICK_SYMBOLS.find(letter) != std::string_view::npos;
 }
 
 // The leading digits of `text` (up to nine) as a number, 0 when there are
