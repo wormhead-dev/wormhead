@@ -327,6 +327,14 @@ time running out, which places it. The first combat turn has its whole time.
 - A player of several teams plays the first of them in play in every round. The
   others keep still, and one with an ally that plays holds none of the
   alliance's weapons during the round.
+- A Crate Shower drops as many crates as the scheme's crate limit, whatever
+  already lies on the land. Under Immediate each team has a shower of its
+  own, so several showers in one round together drop more crates than the
+  limit.
+- A reveal has 60 seconds in all, whatever its size. A recording near the
+  wire's 262,144 bytes needs about 4.4 KB a second to arrive in time. On a
+  slower link the host drops it, and its team surrenders as with any reveal
+  that times out.
 - Chat text typed during a stage is not part of a team's simulation input.
 - Online turns in sequence with the Immediate turn end need none of this: they
   are played in lockstep like any online match, with the next turn starting
