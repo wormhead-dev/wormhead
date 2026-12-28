@@ -2,8 +2,10 @@
 #include <update_url.hh>
 
 #include <charconv>
+#include <cstdint>
 #include <curl/curl.h>
 #include <curl/urlapi.h>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -81,29 +83,24 @@ std::optional<UpdateUrl> parse_update_url(std::string_view text) {
     if (error != std::errc() || end != port_raw->data() + port_raw->size() || number == 0 || number > 65535) {
         return std::nullopt;
     }
-    std::string path = part(url.handle, CURLUPART_PATH, 0).value_or("/");
-    if (path.empty() || path.front() != '/') {
-        path.insert(path.begin(), '/');
-    }
-    if (const std::optional<std::string> query = part(url.handle, CURLUPART_QUERY, CURLU_GET_EMPTY); query) {
-        path += "?" + *query;
-    }
     const std::optional<std::string> normalized = part(url.handle, CURLUPART_URL, 0);
     if (!normalized) {
         return std::nullopt;
     }
-    return UpdateUrl{.scheme = scheme,
-                     .host = host,
-                     .port = static_cast<std::uint16_t>(number),
-                     .path = std::move(path),
-                     .url = *normalized};
+    return UpdateUrl{.scheme = scheme, .host = host, .port = static_cast<std::uint16_t>(number), .url = *normalized};
 }
 
 bool loopback_http_url(const UpdateUrl& url) {
     return url.scheme == "http" && (url.host == "127.0.0.1" || url.host == "localhost");
 }
 
-std::optional<std::string> resolve_update_location(const UpdateUrl& base, std::string_view location) {
+bool may_ask(const UpdateUrl& url) { return url.scheme == "https" || loopback_http_url(url); }
+
+bool may_follow(const UpdateUrl& from, const UpdateUrl& to) {
+    return loopback_http_url(from) ? loopback_http_url(to) : to.scheme == "https";
+}
+
+std::optional<UpdateUrl> resolve_update_location(const UpdateUrl& base, std::string_view location) {
     CurlUrl url;
     if (url.handle == nullptr || location.empty()) {
         return std::nullopt;
@@ -116,11 +113,7 @@ std::optional<std::string> resolve_update_location(const UpdateUrl& base, std::s
     if (curl_url_set(url.handle, CURLUPART_URL, relative.c_str(), CURLU_DISALLOW_USER) != CURLUE_OK) {
         return std::nullopt;
     }
-    const std::optional<UpdateUrl> target = parse_update_url(part(url.handle, CURLUPART_URL, 0).value_or(""));
-    if (!target) {
-        return std::nullopt;
-    }
-    return target->url;
+    return parse_update_url(part(url.handle, CURLUPART_URL, 0).value_or(""));
 }
 
 }  // namespace wh::update

@@ -1617,12 +1617,13 @@ void RunningApp::advance(std::uint64_t now_ms) {
         show_replay_map(ui_, *map);
     }
 
-    if (const std::optional<update::UpdateOutcome> update = update_check_.follow()) {
-        if (!update->error.empty()) {
-            spdlog::info("the update check found nothing: {}", update->error);
-        } else if (update->available) {
-            spdlog::info("a newer release {} is available; this build is {}", update->latest, build_version().number);
-            show_update(ui_, update->latest);
+    if (const std::optional<update::ReleaseAnswer> checked = update_check_.follow()) {
+        const update::ReleaseAnswer& answer = *checked;
+        if (!answer) {
+            spdlog::info("the update check found nothing: {}", answer.error());
+        } else if (const std::optional<std::string>& latest = *answer; latest) {
+            spdlog::info("a newer release {} is available; this build is {}", *latest, build_version().number);
+            show_update(ui_, *latest);
         }
     }
 

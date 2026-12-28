@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The release check's URL parser and redirect resolver read bytes from the
-// network. The first NUL splits a base address from a Location value; a
-// resolved redirect must itself be a valid address, and an accepted one
+// network. The first NUL splits a base address from a Location value. Where
+// a redirect leads must itself read as an address, the same way again, and
 // never carries user information or control bytes.
 #include <update_url.hh>
 
@@ -41,14 +41,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(!base_url.host.empty());
     require(base_url.host.find('@') == std::string::npos);
     require(base_url.port > 0);
-    require(!base_url.path.empty() && base_url.path.front() == '/');
     require(!base_url.url.empty());
 
-    const std::optional<std::string> resolved = wh::update::resolve_update_location(base_url, location);
+    const std::optional<wh::update::UpdateUrl> resolved = wh::update::resolve_update_location(base_url, location);
     if (!resolved) {
         return 0;
     }
-    const std::string_view address = resolved.value();
+    const wh::update::UpdateUrl& target_url = resolved.value();
+    const std::string_view address = target_url.url;
     require(std::ranges::none_of(address, [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '#'; }));
     // User information would stand before an @ in the host's part. A path or
     // a query may hold one.
@@ -57,12 +57,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::size_t host_begin = scheme_end + 3;
     const std::string_view host_part = address.substr(host_begin, address.find_first_of("/?", host_begin) - host_begin);
     require(host_part.find('@') == std::string_view::npos);
-    const std::optional<wh::update::UpdateUrl> target = wh::update::parse_update_url(resolved.value());
-    require(target.has_value());
-    const wh::update::UpdateUrl& target_url = target.value();
     require(target_url.scheme == "http" || target_url.scheme == "https");
     require(target_url.host.find('@') == std::string::npos);
     require(target_url.port > 0);
-    require(!target_url.path.empty() && target_url.path.front() == '/');
+    // The address the next request is made to reads as it was understood.
+    const std::optional<wh::update::UpdateUrl> again = wh::update::parse_update_url(address);
+    require(again.has_value());
+    require(again.value() == target_url);
     return 0;
 }
