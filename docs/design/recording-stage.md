@@ -84,6 +84,36 @@ in the same way (`round_controls`). So a team's controls hear the same turn
 start in both, and turn the same frames into the same commands: until another
 player's shot interferes, the play-out shows the turn as its player saw it.
 
+### Everybody's own luck and effects
+
+A player records alone, and the play-out has all of the teams in it at once. So
+nothing a team does may change what is only another's:
+
+- **Chance.** The game has one generator of random numbers, and every worm that
+  scratches its head moves it on. In a match with a gate every object of the
+  match (a worm, a projectile, a mine, the match's manager) draws from numbers
+  of its own instead. It gets them as the round opens, from one draw of the
+  match's generator, and an object made during the round gets its own from the
+  object that made it. So an Uzi's bullets and a cluster bomb's bomblets fly in
+  the play-out as they did in the recording, whatever the other teams, the mines
+  left over from the last round or anything that is nobody's draws meanwhile.
+  One set of numbers for each team would not be enough: another team may hit a
+  team's idle worm or old mine in the play-out, which then draws more or less
+  than it did in the recording.
+- **Low Gravity and Damage x2.** In the original game they hold for the whole
+  match until the turn is over, and only one team has a turn. Here they are
+  their team's own until the next round starts. Low Gravity halves the gravity
+  for the team's worms and for whatever the team has fired or laid, wherever it
+  flies; crates, and anything else that is nobody's, fall as ever. Damage x2
+  doubles what the team's weapons do, to whomever they hit. If they held for
+  everybody, a grenade thrown under full gravity would miss because somebody
+  else had used Low Gravity.
+
+Fast Walk, Laser Sight and Double Time belong to their team in every
+simultaneous match. The objects' numbers and the teams' effects are part of the
+match's saved state and of its checksum. A match without a gate has the game's
+one generator and its effects for the whole match, as the original does.
+
 ### A team's own clock
 
 Under Immediate each team's turn runs out by itself, so each has a clock of its
@@ -91,7 +121,12 @@ own (`SimultaneousTeamTurn`): the hot seat delay holds it, Double Time doubles
 it and a time crate adds to it. The recording ends when the private match ends
 the team's turn, its retreat included. A turn of 45 seconds gives 45 seconds,
 and a turn that ends early, by a shot, by an injury or by Skip Go, ends the
-recording there.
+recording there. Where the rules let a hurt worm keep its turn, a worm left
+without health has its turn until it lies still, and no longer.
+
+The countdown on the screen shows the team's own clock (`round_time_left_ms`).
+While neither the turn's clock nor the retreat's runs, as with a shot in the
+air, it shows no number.
 
 A recording also has a longest length, for a turn that never ends and for input
 that cannot be trusted. `sim::round_most_frames` works it out from the scheme:
@@ -99,6 +134,12 @@ the hot seat delay, four times the turn, two retreats and ten seconds for a
 shot in progress. A turn without a time limit counts as 180 seconds, and
 placing a worm always fits. The wire's own limit is 15,000 frames, five
 minutes. A Settle round keeps its shared length: the turn, 30 seconds at most.
+
+The play-out has a longest length too, kept by the simulation, so it ends at the
+same step on every machine: `sim::round_longest_frames`, the longest recording
+and a minute more. The turns still under way then end, whatever their worms are
+doing, and a match that is decided ends although something still moves. No
+ordinary round comes near it.
 
 ### When a log runs out
 
@@ -162,16 +203,37 @@ committed. Until then:
 | What happens | What the host does |
 |---|---|
 | A client plays on, recording or watching the last play-out | It sends `PROGRESS` once a second, and is waited for |
-| A client's `PROGRESS` stops for 10 seconds | The host sends `CLOSING` |
+| A client's `PROGRESS` stops for 10 seconds, and nobody else is waited for | The host sends `CLOSING`: stood still |
 | A client was never heard in the match | It has 60 seconds, for its loading |
-| A client goes on past the longest recording and a minute more | The host sends `CLOSING` |
+| A client goes on past the longest recording and a minute more | The host sends `CLOSING`: time over |
 | A client disconnects | It is left out at once |
 
-`CLOSING` tells every machine still recording to commit what it has. Two
-seconds later the host sends the list with whoever committed; a machine left
-out of it plays the round with empty input and stays in the match. A client
-that hears nothing from the host for a minute ends the match with the host
-lost. A minimised machine does not record while it is minimised, but its
+`CLOSING` comes 20 seconds before the list, and what a machine makes of it
+depends on why it was sent:
+
+- **Stood still.** The machine is stopped, or it runs without playing. One that
+  runs, a minimised one for example, commits what it has recorded at once. One
+  that was stopped, by a dialog or a sleeping disk, finds the message when it
+  moves again: its first `PROGRESS` takes the closing back, and its player goes
+  on with the turn from where it stopped. So a machine may stop for up to half a
+  minute without losing anything.
+- **Time over.** The round has had its longest time. Everybody still recording
+  commits what they have, and nothing takes the closing back.
+
+The 20 seconds are not given a second time to a machine that is still standing
+as the round's longest time runs out. A `CLOSING` for a round that a machine has
+not begun yet, because it still shows the last play-out, says nothing about its
+turn, and the machine ignores it. A reveal may stand still for the same half a
+minute.
+
+After the 20 seconds the host sends the list with whoever committed; a machine
+left out of it plays the round with empty input and stays in the match. Its
+player reads the notice "Your turn was left out". So one stopped machine holds
+the others up for half a minute at most, and a round's recordings together never
+take longer than the longest recording, a minute and the 20 seconds.
+
+A client that hears nothing from the host for a minute ends the match with the
+host lost. A minimised machine does not record while it is minimised, but its
 play-outs go on, so it stays with the others.
 
 ### Matches that have parted
@@ -183,13 +245,16 @@ names, once in a match.
 
 ### The wire's version
 
-Every message and payload begins with the round exchange's version, now 2. A
+Every message and payload begins with the round exchange's version, now 3. A
 machine that hears another version marks that peer with the fault "another
 version" and reads no more of its bytes.
 
 A recording is stored as the frames that differ from the one before. One that
 still outgrows the wire's 256 KB, such as minutes of a mouse in constant
-motion, is cut to its first half until it fits.
+motion, is sent as the longest start of it that fits, and its player reads the
+notice "Your turn was cut short" with the seconds that count. A recording that
+can't be sent at all is replaced by empty input at once, so nobody waits for it,
+and its player reads "Your turn was lost".
 
 ### Placing worms by hand
 

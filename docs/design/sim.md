@@ -211,8 +211,11 @@ steps exactly as before.
 
 With the Immediate turn end each team of the simultaneous window has a clock of
 its own, and in a networked match a gate stands before every turn
-(`src/match/round_gate.cc`): the turn starts at command `OPEN_ROUND`. Why, and
-who sends it, is in [recording-stage.md](recording-stage.md), section 3.
+(`src/match/round_gate.cc`): the turn starts at command `OPEN_ROUND`. In such a
+match every object draws from random numbers of its own
+(`src/match/object_random.cc`), Low Gravity and Damage x2 are their team's own
+(`src/teams/team_effects.cc`), and a round has a longest time. Why, and who
+opens the round, is in [recording-stage.md](recording-stage.md), section 3.
 
 How a match is set up is in [setup.md](setup.md), and its sound in
 [audio.md](audio.md).
