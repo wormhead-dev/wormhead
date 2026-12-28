@@ -302,6 +302,12 @@ TEST_CASE("SimultaneousHud shows ceiling countdown, waiting text, lets clicks th
         CHECK(hud_words(shown.ui) == expected);
     }
 
+    // A recording whose clock doesn't run, as while a shot is in the air.
+    hud.follow(shown.ui, {.remaining_ms = std::nullopt, .waiting = false, .recording = true});
+    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
+    CHECK(hud.shown());
+    CHECK(hud_words(shown.ui) == SimultaneousHud::RECORDING_TEXT);
+
     const auto box_found = shown.ui.box("simultaneous-hud", "simultaneous-hud");
     REQUIRE(box_found.has_value());
     const wh::rmlui::PageBox box = box_found.value_or(wh::rmlui::PageBox{});
@@ -414,6 +420,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     peer2->advance(now_ms, peer2_devices);
     const auto remaining = host.simultaneous_round_remaining_ms();
     REQUIRE(remaining.has_value());
+    CHECK(host.recording_round());
     CHECK(remaining.value_or(0) + FRAME_MS >= std::uint64_t{2000});
     hud.follow(shown.ui, {.remaining_ms = remaining, .waiting = host.waiting_for_others()});
     shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
@@ -426,6 +433,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         host.advance(now_ms, host_devices);
     }
     REQUIRE(host.waiting_for_others());
+    CHECK_FALSE(host.recording_round());
     hud.follow(shown.ui,
                {.remaining_ms = host.simultaneous_round_remaining_ms(), .waiting = host.waiting_for_others()});
     shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});

@@ -760,8 +760,9 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
     if (end) {
         simultaneous_hud_.follow(ui_, {});
     } else {
-        simultaneous_hud_.follow(
-            ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(), .waiting = match->waiting_for_others()});
+        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(),
+                                       .waiting = match->waiting_for_others(),
+                                       .recording = match->recording_round()});
     }
 
     if (end == game::MatchEnd::HOST_LOST) {

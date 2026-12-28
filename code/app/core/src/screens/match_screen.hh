@@ -121,6 +121,9 @@ public:
         return match_.recording_left_ms();
     }
 
+    // Whether this machine records its player's turn of a simultaneous round.
+    [[nodiscard]] bool recording_round() const { return match_.simultaneous() && match_.recording_stage(); }
+
     // Whether this machine is waiting on other peers' commits or reveals in a
     // simultaneous online round.
     [[nodiscard]] bool waiting_for_others() const { return round_loop_.waiting_for_others(); }

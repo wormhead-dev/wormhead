@@ -79,8 +79,12 @@ std::optional<std::int32_t> round_time_left_ms(const MatchState& match, std::uin
     const ManagerTurnBlock& turn = match.objects.get<Manager>(match.objects.root()).turn;
     if (simultaneous_plays(match, team)) {
         const SimultaneousTeamTurn& team_turn = match.simultaneous_turns.value().teams[team - 1];
-        return simultaneous_clock_shown(match, team) ? team_turn.time_left_ms
-                                                     : static_cast<std::int32_t>(team_turn.retreat_time_ms);
+        if (simultaneous_clock_shown(match, team)) {
+            return team_turn.time_left_ms;
+        }
+
+        return team_turn.retreat_time_ms != 0 ? std::optional(static_cast<std::int32_t>(team_turn.retreat_time_ms))
+                                              : std::nullopt;
     }
 
     if (team == 0 || match.data.frame.turn_team != team) {

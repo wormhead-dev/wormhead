@@ -540,6 +540,14 @@ TEST_CASE("a round tells what a team has left of its turn", "[simultaneous turns
     CHECK(round_time_left_ms(match.state, 2) == static_cast<std::int32_t>(turn_of(match, 2).retreat_time_ms));
     CHECK_FALSE(round_time_left_ms(match.state, 0).has_value());
 
+    // A shot in the air has stopped the turn's clock, and the retreat's has
+    // yet to start; nor has the turn any time once the retreat is over.
+    turn_of(match, 1).retreat_active = 1;
+    CHECK_FALSE(round_time_left_ms(match.state, 1).has_value());
+    turn_of(match, 1).retreat_active = 0;
+    turn_of(match, 1).retreat_expired = 1;
+    CHECK_FALSE(round_time_left_ms(match.state, 1).has_value());
+
     // The round that places a worm has the match's own clock.
     TestMatch placing = online_match({1, 1});
     placing.state.data.frame.turn_team = 2;

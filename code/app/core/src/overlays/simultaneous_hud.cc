@@ -28,6 +28,16 @@ std::uint64_t ceil_seconds(std::uint64_t remaining_ms) {
     return (remaining_ms / MS_PER_SECOND) + (remaining_ms % MS_PER_SECOND != 0 ? std::uint64_t{1} : std::uint64_t{0});
 }
 
+std::string hud_text(const SimultaneousHudState& state) {
+    if (state.waiting) {
+        return std::string(SimultaneousHud::WAITING_TEXT);
+    }
+
+    return state.remaining_ms
+               ? std::format("{}: {}s", SimultaneousHud::RECORDING_TEXT, ceil_seconds(*state.remaining_ms))
+               : std::string(SimultaneousHud::RECORDING_TEXT);
+}
+
 std::string peer_label(const RoundFaultNotice& fault) { return player_label(fault.peer, fault.name); }
 
 std::string_view short_fault_reason(protocol::session::RoundPeerFault fault) {
@@ -119,7 +129,7 @@ std::expected<void, std::string> SimultaneousHud::add_model(rmlui::UI& ui) {
 SimultaneousHud::SimultaneousHud(std::filesystem::path page_file) : page_file_(std::move(page_file)) {}
 
 void SimultaneousHud::follow(rmlui::UI& ui, const SimultaneousHudState& state) {
-    const bool show = state.waiting || state.remaining_ms.has_value();
+    const bool show = state.waiting || state.recording || state.remaining_ms.has_value();
     if (!show) {
         if (shown_) {
             ui.hide(PAGE_NAME);
@@ -132,8 +142,7 @@ void SimultaneousHud::follow(rmlui::UI& ui, const SimultaneousHudState& state) {
     }
 
     const bool waiting = state.waiting;
-    std::string next_text =
-        waiting ? std::string(WAITING_TEXT) : std::format("Recording: {}s", ceil_seconds(*state.remaining_ms));
+    std::string next_text = hud_text(state);
     if (!shown_ || next_text != text_) {
         if (const auto set = ui.set_value(MODEL, "text", next_text); !set) {
             spdlog::error("the simultaneous HUD can't show {}: {}", next_text, set.error());

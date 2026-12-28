@@ -250,6 +250,27 @@ TEST_CASE("an Immediate round is over as soon as every player has finished", "[a
     CHECK(seen.recorded[0] < 8 * FRAMES_A_SECOND);
 }
 
+TEST_CASE("the recording's countdown never says that nothing is left of a turn that goes on", "[app]") {
+    const Key weapon = GENERATE(Key::F1, Key::F2, Key::F5);
+    CAPTURE(weapon);
+    LoopRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3, .worms_animated = true});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(2);
+    std::vector<std::optional<std::uint64_t>> shown;
+    constexpr std::size_t LONGEST = 20 * FRAMES_A_SECOND;
+    for (std::size_t frame = 0; frame < LONGEST && (frame < 2 || rig.matches[0]->recording_stage()); ++frame) {
+        holds(weapon, 3, 6)(frame, devices[0]);
+        holds(Key::SPACE, 10, 20)(frame, devices[0]);
+        rig.step_all(now_ms, devices);
+        if (rig.matches[0]->recording_stage()) {
+            shown.push_back(rig.matches[0]->recording_left_ms());
+        }
+    }
+
+    CHECK(shown.size() < LONGEST);
+    CHECK(std::ranges::count(shown, std::optional<std::uint64_t>{std::uint64_t{0}}) == 0);
+}
+
 TEST_CASE("a player who finishes an Immediate turn early waits for the one who plays on", "[app]") {
     constexpr std::uint8_t TURN_SECONDS = 20;
     const auto play = [](bool moves_late) {

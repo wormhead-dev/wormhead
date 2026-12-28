@@ -60,7 +60,8 @@ inline constexpr std::uint8_t ALL_ROUND_TEAMS = 0x3F;
 [[nodiscard]] std::uint32_t round_team(const MatchState& match, std::int32_t player);
 
 // What `team` has left of its turn, or of its retreat once that has begun, in
-// ms; none while it has no turn.
+// ms; none while it has no turn, or while neither clock runs: a shot is in the
+// air, or the retreat is over.
 [[nodiscard]] std::optional<std::int32_t> round_time_left_ms(const MatchState& match, std::uint32_t team);
 
 // The most frames a player's part in one of the match's rounds may take: the

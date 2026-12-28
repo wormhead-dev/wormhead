@@ -16,11 +16,13 @@
 
 namespace wh::app {
 
-// What the simultaneous round overlay shows: a recording countdown in
-// milliseconds, or "Waiting for the others" while waiting on peers.
+// What the simultaneous round overlay shows: that the player's turn is being
+// recorded, with a countdown from what is left in milliseconds while a clock
+// runs, or "Waiting for the others" while waiting on peers.
 struct SimultaneousHudState {
     std::optional<std::uint64_t> remaining_ms;
     bool waiting = false;
+    bool recording = false;
 
     bool operator==(const SimultaneousHudState&) const = default;
 };
@@ -51,6 +53,7 @@ class SimultaneousHud {
 public:
     static constexpr std::string_view MODEL = "simultaneous_hud";
     static constexpr std::string_view WAITING_TEXT = "Waiting for the others";
+    static constexpr std::string_view RECORDING_TEXT = "Recording";
 
     // Adds the overlay's data model once, before the page is first shown.
     [[nodiscard]] static std::expected<void, std::string> add_model(rmlui::UI& ui);
