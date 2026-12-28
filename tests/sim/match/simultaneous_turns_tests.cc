@@ -5154,6 +5154,10 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     turn.turn_time_left_ms = 10000;
     turn.retreat_time_ms = 7;
     CHECK(&policy.retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
+    CHECK_FALSE(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 1;
+    CHECK(policy.retreat_runs(quiet.state, turn, 1));
+    turn.retreat_active = 0;
     policy.crate_shower_started(quiet.state, 1);
     CHECK_FALSE(policy.blocks_weapon_select(quiet.state, turn, 1));
 
@@ -5182,6 +5186,31 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
 
     start_window(sequential);
     CHECK(simultaneous_shot_available(sequential.state, 1, wh::ids::Weapon::BAZOOKA));
+}
+
+TEST_CASE("a team's retreat in a simultaneous window is the team's own", "[simultaneous turns]") {
+    TestMatch match = simultaneous_match({1, 1});
+    start(match, 1);
+    REQUIRE(simultaneous_turn(match.state));
+    const TurnPolicy& policy = turn_policy(match.state);
+    ManagerTurnBlock& turn = match.manager().turn;
+
+    // The manager's one retreat mark is no team's while the window is open.
+    turn.retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
+    turn.retreat_active = 0;
+
+    SimultaneousTurnState& window = match.state.simultaneous_turns.value();
+    window.teams[1].retreat_active = 1;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 1));
+    CHECK(policy.retreat_runs(match.state, turn, 2));
+
+    // No team past the six has one, nor a team that is out of the window.
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 0));
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 7));
+    window.playing = 0x01;
+    CHECK_FALSE(policy.retreat_runs(match.state, turn, 2));
 }
 
 TEST_CASE("Immediate waits for a triggered mine before deciding the round", "[simultaneous turns]") {

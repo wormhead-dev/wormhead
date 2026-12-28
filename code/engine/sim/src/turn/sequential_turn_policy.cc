@@ -595,6 +595,11 @@ std::uint32_t& SequentialTurnPolicy::retreat_time_ms(MatchState& /*match*/, Mana
     return turn.retreat_time_ms;
 }
 
+bool SequentialTurnPolicy::retreat_runs(const MatchState& /*match*/, const ManagerTurnBlock& turn,
+                                        std::uint32_t /*team*/) const {
+    return turn.retreat_active != 0;
+}
+
 void SequentialTurnPolicy::crate_shower_started(MatchState& /*match*/, std::uint32_t /*team*/) const {}
 
 void SequentialTurnPolicy::resolve_damage_source(const MatchState& /*match*/, const ManagerTurnBlock& /*turn*/,

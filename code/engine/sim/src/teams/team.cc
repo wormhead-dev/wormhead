@@ -705,7 +705,8 @@ void weapon_chosen(Team& team, const Message& message, MatchDelivery& delivery) 
         if ((block.player == match.settings.local_player || block.player >= 0) &&
             (traits.aims_at_point != 0 || traits.aims_with_direction != 0) &&
             !(rules.retreat_holds_cursor() &&
-              match.objects.get<Manager>(match.objects.root()).turn.retreat_active != 0)) {
+              turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                              static_cast<std::uint32_t>(block.team)))) {
             take_cursor(team, delivery);
         }
 

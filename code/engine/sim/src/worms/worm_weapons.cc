@@ -915,7 +915,8 @@ void fire_key(Worm& worm, MatchDelivery& delivery) {
     // From rules 487 the key does nothing while the turn's retreat runs (the
     // manager's round query, its word 5).
     if (match.settings.rules().retreat_ignores_fire_key() &&
-        match.objects.get<Manager>(match.objects.root()).turn.retreat_active != 0) {
+        turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                        worm.block.team)) {
         return;
     }
 
