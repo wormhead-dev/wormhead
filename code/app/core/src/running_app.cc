@@ -777,7 +777,7 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
                 {.peer = fault.peer, .name = match->match().online_peer_name(fault.peer), .fault = fault.fault});
         }
 
-        toast_.show(ui_, round_fault_toast(notices));
+        toast_.show_next(round_fault_toast(notices));
     }
 
     if (const std::vector<std::uint8_t> parted = match->take_parted_peers(); !parted.empty()) {
@@ -787,11 +787,11 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
             names.push_back(player_label(peer, match->match().online_peer_name(peer)));
         }
 
-        toast_.show(ui_, parted_toast(names));
+        toast_.show_next(parted_toast(names));
     }
 
     if (const std::optional<LostTurn> lost = match->take_lost_turn()) {
-        toast_.show(ui_, lost_turn_toast(*lost));
+        toast_.show_next(lost_turn_toast(*lost));
     }
 }
 

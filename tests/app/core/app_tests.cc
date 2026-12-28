@@ -9020,83 +9020,174 @@ TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a 
           "The round with the host ended early. It wasn't counted.");
 }
 
+namespace {
+
+// A simultaneous online round of the app and two others, all on this machine:
+// the app in Ewa's game Garden with its team, Ewa only watching, and Bob with
+// Krety. Their matches are played by `ewa_match` and `bob_match`, which have
+// committed nothing to the round already.
+struct RoundOfThree {
+    RoundOfThree()
+        : hosting{std::nullopt, with_wa_loading_screen(game.settings())}
+        , garden(hosting, std::nullopt,
+                 wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                   .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE})
+                     .value()) {
+        save_teams(game, {"1-UP", "2-UP"});
+        install_image_landscapes(game);
+        lobby::Host& host = *garden.hosted.lobby();
+        lobby::SchemeBody scheme = short_round_scheme();
+        scheme.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = 1;
+        REQUIRE(host.set_scheme({.builtin = -1, .modified = true, .body = scheme}));
+        const std::string_view landscape = wh::assets::image_landscapes().front().name;
+        host.set_map({.named = lobby::named_map(landscape, wh::assets::named_map_cavern(landscape)),
+                      .file = {},
+                      .oldest_version = -1,
+                      .fallback = {}});
+
+        // The app joins first, so it sits in row 1.
+        hosting.wormnet.game_lists["AnythingGoes"] = garden.listed("3410");
+        hosting.light_the_game();
+        hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+        REQUIRE(hosting.run([&] { return logged(hosting.logs, "in the game Garden of Ewa") == 1; }));
+        constexpr int FRAMES = 20;
+        for (int frame = 0; frame < FRAMES; ++frame) {
+            hosting.frame();
+        }
+        hosting.keys(
+            {{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+        REQUIRE(hosting.page() == MenuPage::ADD_TEAM);
+        hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+        REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 1; }));
+
+        bob.emplace(
+            wh::wormnet::JoinedLobbyOptions{.address = "127.0.0.1",
+                                            .port = garden.port,
+                                            .join = {.nick = "Bob",
+                                                     .game_id = "3410",
+                                                     .password = std::nullopt,
+                                                     .flag = 1,
+                                                     .version = {},
+                                                     .seed = ROUND_SEED + 1,
+                                                     .plays_wormhead_rules = wh::match_setup::plays_wormhead_rules}},
+            hosting.schemes, static_cast<std::int64_t>(hosting.now_ms));
+        hosting.joined.push_back(&bob.value());
+        REQUIRE(hosting.run([&] { return bob->step() == lobby::Step::LOBBY; }));
+        REQUIRE(bob->bring_team(0, stored_team("Krety")));
+        REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 2 && bob->ready_takes(); }));
+        REQUIRE(bob->press_ready());
+        hosting.keys({{SDL_SCANCODE_F6, SDLK_F6}});
+        REQUIRE(hosting.run([&] {
+            const auto players = garden.hosted.players();
+            return players.size() == 3 && players[1].ready && players[2].ready;
+        }));
+        REQUIRE(garden.hosted.press_ready());
+        REQUIRE(garden.hosted.start(ROUND_SEED));
+        REQUIRE(hosting.play([&] {
+            return garden.hosted.round() != nullptr && bob->round() != nullptr &&
+                   std::holds_alternative<MatchScreen>(AppAccess::screen(hosting.app));
+        }));
+
+        ewa_match.emplace(round_match(*garden.hosted.round(), game));
+        bob_match.emplace(round_match(*bob.value().round(), game));
+        REQUIRE(ewa_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
+        REQUIRE(bob_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
+    }
+
+    // The others' matches go on to the app's time. Once `bob_leaves`, his link
+    // is lost as soon as the turns are to be shown.
+    void play_others(bool bob_leaves) {
+        ewa_match.value().advance(hosting.now_ms, ewa_devices);
+        if (bob_match) {
+            bob_match.value().advance(hosting.now_ms, bob_devices);
+        }
+
+        if (bob_leaves && bob_match &&
+            ewa_match.value().online_round_phase() == wh::protocol::session::RoundPhase::REVEALING) {
+            bob_match.reset();
+            hosting.joined.clear();
+            bob.reset();
+        }
+    }
+
+    // The start of everybody's turn, which the others hear of.
+    void play_a_moment() {
+        constexpr std::uint64_t MOMENT_MS = 500;
+        const std::uint64_t until_ms = hosting.now_ms + MOMENT_MS;
+        REQUIRE(hosting.play([&] {
+            play_others(false);
+            return hosting.now_ms >= until_ms;
+        }));
+    }
+
+    // A frame's time in which the app stands still.
+    void frame_without_app(bool bob_leaves) {
+        hosting.now_ms += FrameClock::FRAME_MS;
+        garden.hosted.update(static_cast<std::int64_t>(hosting.now_ms));
+        if (bob) {
+            bob->update(static_cast<std::int64_t>(hosting.now_ms));
+        }
+
+        play_others(bob_leaves);
+    }
+
+    // What the app's toasts say from now on, until none has shown for as long
+    // as one does, with how long each showed, to a LOOK_EVERY_MS.
+    struct Said {
+        std::string heading;
+        std::uint64_t shown_ms = 0;
+    };
+
+    static constexpr std::uint64_t LOOK_EVERY_MS = 500;
+
+    std::vector<Said> read_toasts() {
+        std::vector<Said> said;
+        std::uint64_t quiet_ms = 0;
+        while (quiet_ms < wh::app::Toast::SHOWN_MS) {
+            const std::uint64_t until_ms = hosting.now_ms + LOOK_EVERY_MS;
+            REQUIRE(hosting.play([&] {
+                play_others(false);
+                return hosting.now_ms >= until_ms;
+            }));
+            if (!AppAccess::toast(hosting.app).shown()) {
+                quiet_ms += LOOK_EVERY_MS;
+                continue;
+            }
+
+            quiet_ms = 0;
+            REQUIRE(hosting.app.draw().has_value());
+            const std::string heading =
+                shown_words(AppAccess::ui(hosting.app), "toast", "toast-heading").value_or(std::string());
+            if (said.empty() || said.back().heading != heading) {
+                said.push_back({.heading = heading});
+            }
+
+            said.back().shown_ms += LOOK_EVERY_MS;
+        }
+
+        return said;
+    }
+
+    const GameWithRecordings game;
+    HostingApp hosting;
+    OthersGame garden;
+    std::optional<wh::wormnet::JoinedLobby> bob;
+    std::optional<wh::game::Match> ewa_match;
+    std::optional<wh::game::Match> bob_match;
+    wh::controls::Devices ewa_devices;
+    wh::controls::Devices bob_devices;
+};
+
+}  // namespace
+
 TEST_CASE("a match-ending peer fault in a simultaneous online round shows its toast once for its full duration",
           "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
-    const auto rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
-                                                         .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE});
-    REQUIRE(rules.has_value());
-
-    const GameWithRecordings game;
-    HostingApp hosting{std::nullopt, with_wa_loading_screen(game.settings())};
-    OthersGame garden(hosting, std::nullopt, *rules);
-    save_teams(game, {"1-UP", "2-UP"});
-    install_image_landscapes(game);
-    lobby::Host& host = *garden.hosted.lobby();
-    lobby::SchemeBody scheme = short_round_scheme();
-    scheme.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = 1;
-    REQUIRE(host.set_scheme({.builtin = -1, .modified = true, .body = scheme}));
-    const std::string_view landscape = wh::assets::image_landscapes().front().name;
-    host.set_map({.named = lobby::named_map(landscape, wh::assets::named_map_cavern(landscape)),
-                  .file = {},
-                  .oldest_version = -1,
-                  .fallback = {}});
-
-    // App joins first so it sits in row 1; Ewa stays a spectator host and Bob brings Krety.
-    hosting.wormnet.game_lists["AnythingGoes"] = garden.listed("3410");
-    hosting.light_the_game();
-    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.run([&] { return logged(hosting.logs, "in the game Garden of Ewa") == 1; }));
-    constexpr int FRAMES = 20;
-    for (int frame = 0; frame < FRAMES; ++frame) {
-        hosting.frame();
-    }
-    hosting.keys(
-        {{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.page() == MenuPage::ADD_TEAM);
-    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
-    REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 1; }));
-
-    std::optional<wh::wormnet::JoinedLobby> bob;
-    bob.emplace(
-        wh::wormnet::JoinedLobbyOptions{.address = "127.0.0.1",
-                                        .port = garden.port,
-                                        .join = {.nick = "Bob",
-                                                 .game_id = "3410",
-                                                 .password = std::nullopt,
-                                                 .flag = 1,
-                                                 .version = {},
-                                                 .seed = ROUND_SEED + 1,
-                                                 .plays_wormhead_rules = wh::match_setup::plays_wormhead_rules}},
-        hosting.schemes, static_cast<std::int64_t>(hosting.now_ms));
-    hosting.joined.push_back(&bob.value());
-    REQUIRE(hosting.run([&] { return bob->step() == lobby::Step::LOBBY; }));
-    REQUIRE(bob->bring_team(0, stored_team("Krety")));
-    REQUIRE(hosting.run([&] { return garden.hosted.teams().size() == 2 && bob->ready_takes(); }));
-    REQUIRE(bob->press_ready());
-    hosting.keys({{SDL_SCANCODE_F6, SDLK_F6}});
-    REQUIRE(hosting.run([&] {
-        const auto players = garden.hosted.players();
-        return players.size() == 3 && players[1].ready && players[2].ready;
-    }));
-    REQUIRE(garden.hosted.press_ready());
-    REQUIRE(garden.hosted.start(ROUND_SEED));
-    REQUIRE(hosting.play([&] {
-        return garden.hosted.round() != nullptr && bob->round() != nullptr &&
-               std::holds_alternative<MatchScreen>(AppAccess::screen(hosting.app));
-    }));
-
-    wh::game::Match ewa_match = round_match(*garden.hosted.round(), game);
-    std::optional<wh::game::Match> bob_match = round_match(*bob.value().round(), game);
-    REQUIRE(ewa_match.submit_online_round({.team = 0, .frames = {}}).has_value());
-    REQUIRE(bob_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
-
-    wh::controls::Devices ewa_devices;
-    wh::controls::Devices bob_devices;
-    bool dropped_bob = false;
+    RoundOfThree round;
+    HostingApp& hosting = round.hosting;
     bool toast_was_shown = false;
     std::size_t toast_show_count = 0;
     std::uint64_t toast_shown_at_ms = 0;
@@ -9105,17 +9196,9 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
     std::optional<std::string> toast_name;
     std::optional<std::string> toast_reason;
     const auto pump_peers = [&] {
-        ewa_match.advance(hosting.now_ms, ewa_devices);
-        if (bob_match.has_value()) {
-            bob_match.value().advance(hosting.now_ms, bob_devices);
-        }
-        if (!dropped_bob && ewa_match.online_round_phase() == wh::protocol::session::RoundPhase::REVEALING) {
-            // Drop Bob's link mid-reveal so Ewa marks Bob disconnected and play-out surrenders Krety.
-            bob_match.reset();
-            hosting.joined.clear();
-            bob.reset();
-            dropped_bob = true;
-        }
+        // Bob leaves mid-reveal, so Ewa marks Bob disconnected and the play-out
+        // surrenders Krety.
+        round.play_others(true);
         const bool toast_now = AppAccess::toast(hosting.app).shown();
         if (toast_now && !toast_was_shown) {
             ++toast_show_count;
@@ -9135,7 +9218,7 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
         pump_peers();
         return std::holds_alternative<MenuScreen>(AppAccess::screen(hosting.app));
     }));
-    REQUIRE(dropped_bob);
+    REQUIRE_FALSE(round.bob_match);
     CHECK(toast_show_count == 1);
     CHECK_FALSE(AppAccess::simultaneous_hud(hosting.app).shown());
     CHECK(toast_heading == "Player left the round");
@@ -9150,6 +9233,34 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
         hosting.frame();
     }
     CHECK_FALSE(AppAccess::toast(hosting.app).shown());
+}
+
+TEST_CASE("notices of an online round that come together show one after another", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    RoundOfThree round;
+    HostingApp& hosting = round.hosting;
+    round.play_a_moment();
+    // The app stands still until the round went on without it, and without Bob,
+    // who left.
+    constexpr std::uint64_t LONGEST_MS = 60'000;
+    const std::uint64_t stops_at_ms = hosting.now_ms;
+    while (!round.ewa_match.value().playing_out() && hosting.now_ms < stops_at_ms + LONGEST_MS) {
+        round.frame_without_app(true);
+    }
+
+    REQUIRE(round.ewa_match.value().playing_out());
+    REQUIRE_FALSE(round.bob_match);
+    const auto said = round.read_toasts();
+    REQUIRE(said.size() == 2);
+    CHECK(said.at(0).heading == "Player left the round");
+    CHECK(said.at(1).heading == "Your turn was left out");
+    for (const RoundOfThree::Said& one : said) {
+        CHECK(one.shown_ms + RoundOfThree::LOOK_EVERY_MS >= wh::app::Toast::SHOWN_MS);
+        CHECK(one.shown_ms <= wh::app::Toast::SHOWN_MS + RoundOfThree::LOOK_EVERY_MS);
+    }
 }
 
 TEST_CASE("local Match setup launches Sequential Immediate and still refuses unimplemented WORMHEAD rules", "[app]") {
