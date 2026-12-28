@@ -212,6 +212,39 @@ TEST_CASE("SimultaneousRoundLoop goes on without a client that has stopped", "[a
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
+TEST_CASE("SimultaneousRoundLoop sends a Settle surrender's recording early and plays the round out", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 20;
+    constexpr std::uint64_t TURN_MS = std::uint64_t{TURN_SECONDS} * 1000;
+    constexpr std::uint64_t SURRENDERS_MS = 6200;
+    constexpr int MOST_TICKS = 4000;
+    LoopRig rig(2, TURN_SECONDS);
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    std::optional<std::uint64_t> sent_ms;
+    for (int tick = 0; tick < MOST_TICKS && !(rig.matches[0]->end() && rig.matches[1]->end()); ++tick) {
+        // Select Surrender after Skip Go, then use it.
+        devices[0].apply(KeyEvent{.key = Key::F12, .down = now_ms == 6000 || now_ms == 6100});
+        devices[0].apply(KeyEvent{.key = Key::SPACE, .down = now_ms == SURRENDERS_MS});
+        rig.step_all(now_ms, devices);
+        if (!sent_ms && rig.matches[0]->online_round_submitted()) {
+            sent_ms = now_ms;
+        }
+    }
+
+    // The recording went once the player's own match had stopped, before
+    // the turn's time. The other player's turn was recorded to its end.
+    REQUIRE(sent_ms.has_value());
+    CHECK(sent_ms.value() > SURRENDERS_MS);
+    CHECK(sent_ms.value() < TURN_MS);
+    CHECK(now_ms > TURN_MS);
+    // The surrender ended the match on both machines alike.
+    CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(rig.matches[1]->end() == wh::game::MatchEnd::ROUND_ENDED);
+    CHECK(rig.matches[0]->last_round_faults().empty());
+    CHECK(rig.matches[1]->last_round_faults().empty());
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+}
+
 TEST_CASE("SimultaneousRoundLoop gives each placement ten seconds and combat the scheme's turn", "[app]") {
     constexpr std::uint8_t TURN_SECONDS = 2;
     constexpr std::uint64_t COMBAT_MS = 2000;
