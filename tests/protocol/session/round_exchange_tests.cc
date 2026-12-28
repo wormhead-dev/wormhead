@@ -3041,6 +3041,41 @@ TEST_CASE("a player still in the last round isn't told that the next one closes"
     CHECK(mesh.exchanges[2]->result().verified.size() == 3);
 }
 
+TEST_CASE("a player still in the last round is told that the next one's time is over", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.closing_grace_ticks = 40;
+    options.commit_timeout_ticks = 100;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+        submit(mesh, slot);
+    }
+
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+        mesh.exchanges[slot]->start_round(1);
+        submit(mesh, slot, 1);
+    }
+
+    // Its play-out takes longer than the others may be kept waiting.
+    for (int step = 0; step < 110; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    }
+
+    REQUIRE(mesh.exchanges[0]->closing());
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+    mesh.exchanges[1]->start_round(1);
+    mesh.exchanges[1]->note_progress();
+    mesh.step();
+    CHECK(mesh.exchanges[1]->closing());
+    submit(mesh, 1, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.size() == 3);
+}
+
 TEST_CASE("the longest start of a recording that the round takes can be committed", "[round][exchange]") {
     session::RoundExchangeOptions options = patient_options();
     const session::RoundPayload whole = make_team_payload(0, 2, 200, 0, 200);

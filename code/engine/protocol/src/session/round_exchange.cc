@@ -389,9 +389,10 @@ bool RoundExchange::process_decoded(std::size_t peer, const RoundMessage& decode
             return true;
         }
 
-        // Not kept: it is about the host's wait as it was, not about a turn
-        // this machine has yet to begin.
-        if (std::holds_alternative<ClosingMessage>(decoded)) {
+        // That it stood still is not kept: it is about the host's wait as it
+        // was, not about a turn this machine has yet to begin.
+        const auto* const closing = std::get_if<ClosingMessage>(&decoded);
+        if (closing != nullptr && closing->reason == RoundClosing::STOOD_STILL) {
             return true;
         }
 
