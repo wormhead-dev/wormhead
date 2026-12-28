@@ -4821,7 +4821,7 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
     group_key(Key::Q);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
-    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     group_key(Key::Q);
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     CHECK(MenuScreen::focused(ui) == "weapon-0");
@@ -4832,22 +4832,32 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(screen.page() == MenuPage::SCHEME_WEAPONS);
     group_key(Key::E);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
-    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     group_key(Key::E);
     CHECK(screen.page() == MenuPage::SCHEME_RULES);
     CHECK(MenuScreen::focused(ui) == "rule-worm-energy");
     CHECK(screen.take_sounds() == std::vector(7, wh::ui::Sound::CLICK));
 
-    // Down from Game mode reaches Turn mode, and stepping it updates Match
-    // setup's scheme and marks it user-defined. Enabling Fog of war and Rising
-    // water reveals their sub-rules, and keyboard navigation walks every row.
+    // The tab has the rules a match plays and no other: Turn mode, its first
+    // row, and Turn end under it. Stepping Turn mode updates Match setup's
+    // scheme and marks it user-defined.
     group_key(Key::Q);
-    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     CHECK(key(Key::UP).empty());
     CHECK(MenuScreen::focused(ui) == "tab-game");
     CHECK(key(Key::DOWN).empty());
-    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-end");
+    CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-end");
+    for (const std::string_view hidden :
+         {"wormhead-game-mode", "wormhead-ghost-worms", "wormhead-crate-before-attack", "wormhead-attack-from-rope",
+          "wormhead-attack-target", "wormhead-fog-of-war", "wormhead-rising-water"}) {
+        CAPTURE(hidden);
+        CHECK_FALSE(ui.box("menu", hidden).has_value());
+    }
+    CHECK(key(Key::UP).empty());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     const std::string turn_mode_before = shown_words(ui, "menu", "wormhead-turn-mode").value_or("");
     CHECK_THAT(turn_mode_before, Catch::Matchers::ContainsSubstring("Sequential"));
@@ -4859,17 +4869,23 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:turn-mode:down"});
     CHECK(screen.choices().scheme.wormhead_rules().turn_mode == wh::assets::WormheadTurnMode::SEQUENTIAL);
 
-    // Enable Fog of war and Rising water, then navigate through all 15 rows
-    // across all three islands inside the scrollable rules container at
-    // 640x480.
-    CHECK(screen.apply_action("wormhead:fog-of-war:up", ui) == ScreenRequest::NONE);
-    CHECK(screen.apply_action("wormhead:rising-water:up", ui) == ScreenRequest::NONE);
+    // A scheme that holds a rule no match plays yet shows the rule's row, so
+    // that it can be put back. With every such rule set, as a scheme from a
+    // file may have them, all 15 rows show, the settings of Fog of war and
+    // Rising water among them, and the keyboard walks every row across all
+    // three islands inside the scrollable rules container at 640x480.
+    for (const std::string_view set :
+         {"wormhead:game-mode:up", "wormhead:ghost-worms:up", "wormhead:crate-before-attack:up",
+          "wormhead:attack-from-rope:up", "wormhead:attack-target:up", "wormhead:fog-of-war:up",
+          "wormhead:rising-water:up"}) {
+        CHECK(screen.apply_action(set, ui) == ScreenRequest::NONE);
+    }
     ui.update({.width = 640, .height = 480});
-    CHECK(MenuScreen::focus(ui, "wormhead-game-mode"));
+    CHECK(MenuScreen::focus(ui, "wormhead-turn-mode"));
     ui.update({.width = 640, .height = 480});
     constexpr std::array<std::string_view, 14> NEXT_ROWS{{
-        "wormhead-turn-mode",
         "wormhead-turn-end",
+        "wormhead-game-mode",
         "wormhead-ghost-worms",
         "wormhead-crate-before-attack",
         "wormhead-attack-from-rope",
@@ -4895,6 +4911,22 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CAPTURE(scroll_box->top, scroll_box->height, last_row->top, last_row->height);
     CHECK(last_row->top >= scroll_box->top);
     CHECK(last_row->top + last_row->height <= scroll_box->top + scroll_box->height);
+
+    // Put back while it is lit, such a rule's row goes and the light moves to
+    // the tab's first row. A setting's row goes with its switch.
+    CHECK(MenuScreen::focus(ui, "wormhead-ghost-worms"));
+    ui.update({.width = 640, .height = 480});
+    CHECK(key(Key::RIGHT) == std::vector<std::string>{"wormhead:ghost-worms:up"});
+    CHECK_FALSE(screen.choices().scheme.wormhead_rules().ghost_worms);
+    CHECK_FALSE(ui.box("menu", "wormhead-ghost-worms").has_value());
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
+    CHECK(MenuScreen::focus(ui, "wormhead-rising-water"));
+    ui.update({.width = 640, .height = 480});
+    CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:rising-water:down"});
+    CHECK_FALSE(ui.box("menu", "wormhead-rising-water").has_value());
+    CHECK_FALSE(ui.box("menu", "wormhead-water-rise").has_value());
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
+    CHECK(ui.box("menu", "wormhead-fog-radius").has_value());
 
     // Across 640x480, 800x600, 1024x768, and 1280x720 the section tray with
     // all eight tabs stays single-line, inside the window margin, and strictly
@@ -8742,7 +8774,7 @@ TEST_CASE(
     // to broadcast the lobby scheme change without altering local Match setup.
     CHECK(screen.apply_input(KeyChanged{.key = Key::Q, .down = true}, ui));
     ui.update({.width = WIDE, .height = TALL});
-    CHECK(MenuScreen::focused(ui) == "wormhead-game-mode");
+    CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     CHECK(screen.apply_action("wormhead:fog-radius:up", ui) == ScreenRequest::NONE);
     CHECK(screen.lobby_scheme() == lobby_scheme);
     CHECK(screen.apply_action("wormhead:turn-mode:up", ui) == ScreenRequest::CHANGE_LOBBY_SCHEME);

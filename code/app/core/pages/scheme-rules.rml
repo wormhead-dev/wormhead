@@ -15,7 +15,9 @@ stepper that Left and Right step, going round at the ends, as does a press
 of either arrow; a press of the stepper steps it up. A rule shows while
 `<rule>_shown` says its control shows for the scheme: the chance with its
 switch set, the count with a kind of objects, dud mines and the fuse with
-mines, and the water rise with sudden death. The card on the right tells
+mines, and the water rise with sudden death; a WORMHEAD rule while a match
+plays it or the scheme has it set, and a setting of fog of war or rising water
+while its switch is on. The card on the right tells
 about the lit rule, which sets `about` as it takes the focus, from `cards`,
 and where the window is too narrow for the card, the footer does. From
 Match setup the page opens on the Game group's first rule; from the
@@ -248,15 +250,7 @@ weapons, on the group chosen.
 <div class="step-arrow" action="rule:automatic-replays:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
-<div class="setting-text">Game mode</div>
-<div id="wormhead-game-mode" class="face stepper" focus-shows="rules.about=wormhead-game-mode" action="wormhead:game-mode:up" action-hint="Change" step-left="wormhead:game-mode:down" step-right="wormhead:game-mode:up">
-<div class="step-arrow" action="wormhead:game-mode:down">‹</div>
-<div class="step-value">{{ wormhead_game_mode }}</div>
-<div class="step-arrow" action="wormhead:game-mode:up">›</div>
-</div>
-</div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_turn_mode_shown" focus-lights="">
 <div class="setting-text">Turn mode</div>
 <div id="wormhead-turn-mode" class="face stepper" focus-shows="rules.about=wormhead-turn-mode" action="wormhead:turn-mode:up" action-hint="Change" step-left="wormhead:turn-mode:down" step-right="wormhead:turn-mode:up">
 <div class="step-arrow" action="wormhead:turn-mode:down">‹</div>
@@ -264,7 +258,7 @@ weapons, on the group chosen.
 <div class="step-arrow" action="wormhead:turn-mode:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_turn_end_shown" focus-lights="">
 <div class="setting-text">Turn end</div>
 <div id="wormhead-turn-end" class="face stepper" focus-shows="rules.about=wormhead-turn-end" action="wormhead:turn-end:up" action-hint="Change" step-left="wormhead:turn-end:down" step-right="wormhead:turn-end:up">
 <div class="step-arrow" action="wormhead:turn-end:down">‹</div>
@@ -272,7 +266,15 @@ weapons, on the group chosen.
 <div class="step-arrow" action="wormhead:turn-end:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_game_mode_shown" focus-lights="">
+<div class="setting-text">Game mode</div>
+<div id="wormhead-game-mode" class="face stepper" focus-shows="rules.about=wormhead-game-mode" action="wormhead:game-mode:up" action-hint="Change" step-left="wormhead:game-mode:down" step-right="wormhead:game-mode:up">
+<div class="step-arrow" action="wormhead:game-mode:down">‹</div>
+<div class="step-value">{{ wormhead_game_mode }}</div>
+<div class="step-arrow" action="wormhead:game-mode:up">›</div>
+</div>
+</div>
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_ghost_worms_shown" focus-lights="">
 <div class="setting-text">Ghost worms</div>
 <div id="wormhead-ghost-worms" class="face stepper" focus-shows="rules.about=wormhead-ghost-worms" action="wormhead:ghost-worms:up" action-hint="Change" step-left="wormhead:ghost-worms:down" step-right="wormhead:ghost-worms:up">
 <div class="step-arrow" action="wormhead:ghost-worms:down">‹</div>
@@ -280,7 +282,7 @@ weapons, on the group chosen.
 <div class="step-arrow" action="wormhead:ghost-worms:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_crate_before_attack_shown" focus-lights="">
 <div class="setting-text">Crate before attack</div>
 <div id="wormhead-crate-before-attack" class="face stepper" focus-shows="rules.about=wormhead-crate-before-attack" action="wormhead:crate-before-attack:up" action-hint="Change" step-left="wormhead:crate-before-attack:down" step-right="wormhead:crate-before-attack:up">
 <div class="step-arrow" action="wormhead:crate-before-attack:down">‹</div>
@@ -288,7 +290,7 @@ weapons, on the group chosen.
 <div class="step-arrow" action="wormhead:crate-before-attack:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_attack_from_rope_shown" focus-lights="">
 <div class="setting-text">Attack from rope</div>
 <div id="wormhead-attack-from-rope" class="face stepper" focus-shows="rules.about=wormhead-attack-from-rope" action="wormhead:attack-from-rope:up" action-hint="Change" step-left="wormhead:attack-from-rope:down" step-right="wormhead:attack-from-rope:up">
 <div class="step-arrow" action="wormhead:attack-from-rope:down">‹</div>
@@ -296,7 +298,7 @@ weapons, on the group chosen.
 <div class="step-arrow" action="wormhead:attack-from-rope:up">›</div>
 </div>
 </div>
-<div class="setting" data-if="group == 'wormhead'" focus-lights="">
+<div class="setting" data-if="group == 'wormhead' &amp;&amp; wormhead_attack_target_shown" focus-lights="">
 <div class="setting-text">Attack target</div>
 <div id="wormhead-attack-target" class="face stepper" focus-shows="rules.about=wormhead-attack-target" action="wormhead:attack-target:up" action-hint="Change" step-left="wormhead:attack-target:down" step-right="wormhead:attack-target:up">
 <div class="step-arrow" action="wormhead:attack-target:down">‹</div>
@@ -305,7 +307,7 @@ weapons, on the group chosen.
 </div>
 </div>
 </div>
-<div class="well" data-if="group == 'wormhead'">
+<div class="well" data-if="group == 'wormhead' &amp;&amp; wormhead_fog_of_war_shown">
 <div class="setting" focus-lights="">
 <div class="setting-text">Fog of war</div>
 <div id="wormhead-fog-of-war" class="face stepper" focus-shows="rules.about=wormhead-fog-of-war" action="wormhead:fog-of-war:up" action-hint="Change" step-left="wormhead:fog-of-war:down" step-right="wormhead:fog-of-war:up">
@@ -339,7 +341,7 @@ weapons, on the group chosen.
 </div>
 </div>
 </div>
-<div class="well" data-if="group == 'wormhead'">
+<div class="well" data-if="group == 'wormhead' &amp;&amp; wormhead_rising_water_shown">
 <div class="setting" focus-lights="">
 <div class="setting-text">Rising water</div>
 <div id="wormhead-rising-water" class="face stepper" focus-shows="rules.about=wormhead-rising-water" action="wormhead:rising-water:up" action-hint="Change" step-left="wormhead:rising-water:down" step-right="wormhead:rising-water:up">

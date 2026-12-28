@@ -33,11 +33,12 @@ inline constexpr RulesSection WORMHEAD_SECTION = WormheadSection{};
 // (match_setup::shown_scheme_rule): "45 s", "15 min", "Random", "20 %"...
 [[nodiscard]] std::string rule_text(match_setup::SchemeRule rule, std::int32_t shown);
 
-// The WORMHEAD rules on the WORMHEAD tab, in page order.
+// The WORMHEAD rules on the WORMHEAD tab, in page order. Turn mode, which a
+// match plays, is first: the tab's first row always shows.
 enum class WormheadRule : std::uint8_t {
-    GAME_MODE,
     TURN_MODE,
     TURN_END,
+    GAME_MODE,
     GHOST_WORMS,
     CRATE_BEFORE_ATTACK,
     ATTACK_FROM_ROPE,
@@ -55,13 +56,20 @@ enum class WormheadRule : std::uint8_t {
 // The text the WORMHEAD Turn mode stepper shows.
 [[nodiscard]] std::string_view wormhead_turn_mode_text(assets::WormheadTurnMode mode);
 
+// Whether the WORMHEAD tab has a row for the rule in a scheme with `rules`.
+// A rule a match of this build plays always has one. A rule no match plays
+// yet has one only while the scheme holds it at a value of its own, so that
+// it can be put back, and a setting of fog of war or rising water while its
+// switch is on.
+[[nodiscard]] bool wormhead_rule_shown(const assets::WormheadRules& rules, WormheadRule rule);
+
 // What the page shows of `scheme` with `section` lit: `group` ("game",
 // "time", "crates", "objects", "sudden-death", "general" or "wormhead"),
 // `scheme_name`, `back_hint`, each WA rule's text by its name (`worm_energy`,
-// `no_crate_chance`...) with `<name>_shown`, each WORMHEAD rule's text
+// `no_crate_chance`...) with `<name>_shown`, and each WORMHEAD rule's text
 // (`wormhead_game_mode`, `wormhead_turn_mode`..., empty unless `show_wormhead`
-// is true), and the `<name>_shown` flags for the fog-of-war and rising-water
-// sub-rules. `cards` tells about each shown rule, for the card and the footer:
+// is true) with `<name>_shown`, which is wormhead_rule_shown while
+// `show_wormhead` is true. `cards` tells about each shown rule, for the card and the footer:
 // its `key` (as `about` names it), its `group`'s name, its `title`, `help`,
 // what it does, and its `value`, its text.
 [[nodiscard]] rmlui::PageValues scheme_rules_values(const game::MatchScheme& scheme, RulesSection section,

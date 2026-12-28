@@ -739,6 +739,15 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
         step_wormhead_rule(scheme, step->rule, step->way);
         const bool over_lobby = menu_.holds_lobby();
         show_scheme_rules(ui, scheme, rules_section_, over_lobby, shows_wormhead_tab());
+        // A rule no match plays yet has its row only while the scheme holds
+        // it: put back, the row goes, and the light moves to the first row.
+        if (wormhead_rule_shown(before, step->rule) && !wormhead_rule_shown(scheme.wormhead_rules(), step->rule)) {
+            ui.refresh();
+            if (!focus(ui, first_rule_id(rules_section_))) {
+                spdlog::warn("the scheme's rules' {} takes no focus", first_rule_id(rules_section_));
+            }
+        }
+
         return over_lobby && scheme.wormhead_rules() != before ? ScreenRequest::CHANGE_LOBBY_SCHEME
                                                                : ScreenRequest::NONE;
     }
