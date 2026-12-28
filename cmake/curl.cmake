@@ -1,12 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The app's HTTPS client for the release check. Only HTTP and HTTPS are
 # built: on Windows TLS is Windows' own Schannel, elsewhere OpenSSL.
+#
+# curl is built without a resolver thread, because it never looks a name up:
+# the release check looks the host up itself and hands curl the addresses.
+#
+# With OpenSSL, curl would keep the place of the certificates it found on the
+# machine that built it, and a build from one distribution would trust
+# nothing on another that keeps them elsewhere. It is given no place, so
+# OpenSSL uses its own, which is right on the machine the app runs on.
 include_guard(GLOBAL)
 
 if(WIN32)
     set(WH_CURL_TLS "CURL_USE_SCHANNEL ON")
 else()
-    set(WH_CURL_TLS "CURL_USE_OPENSSL ON")
+    set(WH_CURL_TLS "CURL_USE_OPENSSL ON" "CURL_CA_FALLBACK ON")
+    # Cache values, not options of the package: curl's build reads "none" by
+    # removing the cache value, and a plain variable would stay behind and be
+    # taken for a file of that name.
+    set(CURL_CA_BUNDLE "none" CACHE STRING "No certificate file is built into curl" FORCE)
+    set(CURL_CA_PATH "none" CACHE STRING "No certificate folder is built into curl" FORCE)
 endif()
 
 CPMAddPackage(
@@ -32,7 +45,7 @@ CPMAddPackage(
             "CURL_WERROR OFF"
             "PICKY_COMPILER OFF"
             "CURL_USE_CMAKECONFIG ON"
-            "${WH_CURL_TLS}"
+            ${WH_CURL_TLS}
             "CURL_DISABLE_LDAP ON"
             "CURL_DISABLE_LDAPS ON"
             "CURL_DISABLE_DICT ON"

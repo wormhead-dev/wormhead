@@ -140,9 +140,11 @@ UpdateOutcome check_release(std::string_view url, std::string_view current,
             body.append(data);
             return true;
         }));
-        if (loopback_test) {
-            session.SetProxies(cpr::Proxies{{"no_proxy", "*"}});
-        }
+        // No proxy, whatever the environment names: the host is looked up
+        // here and curl connects to those addresses. Through a proxy curl
+        // would look the proxy's own name up, which nothing here can time or
+        // cancel.
+        session.SetProxies(cpr::Proxies{{"no_proxy", "*"}});
         if (cancelled) {
             session.SetCancellationParam(cancelled);
         }
