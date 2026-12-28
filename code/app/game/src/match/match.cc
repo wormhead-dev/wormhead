@@ -2069,7 +2069,7 @@ protocol::session::RoundPhase Match::online_round_phase() const {
     return playing_->online ? playing_->online->round_phase() : protocol::session::RoundPhase::IDLE;
 }
 
-std::expected<void, std::string> Match::submit_online_round(const RoundInput& input) {
+std::expected<std::size_t, std::string> Match::submit_online_round(const RoundInput& input) {
     protocol::session::RoundNonce nonce{};
     if (!sdl::fill_random_bytes(nonce)) {
         return std::unexpected("the system random generator failed");
@@ -2078,8 +2078,8 @@ std::expected<void, std::string> Match::submit_online_round(const RoundInput& in
     return submit_online_round(input, nonce);
 }
 
-std::expected<void, std::string> Match::submit_online_round(const RoundInput& input,
-                                                            const protocol::session::RoundNonce& nonce) {
+std::expected<std::size_t, std::string> Match::submit_online_round(const RoundInput& input,
+                                                                   const protocol::session::RoundNonce& nonce) {
     Playing& playing = *playing_;
     if (!playing.online || !playing.online->simultaneous()) {
         return std::unexpected("the match does not use simultaneous online rounds");

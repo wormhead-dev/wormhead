@@ -125,6 +125,10 @@ public:
     // does takes that back: a recording is committed as it is.
     [[nodiscard]] bool closing() const;
 
+    // `payload`, or the longest start of its recording that submit_local()
+    // takes.
+    [[nodiscard]] std::expected<RoundPayload, RoundError> longest_payload(const RoundPayload& payload) const;
+
     // Host-only: closes COMMITTING with all peers that have committed so far.
     bool close_round();
 

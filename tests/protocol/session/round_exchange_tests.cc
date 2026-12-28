@@ -3041,6 +3041,28 @@ TEST_CASE("a player still in the last round isn't told that the next one closes"
     CHECK(mesh.exchanges[2]->result().verified.size() == 3);
 }
 
+TEST_CASE("the longest start of a recording that the round takes can be committed", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    const session::RoundPayload whole = make_team_payload(0, 2, 200, 0, 200);
+    Mesh roomy(3, options);
+    roomy.start_all(0);
+    CHECK(roomy.exchanges[1]->longest_payload(whole).value() == whole);
+
+    options.max_payload_bytes = 400;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    CHECK(mesh.exchanges[1]->submit_local(make_nonce(2), whole).error() == session::RoundError::PAYLOAD_TOO_LARGE);
+    const session::RoundPayload start = mesh.exchanges[1]->longest_payload(whole).value();
+    CHECK(start.teams.at(0).frame_count > 0);
+    CHECK(start.teams.at(0).frame_count < 200);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    REQUIRE(mesh.exchanges[1]->submit_local(make_nonce(2), start).has_value());
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.at(1).payload == start);
+}
+
 TEST_CASE("a peer not heard yet has longer to begin", "[round][exchange]") {
     Mesh mesh(3, patient_options());
     mesh.start_all(0);

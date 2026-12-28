@@ -311,9 +311,11 @@ public:
     [[nodiscard]] std::uint16_t max_round_frames() const;
     [[nodiscard]] bool online_round_submitted() const;
     [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
-    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
-    [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
-                                                                       const protocol::session::RoundNonce& nonce);
+    // Commits `input` as this machine's part in the round, and tells how many of
+    // its frames the others get: all, unless they are too many bytes to send.
+    [[nodiscard]] std::expected<std::size_t, std::string> submit_online_round(const RoundInput& input);
+    [[nodiscard]] std::expected<std::size_t, std::string> submit_online_round(
+        const RoundInput& input, const protocol::session::RoundNonce& nonce);
     [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
     // The round number that last_round_faults() belongs to, or none before
     // the first simultaneous play-out starts.

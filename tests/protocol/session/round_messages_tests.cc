@@ -3,9 +3,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -671,3 +673,42 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
     CHECK(clamped.push(huge_total).error() == session::RoundError::BAD_CHUNK);
 }
 
+TEST_CASE("a recording too large to send is cut to the most frames that fit", "[round][messages]") {
+    constexpr std::uint16_t FRAMES = 40;
+    session::RoundTeamInput team{.team = 1, .frame_count = FRAMES, .frames = {}};
+    // Every second frame has a motion of its own.
+    for (std::uint16_t index = 0; index < FRAMES; index = static_cast<std::uint16_t>(index + 2)) {
+        session::RoundActionFrame frame;
+        frame.frame_index = index;
+        frame.motion_dx = 1000 + index;
+        team.frames.push_back(frame);
+    }
+
+    const session::RoundPayload whole{.round = 7, .teams = {team}};
+    session::RoundValidation rules{.expected_round = 7};
+    const std::size_t size = session::encode_round_payload(whole, rules).value().size();
+    rules.max_payload_bytes = size;
+    CHECK(session::longest_round_payload(whole, rules).value() == whole);
+
+    for (const std::size_t most : {size - 1, size / 2}) {
+        rules.max_payload_bytes = most;
+        const session::RoundPayload cut = session::longest_round_payload(whole, rules).value();
+        const std::uint16_t kept = cut.teams.at(0).frame_count;
+        CHECK(kept < FRAMES);
+        CHECK(session::encode_round_payload(cut, rules).has_value());
+        CHECK(std::ranges::equal(cut.teams[0].frames, std::span(team.frames).first(cut.teams[0].frames.size())));
+        session::RoundPayload longer = whole;
+        longer.teams[0].frame_count = static_cast<std::uint16_t>(kept + 1);
+        std::erase_if(longer.teams[0].frames, [&](const auto& frame) { return frame.frame_index > kept; });
+        CHECK(session::encode_round_payload(longer, rules).error() == session::RoundError::PAYLOAD_TOO_LARGE);
+    }
+
+    // Not even a recording without frames fits.
+    rules.max_payload_bytes = 8;
+    CHECK(session::longest_round_payload(whole, rules).error() == session::RoundError::PAYLOAD_TOO_LARGE);
+    rules.max_payload_bytes = 1;
+    CHECK(session::longest_round_payload({.round = 7, .teams = {}}, rules).error() ==
+          session::RoundError::PAYLOAD_TOO_LARGE);
+    // What is wrong in another way isn't cut.
+    CHECK(session::longest_round_payload(whole, {.expected_round = 8}).error() == session::RoundError::WRONG_ROUND);
+}

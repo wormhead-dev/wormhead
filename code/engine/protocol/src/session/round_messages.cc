@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -544,6 +545,36 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_round_payload(const 
     }
 
     return out;
+}
+
+std::expected<RoundPayload, RoundError> longest_round_payload(const RoundPayload& payload,
+                                                              const RoundValidation& rules) {
+    const auto whole = encode_round_payload(payload, rules);
+    if (whole) {
+        return payload;
+    }
+
+    if (whole.error() != RoundError::PAYLOAD_TOO_LARGE || payload.teams.empty()) {
+        return std::unexpected(whole.error());
+    }
+
+    // The first `count` frames of the last team's recording.
+    const auto cut = [&payload](std::uint32_t count) {
+        RoundPayload shorter = payload;
+        RoundTeamInput& team = shorter.teams.back();
+        team.frame_count = static_cast<std::uint16_t>(count);
+        std::erase_if(team.frames, [count](const RoundActionFrame& frame) { return frame.frame_index >= count; });
+        return shorter;
+    };
+    // A longer recording never takes fewer bytes.
+    const auto counts = std::views::iota(std::uint32_t{0}, std::uint32_t{payload.teams.back().frame_count} + 1);
+    const auto too_long = std::ranges::partition_point(
+        counts, [&](std::uint32_t count) { return encode_round_payload(cut(count), rules).has_value(); });
+    if (too_long == counts.begin()) {
+        return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
+    }
+
+    return cut(*std::ranges::prev(too_long));
 }
 
 std::expected<RoundPayload, RoundError> decode_round_payload(std::span<const std::uint8_t> bytes,

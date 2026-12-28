@@ -228,6 +228,10 @@ struct RevealEnvelope {
 // values are zigzag varints. Only the shortest form of anything is read.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RoundError> encode_round_payload(const RoundPayload& payload,
                                                                                         const RoundValidation& rules);
+// `payload` as it is when it fits what `rules` let a payload hold, or else with
+// its last team's recording cut to the most frames from its start that fit.
+[[nodiscard]] std::expected<RoundPayload, RoundError> longest_round_payload(const RoundPayload& payload,
+                                                                            const RoundValidation& rules);
 [[nodiscard]] std::expected<RoundPayload, RoundError> decode_round_payload(std::span<const std::uint8_t> bytes,
                                                                            const RoundValidation& rules);
 

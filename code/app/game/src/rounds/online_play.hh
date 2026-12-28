@@ -16,6 +16,7 @@
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/settings.hh>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -73,10 +74,11 @@ public:
 
     [[nodiscard]] bool round_submitted() const;
     // Commits this machine's recording of the round, taken from a match of
-    // `start_checksum`. One too large for the wire is shortened until it fits.
-    [[nodiscard]] std::expected<void, std::string> submit_round(const RoundInput& input,
-                                                                const protocol::session::RoundNonce& nonce,
-                                                                std::uint32_t start_checksum);
+    // `start_checksum`, and tells how many of its frames: of one too large for
+    // the wire, as many from its start as fit.
+    [[nodiscard]] std::expected<std::size_t, std::string> submit_round(const RoundInput& input,
+                                                                       const protocol::session::RoundNonce& nonce,
+                                                                       std::uint32_t start_checksum);
     // This machine's match has moved, which the others wait for.
     void note_progress();
 

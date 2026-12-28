@@ -142,6 +142,10 @@ bool RoundExchange::closing() const {
     return peers_[session_.local()].quiet_ticks > options_.progress_interval_ticks;
 }
 
+std::expected<RoundPayload, RoundError> RoundExchange::longest_payload(const RoundPayload& payload) const {
+    return longest_round_payload(payload, rules_for(session_.local()));
+}
+
 std::expected<void, RoundError> RoundExchange::submit_local(const RoundNonce& nonce, const RoundPayload& payload,
                                                             std::uint32_t start_checksum) {
     if (phase_ != RoundPhase::COMMITTING || local_submitted_) {

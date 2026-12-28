@@ -201,9 +201,9 @@ protocol::session::RoundPhase OnlinePlay::round_phase() const {
 
 bool OnlinePlay::round_submitted() const { return round_exchange_ && round_exchange_->local_submitted(); }
 
-std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& input,
-                                                          const protocol::session::RoundNonce& nonce,
-                                                          std::uint32_t start_checksum) {
+std::expected<std::size_t, std::string> OnlinePlay::submit_round(const RoundInput& input,
+                                                                 const protocol::session::RoundNonce& nonce,
+                                                                 std::uint32_t start_checksum) {
     if (!round_exchange_) {
         return std::unexpected("the match does not use simultaneous online rounds");
     }
@@ -213,29 +213,26 @@ std::expected<void, std::string> OnlinePlay::submit_round(const RoundInput& inpu
         return std::unexpected(std::move(payload.error()));
     }
 
-    auto submitted = round_exchange_->submit_local(nonce, *payload, start_checksum);
-    // Minutes of a mouse in constant motion may outgrow the wire: the first of
-    // them still count.
-    RoundInput shorter = input;
-    while (!submitted && submitted.error() == protocol::session::RoundError::PAYLOAD_TOO_LARGE &&
-           !shorter.frames.empty()) {
-        shorter.frames.frames.resize(shorter.frames.size() / 2);
-        spdlog::warn("the recording of round {} is too large and is cut to {} frames", round_number_,
-                     shorter.frames.size());
-        payload = encode_round_input(round_number_, shorter, max_frames_);
-        if (!payload) {
-            return std::unexpected(std::move(payload.error()));
-        }
-
-        submitted = round_exchange_->submit_local(nonce, *payload, start_checksum);
+    // Minutes of a mouse in constant motion may outgrow the wire: the start of
+    // them still counts.
+    const auto fitting = round_exchange_->longest_payload(*payload);
+    if (!fitting) {
+        return std::unexpected(
+            std::format("the round input can't be sent (error {})", std::to_underlying(fitting.error())));
     }
 
-    if (!submitted) {
+    const std::size_t sent = fitting->teams.empty() ? std::size_t{0} : std::size_t{fitting->teams.back().frame_count};
+    if (sent < input.frames.size()) {
+        spdlog::warn("the recording of round {} is too large: its first {} of {} frames are sent", round_number_, sent,
+                     input.frames.size());
+    }
+
+    if (const auto submitted = round_exchange_->submit_local(nonce, *fitting, start_checksum); !submitted) {
         return std::unexpected(
             std::format("the round input could not be committed (error {})", std::to_underlying(submitted.error())));
     }
 
-    return {};
+    return sent;
 }
 
 void OnlinePlay::note_progress() {

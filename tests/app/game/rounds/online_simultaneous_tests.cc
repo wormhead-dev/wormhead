@@ -1395,8 +1395,11 @@ TEST_CASE("a recording too large for the wire is sent as far as it fits", "[game
         busy.frames.frames.push_back(frame);
     }
 
-    REQUIRE(rig.matches[0]->submit_online_round(busy).has_value());
-    REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).has_value());
+    // More than halving it until it fits would leave.
+    const std::size_t sent = rig.matches[0]->submit_online_round(busy).value();
+    CHECK(sent > busy.frames.size() / 2);
+    CHECK(sent < busy.frames.size());
+    REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).value() == 0);
     std::uint64_t now_ms = 0;
     constexpr int MOST_TICKS = 20'000;
     for (int tick = 0;
