@@ -38,6 +38,10 @@ class MatchSound;
 
 namespace wh::game {
 
+namespace test {
+struct MatchAccess;
+}  // namespace test
+
 // The Escape menu's picture that takes the pointer: none while it is closed,
 // the menu, or the confirmation of a choice in it.
 enum class EscapeMenuShown : std::uint8_t {
@@ -273,18 +277,12 @@ public:
     // real match, land, view and sound are still at the round's start.
     [[nodiscard]] std::expected<RoundInput, std::string> finish_recording_stage();
 
-    // Plays `inputs` on the real match from its round-start state, merging
-    // every team's held actions frame by frame. `round` picks which team
-    // starts each frame's order, rotating from one round to the next. The
-    // real world and sound follow the play-out; advance() drives it. Once
-    // every team's frames run out (and physics settles under Settle),
-    // playing_out() turns false while the match stays alive for another round.
-    // A round with a decided outcome plays through its ending.
-    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs, std::size_t round = 0);
+    // Whether a round's play-out runs: every team's recorded frames played
+    // on the real match, which its world and sound follow. advance() drives
+    // it. Once the frames run out (and physics settles under Settle) it turns
+    // false while the match stays alive for another round. A round with a
+    // decided outcome plays through its ending.
     [[nodiscard]] bool playing_out() const;
-    // Every listed team's recorded frames have been supplied to its controls,
-    // including after the round's play-out finishes.
-    [[nodiscard]] bool play_out_done() const;
 
     // Whether this machine plays the match, rather than a recording.
     [[nodiscard]] bool live() const;
@@ -383,10 +381,24 @@ public:
     [[nodiscard]] std::shared_ptr<sound::MatchSound> sound() const;
 
 private:
+    friend struct test::MatchAccess;
+
     // The engine and the recording it plays, which are large: on the heap.
     struct Playing;
 
     explicit Match(std::unique_ptr<Playing> playing);
+
+    // Plays `inputs` on a match that no session feeds, from its round-start
+    // state, merging every team's held actions frame by frame. `round` picks
+    // which team starts each frame's order, rotating from one round to the
+    // next. An online match is handed its round by its session instead, and
+    // starts the same play-out with it. The app plays simultaneous turns
+    // online only, so this is for the tests of a play-out that need no
+    // second machine.
+    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs, std::size_t round = 0);
+    // Every listed team's recorded frames have been supplied to its controls,
+    // including after the round's play-out finishes.
+    [[nodiscard]] bool play_out_done() const;
 
     // R while a recording plays alone: it plays again from its start, loaded
     // again, at the speed set, drawn as it was.

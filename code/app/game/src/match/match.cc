@@ -583,6 +583,13 @@ struct Match::Playing {
     // The private recording stage's frame and the play-out's frame.
     void advance_stage(std::uint64_t now, controls::Devices& devices);
     void advance_play_out(std::uint64_t now, controls::Devices& devices);
+    // A round's play-out starts on the real match: `inputs` played together
+    // from the round's start, in the order of teams `round` gives, with each
+    // team's kept controls. The clock and its timing start over, so the time
+    // the round took to come gives no frames to catch up.
+    void begin_play_out(const RoundInputs& inputs, std::size_t round);
+    // An online round's play-out: begin_play_out with what its session
+    // closed the round with, after the players who left are taken out.
     void start_online_play_out(const protocol::session::RoundResult& result);
     // Compares what each peer's match was as it recorded with this one.
     void check_peers_match(const protocol::session::RoundResult& result);
@@ -1185,16 +1192,21 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
         }
     }
 
-    const auto local_team = static_cast<std::int32_t>(sim::round_team(engine.match(), local_player));
+    begin_play_out(inputs, result.round);
+    playback->set_initial_commands(std::move(initial));
+    playback->set_peers(online_peers, peers_before_leave);
+}
+
+void Match::Playing::begin_play_out(const RoundInputs& inputs, std::size_t round) {
+    const sim::MatchState& match = engine.match();
+    const auto local_team = static_cast<std::int32_t>(sim::round_team(match, match.settings.local_player));
     const std::int32_t panel_line_height = resources ? resources->panel_line_height() : 0;
     clock = FrameClock{};
     timing.drop_left();
     play_out_finished = false;
     playback = std::make_unique<RoundPlayback>(
-        engine.match(), inputs, local_team,
-        RoundPlaybackOptions{.round = result.round, .panel_line_height = panel_line_height}, &team_controls);
-    playback->set_initial_commands(std::move(initial));
-    playback->set_peers(online_peers, peers_before_leave);
+        match, inputs, local_team, RoundPlaybackOptions{.round = round, .panel_line_height = panel_line_height},
+        &team_controls);
     heard.extra = playback.get();
 }
 
@@ -2002,16 +2014,7 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
         }
     }
 
-    const sim::MatchState& match = playing.engine.match();
-    const auto local_team = static_cast<std::int32_t>(sim::round_team(match, match.settings.local_player));
-    const std::int32_t panel_line_height = playing.resources ? playing.resources->panel_line_height() : 0;
-    playing.clock = FrameClock{};
-    playing.timing.drop_left();
-    playing.play_out_finished = false;
-    playing.playback = std::make_unique<RoundPlayback>(
-        playing.engine.match(), inputs, local_team,
-        RoundPlaybackOptions{.round = round, .panel_line_height = panel_line_height}, &playing.team_controls);
-    playing.heard.extra = playing.playback.get();
+    playing.begin_play_out(inputs, round);
     return {};
 }
 
