@@ -617,6 +617,16 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
     CHECK(line() == "Waiting for Zo\u00eb");
     CHECK_FALSE(on());
 
+    // A player whose game has not confirmed new rules can't be ready, so the
+    // line names what holds the start instead of the switch.
+    hosting(lobby).start.rules_unanswered = {"Zo\u00eb"};
+    CHECK(line() == "Zo\u00eb has not confirmed the new rules yet");
+    hosting(lobby).start.rules_unanswered = {"Ewa", "Zo\u00eb"};
+    CHECK(line() == "Ewa and Zo\u00eb have not confirmed the new rules yet");
+    CHECK_FALSE(on());
+    hosting(lobby).start.rules_unanswered.clear();
+    CHECK(line() == "Waiting for Zo\u00eb");
+
     // The players who can't play are named only once everyone is ready, as
     // WA.exe writes its reasons only then; so is the version conflict.
     hosting(lobby).start.unplayable = {{.nick = "Ewa", .map = true, .scheme = false},
@@ -677,6 +687,7 @@ TEST_CASE("START waits for nothing until the game is open, and is off once it st
                             .unplayable = {},
                             .version_conflict = false,
                             .several_teams = {},
+                            .rules_unanswered = {},
                             .startable = true};
     const PageValues values = lobby_values(lobby);
     CHECK(text(values, "start_line").empty());
@@ -702,6 +713,7 @@ TEST_CASE("back in the lobby from a match, the game takes changes and starts aga
                            .unplayable = {},
                            .version_conflict = false,
                            .several_teams = {},
+                           .rules_unanswered = {},
                            .startable = true};
     const PageValues values = lobby_values(back);
     CHECK(text(values, "dot") == "up");

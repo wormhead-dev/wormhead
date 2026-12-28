@@ -100,9 +100,11 @@ before its Create came back is taken off with Close once the answer gives its
 id (WA.exe has no such case). Its tests answer every request from a script;
 it is fuzzed.
 
-The app lists a hosted game through it (`code/app/wormnet`). Nothing
-automated contacts a real WormNET server ([../../rules.md](../../rules.md),
-rule 11).
+The app lists a hosted game through it (`code/app/wormnet`). The IRC
+connection it closes behind the QUIT is kept until the line is out, 5 s at
+most (`LEAVING_TIME_LIMIT`, the app's own limit): a server that has not taken
+the line by then is left without it. Nothing automated contacts a real WormNET
+server ([../../rules.md](../../rules.md), rule 11).
 
 ## 4. Through WormNAT2
 
@@ -334,6 +336,17 @@ simultaneous turns plays one team of each player
 move. `HostedLobby::start_state` lists those players and `HostedLobby::start`
 refuses with them; nothing of it goes on the wire.
 
+A lobby with WORMHEAD rules also waits for every player's answer to a change
+of them. A player's game answers by itself as soon as the change arrives, and
+until then the player cannot be ready, so the start stays off. A game that
+owes an answer and has given none for 2 s (`RULES_ANSWER_GRACE`) stands still
+or is gone. The 2 s run from the change, and again from each answer while more
+are owed, so a game that is only behind a host changing the rules quickly is
+not counted. `lobby::Host::rows_late_with_rules` gives those rows,
+`HostedLobby::start_state` names their players, and the host's page says who
+has not confirmed the new rules where it would say whom it waits for. Nobody
+is sent away for it: the host waits, or takes the player out.
+
 ## 12. The start
 
 The listener closes and the lobby's timers stop. On WormNET the game is taken
@@ -425,3 +438,8 @@ and the statistics.
 
 The host sends to every slot that is up and in the lobby, to all of those but
 one, or to one machine.
+
+The app (`HostedLobby`) closes the connection of a slot the lobby closed
+behind what it still holds for it, such as GAME_CLOSED or a refusal, and keeps
+it until those bytes are out, 5 s at most (`LEAVING_TIME_LIMIT`, the app's own
+limit): a machine that takes nothing is dropped then.

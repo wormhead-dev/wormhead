@@ -34,6 +34,11 @@ struct LobbyStart {
     // simultaneous turns, in the lobby's order, in UTF-8. A round there plays
     // one team of each player, so the others would never move.
     std::vector<std::string> several_teams;
+    // WORMHEAD's own: the players whose game has not answered a change of
+    // the game's WORMHEAD rules after a while, in the lobby's order, in
+    // UTF-8. START waits for every answer, so one of them holds it until the
+    // answer comes or the host takes the player out.
+    std::vector<std::string> rules_unanswered;
 
     // START starts the game: the lobby's own rule, as it takes the start, and
     // no player with several teams where each plays one.

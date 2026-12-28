@@ -544,6 +544,13 @@ std::string several_teams_text(std::span<const std::string> nicks, std::span<con
                        names.size() == 1 && !host_among ? "has" : "have");
 }
 
+// What the line says of the players whose game owes its answer to new rules.
+// The host's own game owes none, so every name is another player's.
+std::string rules_unanswered_text(std::span<const std::string> nicks) {
+    return std::format("{} {} not confirmed the new rules yet", joined(nicks, " and "),
+                       nicks.size() == 1 ? "has" : "have");
+}
+
 std::string unplayable_text(const wormnet::UnplayablePlayer& player) {
     if (player.map && player.scheme) {
         return std::format("{} can't play this map or this scheme", player.nick);
@@ -573,6 +580,12 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
     // clears every ready switch anyway.
     if (!start.several_teams.empty()) {
         return several_teams_text(start.several_teams, players);
+    }
+
+    // WORMHEAD's own: such a player can't be ready, and "Waiting for" alone
+    // would not say that the switch is not what holds the start.
+    if (!start.rules_unanswered.empty()) {
+        return rules_unanswered_text(start.rules_unanswered);
     }
 
     if (!start.ready) {

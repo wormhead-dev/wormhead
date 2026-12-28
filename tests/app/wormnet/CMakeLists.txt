@@ -5,6 +5,7 @@ add_executable(wh-app-wormnet-tests
     hosted_game_tests.cc
     hosted_lobby_tests.cc
     joined_lobby_tests.cc
+    leaving_streams_tests.cc
     lobby_round_tests.cc
     wire_text_tests.cc
 )

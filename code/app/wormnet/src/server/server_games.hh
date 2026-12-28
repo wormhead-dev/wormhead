@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <leaving_streams.hh>
 #include <server/http_fetch.hh>
 
 #include <wh/network/tcp_stream.hh>
@@ -8,7 +9,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 namespace wh::wormnet {
 
@@ -32,7 +32,6 @@ private:
     void carry_out(std::int64_t now);
     void move_request(std::int64_t now);
     void move_chat(std::int64_t now);
-    void move_leaving();
     // After each word to the browser: a read that ran and runs no more ended.
     void follow_read();
 
@@ -41,7 +40,7 @@ private:
     std::optional<network::TcpStream> chat_;
     bool chat_open_ = false;
     // The chat connections closing behind their last lines.
-    std::vector<network::TcpStream> leaving_;
+    LeavingStreams leaving_;
     bool reading_ = false;
     bool read_ended_ = false;
 };

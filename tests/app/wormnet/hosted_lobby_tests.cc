@@ -179,6 +179,39 @@ struct Hosting {
     }
 };
 
+// A WORMHEAD player on a connection of its own, moved on only by a frame of
+// its own: between two of them its game reads and answers nothing.
+struct WormheadPlayer {
+    TcpStream peer;
+    lobby::Client client;
+    bool connected = false;
+
+    WormheadPlayer(std::string_view nick, const Hosting& hosting)
+        : peer(std::string(THIS_MACHINE), hosting.game_port)
+        , client({.nick = std::string(nick),
+                  .game_id = std::string(wh::protocol::lan::GAME_ID),
+                  .password = std::nullopt,
+                  .flag = 1,
+                  .version = {},
+                  .seed = 7,
+                  .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }},
+                 hosting.schemes, hosting.now) {}
+
+    void frame(std::int64_t now) {
+        if (peer.update() == wh::network::StreamState::OPEN && !connected) {
+            connected = true;
+            client.connected(now);
+        }
+        if (const std::vector<std::uint8_t> bytes = peer.take_received(); !bytes.empty()) {
+            client.received(bytes, now);
+        }
+        client.tick(now);
+        if (const std::vector<std::uint8_t> bytes = client.take_outgoing(); !bytes.empty()) {
+            peer.send(bytes);
+        }
+    }
+};
+
 // The game's lobby, which is open by now.
 lobby::Host& open_lobby(HostedLobby& hosted) {
     lobby::Host* const host = hosted.lobby();
@@ -289,6 +322,7 @@ TEST_CASE("START waits for a team and for every player to be ready, and starts o
                                              .unplayable = {},
                                              .version_conflict = false,
                                              .several_teams = {},
+                                             .rules_unanswered = {},
                                              .startable = false});
     CHECK_FALSE(hosted.start(1));
 
@@ -771,6 +805,7 @@ TEST_CASE("START refuses a player with several teams while simultaneous turns pl
                                              .unplayable = {},
                                              .version_conflict = false,
                                              .several_teams = {"Ola"},
+                                             .rules_unanswered = {},
                                              .startable = false});
     CHECK_FALSE(hosted.start(1));
     CHECK_FALSE(hosted.started());
@@ -886,30 +921,11 @@ TEST_CASE("HostedLobby updates WORMHEAD rules for joined players and refuses WA 
         HostedLobby hosted(std::move(options), hosting.schemes, hosting.now);
         CHECK_FALSE(hosted.set_wormhead_rules(updated));
 
-        TcpStream peer(std::string(THIS_MACHINE), hosting.game_port);
-        lobby::Client client({.nick = "Ewa",
-                              .game_id = std::string(wh::protocol::lan::GAME_ID),
-                              .password = std::nullopt,
-                              .flag = 1,
-                              .version = {},
-                              .seed = 7,
-                              .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }},
-                             hosting.schemes, hosting.now);
-        bool connected = false;
+        WormheadPlayer player("Ewa", hosting);
+        const lobby::Client& client = player.client;
         const auto pump = [&] {
             hosting.frame(hosted);
-            const wh::network::StreamState state = peer.update();
-            if (state == wh::network::StreamState::OPEN && !connected) {
-                connected = true;
-                client.connected(hosting.now);
-            }
-            if (const std::vector<std::uint8_t> bytes = peer.take_received(); !bytes.empty()) {
-                client.received(bytes, hosting.now);
-            }
-            client.tick(hosting.now);
-            if (const std::vector<std::uint8_t> bytes = client.take_outgoing(); !bytes.empty()) {
-                peer.send(bytes);
-            }
+            player.frame(hosting.now);
         };
         REQUIRE(until([&] {
             pump();
@@ -936,6 +952,46 @@ TEST_CASE("HostedLobby updates WORMHEAD rules for joined players and refuses WA 
         hosted.close();
         CHECK_FALSE(hosted.set_wormhead_rules(initial));
     }
+}
+
+TEST_CASE("the host is told which player's game has not answered new WORMHEAD rules", "[wormnet]") {
+    Hosting hosting;
+    HostedLobbyOptions options = hosting.local_game();
+    options.lobby.wormhead_rules = {1};
+    HostedLobby hosted(std::move(options), hosting.schemes, hosting.now);
+    WormheadPlayer player("Ewa", hosting);
+    REQUIRE(until([&] {
+        hosting.frame(hosted);
+        player.frame(hosting.now);
+        return player.client.step() == lobby::Step::LOBBY;
+    }));
+    REQUIRE(open_lobby(hosted).bring_team(0, stored_team("Robaki")));
+    CHECK(hosted.start_state().rules_unanswered.empty());
+
+    // From here the player's game stands still: only the host has frames.
+    hosting.frame(hosted, 0);
+    REQUIRE(hosted.set_wormhead_rules({1, 2, 3}));
+    hosting.frame(hosted, lobby::RULES_ANSWER_GRACE - 1);
+    hosting.frame(hosted, 1);
+    CHECK(hosted.start_state().rules_unanswered.empty());
+
+    hosting.frame(hosted);
+    CHECK(hosted.start_state() == LobbyStart{.teams = true,
+                                             .ready = false,
+                                             .unplayable = {},
+                                             .version_conflict = false,
+                                             .several_teams = {},
+                                             .rules_unanswered = {"Ewa"},
+                                             .startable = false});
+    CHECK_FALSE(hosted.start(1));
+
+    // Its game moves again and answers: nobody is named any more.
+    REQUIRE(until([&] {
+        hosting.frame(hosted);
+        player.frame(hosting.now);
+        return hosted.start_state().rules_unanswered.empty();
+    }));
+    CHECK(player.client.wormhead_rules() == std::vector<std::uint8_t>{1, 2, 3});
 }
 
 TEST_CASE("a lobby with a password is listed as one, and every player is asked for it", "[wormnet]") {

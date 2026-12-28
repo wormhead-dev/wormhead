@@ -23,6 +23,7 @@
 namespace wh::wormnet {
 
 class HostedRound;
+class LeavingStreams;
 
 struct HostedLobbyOptions {
     // The game as the lists show it. Whether they show it as one that asks
@@ -216,8 +217,7 @@ private:
     void pass(protocol::lobby::Host& host, std::int64_t now);
     // Timer 4 between rounds: the players called back from the round.
     void call_back(protocol::lobby::Host& host, std::int64_t now);
-    void let_closed_go(protocol::lobby::Host& host);
-    void follow_leaving();
+    void let_closed_go(protocol::lobby::Host& host, std::int64_t now);
     void lose_player(protocol::lobby::Host& host, std::size_t slot);
 
     const protocol::lobby::SchemeSource* schemes_;
@@ -228,7 +228,7 @@ private:
     // Each slot's player's connection.
     std::array<std::optional<network::TcpStream>, protocol::lobby::HOST_SLOTS> players_;
     // Connections the lobby closed, sending what they hold before they end.
-    std::vector<network::TcpStream> leaving_;
+    std::unique_ptr<LeavingStreams> leaving_;
     std::int64_t next_pass_ = 0;
     // Timer 4's next call back, between rounds.
     std::int64_t next_call_ = 0;
