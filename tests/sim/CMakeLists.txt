@@ -25,6 +25,7 @@ add_executable(wh-sim-tests
     match/camera_tests.cc
     match/events_tests.cc
     match/handles_tests.cc
+    match/immediate_shots_tests.cc
     match/instant_replay_tests.cc
     match/local_request_tests.cc
     match/presence_tests.cc

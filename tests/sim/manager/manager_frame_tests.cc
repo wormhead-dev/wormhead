@@ -364,6 +364,19 @@ std::vector<ObjectId> all_of(const TestMatch& match) {
 
 }  // namespace
 
+TEST_CASE("the last shot of a rain ends its hold on the shot that sent it", "[manager frame]") {
+    TestMatch match = raining_match();
+    match.state.immediate_shots.rain_shot = 4;
+    run_frame_work(match);
+    CHECK(match.manager().frame.rain_left == 2);
+    CHECK(match.state.immediate_shots.rain_shot == 4u);
+    match.manager().frame.rain_left = 1;
+    match.manager().frame.rain_timer_ms = 20;
+    run_frame_work(match);
+    CHECK(match.manager().frame.rain_left == 0);
+    CHECK(match.state.immediate_shots.rain_shot == 0u);
+}
+
 TEST_CASE("a rain drops a shot each interval from above the map, its sound on a draw's sign", "[manager frame]") {
     bool heard = false;
     bool silent = false;

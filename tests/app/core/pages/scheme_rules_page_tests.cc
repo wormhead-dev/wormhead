@@ -442,8 +442,8 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
     scheme.set_wormhead_rules(custom);
     step_wormhead_rule(scheme, WormheadRule::FOG_RADIUS, StepWay::UP);
     step_wormhead_rule(scheme, WormheadRule::FOG_CELL_SIZE, StepWay::DOWN);
-    CHECK(scheme.wormhead_rules().fog_of_war->radius == 640);
-    CHECK(scheme.wormhead_rules().fog_of_war->cell_size == 8);
+    CHECK(scheme.wormhead_rules().fog_of_war.value().radius == 640);
+    CHECK(scheme.wormhead_rules().fog_of_war.value().cell_size == 8);
 
     // Verify every WORMHEAD row in scheme-rules.rml matches its card.
     const auto base = wh::sdl::base_folder();

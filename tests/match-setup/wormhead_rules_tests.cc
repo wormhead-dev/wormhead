@@ -412,6 +412,18 @@ TEST_CASE("standard sequential and simultaneous turns with settle or immediate a
     }
 }
 
+TEST_CASE("a turn mode or a turn end this build does not know is not supported", "[wormhead rules]") {
+    constexpr std::uint8_t UNKNOWN = 200;
+    sim::WormheadRules rules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
+                             .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE};
+    REQUIRE(supported_wormhead_rules(rules));
+    rules.turn_mode = static_cast<sim::WormheadTurnMode>(UNKNOWN);
+    CHECK_FALSE(supported_wormhead_rules(rules));
+    rules.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS;
+    rules.turn_end = static_cast<sim::WormheadTurnEndPolicy>(UNKNOWN);
+    CHECK_FALSE(supported_wormhead_rules(rules));
+}
+
 TEST_CASE("supported WORMHEAD matches set up at the WORMHEAD logic version", "[wormhead rules][setup]") {
     wh::match_setup::test::SyntheticGame game;
     wh::testing::install_match_files(game);
