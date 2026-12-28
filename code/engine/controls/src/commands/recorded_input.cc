@@ -144,6 +144,19 @@ RecordedInput::RecordedInput(ActionLog log, std::int32_t team, std::optional<std
     }
 }
 
+void RecordedInput::restart(ActionLog log) {
+    log_ = std::move(log);
+    next_ = 0;
+    applied_ = false;
+    finished_ = false;
+    for (std::size_t index = 0; index < ACTION_COUNT; ++index) {
+        const Key key = synthetic_key(static_cast<Action>(index));
+        if (devices_.down(Control(key))) {
+            static_cast<void>(devices_.apply(KeyEvent{.key = key, .down = false}));
+        }
+    }
+}
+
 const ActionFrame& RecordedInput::current() const {
     static const ActionFrame EMPTY{};
     return next_ < log_.frames.size() ? log_.frames.at(next_) : EMPTY;

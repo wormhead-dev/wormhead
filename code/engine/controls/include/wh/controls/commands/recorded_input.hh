@@ -140,6 +140,15 @@ public:
     // as it takes them.
     void push(const ActionFrame& frame) { log_.frames.push_back(frame); }
 
+    // The same controls play `log` from its first frame, every key let go:
+    // what they know of the match, such as a weapon's cursor, an open panel or
+    // a detonation owed, stays as the log before left it.
+    void restart(ActionLog log);
+
+    // A step in which the team plays no frame: the controls take in what the
+    // match told them and make no command.
+    void listen(const sim::MatchState& match) { input_.settle(match, devices_); }
+
     // Whether the player sees and hears this input: what its frames ask of the
     // screen and its panel's cues are kept for input()'s takers. Without it
     // they are dropped.

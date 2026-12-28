@@ -16,9 +16,10 @@
 namespace wh::game {
 
 RecordingStage::Input::Input(const controls::MatchInput& live, const sim::MatchState& match, std::int32_t team,
-                             sim::SessionPeers peers, std::int32_t panel_line_height)
+                             sim::SessionPeers peers, std::int32_t panel_line_height,
+                             const controls::RecordedInput* kept)
     : opening(match, static_cast<std::uint8_t>(1U << static_cast<std::uint32_t>(team - 1)))
-    , controls(round_controls(match, {}, team, panel_line_height))
+    , controls(round_controls(match, {}, team, panel_line_height, kept))
     , live_(live)
     , capture_(live_, opening.gated())
     , peers_(peers) {
@@ -107,7 +108,7 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
     const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
     const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width, std::int32_t height,
-    sim::SessionPeers peers) {
+    sim::SessionPeers peers, const TeamControls* kept) {
     const auto team = static_cast<std::int32_t>(sim::round_team(real_match, real_match.settings.local_player));
     if (team == 0) {
         return std::unexpected("the recording stage has no local team");
@@ -128,7 +129,8 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         sound_copy = sound->copy();
     }
 
-    auto input = std::make_unique<Input>(live_input, real_match, team, peers, (*resources_copy)->panel_line_height());
+    auto input = std::make_unique<Input>(live_input, real_match, team, peers, (*resources_copy)->panel_line_height(),
+                                         kept != nullptr ? kept->of(team) : nullptr);
     auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
                                                                     std::move(sound_copy), std::move(input), nullptr,
                                                                     team, start_checksum));

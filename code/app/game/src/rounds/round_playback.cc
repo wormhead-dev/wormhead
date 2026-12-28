@@ -13,10 +13,11 @@
 namespace wh::game {
 
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                             std::size_t round, std::int32_t panel_line_height)
+                             std::size_t round, std::int32_t panel_line_height, const TeamControls* kept)
     : opening_(match, sim::ALL_ROUND_TEAMS)
     , local_team_(local_team)
     , round_(round) {
+    const auto kept_of = [kept](std::int32_t team) { return kept != nullptr ? kept->of(team) : nullptr; };
     const auto placing = static_cast<std::int32_t>(match.round_gate.placing_team);
     for (const RoundInput& entry : inputs) {
         if (placing != 0 && entry.team != placing) {
@@ -24,7 +25,16 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
         }
 
         teams_.push_back(
-            {.number = entry.team, .input = round_controls(match, entry.frames, entry.team, panel_line_height)});
+            {.number = entry.team,
+             .input = round_controls(match, entry.frames, entry.team, panel_line_height, kept_of(entry.team))});
+    }
+
+    for (std::uint32_t team = 1; team <= sim::SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        const auto number = static_cast<std::int32_t>(team);
+        const controls::RecordedInput* const before = kept_of(number);
+        if (before != nullptr && !std::ranges::contains(teams_, number, &Team::number)) {
+            listeners_.push_back({.number = number, .input = round_controls(match, {}, number, 0, before)});
+        }
     }
 }
 
@@ -44,6 +54,10 @@ std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
 
     if (opening_.gated()) {
         end_time(match, commands);
+    }
+
+    for (Team& team : listeners_) {
+        team.input.listen(match);
     }
 
     if (teams_.empty()) {
@@ -109,6 +123,10 @@ void RoundPlayback::on_event(const sim::MatchEvent& event) noexcept {
     for (Team& team : teams_) {
         team.input.input().on_event(event);
     }
+
+    for (Team& team : listeners_) {
+        team.input.input().on_event(event);
+    }
 }
 
 bool RoundPlayback::done() const {
@@ -122,6 +140,16 @@ bool RoundPlayback::over(const sim::MatchState& match) const {
 controls::MatchInput* RoundPlayback::team_input(std::int32_t team) {
     const auto found = std::ranges::find(teams_, team, &Team::number);
     return found != teams_.end() ? &found->input.input() : nullptr;
+}
+
+void RoundPlayback::keep(TeamControls& kept) {
+    for (std::vector<Team>* const teams : {&teams_, &listeners_}) {
+        for (Team& team : *teams) {
+            kept.keep(team.number, std::move(team.input));
+        }
+
+        teams->clear();
+    }
 }
 
 }  // namespace wh::game

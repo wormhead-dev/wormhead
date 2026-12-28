@@ -14,6 +14,7 @@
 
 #include <resources/match_resources.hh>
 #include <rounds/round_controls.hh>
+#include <rounds/team_controls.hh>
 #include <world/match_world.hh>
 
 #include <wh/controls/commands/match_input.hh>
@@ -35,12 +36,13 @@ public:
     // player's team (sim::round_team). `live_input` is this machine's controls,
     // whose bindings the held actions are read with; `resources`, `world` and
     // `sound` are the real picture's, which stay untouched. `clock` is the
-    // engine's timing clock.
+    // engine's timing clock. The team's controls go on from what the last
+    // play-out left of them in `kept`; without, they are new.
     [[nodiscard]] static std::expected<std::unique_ptr<RecordingStage>, std::string> start(
         const sim::MatchState& real_match, const sim::SettingsBlock& settings, std::uint32_t start_checksum,
         const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
         const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width,
-        std::int32_t height, sim::SessionPeers peers = {});
+        std::int32_t height, sim::SessionPeers peers = {}, const TeamControls* kept = nullptr);
 
     RecordingStage(const RecordingStage&) = delete;
     RecordingStage& operator=(const RecordingStage&) = delete;
@@ -89,7 +91,7 @@ private:
     class Input final : public match_engine::LiveInput {
     public:
         Input(const controls::MatchInput& live, const sim::MatchState& match, std::int32_t team,
-              sim::SessionPeers peers, std::int32_t panel_line_height);
+              sim::SessionPeers peers, std::int32_t panel_line_height, const controls::RecordedInput* kept);
 
         void begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame);
         std::vector<sim::Command> produce(const sim::MatchState& state) override;

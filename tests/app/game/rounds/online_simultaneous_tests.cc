@@ -8,6 +8,7 @@
 #include <rounds/round_codec.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
+#include <world_ops.hh>
 
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
@@ -30,6 +31,9 @@
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/session/stream_link.hh>
+#include <wh/renderer/gpu/frame_ops.hh>
+#include <wh/renderer/gpu/ops.hh>
+#include <wh/renderer/gpu/texture.hh>
 #include <wh/sdl/random.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/worm.hh>
@@ -54,6 +58,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -2113,4 +2118,87 @@ TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[g
     const RoundInput last_guest = rig.record(1, Key::RIGHT, now_ms, 31);
     now_ms += last_guest.frames.size() * FRAME_MS;
     play(4, last_host, last_guest);
+}
+
+namespace {
+
+// Which of a match's frames draw the weapon panel, as the SDL backend draws
+// them: the panel's picture is sent once, and blitted while the panel shows.
+struct PanelWatch {
+    // The next `frames` frames of `match`, a frame of time each: how many drew
+    // the panel.
+    std::size_t advance(Match& match, std::uint64_t& now_ms, Devices& devices, std::size_t frames) {
+        constexpr std::int32_t PANEL_WIDTH = 256;
+        constexpr std::int32_t PANEL_HEIGHT = 480;
+        std::size_t drew = 0;
+        for (std::size_t frame = 0; frame < frames; ++frame) {
+            now_ms += FRAME_MS;
+            match.advance(now_ms, devices);
+            const auto shown = match.frame();
+            const wh::renderer::gpu::FrameOps& ops = wh::game::testing::ops_of(shown.drawn);
+            for (const wh::renderer::gpu::Texture& texture : ops.textures) {
+                if (texture.width == PANEL_WIDTH && texture.height == PANEL_HEIGHT) {
+                    textures.push_back(texture.id);
+                }
+            }
+
+            if (std::ranges::any_of(ops.ops, [this](const wh::renderer::gpu::Op& op) {
+                    const auto* blit = std::get_if<wh::renderer::gpu::Blit>(&op);
+                    return blit != nullptr && std::ranges::contains(textures, blit->source);
+                })) {
+                ++drew;
+            }
+        }
+
+        return drew;
+    }
+
+    std::vector<wh::renderer::gpu::TextureId> textures;
+};
+
+}  // namespace
+
+TEST_CASE("a weapon panel opened in one online Settle round is open in the next round's recording",
+          "[game][online][simultaneous]") {
+    using wh::controls::MouseButton;
+    using wh::controls::PointerButtonEvent;
+    // The first turn starts once the match has opened.
+    constexpr std::size_t OPENING = 270;
+    constexpr std::size_t SLIDES_IN = 30;
+    constexpr std::size_t HELD = 3;
+    constexpr std::uint8_t TURN_SECONDS = 30;
+    SimultaneousRig rig(2, TURN_SECONDS);
+    Match& host = *rig.matches[0];
+    host.set_backend(wh::game::DrawBackend::SDL);
+    std::uint64_t now_ms = 0;
+
+    REQUIRE(host.start_recording_stage().has_value());
+    Devices devices;
+    PanelWatch watch;
+    CHECK(watch.advance(host, now_ms, devices, OPENING) == 0);
+    devices.apply(PointerButtonEvent{.button = MouseButton::RIGHT, .down = true});
+    static_cast<void>(watch.advance(host, now_ms, devices, HELD));
+    devices.apply(PointerButtonEvent{.button = MouseButton::RIGHT, .down = false});
+    CHECK(watch.advance(host, now_ms, devices, SLIDES_IN) > 0);
+    const auto opened = host.finish_recording_stage();
+    REQUIRE(opened.has_value());
+    const RoundInput guest = rig.record(1, Key::RIGHT, now_ms, 6);
+
+    REQUIRE(rig.matches[0]->submit_online_round(*opened));
+    REQUIRE(rig.matches[1]->submit_online_round(guest, nonce_for(1)));
+    constexpr std::size_t MOST_TICKS = 1000;
+    for (std::size_t tick = 0;
+         tick < MOST_TICKS && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0); ++tick) {
+        rig.advance_all(now_ms);
+    }
+
+    REQUIRE(rig.matches[0]->round_number() == 1);
+    REQUIRE(rig.matches[1]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+
+    // The next recording goes on with the panel as the play-out left it.
+    REQUIRE(host.start_recording_stage().has_value());
+    Devices idle;
+    constexpr std::size_t FRAMES = 5;
+    CHECK(watch.advance(host, now_ms, idle, FRAMES) == FRAMES);
 }

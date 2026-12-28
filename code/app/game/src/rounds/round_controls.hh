@@ -2,9 +2,9 @@
 // What a player's private recording and the play-out of every recording have
 // in common: the step that opens the round, and the controls that play a
 // team's frames. Both start from the match waiting between two turns, open the
-// round with the same command and build the controls the same way, so a team's
-// controls hear the same turn start and make the same commands of the same
-// frames.
+// round with the same command and start the controls the same way, from what
+// the last play-out left of them (TeamControls), so a team's controls hear the
+// same turn start and make the same commands of the same frames.
 #pragma once
 
 #include <wh/controls/commands/recorded_input.hh>
@@ -17,10 +17,13 @@
 namespace wh::game {
 
 // The controls that play `log`'s frames for `team` of `match`, as its player
-// plays them. `panel_line_height` is font 15's line height, for the weapon
-// panel. A team whose turn is on already hears it start.
+// plays them. They go on from `kept`, the team's controls as the last play-out
+// left them, with every key let go. Without, they are new: `panel_line_height`
+// is font 15's line height, for their weapon panel, and a team whose turn is on
+// already hears it start.
 [[nodiscard]] controls::RecordedInput round_controls(const sim::MatchState& match, controls::ActionLog log,
-                                                     std::int32_t team, std::int32_t panel_line_height);
+                                                     std::int32_t team, std::int32_t panel_line_height,
+                                                     const controls::RecordedInput* kept = nullptr);
 
 // Opens the round a match waits for between two turns (sim::RoundGate). In a
 // match without the wait the round is open from the start.

@@ -448,6 +448,67 @@ TEST_CASE("MatchInput::follow_panel changes nothing for an input without a panel
     CHECK(match.input.reader().physical_held(match.devices, Action::PANEL_PICK));
 }
 
+TEST_CASE("RecordedInput::restart plays a new log with what the controls knew, every key let go") {
+    InputMatch match = aiming_match();
+    ActionCapture capture(match.input);
+    match.set_state(sim::WormState::AIMING);
+    match.team(1).unhashed.cursor_way = -1;
+    match.team(1).unhashed.target_handle = 3;
+    match.key(Key::LEFT, true);
+    const ActionFrame walks = capture.sample(match.devices, {});
+    match.key(Key::LEFT, false);
+    match.button(MouseButton::LEFT, true);
+    const ActionFrame clicks = capture.sample(match.devices, {});
+
+    // The first log leaves the walk key down and the weapon's cursor taken.
+    RecordedInput recorded(ActionLog{.frames = {walks}}, 1, 0, true, true);
+    same_events(recorded.input(), true);
+    static_cast<void>(recorded.produce(match.state));
+    REQUIRE(recorded.done());
+
+    recorded.restart(ActionLog{.frames = {clicks}});
+    CHECK_FALSE(recorded.done());
+    CHECK(recorded.frame_index() == 0);
+    CHECK(recorded.log().frames == std::vector<ActionFrame>{clicks});
+    const std::vector<sim::Command> commands = recorded.produce(match.state);
+    // The click aims with the cursor the controls still hold, and nothing
+    // walks.
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.front().id == sim::MessageId::SET_TARGET);
+    CHECK(commands.back().id == sim::MessageId::FIRE);
+    CHECK(recorded.done());
+
+    // New controls know of no cursor: the same click sets no target.
+    RecordedInput fresh(ActionLog{.frames = {clicks}}, 1, 0, true, true);
+    same_events(fresh.input());
+    for (const sim::Command& command : fresh.produce(match.state)) {
+        CHECK(command.id != sim::MessageId::SET_TARGET);
+    }
+}
+
+TEST_CASE("RecordedInput::listen takes in what the match told the controls, and makes no command") {
+    InputMatch match = aiming_match();
+    ActionCapture capture(match.input);
+    match.set_state(sim::WormState::AIMING);
+    match.team(1).unhashed.cursor_way = -1;
+    match.team(1).unhashed.target_handle = 3;
+    match.button(MouseButton::LEFT, true);
+    const ActionFrame clicks = capture.sample(match.devices, {});
+
+    // The team plays no frame while its turn starts and its weapon takes the
+    // cursor.
+    RecordedInput recorded({}, 1, 0, true, true);
+    same_events(recorded.input(), true);
+    recorded.listen(match.state);
+    CHECK(recorded.done());
+    CHECK(recorded.frame_index() == 0);
+
+    recorded.restart(ActionLog{.frames = {clicks}});
+    const std::vector<sim::Command> commands = recorded.produce(match.state);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.front().id == sim::MessageId::SET_TARGET);
+}
+
 TEST_CASE("RecordedInput plays a frame pushed as it is taken, and keeps what it shows when asked") {
     InputMatch match;
     match.start_turn(1);
