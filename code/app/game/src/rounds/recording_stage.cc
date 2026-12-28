@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <rounds/recording_stage.hh>
 
+#include <rounds/round_playback.hh>
+
 #include <wh/match_engine/engine_options.hh>
 #include <wh/math/wrapping.hh>
 #include <wh/protocol/session/round_messages.hh>
@@ -19,6 +21,11 @@ std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& ma
         if (!node.removed && team != nullptr && team->block.player == match.settings.local_player &&
             team->block.team >= 1 && team->block.team <= 6 &&
             match.data.teams.teams.at(static_cast<std::size_t>(team->block.team - 1)).eliminated == 0) {
+            if (match.defer_next_simultaneous_window && match.data.teams.worm_awaiting_spawn != 0 &&
+                static_cast<std::uint32_t>(team->block.team) != match.data.frame.turn_team) {
+                continue;
+            }
+
             return team->block.team;
         }
     }
@@ -155,6 +162,9 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     }
 
     auto input = std::make_unique<Input>(live_input, *team, peers);
+    if (real_match.defer_next_simultaneous_window && real_match.data.teams.worm_awaiting_spawn != 0) {
+        seed_placement_cursor(input->input, real_match, *team);
+    }
     auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
                                                                     std::move(sound_copy), std::move(input), nullptr,
                                                                     *team, start_checksum));

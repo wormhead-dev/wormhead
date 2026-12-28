@@ -86,13 +86,17 @@ RoundValidation RoundExchange::rules_for(std::size_t peer) const {
     return rules;
 }
 
-void RoundExchange::start_round(std::uint32_t round) {
+void RoundExchange::start_round(std::uint32_t round, std::optional<std::uint16_t> max_frames) {
     if (phase_ == RoundPhase::HOST_LOST || (!session_.host() && !session_.playing(0))) {
         enter_host_lost();
         return;
     }
 
     round_ = round;
+    if (max_frames) {
+        options_.max_frames = std::min(*max_frames, static_cast<std::uint16_t>(ROUND_MAX_FRAMES));
+    }
+
     phase_ = RoundPhase::COMMITTING;
     phase_ticks_ = 0;
     local_submitted_ = false;

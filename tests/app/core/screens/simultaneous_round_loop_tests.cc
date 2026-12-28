@@ -88,8 +88,13 @@ OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view
     return selector;
 }
 
+struct LoopRules {
+    wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE;
+    bool place_by_hand = false;
+};
+
 OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds,
-                                   std::size_t team_count) {
+                                   std::size_t team_count, const LoopRules& rules) {
     constexpr std::int32_t INTERMEDIATE = 2;
 
     OnlineChoices choices;
@@ -98,6 +103,9 @@ OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_sl
     choices.scheme.at(std::to_underlying(SchemeOption::HOT_SEAT_DELAY)) = 0;
     choices.scheme.at(std::to_underlying(SchemeOption::RETREAT_TIME)) = 0;
     choices.scheme.at(std::to_underlying(SchemeOption::TURN_TIME)) = turn_seconds;
+    if (rules.place_by_hand) {
+        choices.scheme.at(std::to_underlying(SchemeOption::MANUAL_WORM_PLACEMENT)) = 1;
+    }
     choices.builtin_scheme = -1;
 
     const lobby::VersionBlob blob = lobby::encode_version_info({});
@@ -122,8 +130,8 @@ OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_sl
     choices.from_wormnet = true;
     choices.local_slot = local_slot;
     choices.local_name = std::format("Player{}", local_slot);
-    choices.wormhead_rules = wh::assets::write_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
-                                                               .turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE})
+    choices.wormhead_rules = wh::assets::write_wormhead_rules(
+                                 {.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = rules.turn_end})
                                  .value();
     return choices;
 }
@@ -168,12 +176,18 @@ struct StreamWire {
 
 struct LoopRig {
     explicit LoopRig(std::size_t peer_count, std::uint8_t turn_seconds = 1,
-                     std::optional<std::size_t> team_count = std::nullopt, bool show = true)
+                     std::optional<std::size_t> team_count = std::nullopt, bool show = true,
+                     const LoopRules& rules = {})
         : wires(peer_count - 1)
         , loops(peer_count) {
         constexpr std::size_t TABLE_SIZE = 1840;
         constexpr std::uint8_t TABLE_BYTE = 18;
-        wh::testing::install_match_files(game);
+        std::vector<wh::match_setup::test::ArchiveRecord> sprites;
+        if (rules.place_by_hand) {
+            sprites.push_back(wh::testing::placement_sprite());
+        }
+
+        wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN, sprites);
         wh::testing::install_library_map(game, LIBRARY_MAP);
         game.write(wh::assets::imgholes_path(LIBRARY_MAP), std::vector<std::uint8_t>(TABLE_SIZE, TABLE_BYTE));
 
@@ -191,11 +205,11 @@ struct LoopRig {
             }
 
             auto match = Match::start_online(
-                OnlineRound{
-                    .choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds, teams),
-                    .links = std::move(links),
-                    .before = std::nullopt,
-                    .rounds_before = 0},
+                OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds,
+                                                            teams, rules),
+                            .links = std::move(links),
+                            .before = std::nullopt,
+                            .rounds_before = 0},
                 game.folder().root(), builtins, bindings);
             REQUIRE(match.has_value());
             match->set_backend(wh::game::DrawBackend::CPU);
@@ -407,6 +421,102 @@ TEST_CASE("SimultaneousRoundLoop closes omitted client after host deadline and g
     CHECK(rig.matches[0]->round_number() == 1);
     CHECK(rig.matches[1]->round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+}
+
+TEST_CASE("SimultaneousRoundLoop gives each placement ten seconds and combat the scheme's turn", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 2;
+    constexpr std::uint64_t COMBAT_MS = 2000;
+    constexpr std::uint64_t PLACEMENT_MS = 10000;
+    constexpr std::size_t COMBAT_FRAMES = 100;
+    constexpr std::size_t PLACEMENT_FRAMES = 500;
+    constexpr std::uint32_t PLACEMENTS = 4;
+    LoopRig rig(2, TURN_SECONDS, std::nullopt, true,
+                {.turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE, .place_by_hand = true});
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+
+    const auto finish_round = [&](std::uint32_t round) {
+        for (std::size_t tick = 0; tick < 3 * PLACEMENT_FRAMES &&
+                                   (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+             ++tick) {
+            rig.step_all(now_ms, devices);
+        }
+
+        for (const auto& match : rig.matches) {
+            REQUIRE(match->round_number() == round + 1);
+            CHECK(match->last_round_faults().empty());
+            CHECK(match->steps() == rig.matches[0]->steps());
+            CHECK(match->checksum() == rig.matches[0]->checksum());
+        }
+    };
+
+    // The player who reached the new round first began a frame earlier.
+    const auto check_clock = [&](std::size_t slot, std::uint64_t start_ms, std::uint64_t whole_ms) {
+        const auto left = rig.loops.at(slot).round_remaining_ms(start_ms);
+        REQUIRE(left.has_value());
+        CHECK(left.value() <= whole_ms);
+        CHECK(left.value() + FRAME_MS >= whole_ms);
+    };
+
+    for (std::uint32_t round = 0; round < PLACEMENTS; ++round) {
+        CAPTURE(round);
+        const std::size_t owner = rig.matches[0]->online_local_team() != 0 ? 0 : 1;
+        const std::size_t other = 1 - owner;
+        const std::size_t before = rig.matches[0]->steps();
+        const std::uint64_t start_ms = now_ms;
+        rig.step_all(now_ms, devices);
+        REQUIRE(rig.matches.at(owner)->recording_stage());
+        CHECK_FALSE(rig.matches.at(other)->recording_stage());
+        CHECK(rig.matches.at(other)->online_round_submitted());
+        CHECK(rig.loops.at(other).waiting_for_others());
+        CHECK(rig.matches[0]->max_round_frames() == PLACEMENT_FRAMES);
+        CHECK(rig.matches[1]->max_round_frames() == PLACEMENT_FRAMES);
+        check_clock(owner, start_ms, PLACEMENT_MS);
+
+        // The first worm of each team is placed by hand after a whole combat
+        // turn would have run out. The second is left to the placement clock.
+        const bool by_hand = round < 2;
+        if (by_hand) {
+            devices.at(owner).apply(wh::controls::PointerMotion{.dx = round == 0 ? 80 : -80, .dy = -150});
+        }
+
+        while (now_ms < start_ms + COMBAT_MS + 1000) {
+            rig.step_all(now_ms, devices);
+        }
+
+        REQUIRE(rig.matches.at(owner)->recording_stage());
+        CHECK(rig.matches.at(owner)->recording_stage_frames() > COMBAT_FRAMES);
+        CHECK_FALSE(rig.matches.at(owner)->online_round_submitted());
+        if (by_hand) {
+            devices.at(owner).apply(
+                wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
+            rig.step_all(now_ms, devices);
+            devices.at(owner).apply(
+                wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
+        }
+
+        finish_round(round);
+        const std::size_t played = rig.matches[0]->steps() - before;
+        CHECK(played > COMBAT_FRAMES);
+        CHECK((played < PLACEMENT_FRAMES) == by_hand);
+    }
+
+    // Fire held to the end of one log, and a key tapped in the other.
+    devices[0].apply(KeyEvent{.key = Key::SPACE, .down = true});
+    devices[1].apply(KeyEvent{.key = Key::LEFT, .down = true});
+    const std::size_t before = rig.matches[0]->steps();
+    const std::uint64_t start_ms = now_ms;
+    rig.step_all(now_ms, devices);
+    devices[1].apply(KeyEvent{.key = Key::LEFT, .down = false});
+    for (std::size_t slot = 0; slot < rig.matches.size(); ++slot) {
+        CHECK(rig.matches.at(slot)->recording_stage());
+        CHECK(rig.matches.at(slot)->max_round_frames() == COMBAT_FRAMES);
+        check_clock(slot, start_ms, COMBAT_MS);
+    }
+
+    finish_round(PLACEMENTS);
+    CHECK(rig.matches[0]->steps() - before >= COMBAT_FRAMES);
+    CHECK(rig.matches[0]->steps() - before <= COMBAT_FRAMES + 2);
 }
 
 TEST_CASE("SimultaneousRoundLoop discards recording stage when omitted client enters REVEALING", "[app]") {

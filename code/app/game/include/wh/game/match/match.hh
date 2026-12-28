@@ -292,10 +292,13 @@ public:
     // Whether this machine hosts the online match (start_online).
     [[nodiscard]] bool online_host() const;
     // This machine's first living team (1..6), or 0 for a spectator or a
-    // player with no living team.
+    // player with no living team. During Immediate manual placement, only
+    // the owner of the placement turn gets a team to record.
     [[nodiscard]] std::int32_t online_local_team() const;
     // Number of held-action frames recorded in the active recording stage.
     [[nodiscard]] std::size_t recording_stage_frames() const;
+    // The private stage has finished the worm's manual placement turn.
+    [[nodiscard]] bool recording_placement_finished() const;
     // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
     [[nodiscard]] bool simultaneous() const;
     [[nodiscard]] std::uint32_t round_number() const;

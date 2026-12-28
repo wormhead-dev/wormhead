@@ -62,9 +62,10 @@ public:
     // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
     // session (only used for simultaneous matches). When `max_frames` is unset,
     // derives the limit from `settings.turn_seconds * FRAMES_A_SECOND`, capped
-    // at ROUND_MAX_FRAMES.
+    // at ROUND_MAX_FRAMES. `placement` says the first round places a worm: it
+    // gets the placement's own limit, and combat keeps this one.
     void enable_rounds(const sim::Settings& settings, std::size_t action_count,
-                       std::optional<std::uint16_t> max_frames = std::nullopt);
+                       std::optional<std::uint16_t> max_frames = std::nullopt, bool placement = false);
 
     [[nodiscard]] bool simultaneous() const { return round_exchange_ != nullptr; }
 
@@ -86,7 +87,8 @@ public:
     void set_final_drain_ticks(std::uint32_t ticks) { final_drain_limit_ = ticks; }
 
     [[nodiscard]] std::optional<protocol::session::RoundResult> take_completed_round();
-    void next_round();
+    // `placement` as in enable_rounds, for the round that opens.
+    void next_round(bool placement = false);
 
     // The session's ticks due by `now_ms`, 50 a second, at most five behind.
     void service(std::uint64_t now_ms);
@@ -110,6 +112,7 @@ private:
     // Destroyed before session_ so its reference stays valid.
     std::unique_ptr<protocol::session::RoundExchange> round_exchange_;
     std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
+    std::uint16_t combat_max_frames_ = max_frames_;
     std::uint32_t round_number_ = 0;
     bool completed_taken_ = false;
     bool draining_final_ = false;

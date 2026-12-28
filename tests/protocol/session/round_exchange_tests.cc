@@ -188,6 +188,44 @@ TEST_CASE("three peers complete a commit-reveal round identically and ignore idl
           session::round_commit_hash(1, 2, make_nonce(2), idle_bytes));
 }
 
+TEST_CASE("a round can start with a new frame limit, which every peer enforces", "[round][exchange]") {
+    Mesh mesh(3, three_peer_options());
+    const auto play = [&](std::uint32_t round, std::uint16_t longest) {
+        CAPTURE(round, longest);
+        const auto over = static_cast<std::uint16_t>(longest + 1);
+        const auto payload = [round](std::size_t slot, std::uint16_t frames) {
+            return make_team_payload(round, static_cast<std::uint8_t>(slot + 1), frames, 0);
+        };
+
+        for (std::size_t slot = 0; slot < mesh.exchanges.size(); ++slot) {
+            const auto nonce = make_nonce(static_cast<std::uint8_t>(std::size_t{10} * round + slot));
+            CHECK_FALSE(mesh.exchanges[slot]->submit_local(nonce, payload(slot, over)).has_value());
+            REQUIRE(mesh.exchanges[slot]->submit_local(nonce, payload(slot, longest)).has_value());
+        }
+
+        mesh.pump(12);
+        REQUIRE(mesh.all_complete());
+        CHECK(mesh.exchanges[0]->result().verified.size() == 3);
+        CHECK(mesh.exchanges[0]->result().left_peers.empty());
+    };
+    const auto start = [&](std::uint32_t round, std::uint16_t limit) {
+        for (auto& exchange : mesh.exchanges) {
+            exchange->start_round(round, limit);
+        }
+    };
+
+    start(0, 500);
+    play(0, 500);
+    start(1, 100);
+    play(1, 100);
+    // A round started without one keeps the limit it had.
+    mesh.start_all(2);
+    play(2, 100);
+    // No limit goes past what a round's messages can hold.
+    start(3, std::numeric_limits<std::uint16_t>::max());
+    play(3, static_cast<std::uint16_t>(session::ROUND_MAX_FRAMES));
+}
+
 TEST_CASE("late peer excluded from close list plays empty input and forged close lists are ignored",
           "[round][exchange]") {
     session::RoundExchangeOptions options = three_peer_options();

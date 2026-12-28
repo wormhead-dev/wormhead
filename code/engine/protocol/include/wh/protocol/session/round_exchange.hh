@@ -91,7 +91,9 @@ class RoundExchange {
 public:
     explicit RoundExchange(Session& session, RoundExchangeOptions options = {});
 
-    void start_round(std::uint32_t round);
+    // `max_frames`, when given, is the longest recording this round and the
+    // later ones take, up to ROUND_MAX_FRAMES.
+    void start_round(std::uint32_t round, std::optional<std::uint16_t> max_frames = std::nullopt);
 
     [[nodiscard]] std::expected<void, RoundError> submit_local(const RoundNonce& nonce, const RoundPayload& payload);
 

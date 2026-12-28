@@ -22,6 +22,8 @@
 
 namespace wh::sim {
 
+inline constexpr std::int32_t MANUAL_PLACEMENT_TIME_MS = 10000;
+
 // A click's probe: the team's worm and the cursor, 16.16.
 struct PlacementProbe {
     ObjectId worm = NO_OBJECT;

@@ -8,6 +8,7 @@
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/match_setup.hh>
 #include <wh/sim/frame_rate.hh>
+#include <wh/sim/match/placement.hh>
 #include <wh/sim/setup/built_match.hh>
 #include <wh/sim/setup/next_round.hh>
 #include <wh/sim/state/match_state.hh>
@@ -31,6 +32,10 @@
 namespace wh::game {
 
 namespace {
+
+// The longest recording of a worm's placement, which has its own clock
+// whatever the scheme's turn time.
+constexpr auto PLACEMENT_FRAMES = static_cast<std::uint16_t>(sim::MANUAL_PLACEMENT_TIME_MS / sim::FRAME_MS);
 
 constexpr std::uint64_t MS_A_SECOND = 1000;
 // The session's ticks a frame catches up at most, once the app fell behind:
@@ -149,8 +154,9 @@ OnlinePlay::OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim:
     , named_map_(std::move(named_map)) {}
 
 void OnlinePlay::enable_rounds(const sim::Settings& settings, std::size_t action_count,
-                               std::optional<std::uint16_t> max_frames) {
-    max_frames_ = round_frame_limit(settings, max_frames);
+                               std::optional<std::uint16_t> max_frames, bool placement) {
+    combat_max_frames_ = round_frame_limit(settings, max_frames);
+    max_frames_ = placement ? PLACEMENT_FRAMES : combat_max_frames_;
     protocol::session::RoundExchangeOptions options;
     options.max_frames = max_frames_;
     options.action_count = action_count;
@@ -276,7 +282,7 @@ std::optional<protocol::session::RoundResult> OnlinePlay::take_completed_round()
     return round_exchange_->result();
 }
 
-void OnlinePlay::next_round() {
+void OnlinePlay::next_round(bool placement) {
     if (!round_exchange_) {
         return;
     }
@@ -286,7 +292,8 @@ void OnlinePlay::next_round() {
     pending_close_ms_.reset();
     pending_reveal_drain_ = false;
     phase_defer_calls_ = 0;
-    round_exchange_->start_round(round_number_);
+    max_frames_ = placement ? PLACEMENT_FRAMES : combat_max_frames_;
+    round_exchange_->start_round(round_number_, max_frames_);
 }
 
 void OnlinePlay::service(std::uint64_t now_ms) {

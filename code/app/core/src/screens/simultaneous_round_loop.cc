@@ -118,7 +118,7 @@ void SimultaneousRoundLoop::after_advance(game::Match& match, std::uint64_t now_
     const bool close_due = elapsed >= round_duration_ms_ + HOST_CLOSE_GRACE_MS;
     const bool frames_full =
         match.recording_stage() && match.recording_stage_frames() >= std::size_t{match.max_round_frames()};
-    if (match.recording_stage() && (time_up || frames_full)) {
+    if (match.recording_stage() && (time_up || frames_full || match.recording_placement_finished())) {
         submit_recorded(match);
     }
 

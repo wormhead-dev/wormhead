@@ -23,6 +23,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/font_record.hh>
 #include <support/level_archive_builder.hh>
+#include <support/sprite_record.hh>
 #include <support/synthetic_game.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -78,12 +79,23 @@ inline void add_sprites(std::vector<match_setup::test::ArchiveRecord>& records,
     }
 }
 
+// The worm calling its Teleport. A worm is placed once this has played, so it
+// has more than the one frame the other sprites get, and a real pace.
+inline match_setup::test::ArchiveRecord placement_sprite() {
+    constexpr std::uint32_t FRAMES_PER_SECOND = 25U << 16U;
+    const renderer::testing::FrameRecord pixel{.right = 1, .bottom = 1, .pixels = {1}};
+    return {"wteltlk.spr", renderer::testing::sprite_record(1, 1, {pixel, pixel}, 0, 0, FRAMES_PER_SECOND)};
+}
+
+// `sprites` take the place of the one-frame sprites of the same names.
 inline void install_match_files(const match_setup::test::SyntheticGame& game, Sky sky = Sky::PAINTED,
-                                WindArrows arrows = WindArrows::DRAWN) {
+                                WindArrows arrows = WindArrows::DRAWN,
+                                std::span<const match_setup::test::ArchiveRecord> sprites = {}) {
     constexpr std::uint32_t GENERATED_THEMES = 29;
     const auto solid = [](std::uint16_t, std::uint16_t) { return true; };
 
     std::vector<match_setup::test::ArchiveRecord> gfx = match_setup::test::gfx_records();
+    gfx.insert(gfx.end(), sprites.begin(), sprites.end());
     for (const assets::HudFontFile& font : assets::hud_font_files()) {
         gfx.push_back({std::string(font.file), small_font()});
     }

@@ -89,6 +89,13 @@ match end.
   reveal fails validation, mismatches its digest, times out or disconnects are
   marked as having left and surrendered deterministically on every surviving
   machine before frame 0 of play-out.
+- With the Immediate turn end and worms placed by hand, each placement is a
+  round of its own before the first combat. Only the player whose worm is being
+  placed records, and the others commit empty input. Such a round lasts the ten
+  seconds a placement has, whatever the scheme's turn time, and its recording
+  ends once the worm is placed. A recording that ends without placing the worm
+  leaves it to the placement's own clock, which places it. Combat rounds
+  keep the scheme's turn time.
 - The round clock and "waiting for the others" match screen belong to roadmap
   step 5.
 - A recording-stage frame takes one private engine step; chat text typed during

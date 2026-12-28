@@ -27,6 +27,12 @@ const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_numbe
 
 }  // namespace
 
+void seed_placement_cursor(controls::MatchInput& input, const sim::MatchState& match, std::int32_t team) {
+    input.on_event(sim::CursorTaken{.team = team,
+                                    .x = math::Fixed::from_int(match.setup.map_width).raw() / 2,
+                                    .y = math::Fixed::from_int(match.setup.map_height).raw() / 2});
+}
+
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
                              std::size_t round, std::int32_t panel_line_height, bool verified_only)
     : local_team_(local_team)
@@ -42,6 +48,9 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
             // A play-out started mid-match gets no fresh TurnStarts event for
             // teams already holding a turn.
             added.input.input().on_event(sim::TurnStarts{.team = entry.team});
+            if (verified_only_ && match.data.teams.worm_awaiting_spawn != 0) {
+                seed_placement_cursor(added.input.input(), match, entry.team);
+            }
         }
 
         teams_.push_back(std::move(added));

@@ -648,7 +648,8 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    if (match.defer_next_simultaneous_window && simultaneous_window_start(match)) {
+    // The online driver also holds the handoff after a manual placement turn.
+    if (match.defer_next_simultaneous_window && turn.last_team != 0) {
         return;
     }
 

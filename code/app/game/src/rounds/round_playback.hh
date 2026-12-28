@@ -20,6 +20,9 @@
 
 namespace wh::game {
 
+// Private recording and verified playback start a placement with the same cursor.
+void seed_placement_cursor(controls::MatchInput& input, const sim::MatchState& match, std::int32_t team);
+
 class RoundPlayback final : public match_engine::LiveInput, public sim::MatchObserver {
 public:
     // `inputs` names each team and its recorded frames; `match` gives each

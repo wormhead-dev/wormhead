@@ -2,9 +2,9 @@
 // Drives a simultaneous online match's per-round commit-reveal lifecycle
 // around Match::advance(): anchors the round clock on entry to COMMITTING,
 // starts RecordingStage (or submits an empty commit for spectators), finishes
-// and submits on clock expiry or frame cap, discards stale stages when the
-// round advances past COMMITTING, and closes the round on the host once the
-// local commit is in and the deadline expires.
+// and submits on clock expiry, frame cap or the end of a worm's placement,
+// discards stale stages when the round advances past COMMITTING, and closes the
+// round on the host once the local commit is in and the deadline expires.
 #pragma once
 
 #include <wh/game/match/match.hh>
@@ -29,8 +29,8 @@ public:
     // spectator commit right away).
     void before_advance(game::Match& match, std::uint64_t now_ms);
 
-    // Finishes and submits RecordingStage on clock expiry or frame cap,
-    // discards RecordingStage if the round already left COMMITTING, and closes
+    // Finishes and submits RecordingStage on clock expiry, frame cap or the
+    // end of a worm's placement, discards RecordingStage if the round already left COMMITTING, and closes
     // COMMITTING on the host once the deadline has passed.
     void after_advance(game::Match& match, std::uint64_t now_ms);
 
