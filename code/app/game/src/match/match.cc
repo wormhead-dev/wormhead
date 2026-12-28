@@ -676,6 +676,7 @@ struct Match::Playing {
     sim::SessionPeers online_peers;
     std::vector<protocol::session::RoundFault> last_round_faults;
     std::optional<std::uint32_t> last_round_faults_round;
+    bool last_round_left_out = false;
     // The peers whose match was not this one at the last round's start.
     std::vector<std::uint8_t> parted_peers;
     // What wh-controls doesn't do yet was warned of.
@@ -1148,6 +1149,10 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     close_escape_menu();
     last_round_faults = result.left_peers;
     last_round_faults_round = result.round;
+    const std::int32_t local_player = engine.match().settings.local_player;
+    last_round_left_out =
+        sim::round_team(engine.match(), local_player) != 0 &&
+        std::ranges::none_of(result.accepted, [&](const auto& entry) { return entry.peer == local_player; });
     check_peers_match(result);
     const RoundInputs inputs = decode_round_inputs(result.verified);
 
@@ -1176,8 +1181,7 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
         }
     }
 
-    const auto local_team =
-        static_cast<std::int32_t>(sim::round_team(engine.match(), engine.match().settings.local_player));
+    const auto local_team = static_cast<std::int32_t>(sim::round_team(engine.match(), local_player));
     const std::int32_t panel_line_height = resources ? resources->panel_line_height() : 0;
     clock = FrameClock{};
     timing.drop_left();
@@ -2093,6 +2097,8 @@ const std::vector<protocol::session::RoundFault>& Match::last_round_faults() con
 }
 
 std::optional<std::uint32_t> Match::last_round_faults_round() const { return playing_->last_round_faults_round; }
+
+bool Match::last_round_left_out() const { return playing_->last_round_left_out; }
 
 const std::vector<std::uint8_t>& Match::parted_peers() const { return playing_->parted_peers; }
 

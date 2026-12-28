@@ -122,6 +122,24 @@ Toast::Words parted_toast(std::span<const std::string> names) {
     return {.heading = "Out of sync", .name = std::move(all), .reason = "Their match is no longer the same as yours."};
 }
 
+Toast::Words lost_turn_toast(const LostTurn& lost) {
+    switch (lost.loss) {
+    case TurnLoss::LEFT_OUT:
+        return {.heading = "Your turn was left out",
+                .name = {},
+                .reason = "This machine stood still for too long, and the others went on without it."};
+    case TurnLoss::CUT_SHORT:
+        return {.heading = "Your turn was cut short",
+                .name = {},
+                .reason = std::format("There was too much of it to send. Only its first {} seconds count.",
+                                      lost.seconds_sent)};
+    case TurnLoss::NOT_SENT:
+        break;
+    }
+
+    return {.heading = "Your turn was lost", .name = {}, .reason = "It could not be sent to the others."};
+}
+
 std::expected<void, std::string> SimultaneousHud::add_model(rmlui::UI& ui) {
     return ui.add_model(MODEL, {{"text", std::string()}, {"waiting", false}});
 }

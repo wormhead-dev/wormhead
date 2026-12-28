@@ -789,6 +789,10 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
 
         toast_.show(ui_, parted_toast(names));
     }
+
+    if (const std::optional<LostTurn> lost = match->take_lost_turn()) {
+        toast_.show(ui_, lost_turn_toast(*lost));
+    }
 }
 
 void RunningApp::follow_match_window() {

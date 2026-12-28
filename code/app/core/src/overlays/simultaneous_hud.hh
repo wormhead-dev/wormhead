@@ -2,6 +2,7 @@
 #pragma once
 
 #include <overlays/toast.hh>
+#include <screens/simultaneous_round_loop.hh>
 
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/rmlui/ui.hh>
@@ -45,6 +46,9 @@ struct RoundFaultNotice {
 // Tells the player that the matches of the players `names` have parted from this
 // machine's.
 [[nodiscard]] Toast::Words parted_toast(std::span<const std::string> names);
+
+// Tells the player that the others don't see their turn, or not all of it.
+[[nodiscard]] Toast::Words lost_turn_toast(const LostTurn& lost);
 
 // Non-interactive top-centre overlay shown during simultaneous online rounds
 // (pages/simultaneous-hud.rml, on the overlay layer): shows the recording

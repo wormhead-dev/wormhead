@@ -3,6 +3,7 @@
 
 #include <wh/game/match/match.hh>
 #include <wh/protocol/session/round_exchange.hh>
+#include <wh/sim/frame_rate.hh>
 
 #include <spdlog/spdlog.h>
 
@@ -55,8 +56,7 @@ void SimultaneousRoundLoop::before_advance(game::Match& match) {
     if (const auto started = match.start_recording_stage(); !started) {
         spdlog::warn("could not start recording stage for simultaneous round {}: {}", match.round_number(),
                      started.error());
-        // Fall back to an empty commit so host auto-close is not stalled.
-        submit_empty(match);
+        lose_turn(match);
     }
 
     refresh_waiting(match);
@@ -116,6 +116,16 @@ std::vector<protocol::session::RoundFault> SimultaneousRoundLoop::take_new_round
     return match.last_round_faults();
 }
 
+std::optional<LostTurn> SimultaneousRoundLoop::take_lost_turn(const game::Match& match) {
+    const std::optional<std::uint32_t> round = match.last_round_faults_round();
+    if (match.simultaneous() && round && match.last_round_left_out() && round != announced_left_out_round_) {
+        announced_left_out_round_ = round;
+        lost_turn_ = LostTurn{.loss = TurnLoss::LEFT_OUT};
+    }
+
+    return std::exchange(lost_turn_, std::nullopt);
+}
+
 std::vector<std::uint8_t> SimultaneousRoundLoop::take_parted_peers(const game::Match& match) {
     if (!match.simultaneous() || match.parted_peers().empty() || std::exchange(parted_announced_, true)) {
         return {};
@@ -154,9 +164,9 @@ void SimultaneousRoundLoop::submit_empty(game::Match& match) {
 void SimultaneousRoundLoop::submit_recorded(game::Match& match) {
     auto input = match.finish_recording_stage();
     if (!input) {
-        spdlog::warn("could not finish recording stage for simultaneous round {}: {}", match.round_number(),
-                     input.error());
-        failed_submit_ = true;
+        spdlog::error("could not finish recording stage for simultaneous round {}: {}", match.round_number(),
+                      input.error());
+        lose_turn(match);
         return;
     }
 
@@ -167,13 +177,25 @@ void SimultaneousRoundLoop::submit_recorded(game::Match& match) {
         input->frames.frames.resize(max_frames);
     }
 
-    if (const auto submitted = match.submit_online_round(*input); !submitted) {
-        spdlog::warn("could not submit simultaneous round {}: {}", match.round_number(), submitted.error());
-        failed_submit_ = true;
+    const auto sent = match.submit_online_round(*input);
+    if (!sent) {
+        spdlog::error("could not submit simultaneous round {}: {}", match.round_number(), sent.error());
+        lose_turn(match);
         return;
     }
 
+    if (*sent < input->frames.size()) {
+        lost_turn_ = LostTurn{.loss = TurnLoss::CUT_SHORT,
+                              .seconds_sent = static_cast<std::uint32_t>(*sent / std::size_t{sim::FRAMES_A_SECOND})};
+    }
+
     submitted_ = true;
+}
+
+// The player is told, and the others don't wait for a turn that never comes.
+void SimultaneousRoundLoop::lose_turn(game::Match& match) {
+    lost_turn_ = LostTurn{.loss = TurnLoss::NOT_SENT};
+    submit_empty(match);
 }
 
 void SimultaneousRoundLoop::refresh_waiting(const game::Match& match) {

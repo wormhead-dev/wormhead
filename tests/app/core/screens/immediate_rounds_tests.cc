@@ -26,6 +26,8 @@
 
 namespace {
 
+using wh::app::LostTurn;
+using wh::app::TurnLoss;
 using wh::app::test::FRAME_MS;
 using wh::app::test::LoopRig;
 using wh::controls::Devices;
@@ -274,6 +276,40 @@ TEST_CASE("a machine that stops while a round plays out has the whole of its nex
         return rig.matches[0]->checksum();
     };
     CHECK(play(true) != play(false));
+}
+
+TEST_CASE("a player whose machine stopped for too long is told that the turn was left out", "[app]") {
+    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    static_cast<void>(play_round(rig, now_ms, {}, [](std::size_t slot, std::uint64_t into_ms) {
+        return slot == 0 || into_ms < 2000 || into_ms >= 35'000;
+    }));
+    CHECK(rig.matches[1]->last_round_faults().empty());
+    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
+    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::LEFT_OUT});
+    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+
+    // Its next turn counts again.
+    static_cast<void>(play_round(rig, now_ms, {}));
+    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+}
+
+TEST_CASE("a player whose recording could not be sent is told, and nobody waits for it", "[app]") {
+    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(2);
+    while (now_ms < 2000) {
+        rig.step_all(now_ms, devices);
+    }
+
+    // The round has the player's turn already, so the recording is refused.
+    REQUIRE(rig.matches[1]->recording_stage());
+    REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).has_value());
+    static_cast<void>(play_round(rig, now_ms, {}));
+    CHECK(rig.matches[0]->last_round_faults().empty());
+    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
+    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::NOT_SENT});
+    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
 }
 
 TEST_CASE("a player of two teams plays the first of them in every Immediate turn", "[app]") {

@@ -134,6 +134,10 @@ public:
         return round_loop_.take_new_round_faults(match_);
     }
 
+    // What became of the player's turn when the others don't see all of it, once
+    // for each such turn.
+    [[nodiscard]] std::optional<LostTurn> take_lost_turn() { return round_loop_.take_lost_turn(match_); }
+
     // The peers whose match has parted from this machine's, once in a match.
     [[nodiscard]] std::vector<std::uint8_t> take_parted_peers() { return round_loop_.take_parted_peers(match_); }
 

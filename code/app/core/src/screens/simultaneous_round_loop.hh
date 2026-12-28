@@ -16,6 +16,20 @@
 
 namespace wh::app {
 
+// Why the others don't see the player's turn, or not all of it.
+enum class TurnLoss : std::uint8_t {
+    LEFT_OUT,   // this machine was not heard for too long
+    CUT_SHORT,  // the recording was too large to send
+    NOT_SENT,   // the recording could not be made or sent
+};
+
+struct LostTurn {
+    TurnLoss loss = TurnLoss::LEFT_OUT;
+    std::uint32_t seconds_sent = 0;  // of a turn cut short
+
+    friend bool operator==(const LostTurn&, const LostTurn&) = default;
+};
+
 class SimultaneousRoundLoop {
 public:
     // Prepares a newly entered COMMITTING round before Match::advance() so the
@@ -36,6 +50,10 @@ public:
     // round has no faults, or on repeated calls for the same round.
     [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults(const game::Match& match);
 
+    // What became of the player's turn when the others don't see all of it, once
+    // for each such turn.
+    [[nodiscard]] std::optional<LostTurn> take_lost_turn(const game::Match& match);
+
     // The peers whose match has parted from this machine's (Match::parted_peers),
     // once in a match: from then on it differs in every round.
     [[nodiscard]] std::vector<std::uint8_t> take_parted_peers(const game::Match& match);
@@ -45,10 +63,13 @@ private:
     void reset_for_round(const game::Match& match);
     void submit_empty(game::Match& match);
     void submit_recorded(game::Match& match);
+    void lose_turn(game::Match& match);
     void refresh_waiting(const game::Match& match);
 
     std::optional<std::uint32_t> active_round_;
     std::optional<std::uint32_t> announced_fault_round_;
+    std::optional<std::uint32_t> announced_left_out_round_;
+    std::optional<LostTurn> lost_turn_;
     bool submitted_ = false;
     bool discarded_ = false;
     bool failed_submit_ = false;

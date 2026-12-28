@@ -320,6 +320,9 @@ public:
     // The round number that last_round_faults() belongs to, or none before
     // the first simultaneous play-out starts.
     [[nodiscard]] std::optional<std::uint32_t> last_round_faults_round() const;
+    // Whether that round went on without the turn of this machine's player, who
+    // had one: it was not sent in time.
+    [[nodiscard]] bool last_round_left_out() const;
     // The peers whose match was not this machine's as they recorded the last
     // round played out: the two have parted, and play on differently.
     [[nodiscard]] const std::vector<std::uint8_t>& parted_peers() const;

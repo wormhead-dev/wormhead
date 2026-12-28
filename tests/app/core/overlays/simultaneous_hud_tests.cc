@@ -58,10 +58,12 @@
 #error "WH_PROTOCOL_DATASET_DIR must name the repository's recordings"
 #endif
 
+using wh::app::lost_turn_toast;
 using wh::app::MatchScreen;
 using wh::app::RoundFaultNotice;
 using wh::app::SimultaneousHud;
 using wh::app::Toast;
+using wh::app::TurnLoss;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
@@ -377,6 +379,18 @@ TEST_CASE("round_fault_toast formats single, fallback and multiple peer faults c
     CHECK(multi_words.heading == "Players left the round");
     CHECK(multi_words.name == "Alice (disconnected), Player 2 (timed out)");
     CHECK(multi_words.reason == "Their remaining worms were surrendered.");
+}
+
+TEST_CASE("lost_turn_toast says what became of the player's own turn", "[app]") {
+    const auto left_out = lost_turn_toast({.loss = TurnLoss::LEFT_OUT});
+    CHECK(left_out.heading == "Your turn was left out");
+    CHECK(left_out.reason == "This machine stood still for too long, and the others went on without it.");
+    const auto cut_short = lost_turn_toast({.loss = TurnLoss::CUT_SHORT, .seconds_sent = 128});
+    CHECK(cut_short.heading == "Your turn was cut short");
+    CHECK(cut_short.reason == "There was too much of it to send. Only its first 128 seconds count.");
+    const auto not_sent = lost_turn_toast({.loss = TurnLoss::NOT_SENT});
+    CHECK(not_sent.heading == "Your turn was lost");
+    CHECK(not_sent.reason == "It could not be sent to the others.");
 }
 
 TEST_CASE("parted_toast names every player whose match has parted from this one", "[app]") {
