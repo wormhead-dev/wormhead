@@ -35,11 +35,14 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -52,7 +55,19 @@ using wh::game::Match;
 using wh::game::MatchScheme;
 using wh::game::RoundInput;
 using wh::game::RoundInputs;
+using wh::game::test::MatchAccess;
 using wh::match_setup::test::SyntheticGame;
+
+// A round's play-out on a match that no session feeds: the test hands it the
+// round's inputs, as its session hands them to an online match.
+struct wh::game::test::MatchAccess {
+    [[nodiscard]] static std::expected<void, std::string> play_out(Match& match, const RoundInputs& inputs,
+                                                                   std::size_t round = 0) {
+        return match.play_out(inputs, round);
+    }
+
+    [[nodiscard]] static bool play_out_done(const Match& match) { return match.play_out_done(); }
+};
 
 namespace {
 
@@ -158,17 +173,17 @@ TEST_CASE("the recording stage runs a private copy and leaves the real match, pi
     CHECK_FALSE(match.finish_recording_stage().has_value());
 
     const RoundInputs bad{RoundInput{.team = 7, .frames = {}}};
-    CHECK_FALSE(match.play_out(bad).has_value());
-    REQUIRE(match.play_out(RoundInputs{*recorded}).has_value());
+    CHECK_FALSE(MatchAccess::play_out(match, bad).has_value());
+    REQUIRE(MatchAccess::play_out(match, RoundInputs{*recorded}).has_value());
     CHECK(match.playing_out());
-    CHECK_FALSE(match.play_out({}).has_value());
+    CHECK_FALSE(MatchAccess::play_out(match, {}).has_value());
     CHECK_FALSE(match.start_recording_stage().has_value());
 
     Devices none;
     for (std::uint64_t now = 0; now < 3000 && match.playing_out(); now += FRAME_MS) {
         match.advance(now, none);
     }
-    CHECK(match.play_out_done());
+    CHECK(MatchAccess::play_out_done(match));
     CHECK_FALSE(match.playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
@@ -184,11 +199,11 @@ TEST_CASE("a match not shown cannot start or play out a recording stage", "[game
                      wh::controls::default_bindings());
     REQUIRE(match.has_value());
     CHECK_FALSE(match->start_recording_stage().has_value());
-    CHECK_FALSE(match->play_out(RoundInputs{}).has_value());
+    CHECK_FALSE(MatchAccess::play_out(*match, RoundInputs{}).has_value());
     CHECK_FALSE(match->finish_recording_stage().has_value());
     CHECK_FALSE(match->recording_stage());
     CHECK_FALSE(match->playing_out());
-    CHECK_FALSE(match->play_out_done());
+    CHECK_FALSE(MatchAccess::play_out_done(*match));
 }
 
 TEST_CASE("RoundPlayback merges teams in one order per round and the local team's cursor", "[game]") {
@@ -345,12 +360,12 @@ TEST_CASE("an idle play-out ends once its inputs are done and the round is settl
     SyntheticGame game;
     wh::testing::install_match_files(game);
     Match match = started(game);
-    REQUIRE(match.play_out({}).has_value());
+    REQUIRE(MatchAccess::play_out(match, {}).has_value());
     Devices devices;
     for (std::uint64_t now = 0; now < 10 * FRAME_MS && match.playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(match.play_out_done());
+    CHECK(MatchAccess::play_out_done(match));
     CHECK_FALSE(match.playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() != nullptr);
@@ -379,16 +394,16 @@ TEST_CASE("a simultaneous play-out waits for physics and effects to settle after
     held.held.set(Action::FIRE);
     ActionLog log{.frames = {held, held, held}};
     const RoundInputs inputs{RoundInput{.team = 1, .frames = log}};
-    REQUIRE(match->play_out(inputs).has_value());
+    REQUIRE(MatchAccess::play_out(*match, inputs).has_value());
     Devices devices;
     bool saw_unsettled_after_inputs = false;
     for (std::uint64_t now = 0; now < 5000 && match->playing_out(); now += FRAME_MS) {
         match->advance(now, devices);
-        if (match->play_out_done() && match->playing_out()) {
+        if (MatchAccess::play_out_done(*match) && match->playing_out()) {
             saw_unsettled_after_inputs = true;
         }
     }
-    CHECK(match->play_out_done());
+    CHECK(MatchAccess::play_out_done(*match));
     CHECK(saw_unsettled_after_inputs);
     CHECK_FALSE(match->playing_out());
     CHECK_FALSE(match->end().has_value());
@@ -595,11 +610,11 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     REQUIRE(round0.has_value());
     REQUIRE(round0->frames.size() == 3);
 
-    REQUIRE(match.play_out(RoundInputs{*round0}, 0).has_value());
+    REQUIRE(MatchAccess::play_out(match, RoundInputs{*round0}, 0).has_value());
     for (std::uint64_t now = 0; now < 1000 && match.playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(match.play_out_done());
+    CHECK(MatchAccess::play_out_done(match));
     CHECK_FALSE(match.playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
@@ -617,11 +632,11 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     REQUIRE(round1.has_value());
     REQUIRE(round1->frames.size() == 3);
 
-    REQUIRE(match.play_out(RoundInputs{*round1}, 1).has_value());
+    REQUIRE(MatchAccess::play_out(match, RoundInputs{*round1}, 1).has_value());
     for (std::uint64_t now = 200; now < 1200 && match.playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(match.play_out_done());
+    CHECK(MatchAccess::play_out_done(match));
     CHECK_FALSE(match.playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
@@ -749,7 +764,7 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
             CHECK_FALSE(held.contains(id));
         }
 
-        REQUIRE(match->play_out(RoundInputs{*recorded}, static_cast<std::size_t>(round)).has_value());
+        REQUIRE(MatchAccess::play_out(*match, RoundInputs{*recorded}, static_cast<std::size_t>(round)).has_value());
         // A multi-second gap before play-out's first advance runs zero catch-up
         // frames because play_out() resets the clock and timing carry.
         const std::size_t steps_before = match->steps();
@@ -758,7 +773,7 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
         for (std::uint64_t offset = FRAME_MS; offset < 500 && match->playing_out(); offset += FRAME_MS) {
             match->advance(base_ms + 5000 + offset, devices);
         }
-        CHECK(match->play_out_done());
+        CHECK(MatchAccess::play_out_done(*match));
         CHECK_FALSE(match->playing_out());
     }
 }

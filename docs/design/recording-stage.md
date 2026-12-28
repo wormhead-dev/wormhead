@@ -223,8 +223,12 @@ recording then ends with that turn.
 `Match::start_recording_stage` begins the stage, `Match::recording_done` says
 when it is complete, and `Match::finish_recording_stage` ends it and returns
 the local team's `RoundInput`. `RoundInputs` is the form a round exchange
-carries. `Match::play_out` starts the play-out on the real match from that same
-round-start state, with a round number for its team order.
+carries. An online match is handed its round by its session, and the play-out
+then runs on the real match from that same round-start state, with the round's
+number for its team order. `Match::play_out` starts the same play-out on a
+match that no session feeds. The app plays simultaneous turns online only, so
+it is private: the tests of a play-out that need no second machine reach it
+through `test::MatchAccess`.
 
 The stage mirrors a live displayed frame: it samples the local input and
 pointer motion once, ticks the display, then runs the engine frames the stage
