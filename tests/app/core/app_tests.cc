@@ -664,6 +664,10 @@ TEST_CASE("a global illumination fallback keeps the saved setting and is announc
                            .match = std::move(*match)})
                   .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
     app.advance(0);
@@ -719,6 +723,10 @@ TEST_CASE("a palette fallback takes priority over an obsolete global illuminatio
                            .match = std::move(*match)})
                   .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     app.advance(0);
     for (std::uint64_t now = FrameClock::FRAME_MS; now < BLAST_MS; now += FrameClock::FRAME_MS) {
         app.advance(now);
@@ -779,6 +787,10 @@ TEST_CASE("a palette fallback while global illumination is off leaves the next m
                            .match = std::move(*match)})
                   .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     REQUIRE(AppAccess::refuse_palette_rendering(app));
     REQUIRE(app.draw().has_value());
     app.advance(0);
@@ -827,6 +839,10 @@ TEST_CASE("a global illumination failure before a palette toast appears still wa
                            .match = std::move(*first)})
                   .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     REQUIRE(AppAccess::refuse_palette_rendering(app));
     REQUIRE(app.draw().has_value());
 
@@ -876,6 +892,10 @@ TEST_CASE("a queued global illumination notice is dropped when the next match's 
                            .match = std::move(*first)})
                   .value();
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     REQUIRE(AppAccess::refuse_palette_rendering(app));
     REQUIRE(app.draw().has_value());
 
@@ -948,6 +968,10 @@ TEST_CASE("a queued global illumination notice is cleared before leaving its rep
     app.handle_events();
     AppAccess::finish_loading(app);
     REQUIRE(std::holds_alternative<MatchScreen>(AppAccess::screen(app)));
+    if (!AppAccess::window_draws(app)) {
+        SKIP("no swapchain texture for a hidden window");
+    }
+
     REQUIRE(AppAccess::refuse_global_illumination(app));
     REQUIRE(app.draw().has_value());
     constexpr std::string_view WARNING =
