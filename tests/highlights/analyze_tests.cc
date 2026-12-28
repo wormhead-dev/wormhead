@@ -126,8 +126,19 @@ recording::Recording bazooka_hit() {
 // up for it.
 highlights::Analysis replay_analysed(std::string_view name) {
     namespace wagame = wh::protocol::wagame;
-    const auto decoded = recording::decode(
-        wh::sim::testing::file_bytes(wh::testing::recordings() / "setup" / (std::string(name) + ".wasim")));
+    const auto recorded =
+        wh::sim::testing::file_bytes(wh::testing::recordings() / "setup" / (std::string(name) + ".wasim"));
+    if (wh::sim::testing::pointer_file(recorded)) {
+        // A folder checked out without its large files.
+        const std::string pointer = std::string(name) + ".wasim is a Git LFS pointer file";
+        if (WH_DATASETS_REQUIRED) {
+            FAIL(pointer);
+        }
+
+        SKIP(pointer);
+    }
+
+    const auto decoded = recording::decode(recorded);
     REQUIRE(decoded.has_value());
     const recording::Recording& match = decoded.value();
     REQUIRE(match.start_checksum.has_value());

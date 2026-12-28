@@ -290,6 +290,20 @@ struct wh::app::test::AppAccess {
 
     [[nodiscard]] static bool wakes_minimized(const App& app) { return app.running_->wakes_minimized(); }
 
+    // Whether the window hands out a picture to draw a frame on. A hidden
+    // window gets none from SDL's offscreen video driver, and draw() then
+    // draws nothing: a test of what a drawn frame does is skipped there.
+    [[nodiscard]] static bool window_draws(const App& app) {
+        auto buffer = sdl::CommandBuffer::acquire(app.running_->device_);
+        if (!buffer) {
+            return false;
+        }
+
+        const auto picture = buffer->acquire_swapchain_texture(app.running_->swapchain_);
+        const bool draws = picture.has_value() && picture->texture != nullptr;
+        return buffer->submit().has_value() && draws;
+    }
+
     // `folder` chosen in the folder dialog, which the tests can't open.
     static void choose_folder(App& app, const std::filesystem::path& folder) {
         app.running_->handle(sdl::FolderChosen{.folder = folder});
