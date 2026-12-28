@@ -338,9 +338,11 @@ refuses with them; nothing of it goes on the wire.
 
 A lobby with WORMHEAD rules also waits for every player's answer to a change
 of them. A player's game answers by itself as soon as the change arrives, and
-until then the player cannot be ready, so the start stays off. An answer that
-has not come after 2 s (`RULES_ANSWER_GRACE`) is from a game that stands still
-or is gone: `lobby::Host::rows_late_with_rules` gives those rows,
+until then the player cannot be ready, so the start stays off. A game that
+owes an answer and has given none for 2 s (`RULES_ANSWER_GRACE`) stands still
+or is gone. The 2 s run from the change, and again from each answer while more
+are owed, so a game that is only behind a host changing the rules quickly is
+not counted. `lobby::Host::rows_late_with_rules` gives those rows,
 `HostedLobby::start_state` names their players, and the host's page says who
 has not confirmed the new rules where it would say whom it waits for. Nobody
 is sent away for it: the host waits, or takes the player out.

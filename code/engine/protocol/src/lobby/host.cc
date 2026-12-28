@@ -761,6 +761,7 @@ void Host::take_wormhead_rules_answer(std::size_t slot, std::span<const std::uin
     }
 
     --from.pending_rules_acks;
+    from.rules_silent_since = now_;
 }
 
 // Opcode 0: a line from the player whose row the slot has, relayed with its
@@ -1248,7 +1249,7 @@ void Host::say_to(std::size_t row, std::string_view line) {
 
 void Host::await_rules_answer(Slot& slot) {
     if (slot.pending_rules_acks == 0) {
-        slot.rules_asked_at = now_;
+        slot.rules_silent_since = now_;
     }
 
     ++slot.pending_rules_acks;
@@ -1258,8 +1259,8 @@ std::vector<std::size_t> Host::rows_late_with_rules() const {
     std::vector<std::size_t> rows;
     for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
         const Slot& each = slots_.at(slot);
-        if (in_lobby(slot) && each.pending_rules_acks > 0 && now_ >= each.rules_asked_at &&
-            static_cast<std::uint64_t>(now_) - static_cast<std::uint64_t>(each.rules_asked_at) >=
+        if (in_lobby(slot) && each.pending_rules_acks > 0 && now_ >= each.rules_silent_since &&
+            static_cast<std::uint64_t>(now_) - static_cast<std::uint64_t>(each.rules_silent_since) >=
                 static_cast<std::uint64_t>(RULES_ANSWER_GRACE)) {
             rows.push_back(static_cast<std::size_t>(each.row));
         }

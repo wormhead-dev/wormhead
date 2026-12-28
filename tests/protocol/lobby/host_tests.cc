@@ -2965,23 +2965,64 @@ TEST_CASE("a player whose game owes its answer to new rules for a while is named
         CHECK(lobby.host.rows_late_with_rules() == Rows{first_row, second_row});
     }
 
-    SECTION("the time runs from the oldest change without its answer") {
+    SECTION("the time runs from the change, and again from each answer while more are owed") {
         lobby.host.tick(CHANGED + lobby::RULES_ANSWER_GRACE - 1);
         REQUIRE(lobby.host.set_wormhead_rules(hex("03")));
+        // A second change gives no more time to a game that answered none.
         lobby.host.tick(CHANGED + lobby::RULES_ANSWER_GRACE);
         CHECK(lobby.host.rows_late_with_rules() == Rows{first_row, second_row});
 
-        // One answer of two leaves the second change's still owed.
+        // One answer of two: the game is there and only behind, so its time
+        // starts again for the answer it still owes.
         lobby.from(first, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+        CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
+        lobby.host.tick(CHANGED + 2 * lobby::RULES_ANSWER_GRACE - 1);
+        CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
+        lobby.host.tick(CHANGED + 2 * lobby::RULES_ANSWER_GRACE);
         CHECK(lobby.host.rows_late_with_rules() == Rows{first_row, second_row});
         lobby.from(first, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
         CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
 
-        // The next change starts the time again for a player who owed none.
+        // The next change starts the time for a player who owed none.
         REQUIRE(lobby.host.set_wormhead_rules(hex("04")));
         CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
-        lobby.host.tick(CHANGED + 2 * lobby::RULES_ANSWER_GRACE);
+        lobby.host.tick(CHANGED + 3 * lobby::RULES_ANSWER_GRACE - 1);
+        CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
+        lobby.host.tick(CHANGED + 3 * lobby::RULES_ANSWER_GRACE);
         CHECK(lobby.host.rows_late_with_rules() == Rows{first_row, second_row});
+    }
+
+    SECTION("a game that answers every change a little late is never named") {
+        // The host changes the rules twice a second for five seconds, as with
+        // a key held on a rule, and each answer of the first player's game
+        // comes a second and a half after its change. The second player's
+        // game answers none.
+        constexpr lobby::Milliseconds BETWEEN_CHANGES = 500;
+        constexpr lobby::Milliseconds ANSWER_AFTER = 1500;
+        constexpr int CHANGES = 10;
+        int changed = 1;
+        int answered = 0;
+        for (lobby::Milliseconds passed = BETWEEN_CHANGES; answered < CHANGES; passed += BETWEEN_CHANGES) {
+            lobby.host.tick(CHANGED + passed);
+            if (passed >= answered * BETWEEN_CHANGES + ANSWER_AFTER) {
+                lobby.from(first, lobby::bare(Opcode::WORMHEAD_RULES_ANSWER));
+                ++answered;
+            }
+
+            if (changed < CHANGES) {
+                REQUIRE(lobby.host.set_wormhead_rules({static_cast<std::uint8_t>(3 + changed)}));
+                ++changed;
+            }
+
+            CAPTURE(passed);
+            CHECK(lobby.host.rows_late_with_rules() ==
+                  (passed < lobby::RULES_ANSWER_GRACE ? Rows{} : Rows{second_row}));
+        }
+
+        CHECK(changed == CHANGES);
+        // With every answer in, the first player's game owes none.
+        lobby.host.tick(CHANGED + 100 * lobby::RULES_ANSWER_GRACE);
+        CHECK(lobby.host.rows_late_with_rules() == Rows{second_row});
     }
 
     SECTION("a player whose connection is lost is not named") {
