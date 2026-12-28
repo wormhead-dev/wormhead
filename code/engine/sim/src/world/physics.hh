@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The world's physics pass: after message PRE_PHYSICS, every entity in the world's
 // order feels the forces on it, moves along its speed, collides, and
-// settles; a resting entity is looked at only every thirteenth frame.
+// settles; a resting entity is looked at only every thirteenth frame, except in
+// a match that waits between its rounds (wh/sim/state/round_gate.hh).
 #pragma once
 
 #include <match/handlers.hh>

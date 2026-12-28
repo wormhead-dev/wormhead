@@ -10,6 +10,7 @@
 #include <world/wind_field.hh>
 
 #include <wh/math/wrapping.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <algorithm>
 #include <array>
@@ -198,6 +199,16 @@ void roll(MatchState& match, EntityBlock& block) {
     block.angle = static_cast<std::uint32_t>(wrapping_add(static_cast<std::int32_t>(block.angle), block.spin));
 }
 
+// Whether a resting entity is looked at in this step: every thirteenth, by its
+// place in the world's order. Where every player records apart, what the others
+// fire changes that place in the play-out, and a worm whose ground is gone would
+// fall sooner or later than its player saw, so there each is looked at in every
+// step.
+bool looked_at(const MatchState& match, std::int32_t order) {
+    constexpr std::uint32_t LOOKED_AT_EVERY = 13;
+    return rounds_gated(match) || (static_cast<std::uint32_t>(order) + match.data.frame.frame) % LOOKED_AT_EVERY == 0;
+}
+
 // One entity's physics for the step.
 void settle(MatchDelivery& delivery, ObjectId id, std::int32_t order) {
     MatchState& match = delivery.context();
@@ -211,7 +222,7 @@ void settle(MatchDelivery& delivery, ObjectId id, std::int32_t order) {
 
     if (entity->block.resting > 0) {
         const bool active = physically_active(entity->block);
-        if ((static_cast<std::uint32_t>(order) + match.data.frame.frame) % 13 != 0 && !active) {
+        if (!looked_at(match, order) && !active) {
             if (match.data.random.quake_shake != 0) {
                 nudge(delivery, id, *entity);
             }
