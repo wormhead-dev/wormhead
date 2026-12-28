@@ -169,7 +169,8 @@ match_engine::EngineFrame RecordingStage::step() {
 bool RecordingStage::over() const {
     const RoundOpening& opening = input_->opening;
     if (!opening.gated()) {
-        return false;
+        // A surrender can stop the private match before Settle's frame limit.
+        return engine_->phase() == match_engine::EnginePhase::STOPPED;
     }
 
     return engine_->phase() != match_engine::EnginePhase::PLAYING || opening.over(match()) ||

@@ -139,7 +139,8 @@ that cannot be trusted. `sim::round_most_frames` works it out from the scheme:
 the hot seat delay, four times the turn, two retreats and ten seconds for a
 shot in progress. A turn without a time limit counts as 180 seconds, and
 placing a worm always fits. The wire's own limit is 15,000 frames, five
-minutes. A Settle round keeps its shared length: the turn, 30 seconds at most.
+minutes. A Settle round lasts the length of the turn, 30 seconds at most.
+If a surrender stops a private match sooner, it sends the frames it has.
 
 The play-out has a longest length too, kept by the simulation, so it ends at the
 same step on every machine: `sim::round_longest_frames`, the longest recording

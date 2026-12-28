@@ -540,6 +540,25 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
     CHECK(rig.matches[2]->last_round_faults().empty());
 }
 
+TEST_CASE("a Settle surrender finishes recording as soon as the private match stops", "[game][online][simultaneous]") {
+    constexpr std::uint8_t TURN_SECONDS = 20;
+    SimultaneousRig rig(2, TURN_SECONDS);
+    Match& host = *rig.matches[0];
+    REQUIRE(host.start_recording_stage());
+    Devices keys;
+    constexpr std::uint64_t TURN_MS = std::uint64_t{TURN_SECONDS} * 1000;
+    for (std::uint64_t now = 0; now < TURN_MS && !host.recording_done(); now += FRAME_MS) {
+        // Select Surrender after Skip Go, then use it.
+        keys.apply(KeyEvent{.key = Key::F12, .down = now == 6000 || now == 6100});
+        keys.apply(KeyEvent{.key = Key::SPACE, .down = now == 6200});
+        host.advance(now, keys);
+    }
+    REQUIRE(host.recording_done());
+    CHECK_FALSE(host.recording_closed_early());
+    CHECK(host.recording_stage_frames() < host.max_round_frames());
+    CHECK(host.finish_recording_stage().has_value());
+}
+
 TEST_CASE("offline matches reject online simultaneous round exchange operations", "[game][online][simultaneous]") {
     SyntheticGame game;
     wh::testing::install_match_files(game);
