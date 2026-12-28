@@ -146,6 +146,11 @@ public:
 
     [[nodiscard]] bool own_panel() const { return own_panel_; }
 
+    // The reader's contexts as another input's `panel` has them: the controls
+    // a round's recording is read with mean what that round's own panel
+    // makes of them. Without a panel of its own, nothing changes.
+    void follow_panel(const WeaponPanel& panel);
+
     // The pointer's buttons are the bindings' controls alone: the mouse's
     // own buttons, which WA.exe's pointer reads whatever its keys, are
     // theirs only where the bindings name them, so a front end may move

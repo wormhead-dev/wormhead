@@ -253,6 +253,35 @@ TEST_CASE("a context capturing its bound controls takes them from the actions un
     CHECK(reader.held(devices, Action::WALK_LEFT));
 }
 
+TEST_CASE("a control is taken while it is down and its action's context is not live for it") {
+    BindingSet set;
+    set.bind(Action::FIRE, {{Key::SPACE}});
+    set.bind(Action::PANEL_PICK, {{Key::SPACE}});
+    set.bind(Action::WALK_LEFT, {{Key::LEFT}});
+    set.bind(Action::CAMERA_SCROLL_LOCK, {{Key::SPACE}});
+    for (const EdgeModel model : {EdgeModel::WA, EdgeModel::PER_ACTION}) {
+        Devices devices;
+        ActionReader reader(model, set);
+        reader.contexts().push(Context::PANEL, Capture::BOUND);
+        CHECK_FALSE(reader.control_taken(devices, Action::FIRE));
+        press(devices, Key::SPACE);
+        press(devices, Key::LEFT);
+        // The open panel's pick has Space, which the worm's fire shares.
+        CHECK(reader.control_taken(devices, Action::FIRE));
+        CHECK_FALSE(reader.control_taken(devices, Action::PANEL_PICK));
+        CHECK_FALSE(reader.control_taken(devices, Action::WALK_LEFT));
+        // Shut, the panel's own actions are not live.
+        reader.contexts().pop(Context::PANEL);
+        CHECK_FALSE(reader.control_taken(devices, Action::FIRE));
+        CHECK(reader.control_taken(devices, Action::PANEL_PICK));
+        // A lock's light has a rule of its own, and nothing is outside the
+        // enumeration.
+        reader.contexts().pop(Context::CAMERA);
+        CHECK_FALSE(reader.control_taken(devices, Action::CAMERA_SCROLL_LOCK));
+        CHECK_FALSE(reader.control_taken(devices, static_cast<Action>(ACTION_COUNT)));
+    }
+}
+
 TEST_CASE("new bindings start the per-action edges over") {
     BindingSet set;
     set.bind(Action::JUMP, {{Key::RETURN}});

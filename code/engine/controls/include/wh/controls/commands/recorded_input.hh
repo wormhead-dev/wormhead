@@ -109,6 +109,9 @@ public:
 
     // The frame's held actions and the pointer's motion now. A held action
     // whose control took a new stroke since the last sample is repeated too.
+    // A control another context took while it was down is no action's until
+    // it is let go: the button that picked at the weapon panel does not fire
+    // as the panel shuts.
     [[nodiscard]] ActionFrame sample(const Devices& devices, const EngineFrame& engine);
 
 private:
@@ -136,6 +139,15 @@ public:
     // One more frame at the log's end: a recording under way plays its frames
     // as it takes them.
     void push(const ActionFrame& frame) { log_.frames.push_back(frame); }
+
+    // The same controls play `log` from its first frame, every key let go:
+    // what they know of the match, such as a weapon's cursor, an open panel or
+    // a detonation owed, stays as the log before left it.
+    void restart(ActionLog log);
+
+    // A step in which the team plays no frame: the controls take in what the
+    // match told them and make no command.
+    void listen(const sim::MatchState& match) { input_.settle(match, devices_); }
 
     // Whether the player sees and hears this input: what its frames ask of the
     // screen and its panel's cues are kept for input()'s takers. Without it

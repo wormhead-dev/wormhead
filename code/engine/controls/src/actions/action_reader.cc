@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/controls/actions/action_reader.hh>
 
+#include <algorithm>
 #include <utility>
 
 namespace wh::controls {
@@ -102,6 +103,17 @@ bool ActionReader::modifier_down(const Devices& devices, Key left) const {
     }
 
     return left == Key::LEFT_CTRL ? devices.ctrl() : devices.alt();
+}
+
+bool ActionReader::control_taken(const Devices& devices, Action action) const {
+    if (std::to_underlying(action) >= ACTION_COUNT || rule_of(action) != ActionRule::FIRST_TRIGGER) {
+        return false;
+    }
+
+    return std::ranges::any_of(bindings_.triggers(action), [&](const Trigger& trigger) {
+        const bool down = model_ == EdgeModel::WA ? devices.slot_down(trigger.control) : devices.down(trigger.control);
+        return down && !live(action, trigger.control);
+    });
 }
 
 bool ActionReader::live(Action action, Control control) const {

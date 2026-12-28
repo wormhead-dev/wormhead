@@ -13,6 +13,7 @@
 #include <rounds/round_codec.hh>
 #include <rounds/round_log.hh>
 #include <rounds/round_playback.hh>
+#include <rounds/team_controls.hh>
 #include <world/match_world.hh>
 
 #include <wh/assets/game_files/builtin_schemes.hh>
@@ -619,6 +620,9 @@ struct Match::Playing {
     // The round's play-out, when active (declared before heard and engine so
     // heard.extra stays valid until the engine is destroyed).
     std::unique_ptr<RoundPlayback> playback;
+    // Each team's controls as the last play-out left them, which the next
+    // round's recording and play-out go on from.
+    TeamControls team_controls;
     // The request an online round's sound is still to be loaded for
     // (load_sound).
     std::optional<sim::setup::MatchRequest> unheard;
@@ -1186,7 +1190,9 @@ void Match::Playing::start_online_play_out(const protocol::session::RoundResult&
     clock = FrameClock{};
     timing.drop_left();
     play_out_finished = false;
-    playback = std::make_unique<RoundPlayback>(engine.match(), inputs, local_team, result.round, panel_line_height);
+    playback = std::make_unique<RoundPlayback>(
+        engine.match(), inputs, local_team,
+        RoundPlaybackOptions{.round = result.round, .panel_line_height = panel_line_height}, &team_controls);
     playback->set_initial_commands(std::move(initial));
     playback->set_peers(online_peers, peers_before_leave);
     heard.extra = playback.get();
@@ -1207,6 +1213,10 @@ void Match::Playing::check_peers_match(const protocol::session::RoundResult& res
 void Match::Playing::end_play_out() {
     heard.extra = nullptr;
     engine.set_live_input(keys.get());
+    if (playback) {
+        playback->keep(team_controls);
+    }
+
     playback.reset();
 }
 
@@ -1929,7 +1939,7 @@ std::expected<void, std::string> Match::start_recording_stage() {
         playing.engine.match(), playing.settings, sim::match_checksum(playing.engine.match()), playing.keys->input,
         *playing.resources, *playing.world, playing.sound,
         [&playing] { return playing.stage_now_ms * CLOCK_TICKS_A_SECOND / MS_A_SECOND; }, stage_size.width,
-        stage_size.height, playing.online_peers);
+        stage_size.height, playing.online_peers, &playing.team_controls);
     if (!stage) {
         return std::unexpected(std::move(stage.error()));
     }
@@ -1998,8 +2008,9 @@ std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std:
     playing.clock = FrameClock{};
     playing.timing.drop_left();
     playing.play_out_finished = false;
-    playing.playback =
-        std::make_unique<RoundPlayback>(playing.engine.match(), inputs, local_team, round, panel_line_height);
+    playing.playback = std::make_unique<RoundPlayback>(
+        playing.engine.match(), inputs, local_team,
+        RoundPlaybackOptions{.round = round, .panel_line_height = panel_line_height}, &playing.team_controls);
     playing.heard.extra = playing.playback.get();
     return {};
 }

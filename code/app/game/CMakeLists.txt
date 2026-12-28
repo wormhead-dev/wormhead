@@ -105,6 +105,8 @@ add_library(wh-app-game STATIC
     src/rounds/round_controls.hh
     src/rounds/round_playback.cc
     src/rounds/round_playback.hh
+    src/rounds/team_controls.cc
+    src/rounds/team_controls.hh
     src/rounds/recording_stage.hh
     src/rounds/online_play.hh
     src/rounds/recording_name.cc

@@ -88,7 +88,9 @@ ActionFrame ActionCapture::sample(const Devices& devices, const EngineFrame& eng
         }
 
         if (!held) {
-            left_out_.set(action, false);
+            // A press another context took is not this action's when that
+            // context lets the control go: only its next press is.
+            left_out_.set(action, input.reader().control_taken(devices, action));
             continue;
         }
 
@@ -139,6 +141,19 @@ RecordedInput::RecordedInput(ActionLog log, std::int32_t team, std::optional<std
     input_.set_only_team(team);
     if (player) {
         input_.set_player(player);
+    }
+}
+
+void RecordedInput::restart(ActionLog log) {
+    log_ = std::move(log);
+    next_ = 0;
+    applied_ = false;
+    finished_ = false;
+    for (std::size_t index = 0; index < ACTION_COUNT; ++index) {
+        const Key key = synthetic_key(static_cast<Action>(index));
+        if (devices_.down(Control(key))) {
+            static_cast<void>(devices_.apply(KeyEvent{.key = key, .down = false}));
+        }
     }
 }
 

@@ -7,9 +7,14 @@
 // In a match that waits between its rounds (sim::RoundGate) the play-out opens
 // the round first, and a team whose frames have run out has its time run out
 // too: its worm finishes what it is doing and has the scheme's retreat.
+//
+// Each team's controls go on from what the last play-out left of them
+// (TeamControls), and a team that plays nothing this round still hears what
+// the match tells it, so its controls know the match when it next plays.
 #pragma once
 
 #include <rounds/round_controls.hh>
+#include <rounds/team_controls.hh>
 
 #include <wh/controls/commands/recorded_input.hh>
 #include <wh/game/match/match.hh>
@@ -26,16 +31,24 @@
 
 namespace wh::game {
 
+// What a play-out may be told beyond its match and its recordings.
+struct RoundPlaybackOptions {
+    // Picks the team that goes first, kept for every frame of this round and
+    // advanced by the caller for the next round.
+    std::size_t round = 0;
+    // Font 15's line height, for each team's weapon panel.
+    std::int32_t panel_line_height = 0;
+};
+
 class RoundPlayback final : public match_engine::LiveInput, public sim::MatchObserver {
 public:
     // `inputs` names each team and its recorded frames; `match` gives each
-    // team's player. `local_team` is this machine's team for cursor input;
-    // `round` picks the team that goes first, kept for every frame of this
-    // round and advanced by the caller for the next round. `panel_line_height`
-    // is font 15's line height for each team's weapon panel. In a round that
-    // places a worm only the placing team's entry is played.
+    // team's player. `local_team` is this machine's team for cursor input. In
+    // a round that places a worm only the placing team's entry is played.
+    // `kept` holds the teams' controls of the play-out before; without, every
+    // team's are new.
     RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                  std::size_t round = 0, std::int32_t panel_line_height = 0);
+                  const RoundPlaybackOptions& options = {}, const TeamControls* kept = nullptr);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;
@@ -69,6 +82,10 @@ public:
 
     [[nodiscard]] controls::MatchInput* team_input(std::int32_t team);
 
+    // Leaves every team's controls in `kept` for the next round. The play-out
+    // plays no more after it.
+    void keep(TeamControls& kept);
+
     void set_initial_commands(std::vector<sim::Command> commands) { initial_commands_ = std::move(commands); }
 
     void set_peers(sim::SessionPeers after_leave) {
@@ -92,6 +109,8 @@ private:
 
     RoundOpening opening_;
     std::vector<Team> teams_;
+    // The teams with controls that play no frames this round.
+    std::vector<Team> listeners_;
     std::vector<sim::Command> initial_commands_;
     sim::SessionPeers peers_;
     sim::SessionPeers initial_peers_;

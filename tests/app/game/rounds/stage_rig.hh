@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An online match of two or three players with simultaneous turns and
-// Immediate turn end on a made game folder, waiting at the gate before its
-// first round: the tests record a player's turn on a stage and play
-// recordings out, both from that same match. A player may leave while the
-// others record.
+// An online match of two or three players with simultaneous turns on a made
+// game folder: with Immediate turn end waiting at the gate before its first
+// round, with Settle at its first step. The tests record a player's turn on a
+// stage and play recordings out, both from that same match, and each team's
+// controls go on from one round to the next as they do in a match. A player
+// may leave while the others record.
 #pragma once
 
 #include <resources/match_resources.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_playback.hh>
+#include <rounds/team_controls.hh>
 #include <world/match_world.hh>
 
 #include <wh/assets/game_files/scheme.hh>
@@ -108,6 +110,7 @@ struct StageRules {
     // Teams 1 and 2 are the first player's, of one colour, and team 3 the
     // second player's.
     bool second_team = false;
+    assets::WormheadTurnEndPolicy turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE;
 };
 
 class StageRig {
@@ -141,11 +144,12 @@ public:
         options.clock = no_time;
         match_engine::Engine before(std::move(set_up->built->state), start_checksum_, std::move(options));
         Nobody nobody(peers_);
-        for (int step = 0; step < MOST_STEPS && !sim::round_waiting(before.match()); ++step) {
+        gated_ = sim::rounds_gated(before.match());
+        for (int step = 0; gated_ && step < MOST_STEPS && !sim::round_waiting(before.match()); ++step) {
             before.frame(nobody);
         }
         before.set_live_input(nullptr);
-        REQUIRE(sim::round_waiting(before.match()));
+        REQUIRE(sim::round_waiting(before.match()) == gated_);
         match_ = std::make_unique<sim::MatchState>(before.match());
         // The scheme's own utilities: a test gives the ones it wants.
         for (sim::AllianceInventory& inventory : match_->data.teams.inventories) {
@@ -176,25 +180,29 @@ public:
 
     // The turn of `team`'s player on a stage of their own. Before each step
     // `play(step, devices, match)` works the devices; after it `watch(match)`
-    // sees what the player sees.
+    // sees what the player sees. Under Immediate the recording ends with the
+    // team's turn; under Settle it has `frames` steps.
     template <typename Play, typename Watch>
-    RoundInput record(std::uint32_t team, const Play& play, const Watch& watch) {
+    RoundInput record(std::uint32_t team, const Play& play, const Watch& watch, int frames = MOST_STEPS) {
         auto real = std::make_unique<sim::MatchState>(*match_);
         real->settings.local_player = real->settings.roster.at(team - 1).player;
-        const controls::MatchInput live_input(
-            controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
+        // This machine's controls as the app's are: a panel of its own, the
+        // pointer's buttons from the bindings.
+        controls::MatchInput live_input(controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
+        live_input.set_own_panel(true);
+        live_input.set_mouse_bound(true);
         auto stage = RecordingStage::start(*real, settings_, start_checksum_, live_input, *resources_, *world_, nullptr,
-                                           no_time, WIDTH, HEIGHT, peers_);
+                                           no_time, WIDTH, HEIGHT, peers_, &kept_);
         REQUIRE(stage.has_value());
         RecordingStage& own = **stage;
         controls::Devices devices;
-        for (int step = 0; step < MOST_STEPS && !own.over(); ++step) {
+        for (int step = 0; step < frames && !own.over(); ++step) {
             play(step, devices, std::as_const(own).match());
             own.begin_frame(devices, {.elapsed = math::Fixed::ONE_RAW});
             REQUIRE(own.step().steps == 1);
             watch(std::as_const(own).match());
         }
-        REQUIRE(own.over());
+        REQUIRE((own.over() || !gated_));
         return {.team = static_cast<std::int32_t>(team), .frames = own.log()};
     }
 
@@ -203,7 +211,8 @@ public:
     // `watch(match)` sees each step.
     template <typename Watch>
     void play_out(const RoundInputs& inputs, const Watch& watch) {
-        static_cast<void>(played_out(inputs, watch));
+        TeamControls kept;
+        static_cast<void>(played_out(inputs, watch, kept));
     }
 
     // The same, and the match goes on from there: the next recordings are of
@@ -211,8 +220,8 @@ public:
     // the others recorded, and have no recording.
     template <typename Watch>
     void play_on(const RoundInputs& inputs, const Watch& watch, std::initializer_list<std::uint32_t> left = {}) {
-        match_ = played_out(inputs, watch, left);
-        REQUIRE(sim::round_waiting(*match_));
+        match_ = played_out(inputs, watch, kept_, left);
+        REQUIRE(sim::round_waiting(*match_) == gated_);
         peers_ = without(left);
     }
 
@@ -230,10 +239,11 @@ private:
         return peers;
     }
 
+    // `kept` takes what the play-out leaves of each team's controls.
     template <typename Watch>
-    std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch,
+    std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch, TeamControls& kept,
                                                 std::initializer_list<std::uint32_t> left = {}) {
-        RoundPlayback playback(*match_, inputs, 1, 0, resources_->panel_line_height());
+        RoundPlayback playback(*match_, inputs, 1, {.panel_line_height = resources_->panel_line_height()}, &kept_);
         // As the app starts a play-out without the players who left: they
         // are gone from the match, and their teams surrender.
         std::vector<sim::Command> surrenders;
@@ -268,6 +278,7 @@ private:
         }
         REQUIRE(over());
         engine.set_live_input(nullptr);
+        playback.keep(kept);
         return std::make_unique<sim::MatchState>(engine.match());
     }
 
@@ -357,8 +368,8 @@ private:
         made.from_wormnet = true;
         made.local_slot = 0;
         made.local_name = "Player0";
-        made.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
-                                                            .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
+        made.wormhead_rules = assets::write_wormhead_rules(
+                                  {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = rules.turn_end})
                                   .value();
         return made;
     }
@@ -401,6 +412,10 @@ private:
     sim::SettingsBlock settings_{};
     std::uint32_t start_checksum_ = 0;
     sim::SessionPeers peers_;
+    bool gated_ = false;
+    // What the last play-out the match went on from left of each team's
+    // controls.
+    TeamControls kept_;
     std::unique_ptr<sim::MatchState> match_;
     std::unique_ptr<MatchResources> resources_;
     std::unique_ptr<MatchWorld> world_;

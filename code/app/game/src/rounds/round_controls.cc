@@ -25,7 +25,13 @@ const sim::Team* find_team(const sim::MatchState& match, std::int32_t team_numbe
 }  // namespace
 
 controls::RecordedInput round_controls(const sim::MatchState& match, controls::ActionLog log, std::int32_t team,
-                                       std::int32_t panel_line_height) {
+                                       std::int32_t panel_line_height, const controls::RecordedInput* kept) {
+    if (kept != nullptr) {
+        controls::RecordedInput controls = *kept;
+        controls.restart(std::move(log));
+        return controls;
+    }
+
     const sim::Team* found = find_team(match, team);
     const std::optional<std::int32_t> player = found != nullptr ? std::optional(found->block.player) : std::nullopt;
     controls::RecordedInput controls(std::move(log), team, player, true, true);

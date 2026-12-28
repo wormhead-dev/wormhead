@@ -16,10 +16,15 @@ so a later round format can encode them without reaching into the controls.
 reads the action's physical controls without taking their latches, resolves
 the binding's modifiers, records the pointer's buttons from the pointer's own
 buttons, and marks an action repeated when its control took another stroke.
+The stage's weapon panel is the round's own, so each frame the capture's input
+follows it (`MatchInput::follow_panel`): while it is open the controls it
+shares with the worm are the panel's. A control another context took while it
+was down is no action's until it is let go, so the gamepad's button that
+picked at the panel does not fire as the panel shuts.
 
 `RecordedInput` plays a log for one team. It builds a synthetic binding with
 one control for each action and feeds the recorded held and repeated bits and
-pointer motion to a fresh `MatchInput`; the ordinary producers then make
+pointer motion to a `MatchInput` of its own; the ordinary producers then make
 commands against whatever match state is given. Thus `MatchInput`'s latches,
 focus stacks, cursor and weapon panel still decide the commands; only the
 player's input comes from the log. `MatchInput::set_only_team` keeps every
@@ -83,6 +88,24 @@ open the round with the same command (`RoundOpening`), then build the controls
 in the same way (`round_controls`). So a team's controls hear the same turn
 start in both, and turn the same frames into the same commands: until another
 player's shot interferes, the play-out shows the turn as its player saw it.
+
+### What the controls keep from round to round
+
+A `MatchInput` remembers what the match told it: that the worm's weapon took
+the cursor and where the cursor is, that the weapon panel is open, that a
+detonation is owed. The match says such a thing once, so controls made new for
+every round would not know it. Under Settle, where a turn runs over several
+rounds, a Teleport picked in one round could then not be clicked in the next.
+
+So a team's controls are made once, for its first round, and kept
+(`TeamControls`, which the match owns). A play-out ends by handing over what it
+left of each team's controls (`RoundPlayback::keep`), and the next stage and
+the next play-out both start from a copy of that with a new log
+(`RecordedInput::restart`, every key let go). A team that sends no frames in a
+round still has its controls in the play-out: they make no command and hear
+the match (`RecordedInput::listen`), so they are current when the team plays
+again. The stage's own controls are never kept. What the next round starts
+from is always what the play-out left, which is the same on every machine.
 
 ### Everybody's own luck and effects
 
@@ -212,8 +235,8 @@ elapsed time accumulate across frames with no due step and belong to the next
 frame's first logged step only. A recording in which no key was held is sent
 without frames, so nobody has to watch it.
 
-`RoundPlayback` owns one `RecordedInput` per team and merges their commands
-frame by frame. Within a frame the teams go in a fixed order chosen by the
+`RoundPlayback` owns one `RecordedInput` per team, each going on from what the
+last play-out left of it, and merges their commands frame by frame. Within a frame the teams go in a fixed order chosen by the
 round number, so the order turns from one round to the next and no team wins
 every tie. Its `on_event` forwards each step's events to every team's
 controls; the real world and sound follow the real engine's play-out steps as
