@@ -61,6 +61,10 @@ inline constexpr std::size_t LOBBY_ROWS = 7;
 inline constexpr std::int32_t OLDEST_CLIENT_VERSION = 59;
 // How long a player greeted with a game's WORMHEAD rules has to answer.
 inline constexpr Milliseconds GREETING_TIMEOUT = 5000;
+// How long a player's game may take to answer a change of the game's WORMHEAD
+// rules before the host is told that it has not: an answer comes by itself,
+// as soon as the change arrives.
+inline constexpr Milliseconds RULES_ANSWER_GRACE = 2000;
 // A map file over this many bytes goes in pieces of this many (opcode 43, the
 // map pieces).
 inline constexpr std::size_t MAP_PIECE_SIZE = 5120;
@@ -279,6 +283,12 @@ public:
     void say(std::string_view line);
     void say_to(std::size_t row, std::string_view line);
 
+    // WORMHEAD's own: the rows of the players whose game has owed its answer
+    // to a change of the game's rules for RULES_ANSWER_GRACE or longer, in
+    // the lobby's order. The start waits for every answer, and a player whose
+    // game gives none holds it until the host takes the player out.
+    [[nodiscard]] std::vector<std::size_t> rows_late_with_rules() const;
+
     // The start button as it stands.
     [[nodiscard]] StartPlan start_plan() const;
     // The start, when start_plan() can start: a player older than 121 is sent
@@ -418,6 +428,8 @@ private:
         // WORMHEAD's own: mid-lobby rule updates sent to this slot that have
         // not yet been acknowledged with WORMHEAD_RULES_ANSWER.
         std::size_t pending_rules_acks = 0;
+        // When the oldest of them went out.
+        Milliseconds rules_asked_at = 0;
     };
 
     [[nodiscard]] bool in_lobby(std::size_t slot) const;
@@ -470,6 +482,8 @@ private:
     void send_map(std::size_t slot);
     [[nodiscard]] std::int8_t colour_for(std::uint8_t owner) const;
     [[nodiscard]] std::uint8_t new_team_worms() const;
+    // One more rules update goes to the slot, which owes an answer for it.
+    void await_rules_answer(Slot& slot);
     [[nodiscard]] bool has_pending_rules_acks() const;
     [[nodiscard]] Readiness readiness() const;
     [[nodiscard]] bool team_in(std::size_t team_slot) const;

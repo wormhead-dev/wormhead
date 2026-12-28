@@ -430,6 +430,16 @@ void check(const lobby::Host& host) {
 
     require(host.rows()[0][lobby::row::PRESENT] == 1);
     require(host.player_count() == in);
+
+    // A row named as late with its answer to new rules is a player's that is
+    // in, and holds the start.
+    const std::vector<std::size_t> late = host.rows_late_with_rules();
+
+    for (const std::size_t row : late) {
+        require(row > 0 && row < lobby::PLAYER_ROWS && host.rows()[row][lobby::row::PRESENT] != 0);
+    }
+
+    require(late.empty() || !host.start_plan().can_start());
     std::size_t with_rows = 1;
 
     for (std::size_t slot = 0; slot < lobby::HOST_SLOTS; ++slot) {

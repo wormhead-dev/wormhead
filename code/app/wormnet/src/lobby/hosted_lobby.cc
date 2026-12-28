@@ -295,8 +295,13 @@ LobbyStart HostedLobby::start_state() const {
                      .unplayable = {},
                      .version_conflict = plan.version_conflict,
                      .several_teams = players_with_several_teams(*lobby_),
+                     .rules_unanswered = {},
                      .startable = false};
     start.startable = plan.can_start() && start.several_teams.empty();
+    for (const std::size_t row : lobby_->rows_late_with_rules()) {
+        start.rules_unanswered.push_back(utf8_from_wire(lobby::row_text(lobby_->rows().at(row), lobby::row::NICK)));
+    }
+
     for (const lobby::BlockedRow& blocked : plan.blocked) {
         start.unplayable.push_back(
             {.nick = utf8_from_wire(lobby::row_text(lobby_->rows().at(blocked.row), lobby::row::NICK)),

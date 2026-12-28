@@ -627,7 +627,7 @@ void Host::welcome(std::size_t slot, const JoiningPlayer& player, std::size_t ro
     if (joining.rules_changed) {
         joining.rules_changed = false;
         send(slot, wormhead_rules_update(options_.wormhead_rules).value());
-        ++joining.pending_rules_acks;
+        await_rules_answer(joining);
     }
 
     send_all(player_joined({.nick = player.nick.value(),
@@ -1206,7 +1206,7 @@ bool Host::set_wormhead_rules(std::vector<std::uint8_t> rules) {
     for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
         if (in_lobby(slot)) {
             send(slot, *update);
-            ++slots_.at(slot).pending_rules_acks;
+            await_rules_answer(slots_.at(slot));
         } else if (slots_.at(slot).step == SlotStep::GREETED || slots_.at(slot).step == SlotStep::PASSWORD ||
                    slots_.at(slot).step == SlotStep::ACCEPTED) {
             slots_.at(slot).rules_changed = true;
@@ -1244,6 +1244,29 @@ void Host::say_to(std::size_t row, std::string_view line) {
     }
 
     send(static_cast<std::size_t>(machine_of(rows_.at(row))), lobby::chat(line));
+}
+
+void Host::await_rules_answer(Slot& slot) {
+    if (slot.pending_rules_acks == 0) {
+        slot.rules_asked_at = now_;
+    }
+
+    ++slot.pending_rules_acks;
+}
+
+std::vector<std::size_t> Host::rows_late_with_rules() const {
+    std::vector<std::size_t> rows;
+    for (std::size_t slot = 0; slot < HOST_SLOTS; ++slot) {
+        const Slot& each = slots_.at(slot);
+        if (in_lobby(slot) && each.pending_rules_acks > 0 && now_ >= each.rules_asked_at &&
+            static_cast<std::uint64_t>(now_) - static_cast<std::uint64_t>(each.rules_asked_at) >=
+                static_cast<std::uint64_t>(RULES_ANSWER_GRACE)) {
+            rows.push_back(static_cast<std::size_t>(each.row));
+        }
+    }
+
+    std::ranges::sort(rows);
+    return rows;
 }
 
 bool Host::has_pending_rules_acks() const {

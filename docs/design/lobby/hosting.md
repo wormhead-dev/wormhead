@@ -336,6 +336,15 @@ simultaneous turns plays one team of each player
 move. `HostedLobby::start_state` lists those players and `HostedLobby::start`
 refuses with them; nothing of it goes on the wire.
 
+A lobby with WORMHEAD rules also waits for every player's answer to a change
+of them. A player's game answers by itself as soon as the change arrives, and
+until then the player cannot be ready, so the start stays off. An answer that
+has not come after 2 s (`RULES_ANSWER_GRACE`) is from a game that stands still
+or is gone: `lobby::Host::rows_late_with_rules` gives those rows,
+`HostedLobby::start_state` names their players, and the host's page says who
+has not confirmed the new rules where it would say whom it waits for. Nobody
+is sent away for it: the host waits, or takes the player out.
+
 ## 12. The start
 
 The listener closes and the lobby's timers stop. On WormNET the game is taken
