@@ -176,7 +176,7 @@ TEST_CASE("SimultaneousRoundLoop waits for a client that starts late so its inpu
 TEST_CASE("SimultaneousRoundLoop goes on without a client that has stopped", "[app]") {
     constexpr std::uint64_t STOPS_MS = 2000;
     constexpr std::uint64_t WAITED_MS = 10'000;
-    constexpr std::uint64_t GRACE_MS = 2000;
+    constexpr std::uint64_t GRACE_MS = 20'000;
     LoopRig rig(2, 4);
     std::vector<Devices> devices(2);
     std::uint64_t now_ms = 0;
@@ -324,7 +324,7 @@ TEST_CASE("SimultaneousRoundLoop discards recording stage when omitted client en
     // All three record. Peer 1 then stops, and the others' round closes
     // without it.
     constexpr std::uint64_t STOPS_MS = 1500;
-    constexpr std::uint64_t LONGEST_MS = 30'000;
+    constexpr std::uint64_t LONGEST_MS = 40'000;
     while (now_ms < STOPS_MS) {
         rig.step_all(now_ms, devices);
     }
@@ -408,7 +408,7 @@ TEST_CASE("SimultaneousRoundLoop clamps a full recording stage and waits for the
 
     // The other player's machine has never been heard: it may still be loading.
     constexpr std::uint64_t LOADING_MS = 60'000;
-    constexpr std::uint64_t GRACE_MS = 2000;
+    constexpr std::uint64_t GRACE_MS = 20'000;
     const std::uint64_t committed_ms = now_ms;
     while (now_ms < committed_ms + LOADING_MS) {
         now_ms += FRAME_MS;

@@ -211,6 +211,71 @@ TEST_CASE("a machine that stops for several seconds in its Immediate turn loses 
     CHECK(play(true) != play(false));
 }
 
+TEST_CASE("a machine that stops for longer in its Immediate turn loses none of it either", "[app]") {
+    constexpr std::uint64_t STOPS_AT_MS = 2000;
+    constexpr std::uint64_t STOPPED_MS = 13'000;
+    const auto play = [](bool before, bool after) {
+        LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+        std::uint64_t now_ms = 0;
+        // Its frames 100 on come after the stop.
+        const Player player = [=](std::size_t frame, Devices& devices) {
+            if (before) {
+                holds(Key::LEFT, 20, 60)(frame, devices);
+            }
+            if (after) {
+                holds(Key::RIGHT, 200, 240)(frame, devices);
+            }
+        };
+        return play_round(rig, now_ms, {{}, player},
+                          [](std::size_t slot, std::uint64_t into_ms) {
+                              return slot == 0 || into_ms < STOPS_AT_MS || into_ms >= STOPS_AT_MS + STOPPED_MS;
+                          })
+            .checksum;
+    };
+    const std::uint32_t still = play(false, false);
+    const std::uint32_t before = play(true, false);
+    CHECK(before != still);
+    CHECK(play(false, true) != still);
+    CHECK(play(true, true) != before);
+}
+
+TEST_CASE("a machine that stops while a round plays out has the whole of its next Immediate turn", "[app]") {
+    constexpr std::uint64_t STOPPED_MS = 13'000;
+    constexpr std::uint64_t LONGEST_MS = 120'000;
+    const auto play = [](bool moves) {
+        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        std::uint64_t now_ms = 0;
+        std::vector<Devices> devices(2);
+        std::optional<std::uint64_t> stopped_at;
+        std::size_t frame = 0;
+        while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() < 2 || rig.matches[1]->round_number() < 2)) {
+            const wh::game::Match& late = *rig.matches[1];
+            if (!stopped_at && late.playing_out()) {
+                stopped_at = now_ms;
+            }
+
+            rig.pump(now_ms);
+            rig.step(0, now_ms, devices[0]);
+            if (!stopped_at || now_ms >= *stopped_at + STOPPED_MS) {
+                if (moves && late.round_number() == 1 && !late.playing_out()) {
+                    holds(Key::LEFT, 150, 190)(frame++, devices[1]);
+                }
+
+                rig.step(1, now_ms, devices[1]);
+            }
+
+            rig.pump(now_ms);
+            now_ms += FRAME_MS;
+        }
+
+        REQUIRE(rig.matches[0]->round_number() == 2);
+        REQUIRE(rig.matches[1]->round_number() == 2);
+        CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+        return rig.matches[0]->checksum();
+    };
+    CHECK(play(true) != play(false));
+}
+
 TEST_CASE("a player of two teams plays the first of them in every Immediate turn", "[app]") {
     // The team whose number comes up first changes from turn to turn.
     constexpr std::uint32_t ROUNDS = 4;

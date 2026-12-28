@@ -16,7 +16,7 @@ namespace wh::protocol::session {
 
 namespace {
 
-constexpr std::string_view COMMIT_DOMAIN = "WORMHEAD-BR-COMMIT-V2";
+constexpr std::string_view COMMIT_DOMAIN = "WORMHEAD-BR-COMMIT-V3";
 
 constexpr std::uint8_t HAS_HELD_0 = 0x01;
 constexpr std::uint8_t HAS_HELD_1 = 0x02;
@@ -38,7 +38,8 @@ constexpr std::size_t CLOSE_HEADER_SIZE = 2 + 4 + 1;
 constexpr std::size_t CLOSE_ENTRY_SIZE = 1 + 4 + sha256::DIGEST_SIZE;
 constexpr std::size_t CHUNK_HEADER_SIZE = 2 + 4 + 4 + 2 + 2 + 2;
 constexpr std::size_t PEER_LEFT_SIZE = 2 + 4 + 1 + 1;
-constexpr std::size_t NOTICE_SIZE = 2 + 4;
+constexpr std::size_t PROGRESS_MESSAGE_SIZE = 2 + 4;
+constexpr std::size_t CLOSING_MESSAGE_SIZE = 2 + 4 + 1;
 constexpr int VARINT_BITS = 7;
 constexpr std::uint8_t VARINT_MORE = 0x80;
 
@@ -775,23 +776,29 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(const Ro
 
 namespace {
 
-std::vector<std::uint8_t> encode_notice(RoundMessageKind kind, std::uint32_t round) {
-    std::vector<std::uint8_t> out;
-    out.reserve(NOTICE_SIZE);
-    append_u8(out, ROUND_WIRE_VERSION);
-    append_u8(out, std::to_underlying(kind));
-    append_u32(out, round);
-    return out;
+bool is_closing_reason(std::uint8_t raw) {
+    return raw >= std::to_underlying(RoundClosing::STOOD_STILL) && raw <= std::to_underlying(RoundClosing::TIME_OVER);
 }
 
 }  // namespace
 
 std::vector<std::uint8_t> encode_progress(const ProgressMessage& message) {
-    return encode_notice(RoundMessageKind::PROGRESS, message.round);
+    std::vector<std::uint8_t> out;
+    out.reserve(PROGRESS_MESSAGE_SIZE);
+    append_u8(out, ROUND_WIRE_VERSION);
+    append_u8(out, std::to_underlying(RoundMessageKind::PROGRESS));
+    append_u32(out, message.round);
+    return out;
 }
 
 std::vector<std::uint8_t> encode_closing(const ClosingMessage& message) {
-    return encode_notice(RoundMessageKind::CLOSING, message.round);
+    std::vector<std::uint8_t> out;
+    out.reserve(CLOSING_MESSAGE_SIZE);
+    append_u8(out, ROUND_WIRE_VERSION);
+    append_u8(out, std::to_underlying(RoundMessageKind::CLOSING));
+    append_u32(out, message.round);
+    append_u8(out, std::to_underlying(message.reason));
+    return out;
 }
 
 std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std::uint8_t> bytes, std::size_t max_peers,
@@ -951,17 +958,24 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
         return message;
     }
     case RoundMessageKind::PROGRESS:
-        if (bytes.size() != NOTICE_SIZE) {
+        if (bytes.size() != PROGRESS_MESSAGE_SIZE) {
             return std::unexpected(RoundError::BAD_LENGTH);
         }
 
         return ProgressMessage{.round = reader.u32()};
-    case RoundMessageKind::CLOSING:
-        if (bytes.size() != NOTICE_SIZE) {
+    case RoundMessageKind::CLOSING: {
+        if (bytes.size() != CLOSING_MESSAGE_SIZE) {
             return std::unexpected(RoundError::BAD_LENGTH);
         }
 
-        return ClosingMessage{.round = reader.u32()};
+        const std::uint32_t round = reader.u32();
+        const std::uint8_t reason = reader.u8();
+        if (!is_closing_reason(reason)) {
+            return std::unexpected(RoundError::OUT_OF_RANGE);
+        }
+
+        return ClosingMessage{.round = round, .reason = static_cast<RoundClosing>(reason)};
+    }
     default:
         return std::unexpected(RoundError::BAD_KIND);
     }

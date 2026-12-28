@@ -77,6 +77,9 @@ constexpr std::int32_t LOGIC_VERSION = 500;
 constexpr std::int32_t WIDTH = 640;
 constexpr std::int32_t HEIGHT = 480;
 constexpr std::uint64_t FRAME_MS = FrameClock::FRAME_MS;
+// The host waits this long for a player's turn once every turn is committed.
+constexpr std::uint64_t REVEAL_WAIT_MS = 30'000;
+constexpr std::uint64_t LONG_STALL_MS = REVEAL_WAIT_MS + 2000;
 constexpr std::string_view LIBRARY_MAP = "Arena";
 
 OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view name) {
@@ -217,7 +220,7 @@ struct SimultaneousRig {
     // The host waits for whoever it has not heard, then goes on without them.
     void close_without_the_others(std::uint64_t& now_ms) {
         constexpr std::uint64_t SECOND_MS = 1000;
-        constexpr int MOST_SECONDS = 70;
+        constexpr int MOST_SECONDS = 90;
         Devices idle;
         for (int second = 0;
              second < MOST_SECONDS && matches[0]->online_round_phase() == session::RoundPhase::COMMITTING; ++second) {
@@ -1042,26 +1045,26 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
     }
     CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
 
-    // ~144 Hz calls (7 ms steps) for 9 s exceed 500 calls without timing out.
+    // ~144 Hz calls (7 ms steps) for 29 s exceed 1500 calls without timing out.
     const std::uint64_t start_ms = now_ms;
-    while (now_ms - start_ms < 9000) {
+    while (now_ms - start_ms < REVEAL_WAIT_MS - 1000) {
         now_ms += 7;
         rig.matches[0]->advance(now_ms, idle);
     }
     CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
 
-    // Crossing 10 s (500 ticks at 50 Hz) times out peer 1 cleanly.
-    while (now_ms - start_ms < 10500 && rig.matches[0]->last_round_faults().empty()) {
+    // Crossing 30 s (1500 ticks at 50 Hz) times out peer 1 cleanly.
+    while (now_ms - start_ms < REVEAL_WAIT_MS + 500 && rig.matches[0]->last_round_faults().empty()) {
         now_ms += 7;
         rig.matches[0]->advance(now_ms, idle);
     }
-    CHECK(now_ms - start_ms >= 9900);
-    CHECK(now_ms - start_ms < 10500);
+    CHECK(now_ms - start_ms >= REVEAL_WAIT_MS - 100);
+    CHECK(now_ms - start_ms < REVEAL_WAIT_MS + 500);
     CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(rig.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
-    // Also verify 30 Hz cadence (33 ms steps) fires near 10 s rather than 16.5 s.
+    // Also verify 30 Hz cadence (33 ms steps) fires near 30 s rather than 49.5 s.
     SimultaneousRig rig30(2);
     std::uint64_t now30 = 0;
     REQUIRE(rig30.matches[0]->submit_online_round(empty_host, nonce_for(3)));
@@ -1070,13 +1073,13 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
     rig30.wires[0].pump();
     rig30.matches[0]->advance(now30, idle);
     REQUIRE(rig30.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    while (now30 < 11000 && rig30.matches[0]->last_round_faults().empty()) {
+    while (now30 < REVEAL_WAIT_MS + 1000 && rig30.matches[0]->last_round_faults().empty()) {
         now30 += 33;
         rig30.matches[0]->advance(now30, idle);
     }
     CHECK(rig30.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(now30 >= 9900);
-    CHECK(now30 < 11000);
+    CHECK(now30 >= REVEAL_WAIT_MS - 100);
+    CHECK(now30 < REVEAL_WAIT_MS + 1000);
     CHECK(rig30.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
@@ -1144,8 +1147,8 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig5.matches[0]->advance(now_ms, idle);
     REQUIRE(rig5.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
 
-    // At 5 FPS (200 ms steps), the 10-second deadline fires near 10 s, not 20 s.
-    while (now_ms < 9800) {
+    // At 5 FPS (200 ms steps), the 30-second deadline fires near 30 s, not 60 s.
+    while (now_ms < REVEAL_WAIT_MS - 200) {
         now_ms += 200;
         rig5.matches[0]->advance(now_ms, idle);
     }
@@ -1156,7 +1159,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     CHECK(rig5.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
-    // After a single 12-second stall, the deadline fires immediately.
+    // After a single 32-second stall, the deadline fires immediately.
     SimultaneousRig rig_stall(2);
     now_ms = 0;
     REQUIRE(rig_stall.matches[0]->submit_online_round(empty_host, nonce_for(3)));
@@ -1165,15 +1168,15 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig_stall.wires[0].pump();
     rig_stall.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    now_ms += 12000;
+    now_ms += LONG_STALL_MS;
     rig_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(rig_stall.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
-    // A 12-second stall while COMMITTING with the last commit ready to read
+    // A 32-second stall while COMMITTING with the last commit ready to read
     // initializes next_tick_ at 0, catches up into REVEALING without charging
-    // the stall to the new deadline, and still times out ~10 s later.
+    // the stall to the new deadline, and still times out ~30 s later.
     SimultaneousRig rig_commit_stall(2);
     now_ms = 0;
     REQUIRE(rig_commit_stall.matches[0]->submit_online_round(empty_host, nonce_for(5)));
@@ -1182,20 +1185,20 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     rig_commit_stall.matches[1]->advance(now_ms, idle);
     rig_commit_stall.wires[0].pump();
     REQUIRE(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
-    now_ms = 12000;
+    now_ms = LONG_STALL_MS;
     rig_commit_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     CHECK(rig_commit_stall.matches[0]->last_round_faults().empty());
-    now_ms = 21800;
+    now_ms = LONG_STALL_MS + REVEAL_WAIT_MS - 200;
     rig_commit_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    now_ms = 22200;
+    now_ms = LONG_STALL_MS + REVEAL_WAIT_MS + 200;
     rig_commit_stall.matches[0]->advance(now_ms, idle);
     CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(rig_commit_stall.matches[0]->last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
-    // A full many-chunk reveal already buffered in the link before a 12-second
+    // A full many-chunk reveal already buffered in the link before a 32-second
     // stall ends is drained before extra deadline ticks are charged.
     SimultaneousRig rig_buffered(2, 30);
     now_ms = 0;
@@ -1234,7 +1237,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
     }
-    now_ms = 12000;
+    now_ms = LONG_STALL_MS;
     rig_buffered.matches[0]->advance(now_ms, idle);
     CHECK(rig_buffered.matches[0]->last_round_faults().empty());
     CHECK(rig_buffered.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
@@ -1250,7 +1253,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     rig_last_tick.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    now_ms = 9980;
+    now_ms = REVEAL_WAIT_MS - 20;
     rig_last_tick.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     for (const auto& chunk : large_chunks) {
@@ -1258,7 +1261,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
     }
-    now_ms = 10000;
+    now_ms = REVEAL_WAIT_MS;
     rig_last_tick.matches[0]->advance(now_ms, idle);
     CHECK(rig_last_tick.matches[0]->last_round_faults().empty());
     CHECK(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
@@ -1274,7 +1277,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    now_ms = 9980;
+    now_ms = REVEAL_WAIT_MS - 20;
     rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     rig_last_tick_ctrl.wires[0].host_end.push(wh::protocol::framing::frame(
@@ -1288,7 +1291,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
     }
-    now_ms = 10000;
+    now_ms = REVEAL_WAIT_MS;
     rig_last_tick_ctrl.matches[0]->advance(now_ms, idle);
     CHECK(rig_last_tick_ctrl.matches[0]->last_round_faults().empty());
     CHECK(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
@@ -1304,7 +1307,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    now_ms = 9980;
+    now_ms = REVEAL_WAIT_MS - 20;
     rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
     for (std::uint32_t count = 0; count < 24; ++count) {
@@ -1317,7 +1320,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
     }
-    now_ms = 10000;
+    now_ms = REVEAL_WAIT_MS;
     rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
     CHECK(rig_last_tick_ctrl24.matches[0]->last_round_faults().empty());
     rig_last_tick_ctrl24.matches[0]->advance(now_ms, idle);
@@ -1337,7 +1340,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                 session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = index}, {})));
         }
     };
-    for (int second = 0; second < 70 && rig_spam.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING;
+    for (int second = 0; second < 90 && rig_spam.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING;
          ++second) {
         spam_control(200);
         now_ms += 1000;
@@ -1354,7 +1357,7 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     rig_reveal_spam.matches[0]->advance(now_ms, idle);
     REQUIRE(rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    for (int step = 0; step < 20 && rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING;
+    for (int step = 0; step < 40 && rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING;
          ++step) {
         for (std::uint32_t index = 0; index < 2000; ++index) {
             rig_reveal_spam.wires[0].host_end.push(wh::protocol::framing::frame(

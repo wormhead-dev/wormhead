@@ -10,9 +10,12 @@
 //      host closes the round once all playing peers commit, broadcasting one
 //      CLOSE_LIST. While somebody still plays (PROGRESS, about once a second)
 //      the round stays open; once every peer it waits for has stood still for
-//      stall_ticks, or after commit_timeout_ticks, the host announces CLOSING,
-//      gives closing_grace_ticks for the recordings as they are, and closes.
-//      Any peer omitted plays with empty input.
+//      stall_ticks, or after commit_timeout_ticks, the host announces CLOSING
+//      and closes closing_grace_ticks later. A machine that runs but does not
+//      play commits what it has then; one that was stopped and moves again in
+//      time takes the closing back by its PROGRESS and plays its turn on,
+//      unless the round has had its longest time. Any peer omitted plays with
+//      empty input.
 //   2. REVEALING: listed peers send chunked reveals paced through Session's
 //      per-peer 0x1000 outbound queues and 75% backlog limit. The host buffers
 //      and validates each peer's chunks, payload and SHA-256 digest before
@@ -118,9 +121,9 @@ public:
     // This machine's match has moved: its player records or watches.
     void note_progress();
 
-    // The host has announced that this round closes: a recording is committed
-    // as it is.
-    [[nodiscard]] bool closing() const { return closing_; }
+    // The host has announced that this round closes, and nothing this machine
+    // does takes that back: a recording is committed as it is.
+    [[nodiscard]] bool closing() const;
 
     // Host-only: closes COMMITTING with all peers that have committed so far.
     bool close_round();
@@ -220,7 +223,7 @@ private:
     std::uint32_t closing_ticks_ = 0;
     std::uint32_t progress_ticks_ = 0;
     bool progressed_ = false;
-    bool closing_ = false;
+    std::optional<RoundClosing> closing_;
     bool local_submitted_ = false;
     RoundNonce local_nonce_{};
     RoundPayload local_payload_;

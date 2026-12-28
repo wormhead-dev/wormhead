@@ -38,15 +38,19 @@ namespace {
 constexpr std::uint32_t SETTLE_MOST_FRAMES = 1500;
 
 // The waits of a round, in the session's ticks of 20 ms. A player's machine
-// tells of its match every second, and may stand still for ten before the
-// round goes on without waiting for it.
+// tells of its match every second. Once everybody still waited for has stood
+// still for ten, one that runs but doesn't play, being minimised, sends what it
+// has.
 constexpr std::uint32_t PROGRESS_INTERVAL_TICKS = 50;
 constexpr std::uint32_t STALL_TICKS = 500;
 // The first round waits for machines that are still loading.
 constexpr std::uint32_t FIRST_PROGRESS_TICKS = 3000;
-// The players' machines have this long to send what they have once the host
-// closes the round, and the host this long to be silent.
-constexpr std::uint32_t CLOSING_GRACE_TICKS = 100;
+// One that has stopped altogether has twenty more to come back and play on, so
+// a stop of half a minute costs its player nothing, and the others no more
+// than that. It has as long to answer once the turns are to be shown.
+constexpr std::uint32_t CLOSING_GRACE_TICKS = 1000;
+constexpr std::uint32_t REVEAL_TIMEOUT_TICKS = STALL_TICKS + CLOSING_GRACE_TICKS;
+// The host may be silent for this long.
 constexpr std::uint32_t HOST_SILENCE_TICKS = 3000;
 // What a round may take beyond its longest recording: the play-out before it
 // ends at other times on other machines, and a slow one falls behind.
@@ -174,7 +178,7 @@ void OnlinePlay::enable_rounds(const sim::MatchState& match, std::size_t action_
     options.action_count = action_count;
     options.require_known_team_owner = true;
     options.commit_timeout_ticks = std::uint32_t{max_frames_} + COMMIT_SLACK_TICKS;
-    options.reveal_timeout_ticks = DEFAULT_REVEAL_TIMEOUT_TICKS;
+    options.reveal_timeout_ticks = REVEAL_TIMEOUT_TICKS;
     options.stall_ticks = STALL_TICKS;
     options.first_progress_ticks = FIRST_PROGRESS_TICKS;
     options.closing_grace_ticks = CLOSING_GRACE_TICKS;

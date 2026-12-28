@@ -2912,6 +2912,135 @@ TEST_CASE("a player who stands still is told that the round closes and commits w
     CHECK(mesh.sessions[0]->playing(1));
 }
 
+TEST_CASE("a player who moves again before the round closes plays the turn on", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.closing_grace_ticks = 40;
+    options.commit_timeout_ticks = 300;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    for (int step = 0; step < 8; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    }
+
+    // Stopped altogether, it neither reads nor sends.
+    const auto stop = [&mesh](int ticks) {
+        for (int tick = 0; tick < ticks; ++tick) {
+            for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+                mesh.sessions[slot]->service();
+                mesh.exchanges[slot]->tick();
+            }
+        }
+    };
+    stop(45);
+    REQUIRE(mesh.exchanges[0]->closing());
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+
+    // It reads the announcement as it goes on.
+    mesh.sessions[1]->service();
+    mesh.exchanges[1]->tick(45);
+    CHECK_FALSE(mesh.exchanges[1]->closing());
+    for (int step = 0; step < 100; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+        REQUIRE_FALSE(mesh.exchanges[1]->closing());
+    }
+
+    CHECK_FALSE(mesh.exchanges[0]->closing());
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+
+    // Only the one waited for takes the announcement back, not the host's own
+    // match.
+    stop(45);
+    REQUIRE(mesh.exchanges[0]->closing());
+    mesh.exchanges[0]->note_progress();
+    CHECK(mesh.exchanges[0]->closing());
+    submit(mesh, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.size() == 3);
+
+    // The round's longest time is not taken back.
+    mesh.start_all(1);
+    submit(mesh, 0, 1);
+    submit(mesh, 2, 1);
+    int waited = 0;
+    for (; waited < 400 && !mesh.exchanges[1]->closing(); ++waited) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    }
+
+    CHECK(waited >= 300);
+    CHECK(waited <= 310);
+    submit(mesh, 1, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.size() == 3);
+}
+
+TEST_CASE("the round's longest time gives a player who stands still no longer", "[round][exchange]") {
+    const auto closes_after = [](std::uint32_t commit_timeout_ticks) {
+        session::RoundExchangeOptions options = patient_options();
+        options.closing_grace_ticks = 40;
+        options.commit_timeout_ticks = commit_timeout_ticks;
+        Mesh mesh(3, options);
+        mesh.start_all(0);
+        submit(mesh, 0);
+        submit(mesh, 2);
+        int waited = 0;
+        for (; waited < 400 && mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING; ++waited) {
+            for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+                mesh.sessions[slot]->service();
+                mesh.exchanges[slot]->tick();
+            }
+        }
+
+        return waited;
+    };
+    const int without = closes_after(1000);
+    // Not heard yet, for sixty ticks and the grace.
+    CHECK(without >= 100);
+    CHECK(without <= 105);
+    CHECK(closes_after(80) == without);
+}
+
+TEST_CASE("a player still in the last round isn't told that the next one closes", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.closing_grace_ticks = 40;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+        submit(mesh, slot);
+    }
+
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    mesh.exchanges[1]->note_progress();
+    mesh.pump(4);
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{2}}) {
+        mesh.exchanges[slot]->start_round(1);
+        submit(mesh, slot, 1);
+    }
+
+    // It stands still in the play-out until the host says that the round closes.
+    mesh.pump(35);
+    REQUIRE(mesh.exchanges[0]->closing());
+    REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+    mesh.exchanges[1]->start_round(1);
+    for (int step = 0; step < 100; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+        REQUIRE_FALSE(mesh.exchanges[1]->closing());
+    }
+
+    submit(mesh, 1, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[2]->result().verified.size() == 3);
+}
+
 TEST_CASE("a peer not heard yet has longer to begin", "[round][exchange]") {
     Mesh mesh(3, patient_options());
     mesh.start_all(0);

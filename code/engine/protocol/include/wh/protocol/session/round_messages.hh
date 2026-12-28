@@ -21,7 +21,7 @@
 
 namespace wh::protocol::session {
 
-inline constexpr std::uint8_t ROUND_WIRE_VERSION = 2;
+inline constexpr std::uint8_t ROUND_WIRE_VERSION = 3;
 inline constexpr std::size_t ROUND_NONCE_SIZE = 32;
 inline constexpr std::size_t ROUND_MAX_TEAMS = 6;
 // Five minutes at 50 Hz: no peer's recording is longer, whatever its scheme.
@@ -61,6 +61,12 @@ enum class RoundPeerFault : std::uint8_t {
     DISCONNECTED = 3,
     REVEAL_TIMEOUT = 4,
     OTHER_VERSION = 5,  // the peer's messages are of another wire version
+};
+
+// Why the host is about to close a round.
+enum class RoundClosing : std::uint8_t {
+    STOOD_STILL = 1,  // everybody it waits for has stood still; one that moves again plays on
+    TIME_OVER = 2,    // the round has had its longest time
 };
 
 enum class RoundError : std::uint8_t {
@@ -187,9 +193,11 @@ struct ProgressMessage {
     friend bool operator==(const ProgressMessage&, const ProgressMessage&) = default;
 };
 
-// The host is about to close `round`: whoever still records commits what it has.
+// The host is about to close `round`: whoever still records commits what it has,
+// unless the round closes because they stood still and they move again.
 struct ClosingMessage {
     std::uint32_t round = 0;
+    RoundClosing reason = RoundClosing::STOOD_STILL;
 
     friend bool operator==(const ClosingMessage&, const ClosingMessage&) = default;
 };

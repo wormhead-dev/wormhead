@@ -453,9 +453,14 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
     const auto progress_bytes = session::encode_progress(progress);
     CHECK(std::get<session::ProgressMessage>(session::decode_round_message(progress_bytes).value()) == progress);
     CHECK(session::decode_round_message(std::span(progress_bytes).first(5)).error() == session::RoundError::BAD_LENGTH);
-    const session::ClosingMessage closing{.round = 0x01020304};
+    const session::ClosingMessage closing{.round = 0x01020304, .reason = session::RoundClosing::TIME_OVER};
     std::vector<std::uint8_t> closing_bytes = session::encode_closing(closing);
     CHECK(std::get<session::ClosingMessage>(session::decode_round_message(closing_bytes).value()) == closing);
+    for (const std::uint8_t no_reason : {std::uint8_t{0}, std::uint8_t{3}}) {
+        closing_bytes.back() = no_reason;
+        CHECK(session::decode_round_message(closing_bytes).error() == session::RoundError::OUT_OF_RANGE);
+    }
+
     closing_bytes.push_back(0);
     CHECK(session::decode_round_message(closing_bytes).error() == session::RoundError::BAD_LENGTH);
 
@@ -665,3 +670,4 @@ TEST_CASE("round reveals chunk within 1,017 bytes and reassemble strictly", "[ro
     session::RevealReassembler clamped(huge_total.round, huge_limit);
     CHECK(clamped.push(huge_total).error() == session::RoundError::BAD_CHUNK);
 }
+

@@ -56,8 +56,7 @@ public:
 
     [[nodiscard]] protocol::session::Session& session() { return *session_; }
 
-    // Default reveal and final-drain deadlines at 50 Hz (10 seconds).
-    static constexpr std::uint32_t DEFAULT_REVEAL_TIMEOUT_TICKS = 500;
+    // The default final-drain deadline at 50 Hz (10 seconds).
     static constexpr std::uint32_t DEFAULT_FINAL_DRAIN_TICKS = 500;
 
     // Enables WORMHEAD's Battle Royale commit-reveal exchange on the session of
