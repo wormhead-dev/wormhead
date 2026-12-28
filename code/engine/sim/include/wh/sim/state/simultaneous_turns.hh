@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// WORMHEAD's simultaneous turn window (docs/plans/simultaneous-turns.md, Phase 1a):
+// WORMHEAD's simultaneous turn window (docs/design/sim.md):
 // where WA's manager holds one team's turn in ManagerTurnBlock, each team in
 // play has its own turn in the same window. The per-team turn marks that
 // ManagerTurnBlock cannot hold (each team's retreat and its worm's turn-end

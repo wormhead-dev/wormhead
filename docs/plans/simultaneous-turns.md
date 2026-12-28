@@ -1,16 +1,18 @@
 # Battle royale and simultaneous turns: implementation plan
 
-This plan covers implementing the [battle royale roadmap](../roadmap/battle-royale.md)
-in WORMHEAD's own codebase: hidden simultaneous turns, races with rollback, the
-rising water, and the WORMHEAD rules base they need. It is based on the working
-implementation in the parent repository (`Worms/code`, old `wh-sim` /
-`wh-engine` / `wh-setup` layout) and its old design documents for simultaneous
-turns and races.
-
-The parent implementation is the reference for behaviour, wire formats and
-edge cases, but the code here is organized into the new libraries
+This plan covers building the
+[battle royale roadmap](../roadmap/battle-royale.md): hidden simultaneous
+turns, races with rollback, the rising water, and the WORMHEAD rules base they
+need. It says which library each piece goes in
 (`wh-sim`, `wh-match-engine`, `wh-match-setup`, `wh-controls`, `wh-protocol`,
-`wh-assets`, `wh-app-*`). Port the rules and the tests, not the file paths.
+`wh-assets`, `wh-app-*`).
+
+A plan says what is to be built and is not kept in step with the code. What is
+built is described by the design notes: [sim.md](../design/sim.md) for the
+turn policies and the simultaneous turn window, and
+[recording-stage.md](../design/recording-stage.md) for how a round is
+recorded, sent and played out. Where a note and this plan differ, the note is
+right.
 
 ## Rules every phase keeps
 
@@ -27,7 +29,7 @@ edge cases, but the code here is organized into the new libraries
 - Every phase is testable offline with synthetic matches, without the game's
   files, and keeps the library gate's coverage, format and tidy checks clean.
 
-## Decisions from the old plan
+## Decisions
 
 - Races: rollback with an input delay the player sets (0 to 2 frames) over the
   existing TCP session. Lockstep with a fixed delay is the base rollback uses.
@@ -79,7 +81,7 @@ edge cases, but the code here is organized into the new libraries
 
 4. **Lobby greeting and refusal (`wh-protocol`, `wh-app-wormnet`,
    `wh-app-core`).**
-   - Add `WORMHEAD_GREETING` / `WORMHEAD_ANSWER` (old values `0x5748` /
+   - Add `WORMHEAD_GREETING` / `WORMHEAD_ANSWER` (values `0x5748` /
      `0x5749`) to the lobby messages, host/client state machines, tests and
      fuzzers.
    - Host greets before password or accept; WORMHEAD clients answer and keep
@@ -100,9 +102,8 @@ edge cases, but the code here is organized into the new libraries
 
 ## Phase 1: simulation
 
-Port the design from the old sim match's simultaneous-turn code and the water
-pieces from `zone.cpp` into `code/engine/sim`, adapted to the composed rules
-and the new state layout.
+The simultaneous turn window and the rising water go into `code/engine/sim`,
+on the composed rules and the match's state layout.
 
 ### 1a. Turn modes, turn end and game modes
 
@@ -137,7 +138,7 @@ and the new state layout.
 
 ### 1b. Simultaneous play and hidden input
 
-- Simultaneous turns use the hidden commit/reveal flow from the old plan:
+- Simultaneous turns use a hidden commit and reveal:
   each team records its move hidden, crates are claimed by first touch with
   rotating tie order, and the merged run plays out as the turn's replay.
 - Hook command refusal and routing in manager/team handling
@@ -164,9 +165,8 @@ and the new state layout.
 
 ## Phase 2: engine and network
 
-Port the old engine's rollback frame code, `hidden_script.*`,
-`rejoin_point.*` into `wh-match-engine`, and the protocol pieces into
-`wh-protocol`.
+Rollback frames, hidden scripts and rejoin points go into `wh-match-engine`,
+and their messages into `wh-protocol`.
 
 1. **Link layer and race rollback.**
    - Extend `wh/match_engine/network.hh` with `RollbackPart`, `AheadStep`,
@@ -180,11 +180,11 @@ Port the old engine's rollback frame code, `hidden_script.*`,
    - Integrate dispatch into `network_frame.cc` and `engine.cc`; add
      `Engine::confirmed_match()` and quiet step-retake support.
 2. **Hidden turn, commit and reveal.**
-   - Port `HiddenMove` and hidden script bytes/digest: private copy playing the
-     move with the machine's own part only, shared match waiting at the move
-     start; SHA-256 commit of turn, slot, 16-byte salt and script; 768-byte
-     reveal pieces; host verdict after all taken/refused/gone or 500 frames;
-     merged steps replayed in one frame and told final.
+   - Add `HiddenMove` and the hidden script's bytes and digest: private copy
+     playing the move with the machine's own part only, shared match waiting
+     at the move start; SHA-256 commit of turn, slot, 16-byte salt and script;
+     768-byte reveal pieces; host verdict after all taken/refused/gone or 500
+     frames; merged steps replayed in one frame and told final.
    - Add SHA-256 to `wh-protocol`; `hidden_script.hh` and `rejoin_point.hh` to
      `wh-match-engine`.
 3. **Rejoin.**
@@ -220,18 +220,18 @@ Port the old engine's rollback frame code, `hidden_script.*`,
      state for rollback, restore it and reapply ahead-step events; on hidden
      play-out reset the world and sound to the shared base and apply merged
      steps.
-   - Port the `RollbackSounds` idea into `wh-audio` / `MatchSound` so loops and
-     one-shots converge after a correction.
+   - Let `wh-audio` / `MatchSound` take sounds back, so loops and one-shots
+     converge after a correction.
    - Show the rising water's next rise if in scope; race finish and winner
      presentation.
 
 ## Phase 4: later items
 
-- **Tuning and bots:** old `wh-bot` (`hidden_turn`, `zone_goal`, arena report)
-  has no counterpart here; port separately if solo play with bots is wanted.
-- **More than 6 teams:** old code stopped at six teams;
-  widening team arrays, lobby, session and view is a large separate phase.
-- **Viewer data:** old director and kill feed can be added in the match view
+- **Tuning and bots:** bots that play a hidden turn are a separate piece of
+  work, if solo play with bots is wanted.
+- **More than 6 teams:** a match holds six teams; widening the team arrays,
+  lobby, session and view is a large separate phase.
+- **Viewer data:** a director and a kill feed can be added in the match view
   after the core modes play.
 - **Sized battle-royale maps:** generated map sizing outside the rules block.
 
