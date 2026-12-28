@@ -29,7 +29,8 @@
 //   3. COMPLETE: result() exposes the exact close list, verified payloads and
 //      left peers for RoundPlayback.
 //   4. HOST_LOST: terminal uncounted disconnect on a client when the host is
-//      lost, inconsistent, silent for host_silence_ticks, or advances past
+//      lost, inconsistent, silent for host_silence_ticks (host_startup_ticks
+//      while it has not been heard at all), or advances past
 //      ROUND_FUTURE_WINDOW.
 #pragma once
 
@@ -83,6 +84,9 @@ struct RoundExchangeOptions {
     // while no new chunk of it comes, whatever else its sender shows. 0 is
     // without end, and any sign of life keeps a reveal going.
     std::uint32_t reveal_limit_ticks = 0;
+    // A host that has not been heard yet, as one still loading, has this
+    // long to be heard. 0 is without end.
+    std::uint32_t host_startup_ticks = 0;
     // The time between two PROGRESS messages; 0 sends none.
     std::uint32_t progress_interval_ticks = 0;
 };

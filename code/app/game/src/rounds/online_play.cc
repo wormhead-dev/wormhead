@@ -55,6 +55,9 @@ constexpr std::uint32_t REVEAL_TIMEOUT_TICKS = STALL_TICKS + CLOSING_GRACE_TICKS
 constexpr std::uint32_t REVEAL_LIMIT_TICKS = 2 * REVEAL_TIMEOUT_TICKS;
 // The host may be silent for this long.
 constexpr std::uint32_t HOST_SILENCE_TICKS = 3000;
+// A host that has yet to be heard may still be loading, and has as long
+// again.
+constexpr std::uint32_t HOST_STARTUP_TICKS = HOST_SILENCE_TICKS + FIRST_PROGRESS_TICKS;
 // What a round may take beyond its longest recording: the play-out before it
 // ends at other times on other machines, and a slow one falls behind.
 constexpr std::uint32_t COMMIT_SLACK_TICKS = 3000;
@@ -189,6 +192,7 @@ void OnlinePlay::enable_rounds(const sim::MatchState& match, std::size_t action_
     options.progress_interval_ticks = PROGRESS_INTERVAL_TICKS;
     if (sim::rounds_gated(match)) {
         options.reveal_limit_ticks = REVEAL_LIMIT_TICKS;
+        options.host_startup_ticks = HOST_STARTUP_TICKS;
     }
 
     const std::size_t teams = std::min<std::size_t>(settings.team_count, options.team_owners.size());

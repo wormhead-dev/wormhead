@@ -910,10 +910,11 @@ void RoundExchange::tell_progress(std::uint32_t elapsed_ticks) {
         own_quiet_ticks = saturating_add(own_quiet_ticks, std::min(elapsed_ticks, std::uint32_t{1}));
 
         PeerSlot& host = peers_[0];
-        if (options_.host_silence_ticks > 0 && host.heard) {
+        const std::uint32_t wait = host.heard ? options_.host_silence_ticks : options_.host_startup_ticks;
+        if (wait > 0) {
             host.quiet_ticks =
                 saturating_add(host.quiet_ticks, std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED));
-            if (host.quiet_ticks >= options_.host_silence_ticks) {
+            if (host.quiet_ticks >= wait) {
                 enter_host_lost();
                 return;
             }

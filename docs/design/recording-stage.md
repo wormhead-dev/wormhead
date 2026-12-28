@@ -244,8 +244,10 @@ for half a minute at most, and a round's recordings together never take longer
 than the longest recording, a minute and the 20 seconds.
 
 A client that hears nothing from the host for a minute ends the match with the
-host lost. A minimised machine does not record while it is minimised, but its
-play-outs go on, so it stays with the others.
+host lost. Under Immediate it gives a host that has yet to be heard, as one
+still loading, one extra minute for the first `PROGRESS`. A minimised machine
+does not record while it is minimised, but its play-outs go on, so it stays
+with the others.
 
 A player whose turn a `CLOSING` ended, by a minimised window or by the time
 being over, reads "Your turn ended early" and why. Notices are for a player who

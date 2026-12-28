@@ -2860,6 +2860,34 @@ void submit(Mesh& mesh, std::size_t slot, std::uint32_t round = 0, std::uint32_t
 
 }  // namespace
 
+TEST_CASE("a client gives a loading host time to begin but eventually leaves", "[round][exchange]") {
+    auto options = patient_options();
+    options.host_startup_ticks = 2 * options.host_silence_ticks;
+    Mesh mesh(2, options);
+    mesh.start_all(0);
+    submit(mesh, 1);
+    auto& client = *mesh.exchanges[1];
+    for (std::uint32_t tick = 1; tick < options.host_startup_ticks; ++tick) {
+        client.tick();
+    }
+    REQUIRE(client.phase() == session::RoundPhase::COMMITTING);
+
+    SECTION("the host stays silent with its connection open") {
+        client.tick();
+        CHECK(client.phase() == session::RoundPhase::HOST_LOST);
+    }
+    SECTION("the first heartbeat starts the ordinary silence timer") {
+        mesh.exchanges[0]->tick(options.progress_interval_ticks);
+        mesh.sessions[1]->service();
+        client.tick();
+        REQUIRE(client.phase() != session::RoundPhase::HOST_LOST);
+        for (std::uint32_t tick = 1; tick < options.host_silence_ticks; ++tick) {
+            client.tick();
+        }
+        CHECK(client.phase() == session::RoundPhase::HOST_LOST);
+    }
+}
+
 TEST_CASE("a peer owes the host its recording even while it sends progress", "[round][exchange]") {
     auto options = patient_options();
     options.reveal_timeout_ticks = 10;

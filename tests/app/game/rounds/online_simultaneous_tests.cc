@@ -1150,6 +1150,20 @@ TEST_CASE("an Immediate host gives up on a peer that shows progress but keeps it
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
+TEST_CASE("an Immediate client eventually leaves a host that never finishes loading", "[game][online][simultaneous]") {
+    SimultaneousRig rig(2, 2, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    auto& client = *rig.matches[1];
+    Devices idle;
+    constexpr std::uint64_t MINUTE_MS = 60'000;
+    for (std::uint64_t now = 0; now <= 2 * MINUTE_MS && !client.end(); now += FRAME_MS) {
+        client.advance(now, idle);
+        if (now == MINUTE_MS) {
+            REQUIRE_FALSE(client.end());
+        }
+    }
+    CHECK(client.end() == wh::game::MatchEnd::HOST_LOST);
+}
+
 TEST_CASE("host loss ends online simultaneous clients as HOST_LOST without counting a winner",
           "[game][online][simultaneous]") {
     SimultaneousRig rig(3);
