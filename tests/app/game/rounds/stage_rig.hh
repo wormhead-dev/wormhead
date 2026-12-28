@@ -105,6 +105,9 @@ struct StageRules {
     std::uint8_t sudden_death = 0;
     bool hurt_keeps_turn = false;
     bool allies = false;  // teams 1 and 2 play together against a third player
+    // Teams 1 and 2 are the first player's, of one colour, and team 3 the
+    // second player's.
+    bool second_team = false;
 };
 
 class StageRig {
@@ -177,7 +180,7 @@ public:
     template <typename Play, typename Watch>
     RoundInput record(std::uint32_t team, const Play& play, const Watch& watch) {
         auto real = std::make_unique<sim::MatchState>(*match_);
-        real->settings.local_player = static_cast<std::int8_t>(team - 1);
+        real->settings.local_player = real->settings.roster.at(team - 1).player;
         const controls::MatchInput live_input(
             controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
         auto stage = RecordingStage::start(*real, settings_, start_checksum_, live_input, *resources_, *world_, nullptr,
@@ -340,8 +343,11 @@ private:
                                    [](char letter) { return static_cast<std::uint8_t>(letter); });
             std::ranges::copy(blob, std::next(player.begin(), lobby::row::BLOB));
             player.at(lobby::row::PRESENT) = 1;
-            made.teams.at(row) =
-                human_team(static_cast<std::uint8_t>(row), rules.allies && row == 1, std::format("Team{}", row));
+        }
+
+        const std::vector<TeamOwner> owners = team_owners(rules);
+        for (std::size_t row = 0; row < owners.size(); ++row) {
+            made.teams.at(row) = human_team(owners.at(row), std::format("Team{}", row));
         }
 
         made.map_name = MAP;
@@ -357,7 +363,24 @@ private:
         return made;
     }
 
-    static match_setup::OnlineTeam human_team(std::uint8_t player, bool ally, std::string_view name) {
+    struct TeamOwner {
+        std::uint8_t player = 0;
+        std::uint8_t alliance = 0;
+    };
+
+    // Each team's player and colour, in the teams' order.
+    static std::vector<TeamOwner> team_owners(const StageRules& rules) {
+        if (rules.second_team) {
+            return {{.player = 0, .alliance = 0}, {.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};
+        }
+        if (rules.allies) {
+            return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 0}, {.player = 2, .alliance = 2}};
+        }
+
+        return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};
+    }
+
+    static match_setup::OnlineTeam human_team(TeamOwner owner, std::string_view name) {
         constexpr std::size_t PLAYER = 0x00;
         constexpr std::size_t ALLIANCE = 0x01;
         constexpr std::size_t NAME = 0x03;
@@ -365,8 +388,8 @@ private:
         constexpr std::size_t TAKES_PART = 0x124;
 
         match_setup::OnlineTeam selector{};
-        selector[PLAYER] = player;
-        selector[ALLIANCE] = ally ? std::uint8_t{0} : player;
+        selector[PLAYER] = owner.player;
+        selector[ALLIANCE] = owner.alliance;
         std::ranges::transform(name, std::next(selector.begin(), NAME),
                                [](char letter) { return static_cast<std::uint8_t>(letter); });
         selector[WORMS] = 2;

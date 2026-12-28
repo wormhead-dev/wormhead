@@ -122,15 +122,28 @@ one generator and its effects for the whole match, as the original does.
 ### What allies can use
 
 In an online Immediate round, before any worm picks a weapon, the match
-divides each alliance's ammunition and utilities among its teams in play.
-The game works out the shares before a private stage ends the other turns
-and before the play-out applies any surrenders for players who left. Each
-ally sees its own share on the weapon panel during its turn. A panel open
-for no team's turn shows all the alliance holds. Two allies with five shots
-get three and two. The first spare shot goes to the first team in the first
-combat round, the second team in the next, and so on round the alliance.
-The manager counts these rounds, leaving out manual placement. An endless
-supply stays endless for each team. Weapon delays stay with the alliance.
+divides each alliance's ammunition and utilities among its teams that play
+the round. A player plays one team a round, the first of their teams still
+in play (`sim::round_team`), so a player's second team of the same colour
+takes no share while the first plays. The game works out the shares before
+a private stage ends the other turns and before the play-out applies any
+surrenders for players who left, so the team of a player who left while
+recording still counts and the others' shares stay as their stages had
+them. Each ally sees its own share on the weapon panel during its turn. A
+panel open for no team's turn shows all the alliance holds. Two allies with
+five shots get three and two. The first spare shot goes to the first
+playing team in the first combat round, the second in the next, and so on
+round the teams that play. The manager counts these rounds, leaving out
+manual placement. An endless supply stays endless for each team. Weapon
+delays stay with the alliance.
+
+An alliance with one playing team gives it the whole stock. A team that
+sits the round out beside a playing ally holds nothing during it: its turn
+begins in the play-out only and is ended at once, and where the scheme
+gives a retreat when the time runs out it must not take the Double Time or
+Damage x2 the playing team recorded with. What it picks up from a crate is
+its own until the round ends. A team with no ally in play has no share and
+uses the alliance's stock as before.
 
 A crate adds to the collecting team's share. Double Time, Damage x2,
 Crate Spy and Crate Shower take effect for the team that holds them. Each
@@ -312,7 +325,8 @@ time running out, which places it. The first combat turn has its whole time.
 ## 6. Limits
 
 - A player of several teams plays the first of them in play in every round. The
-  others keep still.
+  others keep still, and one with an ally that plays holds none of the
+  alliance's weapons during the round.
 - Chat text typed during a stage is not part of a team's simulation input.
 - Online turns in sequence with the Immediate turn end need none of this: they
   are played in lockstep like any online match, with the next turn starting

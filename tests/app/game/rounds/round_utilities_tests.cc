@@ -427,6 +427,75 @@ TEST_CASE("an ally's share is the same on stage and in play when the other ally 
     CHECK(rig.match().data.teams.inventories[0].counts[GUN] == 1);
 }
 
+TEST_CASE("a player with two teams of one colour plays the first with all the alliance has",
+          "[game][online][simultaneous]") {
+    StageRig rig({.second_team = true});
+    give(rig.match(), 1, Weapon::HANDGUN);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        CAPTURE(round);
+        Seen recorded;
+        const auto first = rig.record(
+            1, [](int step, Devices& devices, const MatchState& match) { look_for_handgun(step, devices, match, 1); },
+            [&](const MatchState& match) { recorded.push_back(team_worms(match, 1)); });
+        const auto opponent = rig.record(3, idle, ignore_step);
+        REQUIRE(recorded.size() > USES_AT);
+        REQUIRE(in_hand(recorded.at(USES_AT), Weapon::HANDGUN));
+
+        std::size_t step = 0;
+        rig.play_on({first, opponent}, [&](const MatchState& match) {
+            CAPTURE(step);
+            if (step < recorded.size()) {
+                REQUIRE(team_worms(match, 1) == recorded.at(step));
+            }
+            if (step == USES_AT) {
+                CHECK(wh::sim::weapon_counts(match, 1)[GUN] == 1);
+                CHECK(wh::sim::weapon_counts(match, 2)[GUN] == 0);
+            }
+            ++step;
+        });
+        REQUIRE(step > USES_AT);
+        CHECK(rig.match().data.teams.inventories[0].counts[GUN] == 1);
+    }
+}
+
+TEST_CASE("a player's second team of one colour leaves the automatic utilities to the first",
+          "[game][online][simultaneous]") {
+    const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY, Weapon::CRATE_SHOWER);
+    CAPTURE(utility);
+    StageRig rig({.second_team = true});
+    give(rig.match(), 1, utility);
+    const auto kind = static_cast<std::size_t>(utility);
+    rig.match().data.teams.inventories[0].counts[kind] = 2;
+    std::int32_t recorded_time = 0;
+    std::int32_t recorded_left = 0;
+    int frame = 0;
+    const auto first = rig.record(1, idle, [&](const MatchState& match) {
+        if (++frame == USES_AT) {
+            REQUIRE(in_effect(match, 1, utility));
+            recorded_time = wh::sim::round_time_left_ms(match, 1).value();
+            recorded_left = wh::sim::weapon_counts(match, 1)[kind];
+        }
+    });
+    const auto opponent = rig.record(3, idle, ignore_step);
+    REQUIRE(frame >= USES_AT);
+
+    // The second team's turn begins in the play-out only, and uses nothing
+    // of what the first recorded with.
+    frame = 0;
+    rig.play_on({first, opponent}, [&](const MatchState& match) {
+        if (++frame == USES_AT) {
+            CHECK(in_effect(match, 1, utility));
+            CHECK_FALSE(in_effect(match, 2, utility));
+            CHECK(wh::sim::round_time_left_ms(match, 1) == recorded_time);
+            CHECK(wh::sim::weapon_counts(match, 1)[kind] == recorded_left);
+            CHECK(wh::sim::weapon_counts(match, 2)[kind] == 0);
+        }
+    });
+    REQUIRE(frame >= USES_AT);
+    CHECK(rig.match().data.teams.inventories[0].counts[kind] == recorded_left);
+}
+
 TEST_CASE("only the ally with the last handgun can select it on stage and in play", "[game][online][simultaneous]") {
     StageRig rig({.allies = true});
     give(rig.match(), 1, Weapon::HANDGUN);

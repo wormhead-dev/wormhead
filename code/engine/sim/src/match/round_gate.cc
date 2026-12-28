@@ -121,29 +121,48 @@ std::uint32_t round_longest_frames(const Settings& settings) {
 
 namespace {
 
-// Use the roster at OPEN_ROUND, before a player who left while recording
-// surrenders in the play-out. Manual placements spend no combat rounds.
+// An alliance's teams that play the round divide its stock: each player's
+// round team, by the roster at OPEN_ROUND, before a player who left while
+// recording surrenders in the play-out. Manual placements spend no combat
+// rounds.
 void share_round_stock(MatchState& match, std::uint32_t round) {
     auto& inventories = match.data.teams.inventories;
+    auto& shares = match.round_gate.shares;
     for (std::size_t alliance = 0; alliance < inventories.size(); ++alliance) {
-        std::array<std::uint32_t, SIMULTANEOUS_TEAM_SLOTS> allies{};
+        std::array<std::uint32_t, SIMULTANEOUS_TEAM_SLOTS> playing{};
+        std::array<std::uint32_t, SIMULTANEOUS_TEAM_SLOTS> idle{};
         std::uint32_t size = 0;
-        for (std::uint32_t team = 1; team <= allies.size(); ++team) {
-            if (team_in_play(match, team) && std::cmp_equal(alliance_of(match, team), alliance)) {
-                allies[size++] = team;
+        std::uint32_t idle_size = 0;
+        for (std::uint32_t team = 1; team <= playing.size(); ++team) {
+            if (!team_in_play(match, team) || !std::cmp_equal(alliance_of(match, team), alliance)) {
+                continue;
+            }
+
+            if (round_team(match, match.settings.roster[team - 1].player) == team) {
+                playing[size++] = team;
+            } else {
+                idle[idle_size++] = team;
             }
         }
 
-        if (size < 2) {
+        // A team without allies plays from the alliance's stock.
+        if (size == 0 || size + idle_size < 2) {
             continue;
         }
 
-        // Every stage sees all the allies here. The first spare shot goes
-        // to the next ally each round. Weapon delays stay with the alliance.
+        // A player's other team begins a turn in the play-out only, and
+        // must not use there what the playing teams recorded with.
+        for (std::uint32_t index = 0; index < idle_size; ++index) {
+            shares[idle[index] - 1].emplace();
+        }
+
+        // Every stage sees the same teams here. The first spare shot goes
+        // to the next of them each round. Weapon delays stay with the
+        // alliance.
         auto& stock = inventories[alliance].counts;
         for (std::uint32_t offset = 0; offset < size; ++offset) {
-            const std::uint32_t team = allies[(round + offset) % size];
-            auto& share = match.round_gate.shares[team - 1].emplace();
+            const std::uint32_t team = playing[(round + offset) % size];
+            auto& share = shares[team - 1].emplace();
             for (std::size_t weapon = 0; weapon < stock.size(); ++weapon) {
                 const std::int32_t count = stock[weapon];
                 const auto teams = static_cast<std::int32_t>(size);

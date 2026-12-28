@@ -102,6 +102,23 @@ SimultaneousTeamTurn& turn_of(TestMatch& match, std::uint32_t team) {
     return match.state.simultaneous_turns.value().teams[team - 1];
 }
 
+// Makes `team` one of `player`'s.
+void give_team(TestMatch& match, std::uint32_t team, std::int8_t player) {
+    match.state.settings.roster[team - 1].player = player;
+    match.state.data.teams.teams[team - 1].player = player;
+}
+
+// Opens the next round for every team and starts its turns.
+void open_round_for_all(TestMatch& match) {
+    wait_for_round(match.manager(), match.state);
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+}
+
+void end_round(TestMatch& match) {
+    on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
+}
+
 }  // namespace
 
 TEST_CASE("each team of an Immediate window runs out of time by itself", "[simultaneous turns][round gate]") {
@@ -842,6 +859,115 @@ TEST_CASE("two alliances in a round each divide and pool their own shots", "[sim
     on_manager(match, [](Manager& manager, MatchDelivery& delivery) { end_simultaneous_turns(manager, delivery); });
     CHECK(inventories[0].counts[GUN] == 3);
     CHECK(inventories[2].counts[GUN] == 4);
+}
+
+TEST_CASE("a player's second team of one colour leaves the round's shots to the first",
+          "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1, 1});
+    match.set_alliance(2, 0);
+    give_team(match, 2, 0);
+    match.state.settings.utilities_stack = true;
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    constexpr auto ROPE = static_cast<std::size_t>(Weapon::NINJA_ROPE);
+    constexpr auto BOMB = static_cast<std::size_t>(Weapon::GRENADE);
+    constexpr auto DAMAGE = static_cast<std::size_t>(Weapon::DAMAGEX2);
+    constexpr int ROUNDS = 4;
+    auto& stock = match.state.data.teams.inventories[0];
+    stock.counts[GUN] = 1;
+    stock.counts[ROPE] = 5;
+    stock.counts[BOMB] = -1;
+    stock.counts[DAMAGE] = ROUNDS;
+    for (int round = 0; round < ROUNDS; ++round) {
+        CAPTURE(round);
+        open_round_for_all(match);
+        REQUIRE(round_team(match.state, 0) == 1u);
+        REQUIRE(simultaneous_plays(match.state, 2));
+        // The team that plays has all its alliance holds, every round.
+        CHECK(weapon_counts(match.state, 1)[GUN] == 1);
+        CHECK(weapon_counts(match.state, 1)[ROPE] == 5);
+        CHECK(weapon_counts(match.state, 1)[BOMB] == -1);
+        // The other's turn starts with nothing to use, the utilities that
+        // work by themselves included.
+        CHECK(weapon_counts(match.state, 2)[GUN] == 0);
+        CHECK(weapon_counts(match.state, 2)[ROPE] == 0);
+        CHECK(weapon_counts(match.state, 2)[BOMB] == 0);
+        CHECK(weapon_counts(match.state, 2)[DAMAGE] == 0);
+        CHECK(alliance_stock(match.state, 0)[ROPE] == 5);
+        update(match);
+        CHECK(weapon_counts(match.state, 1)[DAMAGE] == ROUNDS - round - 1);
+        end_round(match);
+        CHECK(stock.counts[GUN] == 1);
+        CHECK(stock.counts[ROPE] == 5);
+        CHECK(stock.counts[BOMB] == -1);
+        CHECK(stock.counts[DAMAGE] == ROUNDS - round - 1);
+    }
+}
+
+TEST_CASE("allies divide a round's shots among the teams that play it", "[simultaneous turns][round gate]") {
+    // Teams 1 and 3 are one player's, team 2 an ally's, team 4 the opponent's.
+    TestMatch match = online_match({1, 1, 1, 1});
+    match.set_alliance(2, 0);
+    match.set_alliance(3, 0);
+    give_team(match, 3, 0);
+    give_team(match, 4, 2);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    constexpr auto ROPE = static_cast<std::size_t>(Weapon::NINJA_ROPE);
+    auto& stock = match.state.data.teams.inventories[0];
+    stock.counts[GUN] = 1;
+    stock.counts[ROPE] = 5;
+
+    open_round_for_all(match);
+    CHECK(weapon_counts(match.state, 1)[GUN] == 1);
+    CHECK(weapon_counts(match.state, 1)[ROPE] == 3);
+    CHECK(weapon_counts(match.state, 2)[GUN] == 0);
+    CHECK(weapon_counts(match.state, 2)[ROPE] == 2);
+    CHECK(weapon_counts(match.state, 3)[GUN] == 0);
+    CHECK(weapon_counts(match.state, 3)[ROPE] == 0);
+    CHECK_FALSE(match.state.round_gate.shares[3].has_value());
+    end_round(match);
+
+    // The spare shot goes round the two that play.
+    open_round_for_all(match);
+    CHECK(weapon_counts(match.state, 1)[GUN] == 0);
+    CHECK(weapon_counts(match.state, 1)[ROPE] == 2);
+    CHECK(weapon_counts(match.state, 2)[GUN] == 1);
+    CHECK(weapon_counts(match.state, 2)[ROPE] == 3);
+    CHECK(weapon_counts(match.state, 3)[ROPE] == 0);
+    end_round(match);
+
+    // Once the player's first team is out, the second plays in its place.
+    match.state.data.teams.teams[0].eliminated = 1;
+    open_round_for_all(match);
+    REQUIRE(round_team(match.state, 0) == 3u);
+    REQUIRE(simultaneous_plays(match.state, 3));
+    CHECK_FALSE(match.state.round_gate.shares[0].has_value());
+    CHECK(weapon_counts(match.state, 2)[GUN] == 1);
+    CHECK(weapon_counts(match.state, 2)[ROPE] == 3);
+    CHECK(weapon_counts(match.state, 3)[GUN] == 0);
+    CHECK(weapon_counts(match.state, 3)[ROPE] == 2);
+    end_round(match);
+    CHECK(stock.counts[GUN] == 1);
+    CHECK(stock.counts[ROPE] == 5);
+}
+
+TEST_CASE("an alliance with no team in a round keeps its shots together", "[simultaneous turns][round gate]") {
+    // One player has a team of one colour and two of another.
+    TestMatch match = online_match({1, 1, 1, 1});
+    match.set_alliance(3, 1);
+    give_team(match, 2, 0);
+    give_team(match, 3, 0);
+    give_team(match, 4, 1);
+    constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+    auto& stock = match.state.data.teams.inventories[1];
+    stock.counts[GUN] = 3;
+    open_round_for_all(match);
+    REQUIRE(round_team(match.state, 0) == 1u);
+    CHECK_FALSE(match.state.round_gate.shares[1].has_value());
+    CHECK_FALSE(match.state.round_gate.shares[2].has_value());
+    CHECK(stock.counts[GUN] == 3);
+    CHECK(weapon_counts(match.state, 2)[GUN] == 3);
+    end_round(match);
+    CHECK(stock.counts[GUN] == 3);
 }
 
 TEST_CASE("a saved online match comes back at its gate", "[simultaneous turns][round gate]") {
