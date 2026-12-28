@@ -33,12 +33,14 @@ std::optional<std::uint32_t> word_in(std::span<const std::byte> bytes, std::int6
 }  // namespace
 
 const WeaponCounts& weapon_counts(const MatchState& match, std::uint32_t team) {
-    const auto& share = match.round_gate.shares.at(team - 1);
+    assert(team >= 1 && team <= match.round_gate.shares.size());
+    const auto& share = match.round_gate.shares[team - 1];
     return share ? *share : inventory_of(match, team).counts;
 }
 
 WeaponCounts& weapon_counts(MatchState& match, std::uint32_t team) {
-    auto& share = match.round_gate.shares.at(team - 1);
+    assert(team >= 1 && team <= match.round_gate.shares.size());
+    auto& share = match.round_gate.shares[team - 1];
     return share ? *share : inventory_of(match, team).counts;
 }
 
