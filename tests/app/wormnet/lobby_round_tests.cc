@@ -1127,8 +1127,7 @@ TEST_CASE("RoundLink::carry forwards bytes arriving during its outbound flush up
     CHECK(got_frames == FRAME_COUNT);
 }
 
-TEST_CASE("a single RoundLink::carry drains a full 65531-byte reveal before stall timeout", "[wormnet]") {
-    constexpr std::size_t NEAR_LIMIT = 65531;
+TEST_CASE("a single RoundLink::carry drains a minute-long busy reveal before stall timeout", "[wormnet]") {
     auto listener = wh::network::TcpListener::open({.address = wh::network::LOOPBACK});
     REQUIRE(listener.has_value());
     const auto endpoint = listener->local_endpoint();
@@ -1176,45 +1175,25 @@ TEST_CASE("a single RoundLink::carry drains a full 65531-byte reveal before stal
     host_ex.start_round(0);
     client_ex.start_round(0);
 
-    session::RoundTeamInput team{.team = 2, .frame_count = 1500, .frames = {}};
-    std::uint16_t frame_index = 0;
-    const auto size_of = [&] {
-        return session::encode_round_payload({.round = 0, .teams = {team}}, {.expected_round = 0, .sender_slot = 1})
-            .value()
-            .size();
-    };
-    while (size_of() + 72 <= NEAR_LIMIT) {
+    // A minute in which everything changes in every frame.
+    constexpr std::uint16_t FRAMES = 3000;
+    session::RoundTeamInput team{.team = 2, .frame_count = FRAMES, .frames = {}};
+    for (std::uint16_t index = 0; index < FRAMES; ++index) {
         session::RoundActionFrame frame;
-        frame.frame_index = frame_index++;
-        frame.elapsed = frame_index + 1;
-        frame.step_state = frame_index % 5;
-        frame.pan_threshold = static_cast<std::int32_t>(frame_index * 17U);
-        frame.motion_dx = static_cast<std::int32_t>(frame_index * 3U);
-        frame.motion_dy = -static_cast<std::int32_t>(frame_index * 2U);
-        frame.held = {0x0102030405060708ULL ^ (std::size_t{frame_index} * 0x1111ULL),
-                      std::uint64_t{1} << (frame_index % 40)};
-        frame.repeated = {std::uint64_t{1} << (frame_index % 60), 0};
+        frame.frame_index = index;
+        frame.elapsed = index + 1;
+        frame.step_state = index % 5;
+        frame.pan_threshold = static_cast<std::int32_t>(index * 17U);
+        frame.motion_dx = static_cast<std::int32_t>(index * 3U) + 1;
+        frame.motion_dy = -static_cast<std::int32_t>(index * 2U);
+        frame.held = {0x0102030405060708ULL ^ (std::uint64_t{index} * 0x1111ULL), std::uint64_t{1} << (index % 40)};
+        frame.repeated = {std::uint64_t{1} << (index % 60), 0};
         team.frames.push_back(frame);
-    }
-    const std::size_t min_start = team.frames.size();
-    while (size_of() < NEAR_LIMIT) {
-        session::RoundActionFrame frame;
-        frame.frame_index = frame_index++;
-        frame.online = true;
-        team.frames.push_back(frame);
-    }
-    const std::size_t overshoot = size_of() - NEAR_LIMIT;
-    for (std::size_t adj = 0; adj < overshoot; ++adj) {
-        team.frames.pop_back();
-        team.frames.at(min_start + adj).online = false;
-        team.frames.at(min_start + adj).elapsed = 1;
     }
     const session::RoundPayload payload{.round = 0, .teams = {std::move(team)}};
     const auto payload_bytes = session::encode_round_payload(payload, {.expected_round = 0, .sender_slot = 1}).value();
-    REQUIRE(payload_bytes.size() == NEAR_LIMIT);
     const session::RoundNonce nonce = {0x42};
     const auto chunks = session::chunk_round_reveal(0, nonce, payload_bytes).value();
-    REQUIRE(chunks.size() == session::ROUND_MAX_CHUNKS);
 
     REQUIRE(host_ex.submit_local({}, {.round = 0, .teams = {}}).has_value());
     REQUIRE(client_ex.submit_local(nonce, payload).has_value());
@@ -1228,7 +1207,7 @@ TEST_CASE("a single RoundLink::carry drains a full 65531-byte reveal before stal
         return host_ex.phase() == session::RoundPhase::REVEALING;
     }));
 
-    // Write all 69 reveal chunks (> 65,536 wire bytes) into loopback TCP and
+    // Write all the reveal chunks (> 65,536 wire bytes) into loopback TCP and
     // wait deterministically via FIONREAD until every byte sits in the host's
     // receive buffer before calling RoundLink::carry() once.
     std::size_t wire_bytes = 0;

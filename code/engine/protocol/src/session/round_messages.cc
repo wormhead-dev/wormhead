@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -14,7 +16,7 @@ namespace wh::protocol::session {
 
 namespace {
 
-constexpr std::string_view COMMIT_DOMAIN = "WORMHEAD-BR-COMMIT-V1";
+constexpr std::string_view COMMIT_DOMAIN = "WORMHEAD-BR-COMMIT-V2";
 
 constexpr std::uint8_t HAS_HELD_0 = 0x01;
 constexpr std::uint8_t HAS_HELD_1 = 0x02;
@@ -31,11 +33,14 @@ constexpr std::uint8_t FLAG_ONLINE = 0x04;
 constexpr std::uint8_t FLAG_REPLAY_AGAIN = 0x08;
 constexpr std::uint8_t VALID_FLAGS_MASK = 0x0F;
 
-constexpr std::size_t COMMIT_MESSAGE_SIZE = 2 + 4 + sha256::DIGEST_SIZE;
+constexpr std::size_t COMMIT_MESSAGE_SIZE = 2 + 4 + 4 + sha256::DIGEST_SIZE;
 constexpr std::size_t CLOSE_HEADER_SIZE = 2 + 4 + 1;
-constexpr std::size_t CLOSE_ENTRY_SIZE = 1 + sha256::DIGEST_SIZE;
+constexpr std::size_t CLOSE_ENTRY_SIZE = 1 + 4 + sha256::DIGEST_SIZE;
 constexpr std::size_t CHUNK_HEADER_SIZE = 2 + 4 + 4 + 2 + 2 + 2;
 constexpr std::size_t PEER_LEFT_SIZE = 2 + 4 + 1 + 1;
+constexpr std::size_t NOTICE_SIZE = 2 + 4;
+constexpr int VARINT_BITS = 7;
+constexpr std::uint8_t VARINT_MORE = 0x80;
 
 void append_u8(std::vector<std::uint8_t>& out, std::uint8_t value) { out.push_back(value); }
 
@@ -49,8 +54,53 @@ void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value) {
     append_u16(out, static_cast<std::uint16_t>(value >> 16));
 }
 
-void append_s32(std::vector<std::uint8_t>& out, std::int32_t value) {
-    append_u32(out, static_cast<std::uint32_t>(value));
+// Seven bits a byte, the lowest first, each byte but the last marked.
+void append_varint(std::vector<std::uint8_t>& out, std::uint32_t value) {
+    while (value >= VARINT_MORE) {
+        append_u8(out, static_cast<std::uint8_t>(value | VARINT_MORE));
+        value >>= VARINT_BITS;
+    }
+
+    append_u8(out, static_cast<std::uint8_t>(value));
+}
+
+// A signed value with its sign in the lowest bit, so that small ones are short.
+void append_signed(std::vector<std::uint8_t>& out, std::int32_t value) {
+    const auto bits = static_cast<std::uint32_t>(value);
+    append_varint(out, value < 0 ? ~(bits << 1U) : bits << 1U);
+}
+
+// Reads a varint into `value`: whether it is there and in its shortest form.
+std::optional<RoundError> read_varint(ByteReader& reader, std::uint32_t& value) {
+    std::uint64_t read = 0;
+    for (int shift = 0; shift < 32; shift += VARINT_BITS) {
+        if (!reader.has(1)) {
+            return RoundError::BAD_LENGTH;
+        }
+
+        const std::uint8_t byte = reader.u8();
+        read |= std::uint64_t{static_cast<std::uint8_t>(byte & ~VARINT_MORE)} << shift;
+        if ((byte & VARINT_MORE) == 0) {
+            if ((byte == 0 && shift != 0) || read > std::numeric_limits<std::uint32_t>::max()) {
+                return RoundError::NON_CANONICAL;
+            }
+
+            value = static_cast<std::uint32_t>(read);
+            return std::nullopt;
+        }
+    }
+
+    return RoundError::NON_CANONICAL;
+}
+
+std::optional<RoundError> read_signed(ByteReader& reader, std::int32_t& value) {
+    std::uint32_t bits = 0;
+    if (const auto error = read_varint(reader, bits)) {
+        return error;
+    }
+
+    value = static_cast<std::int32_t>((bits & 1U) != 0 ? ~(bits >> 1U) : bits >> 1U);
+    return std::nullopt;
 }
 
 void append_u64(std::vector<std::uint8_t>& out, std::uint64_t value) {
@@ -99,41 +149,146 @@ std::uint8_t frame_flags(const RoundActionFrame& frame) {
     return flags;
 }
 
-std::uint8_t presence_mask(const RoundActionFrame& frame) {
+// What of `frame` its entry says after `before`, the frame before it.
+std::uint8_t entry_mask(const RoundActionFrame& frame, const RoundActionFrame& before) {
+    const auto bit = [](bool said, std::uint8_t value) { return said ? value : std::uint8_t{0}; };
     std::uint8_t mask = 0;
-    if (frame.held[0] != 0) {
-        mask |= HAS_HELD_0;
-    }
-
-    if (frame.held[1] != 0) {
-        mask |= HAS_HELD_1;
-    }
-
-    if (frame.repeated[0] != 0) {
-        mask |= HAS_REPEATED_0;
-    }
-
-    if (frame.repeated[1] != 0) {
-        mask |= HAS_REPEATED_1;
-    }
-
-    if (frame.motion_dx != 0 || frame.motion_dy != 0) {
-        mask |= HAS_MOTION;
-    }
-
-    if (frame.elapsed != ROUND_DEFAULT_ELAPSED) {
-        mask |= HAS_ELAPSED;
-    }
-
-    if (frame.step_state != ROUND_DEFAULT_STEP_STATE || frame_flags(frame) != 0) {
-        mask |= HAS_ENGINE_FLAGS;
-    }
-
-    if (frame.pan_threshold != 0 || frame.camera_rest != 0 || frame.phase != 0) {
-        mask |= HAS_CAMERA;
-    }
-
+    mask |= bit(frame.held[0] != before.held[0], HAS_HELD_0);
+    mask |= bit(frame.held[1] != before.held[1], HAS_HELD_1);
+    mask |= bit(frame.repeated[0] != 0, HAS_REPEATED_0);
+    mask |= bit(frame.repeated[1] != 0, HAS_REPEATED_1);
+    mask |= bit(frame.motion_dx != 0 || frame.motion_dy != 0, HAS_MOTION);
+    mask |= bit(frame.elapsed != before.elapsed, HAS_ELAPSED);
+    mask |= bit(frame.step_state != before.step_state || frame_flags(frame) != frame_flags(before), HAS_ENGINE_FLAGS);
+    mask |= bit(frame.pan_threshold != before.pan_threshold || frame.camera_rest != before.camera_rest ||
+                    frame.phase != before.phase,
+                HAS_CAMERA);
     return mask;
+}
+
+// A frame in which nothing is held, pressed or moved, which a team's input
+// leaves out.
+bool idle_frame(const RoundActionFrame& frame) {
+    RoundActionFrame idle;
+    idle.frame_index = frame.frame_index;
+    return frame == idle;
+}
+
+// The frame after `before` if no entry says otherwise.
+RoundActionFrame following(const RoundActionFrame& before) {
+    RoundActionFrame next = before;
+    next.motion_dx = 0;
+    next.motion_dy = 0;
+    next.repeated = {};
+    return next;
+}
+
+void append_entry(std::vector<std::uint8_t>& out, std::uint32_t gap, std::uint8_t mask, const RoundActionFrame& frame) {
+    append_varint(out, gap);
+    append_u8(out, mask);
+    if ((mask & HAS_HELD_0) != 0) {
+        append_u64(out, frame.held[0]);
+    }
+
+    if ((mask & HAS_HELD_1) != 0) {
+        append_u64(out, frame.held[1]);
+    }
+
+    if ((mask & HAS_REPEATED_0) != 0) {
+        append_u64(out, frame.repeated[0]);
+    }
+
+    if ((mask & HAS_REPEATED_1) != 0) {
+        append_u64(out, frame.repeated[1]);
+    }
+
+    if ((mask & HAS_MOTION) != 0) {
+        append_signed(out, frame.motion_dx);
+        append_signed(out, frame.motion_dy);
+    }
+
+    if ((mask & HAS_ELAPSED) != 0) {
+        append_varint(out, static_cast<std::uint32_t>(frame.elapsed));
+    }
+
+    if ((mask & HAS_ENGINE_FLAGS) != 0) {
+        append_signed(out, frame.step_state);
+        append_u8(out, frame_flags(frame));
+    }
+
+    if ((mask & HAS_CAMERA) != 0) {
+        append_signed(out, frame.pan_threshold);
+        append_signed(out, frame.camera_rest);
+        append_signed(out, frame.phase);
+    }
+}
+
+// Reads into `frame`, which holds what lasts from the frame before it, the
+// fields its entry's mask names.
+std::optional<RoundError> read_entry(ByteReader& reader, std::uint8_t mask, RoundActionFrame& frame) {
+    constexpr std::array WORDS{HAS_HELD_0, HAS_HELD_1, HAS_REPEATED_0, HAS_REPEATED_1};
+    for (std::size_t word = 0; word < WORDS.size(); ++word) {
+        if ((mask & WORDS.at(word)) == 0) {
+            continue;
+        }
+
+        if (!reader.has(sizeof(std::uint64_t))) {
+            return RoundError::BAD_LENGTH;
+        }
+
+        auto& words = word < ROUND_ACTION_WORDS ? frame.held : frame.repeated;
+        words.at(word % ROUND_ACTION_WORDS) = read_u64(reader);
+    }
+
+    std::optional<RoundError> error;
+    const auto read = [&](std::int32_t& value) {
+        if (!error) {
+            error = read_signed(reader, value);
+        }
+    };
+    if ((mask & HAS_MOTION) != 0) {
+        read(frame.motion_dx);
+        read(frame.motion_dy);
+    }
+
+    if (!error && (mask & HAS_ELAPSED) != 0) {
+        std::uint32_t elapsed = 0;
+        error = read_varint(reader, elapsed);
+        if (!error && elapsed > static_cast<std::uint32_t>(ROUND_MAX_FRAME_ELAPSED)) {
+            error = RoundError::OUT_OF_RANGE;
+        }
+
+        frame.elapsed = static_cast<std::int32_t>(elapsed);
+    }
+
+    if ((mask & HAS_ENGINE_FLAGS) != 0) {
+        read(frame.step_state);
+        if (error) {
+            return error;
+        }
+
+        if (!reader.has(1)) {
+            return RoundError::BAD_LENGTH;
+        }
+
+        const std::uint8_t flags = reader.u8();
+        if ((flags & ~VALID_FLAGS_MASK) != 0) {
+            return RoundError::OUT_OF_RANGE;
+        }
+
+        frame.plays_back = (flags & FLAG_PLAYS_BACK) != 0;
+        frame.records = (flags & FLAG_RECORDS) != 0;
+        frame.online = (flags & FLAG_ONLINE) != 0;
+        frame.replay_again = (flags & FLAG_REPLAY_AGAIN) != 0;
+    }
+
+    if ((mask & HAS_CAMERA) != 0) {
+        read(frame.pan_threshold);
+        read(frame.camera_rest);
+        read(frame.phase);
+    }
+
+    return error;
 }
 
 std::optional<RoundError> validate_team_header(std::uint8_t team, std::uint8_t previous_team, std::uint16_t frame_count,
@@ -167,7 +322,7 @@ std::optional<RoundError> validate_action_bits(const RoundActionFrame& frame, st
 
 bool valid_fault(std::uint8_t raw) {
     return raw >= std::to_underlying(RoundPeerFault::INVALID_REVEAL) &&
-           raw <= std::to_underlying(RoundPeerFault::REVEAL_TIMEOUT);
+           raw <= std::to_underlying(RoundPeerFault::OTHER_VERSION);
 }
 
 std::uint16_t expected_chunk_count(std::uint32_t total_size) {
@@ -210,6 +365,117 @@ std::optional<RoundError> validate_chunk_header(std::uint32_t total_size, std::u
 
     if (data_len != expected_chunk_len(total_size, chunk_index, chunk_count)) {
         return RoundError::BAD_CHUNK;
+    }
+
+    return std::nullopt;
+}
+
+// One team's entries; `count` is how many there are.
+std::expected<std::vector<std::uint8_t>, RoundError> encode_entries(const RoundTeamInput& team,
+                                                                    const RoundValidation& rules,
+                                                                    std::uint16_t& count) {
+    std::vector<std::uint8_t> out;
+    RoundActionFrame before;
+    std::uint32_t next_index = 0;   // the first frame no entry has passed
+    std::uint32_t entry_index = 0;  // the frame the next entry's gap counts from
+    const auto say = [&](const RoundActionFrame& frame, std::uint32_t index) {
+        if (const std::uint8_t mask = entry_mask(frame, before); mask != 0) {
+            append_entry(out, index - entry_index, mask, frame);
+            entry_index = index + 1;
+            ++count;
+        }
+
+        before = frame;
+        next_index = index + 1;
+    };
+    for (const RoundActionFrame& frame : team.frames) {
+        if (frame.frame_index >= team.frame_count || frame.elapsed < 0 || frame.elapsed > ROUND_MAX_FRAME_ELAPSED) {
+            return std::unexpected(RoundError::OUT_OF_RANGE);
+        }
+
+        if (frame.frame_index < next_index) {
+            return std::unexpected(RoundError::NOT_SORTED);
+        }
+
+        if (const auto error = validate_action_bits(frame, rules.action_count)) {
+            return std::unexpected(*error);
+        }
+
+        if (idle_frame(frame)) {
+            return std::unexpected(RoundError::NON_CANONICAL);
+        }
+
+        // The frames left out since the last one are idle.
+        if (frame.frame_index != next_index) {
+            say(RoundActionFrame{}, next_index);
+        }
+
+        say(frame, frame.frame_index);
+        if (out.size() > rules.max_payload_bytes) {
+            return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
+        }
+    }
+
+    if (next_index < team.frame_count) {
+        say(RoundActionFrame{}, next_index);
+    }
+
+    return out;
+}
+
+// Reads one team's `count` entries into its frames.
+std::optional<RoundError> read_entries(ByteReader& reader, std::uint16_t count, const RoundValidation& rules,
+                                       RoundTeamInput& team) {
+    RoundActionFrame current;
+    std::uint32_t next_index = 0;
+    const auto keep = [&] {
+        current.frame_index = static_cast<std::uint16_t>(next_index);
+        if (!idle_frame(current)) {
+            team.frames.push_back(current);
+        }
+
+        ++next_index;
+    };
+    for (std::uint16_t entry = 0; entry < count; ++entry) {
+        std::uint32_t gap = 0;
+        if (const auto error = read_varint(reader, gap)) {
+            return error;
+        }
+
+        if (gap >= std::uint32_t{team.frame_count} - next_index) {
+            return RoundError::OUT_OF_RANGE;
+        }
+
+        for (; gap != 0; --gap) {
+            current = following(current);
+            keep();
+        }
+
+        if (!reader.has(1)) {
+            return RoundError::BAD_LENGTH;
+        }
+
+        const std::uint8_t mask = reader.u8();
+        const RoundActionFrame before = current;
+        current = following(current);
+        if (const auto error = read_entry(reader, mask, current)) {
+            return error;
+        }
+
+        if (mask == 0 || entry_mask(current, before) != mask) {
+            return RoundError::NON_CANONICAL;
+        }
+
+        if (const auto error = validate_action_bits(current, rules.action_count)) {
+            return error;
+        }
+
+        keep();
+    }
+
+    while (next_index < team.frame_count) {
+        current = following(current);
+        keep();
     }
 
     return std::nullopt;
@@ -261,87 +527,18 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_round_payload(const 
         }
 
         previous_team = team.team;
-        if (team.frames.size() > team.frame_count) {
-            return std::unexpected(RoundError::OUT_OF_RANGE);
+        std::uint16_t entries = 0;
+        const auto encoded = encode_entries(team, rules, entries);
+        if (!encoded) {
+            return std::unexpected(encoded.error());
         }
 
         append_u8(out, team.team);
         append_u16(out, team.frame_count);
-        append_u16(out, static_cast<std::uint16_t>(team.frames.size()));
-
+        append_u16(out, entries);
+        out.insert(out.end(), encoded->begin(), encoded->end());
         if (out.size() > rules.max_payload_bytes) {
             return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
-        }
-
-        bool has_previous_frame = false;
-        std::uint16_t previous_frame = 0;
-        for (const RoundActionFrame& frame : team.frames) {
-            if (frame.frame_index >= team.frame_count) {
-                return std::unexpected(RoundError::OUT_OF_RANGE);
-            }
-
-            if (has_previous_frame && frame.frame_index <= previous_frame) {
-                return std::unexpected(RoundError::NOT_SORTED);
-            }
-
-            has_previous_frame = true;
-            previous_frame = frame.frame_index;
-
-            if (frame.elapsed < 0 || frame.elapsed > ROUND_MAX_FRAME_ELAPSED) {
-                return std::unexpected(RoundError::OUT_OF_RANGE);
-            }
-
-            if (const auto error = validate_action_bits(frame, rules.action_count)) {
-                return std::unexpected(*error);
-            }
-
-            const std::uint8_t mask = presence_mask(frame);
-            if (mask == 0) {
-                return std::unexpected(RoundError::NON_CANONICAL);
-            }
-
-            append_u16(out, frame.frame_index);
-            append_u8(out, mask);
-
-            if ((mask & HAS_HELD_0) != 0) {
-                append_u64(out, frame.held[0]);
-            }
-
-            if ((mask & HAS_HELD_1) != 0) {
-                append_u64(out, frame.held[1]);
-            }
-
-            if ((mask & HAS_REPEATED_0) != 0) {
-                append_u64(out, frame.repeated[0]);
-            }
-
-            if ((mask & HAS_REPEATED_1) != 0) {
-                append_u64(out, frame.repeated[1]);
-            }
-
-            if ((mask & HAS_MOTION) != 0) {
-                append_s32(out, frame.motion_dx);
-                append_s32(out, frame.motion_dy);
-            }
-
-            if ((mask & HAS_ELAPSED) != 0) {
-                append_s32(out, frame.elapsed);
-            }
-
-            if ((mask & HAS_ENGINE_FLAGS) != 0) {
-                append_s32(out, frame.step_state);
-                append_u8(out, frame_flags(frame));
-            }
-
-            if ((mask & HAS_CAMERA) != 0) {
-                append_s32(out, frame.pan_threshold);
-                append_s32(out, frame.camera_rest);
-                append_s32(out, frame.phase);
-            }
-
-            if (out.size() > rules.max_payload_bytes) {
-                return std::unexpected(RoundError::PAYLOAD_TOO_LARGE);
-            }
         }
     }
 
@@ -394,121 +591,8 @@ std::expected<RoundPayload, RoundError> decode_round_payload(std::span<const std
         }
 
         RoundTeamInput team{.team = team_number, .frame_count = frame_count, .frames = {}};
-        team.frames.reserve(entry_count);
-
-        bool has_previous_frame = false;
-        std::uint16_t previous_frame = 0;
-        for (std::uint16_t entry = 0; entry < entry_count; ++entry) {
-            if (!reader.has(3)) {
-                return std::unexpected(RoundError::BAD_LENGTH);
-            }
-
-            RoundActionFrame frame;
-            frame.frame_index = reader.u16();
-            const std::uint8_t mask = reader.u8();
-            if (frame.frame_index >= frame_count) {
-                return std::unexpected(RoundError::OUT_OF_RANGE);
-            }
-
-            if (has_previous_frame && frame.frame_index <= previous_frame) {
-                return std::unexpected(RoundError::NOT_SORTED);
-            }
-
-            has_previous_frame = true;
-            previous_frame = frame.frame_index;
-
-            if (mask == 0) {
-                return std::unexpected(RoundError::NON_CANONICAL);
-            }
-
-            if ((mask & HAS_HELD_0) != 0) {
-                if (!reader.has(8)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.held[0] = read_u64(reader);
-            }
-
-            if ((mask & HAS_HELD_1) != 0) {
-                if (!reader.has(8)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.held[1] = read_u64(reader);
-            }
-
-            if ((mask & HAS_REPEATED_0) != 0) {
-                if (!reader.has(8)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.repeated[0] = read_u64(reader);
-            }
-
-            if ((mask & HAS_REPEATED_1) != 0) {
-                if (!reader.has(8)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.repeated[1] = read_u64(reader);
-            }
-
-            if ((mask & HAS_MOTION) != 0) {
-                if (!reader.has(8)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.motion_dx = reader.s32();
-                frame.motion_dy = reader.s32();
-            }
-
-            if ((mask & HAS_ELAPSED) != 0) {
-                if (!reader.has(4)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.elapsed = reader.s32();
-                if (frame.elapsed < 0 || frame.elapsed > ROUND_MAX_FRAME_ELAPSED) {
-                    return std::unexpected(RoundError::OUT_OF_RANGE);
-                }
-            }
-
-            if ((mask & HAS_ENGINE_FLAGS) != 0) {
-                if (!reader.has(5)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.step_state = reader.s32();
-                const std::uint8_t flags = reader.u8();
-                if ((flags & ~VALID_FLAGS_MASK) != 0) {
-                    return std::unexpected(RoundError::OUT_OF_RANGE);
-                }
-
-                frame.plays_back = (flags & FLAG_PLAYS_BACK) != 0;
-                frame.records = (flags & FLAG_RECORDS) != 0;
-                frame.online = (flags & FLAG_ONLINE) != 0;
-                frame.replay_again = (flags & FLAG_REPLAY_AGAIN) != 0;
-            }
-
-            if ((mask & HAS_CAMERA) != 0) {
-                if (!reader.has(12)) {
-                    return std::unexpected(RoundError::BAD_LENGTH);
-                }
-
-                frame.pan_threshold = reader.s32();
-                frame.camera_rest = reader.s32();
-                frame.phase = reader.s32();
-            }
-
-            if (presence_mask(frame) != mask) {
-                return std::unexpected(RoundError::NON_CANONICAL);
-            }
-
-            if (const auto error = validate_action_bits(frame, rules.action_count)) {
-                return std::unexpected(*error);
-            }
-
-            team.frames.push_back(frame);
+        if (const auto error = read_entries(reader, entry_count, rules, team)) {
+            return std::unexpected(*error);
         }
 
         payload.teams.push_back(std::move(team));
@@ -560,6 +644,7 @@ std::vector<std::uint8_t> encode_commit(const CommitMessage& message) {
     append_u8(out, ROUND_WIRE_VERSION);
     append_u8(out, std::to_underlying(RoundMessageKind::COMMIT));
     append_u32(out, message.round);
+    append_u32(out, message.start_checksum);
     out.insert(out.end(), message.hash.begin(), message.hash.end());
     return out;
 }
@@ -591,6 +676,7 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_close_list(const Clo
         has_previous = true;
         previous = entry.peer;
         append_u8(out, entry.peer);
+        append_u32(out, entry.start_checksum);
         out.insert(out.end(), entry.hash.begin(), entry.hash.end());
     }
 
@@ -687,6 +773,27 @@ std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(const Ro
     return out;
 }
 
+namespace {
+
+std::vector<std::uint8_t> encode_notice(RoundMessageKind kind, std::uint32_t round) {
+    std::vector<std::uint8_t> out;
+    out.reserve(NOTICE_SIZE);
+    append_u8(out, ROUND_WIRE_VERSION);
+    append_u8(out, std::to_underlying(kind));
+    append_u32(out, round);
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> encode_progress(const ProgressMessage& message) {
+    return encode_notice(RoundMessageKind::PROGRESS, message.round);
+}
+
+std::vector<std::uint8_t> encode_closing(const ClosingMessage& message) {
+    return encode_notice(RoundMessageKind::CLOSING, message.round);
+}
+
 std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std::uint8_t> bytes, std::size_t max_peers,
                                                              std::size_t max_payload_bytes) {
     if (bytes.size() < 2 || bytes.size() > FRAME_CAPACITY) {
@@ -704,7 +811,7 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
             return std::unexpected(RoundError::BAD_LENGTH);
         }
 
-        CommitMessage message{.round = reader.u32(), .hash = {}};
+        CommitMessage message{.round = reader.u32(), .start_checksum = reader.u32(), .hash = {}};
         std::ranges::copy(reader.take(sha256::DIGEST_SIZE), message.hash.begin());
         return message;
     }
@@ -727,7 +834,7 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
         bool has_previous = false;
         std::uint8_t previous = 0;
         for (std::uint8_t index = 0; index < count; ++index) {
-            CloseEntry entry{.peer = reader.u8(), .hash = {}};
+            CloseEntry entry{.peer = reader.u8(), .start_checksum = reader.u32(), .hash = {}};
             std::ranges::copy(reader.take(sha256::DIGEST_SIZE), entry.hash.begin());
             if (entry.peer >= max_peers) {
                 return std::unexpected(RoundError::OUT_OF_RANGE);
@@ -843,6 +950,18 @@ std::expected<RoundMessage, RoundError> decode_round_message(std::span<const std
 
         return message;
     }
+    case RoundMessageKind::PROGRESS:
+        if (bytes.size() != NOTICE_SIZE) {
+            return std::unexpected(RoundError::BAD_LENGTH);
+        }
+
+        return ProgressMessage{.round = reader.u32()};
+    case RoundMessageKind::CLOSING:
+        if (bytes.size() != NOTICE_SIZE) {
+            return std::unexpected(RoundError::BAD_LENGTH);
+        }
+
+        return ClosingMessage{.round = reader.u32()};
     default:
         return std::unexpected(RoundError::BAD_KIND);
     }

@@ -54,6 +54,10 @@ void check_message(std::span<const std::uint8_t> input) {
         const auto encoded = session::encode_round_final(*final_msg);
         require(encoded.has_value());
         reencoded = *encoded;
+    } else if (const auto* progress = std::get_if<session::ProgressMessage>(&*decoded)) {
+        reencoded = session::encode_progress(*progress);
+    } else if (const auto* closing = std::get_if<session::ClosingMessage>(&*decoded)) {
+        reencoded = session::encode_closing(*closing);
     }
 
     require(reencoded.size() == input.size());

@@ -214,7 +214,8 @@ public:
         return {.hashed = to_vector(hashed_.bytes()),
                 .unhashed = to_vector(unhashed_.bytes()),
                 .simultaneous_turns = state_.simultaneous_turns,
-                .immediate_shots = snapshot_immediate_shots(state_)};
+                .immediate_shots = snapshot_immediate_shots(state_),
+                .round_gate = state_.round_gate};
     }
 
 private:
@@ -549,6 +550,7 @@ public:
     Reader(const StateImage& image, const Settings& settings) : hashed_(image.hashed), unhashed_(image.unhashed) {
         state_.settings = settings;
         state_.immediate_shots = image.immediate_shots;
+        state_.round_gate = image.round_gate;
     }
 
     std::expected<MatchState, StateLoadError> run() {

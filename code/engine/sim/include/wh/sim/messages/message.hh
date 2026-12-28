@@ -143,6 +143,9 @@ enum class MessageId : std::int32_t {
     POINTER_MOVED = 131,      // a displayed frame's pointer and cursor move (a team's)
     DISPLAY_FRAME = 132,      // a displayed frame: the panel, the slides and the energy bars move
     DETONATE_OWED = 134,      // a cluster shot went off early: its team's input detonates next
+    // WORMHEAD's own, far past WA.exe's: the online rounds' commands (round_gate.hh).
+    OPEN_ROUND = 1000,    // the next turn, waiting at the round gate, starts
+    TURN_TIME_UP = 1001,  // a team's time has run out before its clock
 };
 
 struct Message {

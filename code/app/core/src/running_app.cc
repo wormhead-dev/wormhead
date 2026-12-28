@@ -750,7 +750,7 @@ void RunningApp::follow_escape_menu(MatchScreen& match) {
     }
 }
 
-void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_ms) {
+void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
     if (match == nullptr || !match->match().simultaneous()) {
         simultaneous_hud_.follow(ui_, {});
         return;
@@ -760,8 +760,8 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_m
     if (end) {
         simultaneous_hud_.follow(ui_, {});
     } else {
-        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(now_ms),
-                                       .waiting = match->waiting_for_others()});
+        simultaneous_hud_.follow(
+            ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(), .waiting = match->waiting_for_others()});
     }
 
     if (end == game::MatchEnd::HOST_LOST) {
@@ -777,6 +777,16 @@ void RunningApp::follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_m
         }
 
         toast_.show(ui_, round_fault_toast(notices));
+    }
+
+    if (const std::vector<std::uint8_t> parted = match->take_parted_peers(); !parted.empty()) {
+        std::vector<std::string> names;
+        names.reserve(parted.size());
+        for (const std::uint8_t peer : parted) {
+            names.push_back(player_label(peer, match->match().online_peer_name(peer)));
+        }
+
+        toast_.show(ui_, parted_toast(names));
     }
 }
 
@@ -1693,7 +1703,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         match->scroll(game_input_.devices(), now_ms);
         match->advance(now_ms, game_input_.devices());
         follow_escape_menu(*match);
-        follow_simultaneous_hud(match, now_ms);
+        follow_simultaneous_hud(match);
     } else if (auto* shown = std::get_if<MenuScreen>(&screen_)) {
         simultaneous_hud_.follow(ui_, {});
         shown->advance(now_ms);

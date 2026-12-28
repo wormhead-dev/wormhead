@@ -7,6 +7,7 @@
 #include <support/session_links.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -126,11 +127,44 @@ struct Mesh {
     std::vector<std::unique_ptr<session::RoundExchange>> exchanges;
 };
 
+// The most messages a host of three keeps for one peer.
+constexpr std::size_t THREE_PEER_HOST_PENDING =
+    std::max(session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES, 3 * session::ROUND_MAX_CHUNKS);
+
 session::RoundExchangeOptions three_peer_options() {
     session::RoundExchangeOptions options;
     options.team_owners = {0, 1, 2, -1, -1, -1};
     options.require_known_team_owner = true;
     return options;
+}
+
+constexpr std::size_t NEAR_LIMIT = session::ROUND_MAX_PAYLOAD_SIZE - 5;
+
+// A payload of exactly NEAR_LIMIT bytes: a frame of new keys, presses and
+// motion on every index, with a few longer motions to make up the last bytes.
+session::RoundPayload make_near_limit(std::uint32_t rnd, std::uint8_t number) {
+    constexpr std::size_t HEADERS = 11;
+    constexpr std::size_t ENTRY = 36;
+    constexpr std::size_t COUNT = (NEAR_LIMIT - HEADERS) / ENTRY;
+    std::size_t missing = NEAR_LIMIT - HEADERS - COUNT * ENTRY;
+    const auto motion = [&missing] {
+        constexpr std::size_t MOST_EXTRA = 4;
+        const std::size_t extra = std::min(missing, MOST_EXTRA);
+        missing -= extra;
+        return std::int32_t{1} << (7 * static_cast<int>(extra));
+    };
+    session::RoundTeamInput team{.team = number, .frame_count = static_cast<std::uint16_t>(COUNT), .frames = {}};
+    for (std::size_t index = 0; index < COUNT; ++index) {
+        session::RoundActionFrame frame;
+        frame.frame_index = static_cast<std::uint16_t>(index);
+        frame.motion_dx = motion();
+        frame.motion_dy = motion();
+        frame.held = {index + 1, index + 1};
+        frame.repeated = {1, rnd};
+        team.frames.push_back(frame);
+    }
+
+    return session::RoundPayload{.round = rnd, .teams = {std::move(team)}};
 }
 
 }  // namespace
@@ -188,19 +222,20 @@ TEST_CASE("three peers complete a commit-reveal round identically and ignore idl
           session::round_commit_hash(1, 2, make_nonce(2), idle_bytes));
 }
 
-TEST_CASE("a round can start with a new frame limit, which every peer enforces", "[round][exchange]") {
-    Mesh mesh(3, three_peer_options());
-    const auto play = [&](std::uint32_t round, std::uint16_t longest) {
-        CAPTURE(round, longest);
-        const auto over = static_cast<std::uint16_t>(longest + 1);
-        const auto payload = [round](std::size_t slot, std::uint16_t frames) {
-            return make_team_payload(round, static_cast<std::uint8_t>(slot + 1), frames, 0);
-        };
-
+TEST_CASE("every peer enforces the longest recording a round takes", "[round][exchange]") {
+    const auto play = [](std::uint16_t limit, std::uint16_t longest) {
+        CAPTURE(limit, longest);
+        session::RoundExchangeOptions options = three_peer_options();
+        options.max_frames = limit;
+        Mesh mesh(3, options);
+        mesh.start_all(0);
         for (std::size_t slot = 0; slot < mesh.exchanges.size(); ++slot) {
-            const auto nonce = make_nonce(static_cast<std::uint8_t>(std::size_t{10} * round + slot));
-            CHECK_FALSE(mesh.exchanges[slot]->submit_local(nonce, payload(slot, over)).has_value());
-            REQUIRE(mesh.exchanges[slot]->submit_local(nonce, payload(slot, longest)).has_value());
+            const auto team = static_cast<std::uint8_t>(slot + 1);
+            const auto over = make_team_payload(0, team, static_cast<std::uint16_t>(longest + 1), 0);
+            CHECK_FALSE(mesh.exchanges[slot]->submit_local(make_nonce(team), over).has_value());
+            REQUIRE(mesh.exchanges[slot]
+                        ->submit_local(make_nonce(team), make_team_payload(0, team, longest, 0))
+                        .has_value());
         }
 
         mesh.pump(12);
@@ -208,22 +243,10 @@ TEST_CASE("a round can start with a new frame limit, which every peer enforces",
         CHECK(mesh.exchanges[0]->result().verified.size() == 3);
         CHECK(mesh.exchanges[0]->result().left_peers.empty());
     };
-    const auto start = [&](std::uint32_t round, std::uint16_t limit) {
-        for (auto& exchange : mesh.exchanges) {
-            exchange->start_round(round, limit);
-        }
-    };
 
-    start(0, 500);
-    play(0, 500);
-    start(1, 100);
-    play(1, 100);
-    // A round started without one keeps the limit it had.
-    mesh.start_all(2);
-    play(2, 100);
+    play(100, 100);
     // No limit goes past what a round's messages can hold.
-    start(3, std::numeric_limits<std::uint16_t>::max());
-    play(3, static_cast<std::uint16_t>(session::ROUND_MAX_FRAMES));
+    play(std::numeric_limits<std::uint16_t>::max(), static_cast<std::uint16_t>(session::ROUND_MAX_FRAMES));
 }
 
 TEST_CASE("late peer excluded from close list plays empty input and forged close lists are ignored",
@@ -2110,7 +2133,7 @@ TEST_CASE("slow trickle peer exceeding pending outbound bound is dropped cleanly
     // Produce multiple large rounds where slow peer trickles 1 send slot per
     // round (resetting round_stall_ticks) until pending_outbound overflows during
     // enqueue_relay() (fast sends big reveals, host sends tiny ones).
-    for (std::uint32_t rnd = 0; rnd < 16 && host.present(2); ++rnd) {
+    for (std::uint32_t rnd = 0; rnd < 100 && host.present(2); ++rnd) {
         host_ex.start_round(rnd);
         fast_ex.start_round(rnd);
         const auto big = make_team_payload(rnd, 2, 500, 0, 500);
@@ -2152,7 +2175,7 @@ TEST_CASE("slow trickle peer exceeding pending outbound bound is dropped cleanly
             .value());
     session::RoundExchange cl_ex(cl_host);
     cl_slow_wire.host_end.backlog = 4096;
-    for (std::uint32_t rnd = 0; rnd < 280 && cl_host.present(2); ++rnd) {
+    for (std::uint32_t rnd = 0; rnd < 900 && cl_host.present(2); ++rnd) {
         cl_ex.start_round(rnd);
         REQUIRE(cl_ex.submit_local(make_nonce(static_cast<std::uint8_t>(rnd)), make_team_payload(rnd, 1, 2, 1ULL))
                     .has_value());
@@ -2178,7 +2201,7 @@ TEST_CASE("slow trickle peer exceeding pending outbound bound is dropped cleanly
                                         .value());
     session::RoundExchange blocked_ex(blocked_client);
     client_wire.client_end.backlog = 4096;
-    for (std::uint32_t rnd = 0; rnd < 400 && blocked_ex.phase() != session::RoundPhase::HOST_LOST; ++rnd) {
+    for (std::uint32_t rnd = 0; rnd < 700 && blocked_ex.phase() != session::RoundPhase::HOST_LOST; ++rnd) {
         blocked_ex.start_round(rnd);
         REQUIRE(blocked_ex.submit_local(make_nonce(static_cast<std::uint8_t>(rnd)), {.round = rnd, .teams = {}})
                     .has_value());
@@ -2280,7 +2303,7 @@ TEST_CASE("six-peer simultaneous large reveals complete identically on every hea
     Mesh mesh(PEERS);
     mesh.start_all(0);
     for (std::size_t slot = 0; slot < PEERS; ++slot) {
-        const auto payload = make_team_payload(0, static_cast<std::uint8_t>(slot + 1), 1000, 0, 1000);
+        const auto payload = make_team_payload(0, static_cast<std::uint8_t>(slot + 1), 1500, 0, 1500);
         const auto encoded = session::encode_round_payload(
             payload, {.expected_round = 0, .sender_slot = static_cast<std::uint8_t>(slot)});
         REQUIRE(encoded.has_value());
@@ -2477,6 +2500,9 @@ TEST_CASE("client fails closed when a previously departed peer reappears in a la
 }
 
 TEST_CASE("slow recipient overflow during REVEALING preserves its already-verified payload", "[round][exchange]") {
+    // Or its connection was lost, and the others know already.
+    const bool lost = GENERATE(false, true);
+    CAPTURE(lost);
     Wire fast_wire;
     Wire slow_wire;
     session::Session host(
@@ -2495,11 +2521,14 @@ TEST_CASE("slow recipient overflow during REVEALING preserves its already-verifi
             .value());
     session::RoundExchange host_ex(host);
     session::RoundExchange fast_ex(fast);
+    // Only the messages kept for it may drop the slow peer here, not the time.
+    host.set_round_backlog_timeout(0);
     slow_wire.host_end.backlog = 4096;
 
     // Fill peer 2's outbound cursor close to the message limit while keeping peer 2 connected.
+    constexpr std::size_t NEARLY_FULL = THREE_PEER_HOST_PENDING - 8;
     std::uint32_t final_round = 0;
-    for (; final_round < 120 && host_ex.pending_outbound() < 248; ++final_round) {
+    for (; final_round < 400 && host_ex.pending_outbound() < NEARLY_FULL; ++final_round) {
         host_ex.start_round(final_round);
         fast_ex.start_round(final_round);
         REQUIRE(host_ex
@@ -2526,7 +2555,7 @@ TEST_CASE("slow recipient overflow during REVEALING preserves its already-verifi
         REQUIRE(fast_ex.phase() == session::RoundPhase::COMPLETE);
     }
     REQUIRE(host.present(2));
-    REQUIRE(host_ex.pending_outbound() >= 248);
+    REQUIRE(host_ex.pending_outbound() >= NEARLY_FULL);
 
     // On final_round, peer 2 reveals and becomes VERIFIED first; then peer 1 sends
     // a multi-chunk reveal whose relay overflows peer 2's outbound message limit.
@@ -2541,12 +2570,18 @@ TEST_CASE("slow recipient overflow during REVEALING preserves its already-verifi
     REQUIRE(host_ex.submit_local(make_nonce(1), make_team_payload(final_round, 1, 2, 1ULL)).has_value());
     REQUIRE(fast_ex.submit_local(make_nonce(2), make_team_payload(final_round, 2, 300, 0, 300)).has_value());
     fast_ex.tick();
-    slow_wire.host_end.inbox.push_back(
-        session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0},
-                        session::encode_commit({.round = final_round, .hash = p2_hash})));
+    if (lost) {
+        REQUIRE(host.set_peer_state(2, session::LeaveReason::CONNECTION_LOST));
+    } else {
+        slow_wire.host_end.inbox.push_back(
+            session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0},
+                            session::encode_commit({.round = final_round, .hash = p2_hash})));
+    }
+
     host.service();
     host_ex.tick();
     REQUIRE(host_ex.phase() == session::RoundPhase::REVEALING);
+    REQUIRE(host.present(2));
     // Verify peer 2 before peer 1's large reveal arrives.
     for (const auto& chunk : p2_chunks) {
         slow_wire.host_end.inbox.push_back(
@@ -2565,9 +2600,10 @@ TEST_CASE("slow recipient overflow during REVEALING preserves its already-verifi
     }
     REQUIRE(host_ex.phase() == session::RoundPhase::COMPLETE);
     REQUIRE(fast_ex.phase() == session::RoundPhase::COMPLETE);
-    CHECK_FALSE(host.present(2));
-    CHECK(host_ex.result().verified.size() == 3);
-    CHECK(host_ex.result().left_peers.empty());
+    // A lost connection has its own time to close.
+    CHECK(host.present(2) == lost);
+    CHECK(host_ex.result().verified.size() == (lost ? 2U : 3U));
+    CHECK(host_ex.result().left_peers.size() == (lost ? 1U : 0U));
     CHECK(fast_ex.result() == host_ex.result());
 }
 
@@ -2591,15 +2627,17 @@ TEST_CASE("committed slow peer overflowing on CLOSE_LIST sends one PEER_LEFT and
             .value());
     session::RoundExchange host_ex(host);
     session::RoundExchange fast_ex(fast);
+    // Only the messages kept for it may drop the slow peer here, not the time.
+    host.set_round_backlog_timeout(0);
     slow_wire.host_end.backlog = 4096;
 
-    // Advance peer 2's outbound count to exactly ROUND_MAX_PENDING_OUTBOUND_MESSAGES (256)
+    // Advance peer 2's outbound count to exactly the most the host keeps for it,
     // using 2-message (empty close list) and 3-message (host-only) rounds.
     std::uint32_t rnd = 0;
-    for (; rnd < 500 && host_ex.pending_outbound() < session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES; ++rnd) {
+    for (; rnd < 900 && host_ex.pending_outbound() < THREE_PEER_HOST_PENDING; ++rnd) {
         host_ex.start_round(rnd);
         fast_ex.start_round(rnd);
-        const std::size_t remaining = session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES - host_ex.pending_outbound();
+        const std::size_t remaining = THREE_PEER_HOST_PENDING - host_ex.pending_outbound();
         if (remaining == 3) {
             REQUIRE(host_ex.submit_local(make_nonce(static_cast<std::uint8_t>(rnd)), make_team_payload(rnd, 1, 2, 1ULL))
                         .has_value());
@@ -2617,7 +2655,7 @@ TEST_CASE("committed slow peer overflowing on CLOSE_LIST sends one PEER_LEFT and
         REQUIRE(fast_ex.phase() == session::RoundPhase::COMPLETE);
     }
     REQUIRE(host.present(2));
-    REQUIRE(host_ex.pending_outbound() == session::ROUND_MAX_PENDING_OUTBOUND_MESSAGES);
+    REQUIRE(host_ex.pending_outbound() == THREE_PEER_HOST_PENDING);
 
     // On rnd, peer 2 commits, then close_round() overflows peer 2 precisely on CLOSE_LIST.
     host_ex.start_round(rnd);
@@ -2682,8 +2720,8 @@ TEST_CASE("three-peer client broadcast storage drains to zero across rounds", "[
     }
 }
 
-TEST_CASE("client catches up across eight exact 65531-byte future reveals from the same sender", "[round][exchange]") {
-    constexpr std::size_t NEAR_LIMIT = 65531;
+TEST_CASE("client catches up across eight future reveals of nearly the longest size from the same sender",
+          "[round][exchange]") {
     Wire wire;
     session::Session client(session::Setup::make({.peers = 2,
                                                   .local = 1,
@@ -2694,51 +2732,11 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
     session::RoundExchange ex(client);
     ex.start_round(0);
 
-    // Build legal payloads padded to exact 65,531 bytes across all ROUND_FUTURE_WINDOW rounds.
-    const auto make_near_limit = [](std::uint32_t rnd) {
-        session::RoundTeamInput team{.team = 1, .frame_count = 1500, .frames = {}};
-        std::uint16_t index = 0;
-        const auto size_of = [&] {
-            return session::encode_round_payload({.round = rnd, .teams = {team}},
-                                                 {.expected_round = rnd, .sender_slot = 0})
-                .value()
-                .size();
-        };
-        while (size_of() + 72 <= NEAR_LIMIT) {
-            session::RoundActionFrame frame;
-            frame.frame_index = index++;
-            frame.elapsed = index + 1;
-            frame.step_state = index % 5;
-            frame.pan_threshold = static_cast<std::int32_t>(index * 17U);
-            frame.motion_dx = static_cast<std::int32_t>(index * 3U);
-            frame.motion_dy = -static_cast<std::int32_t>(index * 2U);
-            frame.held = {0x0102030405060708ULL ^ (std::size_t{index} * 0x1111ULL), std::uint64_t{1} << (index % 40)};
-            frame.repeated = {std::uint64_t{1} << (index % 60), 0};
-            team.frames.push_back(frame);
-        }
-
-        const std::size_t minimal_start = team.frames.size();
-        while (size_of() < NEAR_LIMIT) {
-            session::RoundActionFrame frame;
-            frame.frame_index = index++;
-            frame.online = true;
-            team.frames.push_back(frame);
-        }
-
-        const std::size_t overshoot = size_of() - NEAR_LIMIT;
-        for (std::size_t adjust = 0; adjust < overshoot; ++adjust) {
-            team.frames.pop_back();
-            team.frames.at(minimal_start + adjust).online = false;
-            team.frames.at(minimal_start + adjust).elapsed = 1;
-        }
-
-        return session::RoundPayload{.round = rnd, .teams = {std::move(team)}};
-    };
-
+    // Legal payloads of exactly that size in all ROUND_FUTURE_WINDOW rounds.
     std::vector<session::RoundPayload> payloads;
     std::size_t total_wire_bytes = 0;
     for (std::uint32_t rnd = 1; rnd <= session::ROUND_FUTURE_WINDOW; ++rnd) {
-        auto payload = make_near_limit(rnd);
+        auto payload = make_near_limit(rnd, 1);
         const auto bytes = session::encode_round_payload(payload, {.expected_round = rnd, .sender_slot = 0}).value();
         REQUIRE(bytes.size() == NEAR_LIMIT);
         const auto nonce = make_nonce(static_cast<std::uint8_t>(rnd));
@@ -2766,7 +2764,7 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
 
     // Drain every message of rounds 1..8 into future_inbound simultaneously
     // while the client exchange is still on round 0.
-    for (int step = 0; step < 300 && (!wire.client_end.inbox.empty() || !client.round_inbound(0).empty()); ++step) {
+    for (int step = 0; step < 1200 && (!wire.client_end.inbox.empty() || !client.round_inbound(0).empty()); ++step) {
         client.service();
         ex.tick();
     }
@@ -2789,7 +2787,7 @@ TEST_CASE("client catches up across eight exact 65531-byte future reveals from t
 
     for (std::uint32_t rnd = 1; rnd <= session::ROUND_FUTURE_WINDOW; ++rnd) {
         ex.start_round(rnd);
-        for (int step = 0; step < 60 && ex.phase() != session::RoundPhase::COMPLETE; ++step) {
+        for (int step = 0; step < 240 && ex.phase() != session::RoundPhase::COMPLETE; ++step) {
             client.service();
             ex.tick();
         }
@@ -2836,4 +2834,343 @@ TEST_CASE("close_round consumes commits already queued in Session::round_inbound
     CHECK(close_list->entries[0].peer == 0);
     CHECK(close_list->entries[1].peer == 1);
     CHECK(close_list->entries[1].hash == guest_hash);
+}
+
+namespace {
+
+// How WORMHEAD plays online: a player's recording is waited for as long as it
+// moves.
+session::RoundExchangeOptions patient_options() {
+    session::RoundExchangeOptions options = three_peer_options();
+    options.stall_ticks = 20;
+    options.first_progress_ticks = 60;
+    options.closing_grace_ticks = 5;
+    options.host_silence_ticks = 100;
+    options.progress_interval_ticks = 4;
+    return options;
+}
+
+void submit(Mesh& mesh, std::size_t slot, std::uint32_t round = 0, std::uint32_t start_checksum = 0) {
+    REQUIRE(mesh.exchanges[slot]
+                ->submit_local(make_nonce(static_cast<std::uint8_t>(slot + 1)),
+                               make_team_payload(round, static_cast<std::uint8_t>(slot + 1), 5, 1ULL << slot),
+                               start_checksum)
+                .has_value());
+}
+
+}  // namespace
+
+TEST_CASE("a round stays open while the player it waits for still plays", "[round][exchange]") {
+    Mesh mesh(3, patient_options());
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    for (int step = 0; step < 500; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+        REQUIRE_FALSE(mesh.exchanges[1]->closing());
+    }
+
+    submit(mesh, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[2]->result().verified.size() == 3);
+}
+
+TEST_CASE("a player who stands still is told that the round closes and commits what it has", "[round][exchange]") {
+    Mesh mesh(3, patient_options());
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    mesh.exchanges[1]->note_progress();
+    int waited = 0;
+    for (; waited < 100 && !mesh.exchanges[1]->closing(); ++waited) {
+        mesh.step();
+    }
+
+    // The wait, the message's own way and the last progress notice.
+    CHECK(waited >= 20);
+    CHECK(waited <= 30);
+    CHECK(mesh.exchanges[0]->closing());
+    CHECK(mesh.exchanges[0]->phase() == session::RoundPhase::COMMITTING);
+    submit(mesh, 1);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.size() == 3);
+    CHECK_FALSE(mesh.exchanges[1]->closing());
+
+    // One that doesn't answer in the grace plays the round without input, and
+    // is still in the match.
+    mesh.start_all(1);
+    submit(mesh, 0, 1);
+    submit(mesh, 2, 1);
+    mesh.pump(45);
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[1]->result().verified.size() == 2);
+    CHECK(mesh.exchanges[1]->result().left_peers.empty());
+    CHECK(mesh.sessions[0]->playing(1));
+}
+
+TEST_CASE("a peer not heard yet has longer to begin", "[round][exchange]") {
+    Mesh mesh(3, patient_options());
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    mesh.pump(55);
+    CHECK_FALSE(mesh.exchanges[0]->closing());
+    mesh.pump(10);
+    CHECK((mesh.exchanges[0]->closing() || mesh.exchanges[0]->phase() != session::RoundPhase::COMMITTING));
+    mesh.pump(20);
+    CHECK(mesh.all_complete());
+}
+
+TEST_CASE("a round closes at its limit however busy its players are", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.commit_timeout_ticks = 50;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    for (int step = 0; step < 80; ++step) {
+        mesh.exchanges[1]->note_progress();
+        mesh.step();
+    }
+
+    REQUIRE(mesh.all_complete());
+    CHECK(mesh.exchanges[0]->result().verified.size() == 2);
+}
+
+TEST_CASE("the host's own long pause is not counted against the others", "[round][exchange]") {
+    session::RoundExchangeOptions options = patient_options();
+    options.stall_ticks = 2 * session::ROUND_MOST_STALL_TICKS_COUNTED;
+    options.first_progress_ticks = 0;
+    Mesh mesh(3, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 2);
+    mesh.sessions[0]->service();
+    mesh.exchanges[0]->tick(10000);
+    CHECK_FALSE(mesh.exchanges[0]->closing());
+    mesh.exchanges[0]->tick(10000);
+    CHECK(mesh.exchanges[0]->closing());
+}
+
+TEST_CASE("a client gives a silent host up, but not one that only waits", "[round][exchange]") {
+    Mesh mesh(2, patient_options());
+    mesh.start_all(0);
+    mesh.pump(300);
+    REQUIRE(mesh.exchanges[1]->phase() != session::RoundPhase::HOST_LOST);
+    int waited = 0;
+    for (; waited < 200 && mesh.exchanges[1]->phase() != session::RoundPhase::HOST_LOST; ++waited) {
+        mesh.sessions[1]->service();
+        mesh.exchanges[1]->tick();
+    }
+
+    CHECK(waited >= 95);
+    CHECK(waited <= 105);
+}
+
+TEST_CASE("every peer hears what each match was as the round began", "[round][exchange]") {
+    Mesh mesh(3, patient_options());
+    mesh.start_all(0);
+    submit(mesh, 0, 0, 0xAAAAAAAAU);
+    submit(mesh, 1, 0, 0xBBBBBBBBU);
+    submit(mesh, 2, 0, 0xAAAAAAAAU);
+    mesh.pump(12);
+    REQUIRE(mesh.all_complete());
+    for (const auto& exchange : mesh.exchanges) {
+        const session::RoundResult result = exchange->result();
+        REQUIRE(result.accepted.size() == 3);
+        CHECK(result.accepted[0].start_checksum == 0xAAAAAAAAU);
+        CHECK(result.accepted[1].start_checksum == 0xBBBBBBBBU);
+        CHECK(result.accepted[2].start_checksum == 0xAAAAAAAAU);
+    }
+}
+
+TEST_CASE("a peer of another wire version is refused, not misread", "[round][exchange]") {
+    const auto tell = [](Mesh& mesh, std::vector<std::uint8_t> bytes) {
+        bytes[0] = session::ROUND_WIRE_VERSION - 1;
+        mesh.wires[1].host_end.inbox.push_back(
+            session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, bytes));
+    };
+    const auto commit = session::encode_commit({.round = 0, .start_checksum = 0, .hash = make_hash(1)});
+
+    SECTION("before the round closes") {
+        Mesh mesh(3, patient_options());
+        mesh.start_all(0);
+        submit(mesh, 0);
+        submit(mesh, 1);
+        tell(mesh, commit);
+        tell(mesh, commit);
+        mesh.pump(12);
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+        REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[0]->result().left_peers ==
+              std::vector<session::RoundFault>{{.peer = 2, .fault = session::RoundPeerFault::OTHER_VERSION}});
+        CHECK(mesh.exchanges[1]->result() == mesh.exchanges[0]->result());
+        CHECK_FALSE(mesh.sessions[0]->playing(2));
+    }
+
+    SECTION("while its reveal is waited for") {
+        Mesh mesh(3, patient_options());
+        mesh.start_all(0);
+        submit(mesh, 0);
+        submit(mesh, 1);
+        mesh.wires[1].host_end.inbox.push_back(
+            session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0}, commit));
+        mesh.exchanges[1]->tick();
+        mesh.sessions[0]->service();
+        mesh.exchanges[0]->tick();
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::REVEALING);
+        tell(mesh, commit);
+        mesh.pump(12);
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[0]->result().left_peers ==
+              std::vector<session::RoundFault>{{.peer = 2, .fault = session::RoundPeerFault::OTHER_VERSION}});
+        // Its later messages change nothing.
+        tell(mesh, commit);
+        mesh.pump(2);
+        CHECK(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+    }
+
+    SECTION("once it has committed, or the round is over") {
+        Mesh mesh(3, patient_options());
+        mesh.start_all(0);
+        submit(mesh, 2);
+        mesh.exchanges[2]->tick();
+        tell(mesh, commit);
+        mesh.sessions[0]->service();
+        mesh.exchanges[0]->tick();
+        CHECK(mesh.sessions[0]->playing(2));
+        submit(mesh, 0);
+        submit(mesh, 1);
+        mesh.pump(12);
+        REQUIRE(mesh.all_complete());
+        tell(mesh, commit);
+        mesh.pump(2);
+        CHECK(mesh.sessions[0]->playing(2));
+        CHECK(mesh.exchanges[0]->result().accepted.size() == 3);
+    }
+
+    SECTION("after the others were told that it is gone") {
+        Mesh mesh(3, patient_options());
+        mesh.start_all(0);
+        submit(mesh, 0);
+        submit(mesh, 1);
+        // Its connection is lost, but what it had sent still comes in.
+        REQUIRE(mesh.sessions[0]->set_peer_state(2, session::LeaveReason::CONNECTION_LOST));
+        mesh.exchanges[1]->tick();
+        mesh.sessions[0]->service();
+        mesh.exchanges[0]->tick();
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::REVEALING);
+        mesh.pump(4);
+        REQUIRE(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+        const std::vector<session::RoundFault> gone{{.peer = 2, .fault = session::RoundPeerFault::DISCONNECTED}};
+        CHECK(mesh.exchanges[0]->result().left_peers == gone);
+
+        mesh.exchanges[0]->start_round(1);
+        mesh.exchanges[1]->start_round(1);
+        REQUIRE(mesh.sessions[0]->present(2));
+        tell(mesh, commit);
+        mesh.sessions[0]->service();
+        mesh.exchanges[0]->tick();
+        CHECK(mesh.wires[1].host_end.inbox.empty());
+        submit(mesh, 0, 1);
+        submit(mesh, 1, 1);
+        mesh.pump(12);
+        REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[1]->result().verified.size() == 2);
+        CHECK(mesh.exchanges[1]->result() == mesh.exchanges[0]->result());
+    }
+
+    SECTION("with as many messages of later rounds waiting as the host keeps") {
+        Mesh mesh(3, patient_options());
+        mesh.start_all(0);
+        const auto later = session::packet({.slot = 2, .type = session::PacketType::ROUND, .value = 0},
+                                           session::encode_commit({.round = 1, .hash = make_hash(9)}));
+        auto& inbox = mesh.wires[1].host_end.inbox;
+        for (std::size_t count = 0; count < session::ROUND_MAX_FUTURE_MESSAGES_PER_PEER; ++count) {
+            inbox.push_back(later);
+        }
+
+        while (!inbox.empty()) {
+            mesh.sessions[0]->service();
+            mesh.exchanges[0]->tick();
+        }
+
+        REQUIRE(mesh.sessions[0]->playing(2));
+        tell(mesh, commit);
+        inbox.push_back(later);
+        mesh.sessions[0]->service();
+        mesh.exchanges[0]->tick();
+        CHECK(inbox.empty());
+        CHECK_FALSE(mesh.sessions[0]->playing(2));
+        submit(mesh, 0);
+        submit(mesh, 1);
+        mesh.pump(12);
+        REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::COMPLETE);
+        CHECK(mesh.exchanges[1]->result().left_peers ==
+              std::vector<session::RoundFault>{{.peer = 2, .fault = session::RoundPeerFault::OTHER_VERSION}});
+    }
+}
+
+TEST_CASE("a client whose longest recordings pile up unsent gives the match up", "[round][exchange]") {
+    Wire wire;
+    session::Session client(session::Setup::make({.peers = 2,
+                                                  .local = 1,
+                                                  .logic_version = WORMHEAD_VERSION,
+                                                  .peer_versions = {WORMHEAD_VERSION, WORMHEAD_VERSION}},
+                                                 {&wire.client_end})
+                                .value());
+    session::RoundExchange exchange(client);
+    client.set_round_backlog_timeout(0);
+    wire.client_end.backlog = 4096;
+    const auto from_host = [&](const std::vector<std::uint8_t>& body) {
+        wire.client_end.inbox.push_back(
+            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, body));
+        client.service();
+        exchange.tick();
+    };
+
+    for (std::uint32_t rnd = 0; rnd < 3; ++rnd) {
+        REQUIRE(exchange.phase() != session::RoundPhase::HOST_LOST);
+        exchange.start_round(rnd);
+        const auto payload = make_near_limit(rnd, 1);
+        const auto nonce = make_nonce(1);
+        REQUIRE(exchange.submit_local(nonce, payload).has_value());
+        const auto bytes = session::encode_round_payload(payload, {.expected_round = rnd, .sender_slot = 1}).value();
+        const auto hash = session::round_commit_hash(rnd, 1, nonce, bytes);
+        from_host(session::encode_close_list({.round = rnd, .entries = {{.peer = 1, .hash = hash}}}, 2).value());
+        from_host(session::encode_round_final({.round = rnd, .verified = {1}, .left = {}}, 2).value());
+    }
+
+    CHECK(exchange.phase() == session::RoundPhase::HOST_LOST);
+}
+
+TEST_CASE("only the host closes a round", "[round][exchange]") {
+    const auto closing = session::encode_closing({.round = 0});
+    Mesh mesh(3, patient_options());
+    mesh.start_all(0);
+    mesh.wires[0].host_end.inbox.push_back(
+        session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, closing));
+    mesh.step();
+    CHECK_FALSE(mesh.exchanges[0]->closing());
+
+    // The host has nothing left to close once the reveals have begun.
+    submit(mesh, 0);
+    submit(mesh, 1);
+    submit(mesh, 2);
+    mesh.exchanges[1]->tick();
+    mesh.exchanges[2]->tick();
+    mesh.sessions[0]->service();
+    mesh.exchanges[0]->tick();
+    mesh.sessions[1]->service();
+    mesh.exchanges[1]->tick();
+    REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::REVEALING);
+    mesh.wires[0].client_end.inbox.push_back(
+        session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, closing));
+    mesh.sessions[1]->service();
+    mesh.exchanges[1]->tick();
+    CHECK(mesh.exchanges[1]->phase() == session::RoundPhase::HOST_LOST);
 }

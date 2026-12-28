@@ -25,6 +25,7 @@
 #include <wh/sim/state/mine.hh>
 #include <wh/sim/state/oil_drum.hh>
 #include <wh/sim/state/projectile.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/settings.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/spawn_keys.hh>
@@ -87,9 +88,10 @@ struct MatchState {
     // well, kept by the reload, and in the checksum only under the WORMHEAD
     // active-rules predicate.
     std::optional<SimultaneousTurnState> simultaneous_turns;
-    // The online Immediate round driver releases this gate at the end of its input.
-    bool defer_next_simultaneous_window = false;
     ImmediateShots immediate_shots;
+    // The gate between an online Immediate match's turns (round_gate.hh): outside
+    // the stream, kept by the reload, and in that match's checksum.
+    RoundGate round_gate;
     // Set only while delivering a launch or an attack.
     std::uint32_t immediate_shot_in_scope = 0;
 };

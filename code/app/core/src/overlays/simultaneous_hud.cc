@@ -28,13 +28,7 @@ std::uint64_t ceil_seconds(std::uint64_t remaining_ms) {
     return (remaining_ms / MS_PER_SECOND) + (remaining_ms % MS_PER_SECOND != 0 ? std::uint64_t{1} : std::uint64_t{0});
 }
 
-std::string peer_label(const RoundFaultNotice& fault) {
-    if (!fault.name.empty()) {
-        return fault.name;
-    }
-
-    return std::format("Player {}", static_cast<unsigned>(fault.peer) + 1U);
-}
+std::string peer_label(const RoundFaultNotice& fault) { return player_label(fault.peer, fault.name); }
 
 std::string_view short_fault_reason(protocol::session::RoundPeerFault fault) {
     switch (fault) {
@@ -46,6 +40,8 @@ std::string_view short_fault_reason(protocol::session::RoundPeerFault fault) {
         return "hash mismatch";
     case protocol::session::RoundPeerFault::INVALID_REVEAL:
         return "invalid input";
+    case protocol::session::RoundPeerFault::OTHER_VERSION:
+        return "another version";
     }
 
     return "left the round";
@@ -61,12 +57,18 @@ std::string_view fault_sentence(protocol::session::RoundPeerFault fault) {
         return "Sent round input that did not match the commit.";
     case protocol::session::RoundPeerFault::INVALID_REVEAL:
         return "Sent invalid round input data.";
+    case protocol::session::RoundPeerFault::OTHER_VERSION:
+        return "Plays with another version of WORMHEAD.";
     }
 
     return "Left the simultaneous round.";
 }
 
 }  // namespace
+
+std::string player_label(std::uint8_t peer, const std::string& name) {
+    return name.empty() ? std::format("Player {}", static_cast<unsigned>(peer) + 1U) : name;
+}
 
 Toast::Words round_fault_toast(std::span<const RoundFaultNotice> faults) {
     if (faults.empty()) {
@@ -91,6 +93,23 @@ Toast::Words round_fault_toast(std::span<const RoundFaultNotice> faults) {
     return {.heading = "Players left the round",
             .name = std::move(names),
             .reason = "Their remaining worms were surrendered."};
+}
+
+Toast::Words parted_toast(std::span<const std::string> names) {
+    if (names.empty()) {
+        return {};
+    }
+
+    std::string all;
+    for (const std::string& name : names) {
+        if (!all.empty()) {
+            all += ", ";
+        }
+
+        all += name;
+    }
+
+    return {.heading = "Out of sync", .name = std::move(all), .reason = "Their match is no longer the same as yours."};
 }
 
 std::expected<void, std::string> SimultaneousHud::add_model(rmlui::UI& ui) {

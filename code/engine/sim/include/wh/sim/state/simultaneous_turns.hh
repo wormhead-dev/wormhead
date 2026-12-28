@@ -11,7 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <vector>
 
 namespace wh::sim {
@@ -51,6 +50,11 @@ struct SimultaneousTeamTurn {
     std::array<std::uint32_t, 8> turn_damage_dealt{};  // per worm, its shots' damage this window
     std::array<std::uint32_t, 8> turn_kills{};         // per worm, its shots' kills this window
     std::vector<SimultaneousShot> shots{};              // every turn-ending shot, in order
+    // The team's own clock, which only IMMEDIATE keeps: there each team's turn
+    // runs out by itself. SETTLE's teams share the manager's clock.
+    std::int32_t time_left_ms = 0;
+    std::uint32_t time_doublings = 0;
+    std::uint8_t timer_held = 0;  // the team waits out its hot seat delay
 
     friend bool operator==(const SimultaneousTeamTurn& left, const SimultaneousTeamTurn& right) {
         return left.worm_turn_ended == right.worm_turn_ended && left.shot_ended_turn == right.shot_ended_turn &&
@@ -60,7 +64,9 @@ struct SimultaneousTeamTurn {
                left.retreat_time_ms == right.retreat_time_ms &&
                left.retreat_time_total_ms == right.retreat_time_total_ms && left.damage_dealt == right.damage_dealt &&
                left.kills == right.kills && left.turn_damage_dealt == right.turn_damage_dealt &&
-               left.turn_kills == right.turn_kills && left.shots == right.shots;
+               left.turn_kills == right.turn_kills && left.shots == right.shots &&
+               left.time_left_ms == right.time_left_ms && left.time_doublings == right.time_doublings &&
+               left.timer_held == right.timer_held;
     }
 };
 
@@ -119,11 +125,16 @@ void enable_simultaneous_turns(MatchState& match);
 // team whose turn has started and not ended.
 [[nodiscard]] bool simultaneous_turn(const MatchState& match);
 
-// The current or most recently closed window, once one has started.
-[[nodiscard]] std::optional<std::int32_t> simultaneous_window_start(const MatchState& match);
-
 // Whether `team` has a turn in the current simultaneous window.
 [[nodiscard]] bool simultaneous_plays(const MatchState& match, std::uint32_t team);
+
+// Whether `team`'s time in the current window has run out: its own clock under
+// IMMEDIATE, the window's under SETTLE.
+[[nodiscard]] bool simultaneous_time_over(const MatchState& match, std::uint32_t team);
+
+// Whether `team` still has its turn's time to use: its turn is on and its
+// retreat has not begun.
+[[nodiscard]] bool simultaneous_clock_shown(const MatchState& match, std::uint32_t team);
 
 // Whether `team` may still choose its worm in the current window.
 [[nodiscard]] bool may_choose_worm(const MatchState& match, std::uint32_t team);

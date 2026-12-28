@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Online matches whose turns end at once, played by several machines through
+// the app's own round loop with real keys: how long a turn lasts, what a late
+// shot does, and what a slow, stopped or absent machine costs the others.
+#include <screens/loop_rig.hh>
+
+#include <wh/assets/game_files/wormhead_rules.hh>
+#include <wh/controls/devices/devices.hh>
+#include <wh/controls/events/key.hh>
+#include <wh/controls/events/key_event.hh>
+#include <wh/game/match/match.hh>
+#include <wh/game/world/draw_backend.hh>
+#include <wh/sim/match/round_results.hh>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <vector>
+
+namespace {
+
+using wh::app::test::FRAME_MS;
+using wh::app::test::LoopRig;
+using wh::controls::Devices;
+using wh::controls::Key;
+using wh::controls::KeyEvent;
+
+constexpr std::size_t FRAMES_A_SECOND = 50;
+constexpr auto IMMEDIATE = wh::assets::WormheadTurnEndPolicy::IMMEDIATE;
+
+// What a machine does before each of its frames of a round, by the frame's
+// number.
+using Player = std::function<void(std::size_t frame, Devices& devices)>;
+
+void press(Devices& devices, Key key) { devices.apply(KeyEvent{.key = key, .down = true}); }
+
+void release(Devices& devices, Key key) { devices.apply(KeyEvent{.key = key, .down = false}); }
+
+// What each machine was seen to do in one round.
+struct Seen {
+    std::vector<std::size_t> recorded{};  // the most frames its recording had
+    std::vector<bool> blast{};            // an explosion lit its play-out
+    std::uint64_t took_ms = 0;
+    std::uint32_t checksum = 0;
+};
+
+// Plays the round every machine is in to its end. `steps`, when given, says
+// whether a machine runs at that time.
+Seen play_round(LoopRig& rig, std::uint64_t& now_ms, const std::vector<Player>& players,
+                const std::function<bool(std::size_t slot, std::uint64_t into_ms)>& runs = {}) {
+    constexpr std::uint64_t LONGEST_MS = 400'000;
+    const std::size_t peers = rig.matches.size();
+    const std::uint32_t round = rig.matches[0]->round_number();
+    std::vector<Devices> devices(peers);
+    std::vector<std::size_t> frames(peers, 0);
+    Seen seen{.recorded = std::vector<std::size_t>(peers, 0), .blast = std::vector<bool>(peers, false)};
+    const std::uint64_t start_ms = now_ms;
+    for (auto& match : rig.matches) {
+        REQUIRE(match->round_number() == round);
+        match->set_backend(wh::game::DrawBackend::SDL);
+    }
+
+    const auto open = [&] {
+        return std::ranges::any_of(rig.matches, [&](const auto& match) { return match->round_number() == round; });
+    };
+    while (open() && now_ms - start_ms < LONGEST_MS) {
+        rig.pump(now_ms);
+        for (std::size_t slot = 0; slot < peers; ++slot) {
+            if (runs && !runs(slot, now_ms - start_ms)) {
+                continue;
+            }
+
+            wh::game::Match& match = *rig.matches.at(slot);
+            if (match.round_number() == round && !match.playing_out() && slot < players.size() && players.at(slot)) {
+                players.at(slot)(frames.at(slot)++, devices.at(slot));
+            }
+
+            rig.step(slot, now_ms, devices.at(slot));
+            seen.recorded.at(slot) = std::max(seen.recorded.at(slot), match.recording_stage_frames());
+            if (match.playing_out() && !match.frame().effects.lights.empty()) {
+                seen.blast.at(slot) = true;
+            }
+        }
+
+        rig.pump(now_ms);
+        now_ms += FRAME_MS;
+    }
+
+    for (const auto& match : rig.matches) {
+        REQUIRE(match->round_number() == round + 1);
+        CHECK(match->last_round_faults().empty());
+        CHECK(match->steps() == rig.matches[0]->steps());
+        CHECK(match->checksum() == rig.matches[0]->checksum());
+    }
+
+    seen.took_ms = now_ms - start_ms;
+    seen.checksum = rig.matches[0]->checksum();
+    return seen;
+}
+
+Player holds(Key key, std::size_t from, std::size_t until) {
+    return [=](std::size_t frame, Devices& devices) {
+        if (frame == from) {
+            press(devices, key);
+        } else if (frame == until) {
+            release(devices, key);
+        }
+    };
+}
+
+}  // namespace
+
+TEST_CASE("an Immediate turn lasts as long as the scheme gives it, hot seat and retreat included", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 45;
+    constexpr std::size_t HOT_SEAT = 5;
+    constexpr std::size_t RETREAT = 3;
+    LoopRig rig(2, TURN_SECONDS, std::nullopt, true,
+                {.turn_end = IMMEDIATE, .hot_seat_seconds = HOT_SEAT, .retreat_seconds = RETREAT});
+    std::uint64_t now_ms = 0;
+    const Seen seen = play_round(rig, now_ms, {});
+    // The round opens in the recording's first steps, and its last frames are
+    // committed before they are seen here.
+    constexpr std::size_t UNSEEN = 3;
+    for (const std::size_t recorded : seen.recorded) {
+        CHECK(recorded + UNSEEN >= (HOT_SEAT + TURN_SECONDS) * FRAMES_A_SECOND);
+        CHECK(recorded <= (HOT_SEAT + TURN_SECONDS + RETREAT + 1) * FRAMES_A_SECOND);
+    }
+}
+
+TEST_CASE("an Immediate shot still charging as the time runs out comes out", "[app]") {
+    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+    std::uint64_t now_ms = 0;
+    // The time is up after 200 frames, with the shot held since frame 190.
+    constexpr std::size_t PRESSED = 190;
+    const Player shooter = [](std::size_t frame, Devices& devices) {
+        if (frame == 1) {
+            press(devices, Key::F1);
+        } else if (frame == 2) {
+            release(devices, Key::F1);
+        } else if (frame == PRESSED) {
+            press(devices, Key::SPACE);
+        } else if (frame == PRESSED + 30) {
+            release(devices, Key::SPACE);
+        }
+    };
+    Seen first = play_round(rig, now_ms, {shooter});
+    const Seen second = play_round(rig, now_ms, {});
+    CHECK((first.blast[0] || second.blast[0]));
+    CHECK((first.blast[1] || second.blast[1]));
+}
+
+TEST_CASE("an Immediate shot fired as the time runs out leaves the worm, whatever the weapon", "[app]") {
+    // Some charge, some wind up and fire in bursts, some are dropped.
+    const Key weapon = GENERATE(Key::F1, Key::F2, Key::F3, Key::F5);
+    CAPTURE(weapon);
+    // The match ends with its first turn, and its statistics count the shots.
+    LoopRig rig(
+        2, 4, std::nullopt, true,
+        {.turn_end = IMMEDIATE, .retreat_seconds = 3, .round_seconds = std::uint8_t{1}, .worms_animated = true});
+    // The time is up after 200 frames.
+    constexpr std::size_t FIRES_AT = 196;
+    constexpr std::uint64_t LONGEST_MS = 60'000;
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    for (std::size_t frame = 0; now_ms < LONGEST_MS && !(rig.matches[0]->end() && rig.matches[1]->end()); ++frame) {
+        holds(weapon, 1, 3)(frame, devices[0]);
+        holds(Key::SPACE, FIRES_AT, FIRES_AT + 40)(frame, devices[0]);
+        rig.step_all(now_ms, devices);
+    }
+
+    for (const auto& match : rig.matches) {
+        REQUIRE(match->end() == wh::game::MatchEnd::ROUND_ENDED);
+        const auto over = match->finish_online(1);
+        REQUIRE(over.has_value());
+        REQUIRE(over.value().played.has_value());
+        CHECK(std::ranges::any_of(over.value().played.value().results.teams.at(0).worms,
+                                  [](const auto& worm) { return worm.shots_fired == 1; }));
+    }
+}
+
+TEST_CASE("a machine that reaches its Immediate turn late keeps the whole of it", "[app]") {
+    constexpr std::uint64_t LATE_MS = 3000;
+    const auto play = [](bool moves) {
+        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        std::uint64_t now_ms = 0;
+        return play_round(rig, now_ms, {{}, moves ? holds(Key::LEFT, 150, 190) : Player{}},
+                          [](std::size_t slot, std::uint64_t into_ms) { return slot == 0 || into_ms >= LATE_MS; })
+            .checksum;
+    };
+    CHECK(play(true) != play(false));
+}
+
+TEST_CASE("a machine that stops for several seconds in its Immediate turn loses none of it", "[app]") {
+    const auto play = [](bool moves) {
+        LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+        std::uint64_t now_ms = 0;
+        // Its frames 100 on come after the stop.
+        return play_round(rig, now_ms, {{}, moves ? holds(Key::LEFT, 200, 240) : Player{}},
+                          [](std::size_t slot, std::uint64_t into_ms) {
+                              return slot == 0 || into_ms < 2000 || into_ms >= 7000;
+                          })
+            .checksum;
+    };
+    CHECK(play(true) != play(false));
+}
+
+TEST_CASE("a player of two teams plays the first of them in every Immediate turn", "[app]") {
+    // The team whose number comes up first changes from turn to turn.
+    constexpr std::uint32_t ROUNDS = 4;
+    const auto play = [](std::uint32_t moves_in) {
+        LoopRig rig(2, 3, std::size_t{3}, true, {.turn_end = IMMEDIATE, .owners = {0, 1, 0}});
+        std::uint64_t now_ms = 0;
+        std::uint32_t checksum = 0;
+        for (std::uint32_t round = 0; round < ROUNDS; ++round) {
+            checksum = play_round(rig, now_ms, {round == moves_in ? holds(Key::LEFT, 10, 80) : Player{}}).checksum;
+        }
+
+        return checksum;
+    };
+    const std::uint32_t still = play(ROUNDS);
+    for (std::uint32_t round = 0; round < ROUNDS; ++round) {
+        CAPTURE(round);
+        CHECK(play(round) != still);
+    }
+}
+
+TEST_CASE("an Immediate round is over as soon as every player has finished", "[app]") {
+    LoopRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+    std::uint64_t now_ms = 0;
+    const Player shooter = [](std::size_t frame, Devices& devices) {
+        if (frame == 1) {
+            press(devices, Key::F1);
+        } else if (frame == 2) {
+            release(devices, Key::F1);
+        } else if (frame == 10) {
+            press(devices, Key::SPACE);
+        } else if (frame == 20) {
+            release(devices, Key::SPACE);
+        }
+    };
+    const Seen seen = play_round(rig, now_ms, {shooter, shooter});
+    CHECK(seen.took_ms < 15'000);
+    CHECK(seen.recorded[0] < 8 * FRAMES_A_SECOND);
+}
+
+TEST_CASE("a player who finishes an Immediate turn early waits for the one who plays on", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 20;
+    const auto play = [](bool moves_late) {
+        LoopRig rig(2, TURN_SECONDS, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+        std::uint64_t now_ms = 0;
+        const Player shooter = [](std::size_t frame, Devices& devices) {
+            if (frame == 1) {
+                press(devices, Key::F1);
+            } else if (frame == 2) {
+                release(devices, Key::F1);
+            } else if (frame == 10) {
+                press(devices, Key::SPACE);
+            } else if (frame == 20) {
+                release(devices, Key::SPACE);
+            }
+        };
+        // Aiming, since a walk may end in a fall and the turn with it.
+        const Player aimer = [moves_late](std::size_t frame, Devices& devices) {
+            holds(Key::UP, 5, 10)(frame, devices);
+            if (moves_late) {
+                holds(Key::DOWN, 900, 930)(frame, devices);
+            }
+        };
+        return play_round(rig, now_ms, {shooter, aimer});
+    };
+    const Seen seen = play(true);
+    CHECK(seen.recorded[0] < 8 * FRAMES_A_SECOND);
+    CHECK(seen.recorded[1] >= 19 * FRAMES_A_SECOND);
+    CHECK(seen.checksum != play(false).checksum);
+}
+
+TEST_CASE("a machine that stops for good in an Immediate turn does not hold up the others", "[app]") {
+    LoopRig rig(3, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(3);
+    constexpr std::uint64_t STOPS_AT_MS = 2000;
+    // Its turn, the time it is waited for, and the play-out.
+    constexpr std::uint64_t LONGEST_MS = 60'000;
+    while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0)) {
+        rig.pump(now_ms);
+        rig.step(0, now_ms, devices[0]);
+        if (now_ms < STOPS_AT_MS) {
+            rig.step(1, now_ms, devices[1]);
+        }
+        rig.step(2, now_ms, devices[2]);
+        rig.pump(now_ms);
+        now_ms += FRAME_MS;
+    }
+
+    CHECK(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
+}
+
+TEST_CASE("a host that stops for good ends the Immediate match for the others", "[app]") {
+    LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(2);
+    constexpr std::uint64_t STOPS_AT_MS = 2000;
+    constexpr std::uint64_t LONGEST_MS = 150'000;
+    while (now_ms < LONGEST_MS && !rig.matches[1]->end()) {
+        rig.pump(now_ms);
+        if (now_ms < STOPS_AT_MS) {
+            rig.step(0, now_ms, devices[0]);
+        }
+        rig.step(1, now_ms, devices[1]);
+        rig.pump(now_ms);
+        now_ms += FRAME_MS;
+    }
+
+    CHECK(rig.matches[1]->end() == wh::game::MatchEnd::HOST_LOST);
+}
+
+TEST_CASE("a minimised machine keeps to the Immediate rounds of the others", "[app]") {
+    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(2);
+    const auto play_until = [&](std::uint32_t round, std::uint64_t within_ms) {
+        const std::uint64_t until = now_ms + within_ms;
+        while (now_ms < until && (rig.matches[0]->round_number() < round || rig.matches[1]->round_number() < round)) {
+            rig.step_all(now_ms, devices);
+        }
+    };
+    constexpr std::uint64_t SECOND_MS = 1000;
+    play_until(1, SECOND_MS);
+    REQUIRE(rig.matches[1]->recording_stage());
+    rig.matches[1]->set_minimized(true, devices[1]);
+    constexpr std::uint64_t WAITED_MS = 60 * SECOND_MS;
+    play_until(1, WAITED_MS);
+    REQUIRE(rig.matches[0]->round_number() == 1);
+    CHECK(rig.matches[1]->round_number() == 1);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+
+    rig.matches[1]->set_minimized(false, devices[1]);
+    play_until(2, WAITED_MS);
+    CHECK(rig.matches[0]->round_number() == 2);
+    CHECK(rig.matches[1]->round_number() == 2);
+    CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
+}
+
+TEST_CASE("machines whose Immediate matches differ are told so once", "[app]") {
+    LoopRig rig(2, 2, std::nullopt, true, {.turn_end = IMMEDIATE, .other_seed_slot = std::uint8_t{1}});
+    REQUIRE(rig.matches[0]->checksum() != rig.matches[1]->checksum());
+    std::uint64_t now_ms = 0;
+    std::vector<Devices> devices(2);
+    std::vector<std::vector<std::uint8_t>> told(2);
+    constexpr std::uint64_t LONGEST_MS = 60'000;
+    while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() < 2 || rig.matches[1]->round_number() < 2)) {
+        rig.step_all(now_ms, devices);
+        for (std::size_t slot = 0; slot < told.size(); ++slot) {
+            std::ranges::copy(rig.loops[slot].take_parted_peers(*rig.matches[slot]), std::back_inserter(told[slot]));
+        }
+    }
+
+    REQUIRE(rig.matches[0]->round_number() == 2);
+    CHECK(told[0] == std::vector<std::uint8_t>{1});
+    CHECK(told[1] == std::vector<std::uint8_t>{0});
+}
+
+TEST_CASE("an online match of turns in sequence that end at once plays alike on every machine", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 6;
+    constexpr std::uint8_t ROUND_SECONDS = 60;
+    constexpr std::uint64_t DELAY_MS = 60;
+    constexpr std::size_t PEERS = 3;
+    LoopRig rig(PEERS, TURN_SECONDS, std::nullopt, true,
+                {.turn_end = IMMEDIATE,
+                 .retreat_seconds = 3,
+                 .turn_mode = wh::assets::WormheadTurnMode::SEQUENTIAL,
+                 .round_seconds = ROUND_SECONDS,
+                 .worms_animated = true});
+    for (auto& wire : rig.wires) {
+        wire.delay_ms = DELAY_MS;
+    }
+
+    for (const auto& match : rig.matches) {
+        REQUIRE_FALSE(match->simultaneous());
+    }
+
+    // Every machine fires all the time: its keys count in its own turns. An
+    // online match starts with its chat line open, which Page Up closes.
+    const Player shooter = [](std::size_t frame, Devices& devices) {
+        constexpr std::size_t CLOSES_CHAT_AT = 5;
+        holds(Key::PAGE_UP, CLOSES_CHAT_AT, CLOSES_CHAT_AT + 2)(frame, devices);
+        constexpr std::size_t PERIOD = 100;
+        const std::size_t at = frame % PERIOD;
+        if (at == 2) {
+            press(devices, Key::F1);
+        } else if (at == 4) {
+            release(devices, Key::F1);
+        } else if (at == 10) {
+            press(devices, Key::SPACE);
+        } else if (at == 40) {
+            release(devices, Key::SPACE);
+        }
+    };
+    constexpr std::size_t COMPARED_EVERY = 10;
+    constexpr std::uint64_t LONGEST_MS = 300'000;
+    std::vector<Devices> devices(PEERS);
+    std::vector<std::map<std::size_t, std::uint32_t>> states(PEERS);
+    std::uint64_t now_ms = 0;
+    std::size_t frame = 0;
+    const auto ended = [&] {
+        return std::ranges::all_of(rig.matches, [](const auto& match) { return match->end().has_value(); });
+    };
+    while (now_ms < LONGEST_MS && !ended()) {
+        for (Devices& device : devices) {
+            shooter(frame, device);
+        }
+
+        ++frame;
+        rig.step_all(now_ms, devices);
+        for (std::size_t slot = 0; slot < PEERS; ++slot) {
+            if (rig.matches[slot]->steps() % COMPARED_EVERY == 0) {
+                states[slot].try_emplace(rig.matches[slot]->steps(), rig.matches[slot]->checksum());
+            }
+        }
+    }
+
+    for (const auto& match : rig.matches) {
+        CHECK(match->end() == wh::game::MatchEnd::ROUND_ENDED);
+    }
+
+    for (std::size_t slot = 1; slot < PEERS; ++slot) {
+        std::size_t compared = 0;
+        for (const auto& [step, checksum] : states[slot]) {
+            if (const auto host = states[0].find(step); host != states[0].end()) {
+                CAPTURE(slot, step);
+                CHECK(host->second == checksum);
+                ++compared;
+            }
+        }
+
+        CHECK(compared >= rig.matches[0]->steps() / COMPARED_EVERY / 2);
+    }
+
+    // Every player had turns, and shot in them, and the machines tell the same
+    // of the round. How long each waited for the others at its end is its own.
+    std::vector<wh::sim::RoundResults> results;
+    for (const auto& match : rig.matches) {
+        const auto over = match->finish_online(1);
+        REQUIRE(over.has_value());
+        REQUIRE(over.value().played.has_value());
+        results.push_back(over.value().played.value().results);
+        results.back().match_time_ms = 0;
+        CHECK(results.back() == results.front());
+    }
+
+    for (std::size_t team = 0; team < PEERS; ++team) {
+        CAPTURE(team);
+        const auto& worms = results[0].teams.at(team).worms;
+        CHECK(std::ranges::any_of(worms, [](const auto& worm) { return worm.shots_fired != 0; }));
+        CHECK(std::ranges::any_of(worms, [](const auto& worm) { return worm.turns_played > 1; }));
+    }
+}

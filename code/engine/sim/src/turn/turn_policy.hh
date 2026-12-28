@@ -47,6 +47,19 @@ public:
 
     // The turn's clock, lifecycle and frame.
     [[nodiscard]] virtual bool timer_runs(MatchState& match, const ManagerTurnBlock& turn) const = 0;
+    // One frame off the turn's time.
+    virtual void count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const = 0;
+    // `team`'s hot seat delay begins or is over.
+    virtual void hold_turn_time(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team, bool held) const = 0;
+    // `team`'s turn time and the doublings it has had.
+    [[nodiscard]] virtual std::int32_t& turn_time_left_ms(MatchState& match, ManagerTurnBlock& turn,
+                                                          std::uint32_t team) const = 0;
+    [[nodiscard]] virtual std::uint32_t& turn_time_doublings(MatchState& match, ManagerTurnBlock& turn,
+                                                             std::uint32_t team) const = 0;
+    // The team a message from a team or from its worm counts for: the turn's
+    // shown team or, when every team keeps its own clock, the sender's.
+    [[nodiscard]] virtual std::uint32_t message_team(const MatchState& match, const ManagerTurnBlock& turn,
+                                                     const Message& message) const = 0;
     virtual void start_turn_extension(Manager& manager, MatchDelivery& delivery) const = 0;
     virtual void end_turn(Manager& manager, MatchDelivery& delivery) const = 0;
     virtual void advance_turn(Manager& manager, MatchDelivery& delivery) const = 0;

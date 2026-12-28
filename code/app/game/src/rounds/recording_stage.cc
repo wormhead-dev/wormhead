@@ -1,108 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <rounds/recording_stage.hh>
 
-#include <rounds/round_playback.hh>
-
 #include <wh/match_engine/engine_options.hh>
 #include <wh/math/wrapping.hh>
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/round_gate.hh>
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <utility>
 
 namespace wh::game {
 
-std::optional<std::int32_t> RecordingStage::local_team(const sim::MatchState& match) {
-    for (const auto& node : match.objects) {
-        const auto* team = std::get_if<sim::Team>(&node.kind);
-        if (!node.removed && team != nullptr && team->block.player == match.settings.local_player &&
-            team->block.team >= 1 && team->block.team <= 6 &&
-            match.data.teams.teams.at(static_cast<std::size_t>(team->block.team - 1)).eliminated == 0) {
-            if (match.defer_next_simultaneous_window && match.data.teams.worm_awaiting_spawn != 0 &&
-                static_cast<std::uint32_t>(team->block.team) != match.data.frame.turn_team) {
-                continue;
-            }
-
-            return team->block.team;
-        }
-    }
-
-    return std::nullopt;
-}
-
-RecordingStage::Input::Input(const controls::MatchInput& live, std::int32_t team, sim::SessionPeers peers)
-    : input(live)
-    , capture(input)
+RecordingStage::Input::Input(const controls::MatchInput& live, const sim::MatchState& match, std::int32_t team,
+                             sim::SessionPeers peers, std::int32_t panel_line_height)
+    : opening(match, static_cast<std::uint8_t>(1U << static_cast<std::uint32_t>(team - 1)))
+    , controls(round_controls(match, {}, team, panel_line_height))
+    , live_(live)
+    , capture_(live_, opening.gated())
     , peers_(peers) {
-    // The private copy has no chat host: a typed character is not measured
-    // against the real front end's screen, and only this team's commands are
-    // made.
-    input.set_chat_host(nullptr);
-    input.set_only_team(team);
+    controls.set_shown(true);
+    // The chat line is shown as it was, shut: what is typed goes nowhere here.
+    controls::ChatLine& chat = controls.input().chat();
+    chat = live.chat();
+    chat.open = false;
+    chat.start_request = false;
+    chat.keyboard = {};
+    chat.pointer = {};
 }
 
-void RecordingStage::Input::begin_frame(const sim::MatchState& state, controls::Devices& live_devices,
-                                        const controls::EngineFrame& engine_frame) {
-    devices = &live_devices;
-    const controls::ActionFrame sampled = capture.sample(live_devices, engine_frame);
-    const std::int32_t dx = math::wrapping_sub(sampled.motion.dx, last_uncommitted_motion_.dx);
-    const std::int32_t dy = math::wrapping_sub(sampled.motion.dy, last_uncommitted_motion_.dy);
-    pending_motion_.dx = math::wrapping_add(pending_motion_.dx, dx);
-    pending_motion_.dy = math::wrapping_add(pending_motion_.dy, dy);
+void RecordingStage::Input::begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame) {
+    const controls::ActionFrame sampled = capture_.sample(devices, engine_frame);
+    controls::Pointer::commit(devices);
+    const controls::ActionFrame before = std::exchange(next_, sampled);
+    next_.motion.dx = math::wrapping_add(before.motion.dx, sampled.motion.dx);
+    next_.motion.dy = math::wrapping_add(before.motion.dy, sampled.motion.dy);
     for (std::size_t word = 0; word < controls::ACTION_WORDS; ++word) {
-        pending_repeated_.words().at(word) |= sampled.repeated.words().at(word);
+        next_.repeated.words().at(word) |= before.repeated.words().at(word);
     }
 
-    const std::int64_t next_elapsed = std::int64_t{pending_elapsed_} + std::int64_t{sampled.engine.elapsed};
-    pending_elapsed_ = static_cast<std::int32_t>(
-        std::clamp<std::int64_t>(next_elapsed, 0, protocol::session::ROUND_MAX_FRAME_ELAPSED));
-    first_frame_ = sampled;
-    first_frame_.motion = pending_motion_;
-    first_frame_.repeated = pending_repeated_;
-    first_frame_.engine.elapsed = pending_elapsed_;
-    input.frame(state, live_devices, engine_frame);
-    last_uncommitted_motion_ = live_devices.motion();
-    step_index_ = 0;
-    frame_ = first_frame_;
-}
-
-void RecordingStage::Input::prepare_step() {
-    if (step_index_ == 0) {
-        frame_ = first_frame_;
-    } else {
-        // The pointer's motion, repeated strokes and elapsed time belong to
-        // the first logged step; later steps hold the same actions.
-        frame_ = first_frame_;
-        frame_.motion = {};
-        frame_.repeated = {};
-        frame_.engine.elapsed = 0;
-    }
-}
-
-void RecordingStage::Input::commit_step() {
-    pending_motion_ = {};
-    pending_repeated_ = {};
-    pending_elapsed_ = 0;
-    ++step_index_;
+    next_.engine.elapsed = static_cast<std::int32_t>(
+        std::clamp<std::int64_t>(std::int64_t{before.engine.elapsed} + std::int64_t{sampled.engine.elapsed}, 0,
+                                 protocol::session::ROUND_MAX_FRAME_ELAPSED));
 }
 
 std::vector<sim::Command> RecordingStage::Input::produce(const sim::MatchState& state) {
-    std::vector<sim::Command> commands = input.produce(state, *devices);
-    // produce_cursor may commit motion that input.frame() left uncommitted.
-    last_uncommitted_motion_ = devices->motion();
+    std::vector<sim::Command> commands;
+    if (opening.holds(state, commands)) {
+        return commands;
+    }
+
+    controls.push(next_);
+    next_.motion = {};
+    next_.repeated = {};
+    next_.engine.elapsed = 0;
+    std::ranges::move(controls.produce(state), std::back_inserter(commands));
     return commands;
 }
 
 sim::LocalInput RecordingStage::Input::keys(const sim::MatchState& state) {
-    sim::LocalInput local = input.local_input(state, *devices);
+    // The controls have nothing to show before their first frame.
+    sim::LocalInput local = controls.log().empty() ? sim::LocalInput{} : controls.keys(state);
     local.peers = peers_;
     return local;
 }
-
-std::vector<sim::PlacementProbe> RecordingStage::Input::probes() { return input.take_probes(); }
 
 void RecordingStage::Observer::on_event(const sim::MatchEvent& event) noexcept {
     if (stage->input_) {
@@ -141,8 +105,8 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
     const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width, std::int32_t height,
     sim::SessionPeers peers) {
-    const std::optional<std::int32_t> team = local_team(real_match);
-    if (!team) {
+    const auto team = static_cast<std::int32_t>(sim::round_team(real_match, real_match.settings.local_player));
+    if (team == 0) {
         return std::unexpected("the recording stage has no local team");
     }
 
@@ -161,13 +125,10 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         sound_copy = sound->copy();
     }
 
-    auto input = std::make_unique<Input>(live_input, *team, peers);
-    if (real_match.defer_next_simultaneous_window && real_match.data.teams.worm_awaiting_spawn != 0) {
-        seed_placement_cursor(input->input, real_match, *team);
-    }
+    auto input = std::make_unique<Input>(live_input, real_match, team, peers, (*resources_copy)->panel_line_height());
     auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
                                                                     std::move(sound_copy), std::move(input), nullptr,
-                                                                    *team, start_checksum));
+                                                                    team, start_checksum));
 
     match_engine::EngineOptions options;
     options.clock = std::move(clock);
@@ -196,19 +157,32 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
 }
 
 void RecordingStage::begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame) {
-    input_->begin_frame(engine_->match(), devices, engine_frame);
+    input_->begin_frame(devices, engine_frame);
 }
 
 match_engine::EngineFrame RecordingStage::step() {
-    input_->prepare_step();
     const std::size_t steps = engine_->frame(*input_);
-    if (steps != 0) {
-        log_.frames.push_back(input_->captured());
-        input_->commit_step();
-    }
-
     return {.steps = steps,
             .outcome = steps != 0 ? match_engine::FrameOutcome::STEPPED : match_engine::FrameOutcome::HELD};
+}
+
+bool RecordingStage::over() const {
+    const RoundOpening& opening = input_->opening;
+    if (!opening.gated()) {
+        return false;
+    }
+
+    return engine_->phase() != match_engine::EnginePhase::PLAYING || opening.over(match()) ||
+           (opening.opened(match()) && match().data.frame.turn_team == 0);
+}
+
+std::optional<std::int32_t> RecordingStage::time_left_ms() const {
+    const RoundOpening& opening = input_->opening;
+    if (!opening.gated() || !opening.opened(match())) {
+        return std::nullopt;
+    }
+
+    return sim::round_time_left_ms(match(), static_cast<std::uint32_t>(team_));
 }
 
 void RecordingStage::hear_sound_queued(const sim::SoundQueued& queued) {

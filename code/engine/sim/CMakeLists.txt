@@ -49,6 +49,7 @@ add_library(wh-sim STATIC
     include/wh/sim/messages/poisoned.hh
     include/wh/sim/messages/push.hh
     include/wh/sim/messages/rain.hh
+    include/wh/sim/messages/round_messages.hh
     include/wh/sim/messages/set_cursor_way.hh
     include/wh/sim/messages/set_target_handle.hh
     include/wh/sim/messages/set_wind_target.hh
@@ -133,6 +134,7 @@ add_library(wh-sim STATIC
     include/wh/sim/state/projectile.hh
     include/wh/sim/state/simultaneous_turns.hh
     include/wh/sim/state/roster_record.hh
+    include/wh/sim/state/round_gate.hh
     include/wh/sim/state/roster_worm.hh
     include/wh/sim/state/rules.hh
     include/wh/sim/state/scheme.hh
@@ -207,6 +209,8 @@ add_library(wh-sim STATIC
     src/match/registry.cc
     src/match/registry.hh
     src/match/reload.cc
+    src/match/round_gate.cc
+    src/match/round_gate.hh
     src/match/round_results.cc
     src/match/send.hh
     src/match/spawn_keys.cc

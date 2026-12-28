@@ -34,6 +34,7 @@ add_executable(wh-sim-tests
     match/recording_tests.cc
     match/registry_tests.cc
     match/reload_tests.cc
+    match/round_gate_tests.cc
     match/round_results_tests.cc
     match/setup_recordings_tests.cc
     match/spawn_keys_tests.cc

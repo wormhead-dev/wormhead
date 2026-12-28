@@ -33,8 +33,16 @@ struct RoundFaultNotice {
     protocol::session::RoundPeerFault fault = protocol::session::RoundPeerFault::INVALID_REVEAL;
 };
 
+// How a notice names the player of slot `peer`: `name`, or the slot's number for
+// a player without one.
+[[nodiscard]] std::string player_label(std::uint8_t peer, const std::string& name);
+
 // Formats one or more simultaneous-round peer faults into a player-facing toast.
 [[nodiscard]] Toast::Words round_fault_toast(std::span<const RoundFaultNotice> faults);
+
+// Tells the player that the matches of the players `names` have parted from this
+// machine's.
+[[nodiscard]] Toast::Words parted_toast(std::span<const std::string> names);
 
 // Non-interactive top-centre overlay shown during simultaneous online rounds
 // (pages/simultaneous-hud.rml, on the overlay layer): shows the recording

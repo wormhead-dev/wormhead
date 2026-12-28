@@ -85,6 +85,23 @@ session::RoundValidation owner_rules(std::uint32_t round, std::uint8_t sender,
     return rules;
 }
 
+session::RoundActionFrame press_at(std::uint16_t index) {
+    session::RoundActionFrame frame = held_frame(index, 0, 1ULL);
+    frame.repeated = {0, 1ULL};
+    return frame;
+}
+
+// A number as the payload writes it: seven bits a byte, the lowest first.
+std::vector<std::uint8_t> varint(std::uint32_t value) {
+    std::vector<std::uint8_t> out;
+    for (; value >= 0x80U; value >>= 7U) {
+        out.push_back(static_cast<std::uint8_t>(value | 0x80U));
+    }
+
+    out.push_back(static_cast<std::uint8_t>(value));
+    return out;
+}
+
 }  // namespace
 
 TEST_CASE("round commit hashes bind round, sender, nonce and payload length", "[round][messages]") {
@@ -163,8 +180,9 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
           session::RoundError::OUT_OF_RANGE);
     CHECK(session::encode_round_payload(make_payload(5, {make_team(7, 1)}), rules).error() ==
           session::RoundError::OUT_OF_RANGE);
-    CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 2000)}), rules).error() ==
-          session::RoundError::OUT_OF_RANGE);
+    CHECK(
+        session::encode_round_payload(make_payload(5, {make_team(2, session::ROUND_MAX_FRAMES + 1)}), rules).error() ==
+        session::RoundError::OUT_OF_RANGE);
     CHECK(session::encode_round_payload(make_payload(5, {make_team(3, 1), make_team(2, 1)}), rules).error() ==
           session::RoundError::NOT_SORTED);
 
@@ -194,6 +212,9 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
     CHECK(session::encode_round_payload(make_payload(5), tiny_rules).error() == session::RoundError::PAYLOAD_TOO_LARGE);
     tiny_rules.max_payload_bytes = 8;
     CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 1)}), tiny_rules).error() ==
+          session::RoundError::PAYLOAD_TOO_LARGE);
+    tiny_rules.max_payload_bytes = 9;
+    CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 1, {active})}), tiny_rules).error() ==
           session::RoundError::PAYLOAD_TOO_LARGE);
     tiny_rules.max_payload_bytes = 12;
     CHECK(session::encode_round_payload(make_payload(5, {make_team(2, 1, {active})}), tiny_rules).error() ==
@@ -239,7 +260,7 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
     CHECK(session::decode_round_payload(trailing, full_rules).error() == session::RoundError::TRAILING_BYTES);
 
     std::vector<std::uint8_t> zero_mask = *bytes;
-    zero_mask[13] = 0;
+    zero_mask[12] = 0;
     CHECK(session::decode_round_payload(zero_mask, full_rules).error() == session::RoundError::NON_CANONICAL);
 
     std::vector<std::uint8_t> bad_index = *bytes;
@@ -247,26 +268,19 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
     CHECK(session::decode_round_payload(bad_index, full_rules).error() == session::RoundError::OUT_OF_RANGE);
 
     std::vector<std::uint8_t> non_canonical = *bytes;
-    for (std::size_t at = 14; at < 22; ++at) {
+    for (std::size_t at = 13; at < 21; ++at) {
         non_canonical[at] = 0;
     }
     CHECK(session::decode_round_payload(non_canonical, full_rules).error() == session::RoundError::NON_CANONICAL);
 
     std::vector<std::uint8_t> bad_flags = *bytes;
-    bad_flags[bad_flags.size() - 13] = 0x80U;
+    bad_flags[49] = 0x80U;
     CHECK(session::decode_round_payload(bad_flags, full_rules).error() == session::RoundError::OUT_OF_RANGE);
 
     CHECK(session::decode_round_payload(*bytes, owner_rules(5, 1, 60)).error() == session::RoundError::OUT_OF_RANGE);
 
-    const session::RoundPayload two_frames =
-        make_payload(5, {make_team(2, 4, {elapsed_frame(1, 0), elapsed_frame(2, 0)})});
-    auto dup_frame = session::encode_round_payload(two_frames, full_rules).value();
-    dup_frame[18] = 1;
-    CHECK(session::decode_round_payload(dup_frame, full_rules).error() == session::RoundError::NOT_SORTED);
-
-    for (const std::size_t len : {std::size_t{15}, std::size_t{23}, std::size_t{31}, std::size_t{39}, std::size_t{47},
-                                  std::size_t{55}, std::size_t{59}, std::size_t{65}}) {
-        CHECK(session::decode_round_payload(std::span(*bytes).first(len), full_rules).error() ==
+    for (std::size_t length = 6; length < bytes->size(); ++length) {
+        CHECK(session::decode_round_payload(std::span(*bytes).first(length), full_rules).error() ==
               session::RoundError::BAD_LENGTH);
     }
 
@@ -294,34 +308,104 @@ TEST_CASE("round payload rejects unauthorized teams, unsorted entries, bad bits 
         CHECK(session::encode_round_payload(invalid, full_rules).error() == session::RoundError::OUT_OF_RANGE);
 
         std::vector<std::uint8_t> tampered = elapsed_template;
-        const auto raw = static_cast<std::uint32_t>(bad);
-        tampered[14] = static_cast<std::uint8_t>(raw);
-        tampered[15] = static_cast<std::uint8_t>(raw >> 8);
-        tampered[16] = static_cast<std::uint8_t>(raw >> 16);
-        tampered[17] = static_cast<std::uint8_t>(raw >> 24);
+        tampered.erase(tampered.begin() + 13);
+        const std::vector<std::uint8_t> written = varint(static_cast<std::uint32_t>(bad));
+        tampered.insert(tampered.begin() + 13, written.begin(), written.end());
         CHECK(session::decode_round_payload(tampered, full_rules).error() == session::RoundError::OUT_OF_RANGE);
     }
 }
 
+TEST_CASE("a round payload says only what changes from one frame to the next", "[round][messages]") {
+    const session::RoundValidation rules = owner_rules(3, 1);
+
+    // A key held for a hundred frames is said twice: down and up.
+    std::vector<session::RoundActionFrame> held;
+    for (std::uint16_t index = 50; index < 150; ++index) {
+        held.push_back(held_frame(index, 1ULL));
+    }
+
+    const session::RoundPayload walk = make_payload(3, {make_team(2, 200, held)});
+    const auto walk_bytes = session::encode_round_payload(walk, rules);
+    REQUIRE(walk_bytes.has_value());
+    CHECK(walk_bytes->size() == 11 + 2 * 10);
+    CHECK(session::decode_round_payload(*walk_bytes, rules) == walk);
+
+    // A log that ends with the key still down needs no release.
+    const session::RoundPayload cut = make_payload(3, {make_team(2, 150, held)});
+    const auto cut_bytes = session::encode_round_payload(cut, rules);
+    REQUIRE(cut_bytes.has_value());
+    CHECK(cut_bytes->size() == 11 + 10);
+    CHECK(session::decode_round_payload(*cut_bytes, rules) == cut);
+
+    // The motion and the presses are each frame's own.
+    session::RoundActionFrame press = held_frame(0, 1ULL);
+    press.repeated = {1ULL, 0};
+    const session::RoundPayload presses =
+        make_payload(3, {make_team(2, 5, {press, held_frame(1, 1ULL), motion_frame(3, -40000, 70), press_at(4)})});
+    const auto presses_bytes = session::encode_round_payload(presses, rules);
+    REQUIRE(presses_bytes.has_value());
+    CHECK(session::decode_round_payload(*presses_bytes, rules) == presses);
+
+    // The longest log of a mouse in motion on every frame fits.
+    std::vector<session::RoundActionFrame> aiming;
+    aiming.reserve(session::ROUND_MAX_FRAMES);
+    for (std::uint16_t index = 0; index < session::ROUND_MAX_FRAMES; ++index) {
+        aiming.push_back(motion_frame(index, index % 2 == 0 ? 60 : -60, 12));
+    }
+
+    const session::RoundPayload longest = make_payload(3, {make_team(2, session::ROUND_MAX_FRAMES, aiming)});
+    const auto longest_bytes = session::encode_round_payload(longest, rules);
+    REQUIRE(longest_bytes.has_value());
+    CHECK(session::decode_round_payload(*longest_bytes, rules) == longest);
+}
+
+TEST_CASE("a round payload has one form", "[round][messages]") {
+    const session::RoundValidation rules = owner_rules(3, 1);
+    const auto with_entry = [](const std::vector<std::uint8_t>& entry, std::uint8_t entries = 1) {
+        std::vector<std::uint8_t> bytes{session::ROUND_WIRE_VERSION, 3, 0, 0, 0, 1, 2, 4, 0, entries, 0};
+        bytes.insert(bytes.end(), entry.begin(), entry.end());
+        return bytes;
+    };
+    const auto error_of = [&](const std::vector<std::uint8_t>& entry, std::uint8_t entries = 1) {
+        return session::decode_round_payload(with_entry(entry, entries), rules).error();
+    };
+    constexpr std::uint8_t MOTION = 0x10;
+
+    CHECK(session::decode_round_payload(with_entry({3, MOTION, 2, 0}), rules) ==
+          make_payload(3, {make_team(2, 4, {motion_frame(3, 1, 0)})}));
+    // A number written longer than it needs, or past 32 bits.
+    CHECK(error_of({0x83, 0x00, MOTION, 2, 0}) == session::RoundError::NON_CANONICAL);
+    CHECK(error_of({0, MOTION, 0x82, 0x00, 0}) == session::RoundError::NON_CANONICAL);
+    CHECK(error_of({0, MOTION, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F, 0}) == session::RoundError::NON_CANONICAL);
+    CHECK(error_of({0, MOTION, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0}) == session::RoundError::NON_CANONICAL);
+    // An entry that says nothing new.
+    CHECK(error_of({0, MOTION, 0, 0}) == session::RoundError::NON_CANONICAL);
+    // An entry past the log's end.
+    CHECK(error_of({3, MOTION, 2, 0, 0, MOTION, 2, 0}, 2) == session::RoundError::OUT_OF_RANGE);
+}
+
 TEST_CASE("round wire messages encode, decode and reject malformed frames", "[round][messages]") {
     const sha256::Digest hash = sha256::digest(std::vector<std::uint8_t>{1, 2, 3});
-    const session::CommitMessage commit{.round = 12, .hash = hash};
+    const session::CommitMessage commit{.round = 12, .start_checksum = 0x89ABCDEF, .hash = hash};
     const auto commit_bytes = session::encode_commit(commit);
     CHECK(std::get<session::CommitMessage>(session::decode_round_message(commit_bytes).value()) == commit);
     CHECK(session::decode_round_message(std::span(commit_bytes).first(10)).error() == session::RoundError::BAD_LENGTH);
 
     const session::CloseListMessage close{.round = 12,
-                                          .entries = {{.peer = 0, .hash = hash}, {.peer = 2, .hash = hash}}};
+                                          .entries = {{.peer = 0, .start_checksum = 0x12345678, .hash = hash},
+                                                      {.peer = 2, .start_checksum = 9, .hash = hash}}};
     const auto close_bytes = session::encode_close_list(close, 3);
     REQUIRE(close_bytes.has_value());
     CHECK(std::get<session::CloseListMessage>(session::decode_round_message(*close_bytes, 3).value()) == close);
 
     CHECK(session::encode_close_list(close, 1).error() == session::RoundError::OUT_OF_RANGE);
-    CHECK(session::encode_close_list({.round = 12, .entries = {{.peer = 3, .hash = hash}}}, 3).error() ==
-          session::RoundError::OUT_OF_RANGE);
-    CHECK(
-        session::encode_close_list({.round = 12, .entries = {{.peer = 2, .hash = hash}, {.peer = 1, .hash = hash}}}, 3)
-            .error() == session::RoundError::NOT_SORTED);
+    CHECK(session::encode_close_list({.round = 12, .entries = {{.peer = 3, .start_checksum = 0, .hash = hash}}}, 3)
+              .error() == session::RoundError::OUT_OF_RANGE);
+    CHECK(session::encode_close_list({.round = 12,
+                                      .entries = {{.peer = 2, .start_checksum = 0, .hash = hash},
+                                                  {.peer = 1, .start_checksum = 0, .hash = hash}}},
+                                     3)
+              .error() == session::RoundError::NOT_SORTED);
     CHECK(session::decode_round_message(std::span(*close_bytes).first(4), 3).error() ==
           session::RoundError::BAD_LENGTH);
     CHECK(session::decode_round_message(std::span(*close_bytes).first(close_bytes->size() - 1), 3).error() ==
@@ -357,10 +441,23 @@ TEST_CASE("round wire messages encode, decode and reject malformed frames", "[ro
     CHECK(session::decode_round_message(bad_left_peer, 3).error() == session::RoundError::OUT_OF_RANGE);
 
     CHECK(session::decode_round_message(std::vector<std::uint8_t>{1}).error() == session::RoundError::BAD_LENGTH);
-    CHECK(session::decode_round_message(std::vector<std::uint8_t>(session::FRAME_CAPACITY + 1, 1)).error() ==
-          session::RoundError::BAD_LENGTH);
-    CHECK(session::decode_round_message(std::vector<std::uint8_t>{2, 1}).error() == session::RoundError::BAD_VERSION);
-    CHECK(session::decode_round_message(std::vector<std::uint8_t>{1, 99}).error() == session::RoundError::BAD_KIND);
+    CHECK(session::decode_round_message(
+              std::vector<std::uint8_t>(session::FRAME_CAPACITY + 1, session::ROUND_WIRE_VERSION))
+              .error() == session::RoundError::BAD_LENGTH);
+    CHECK(session::decode_round_message(std::vector<std::uint8_t>{1, 1}).error() == session::RoundError::BAD_VERSION);
+    CHECK(session::decode_round_message(std::vector<std::uint8_t>{session::ROUND_WIRE_VERSION, 99}).error() ==
+          session::RoundError::BAD_KIND);
+
+    // The notices: a player still plays, and the host is about to close.
+    const session::ProgressMessage progress{.round = 0x01020304};
+    const auto progress_bytes = session::encode_progress(progress);
+    CHECK(std::get<session::ProgressMessage>(session::decode_round_message(progress_bytes).value()) == progress);
+    CHECK(session::decode_round_message(std::span(progress_bytes).first(5)).error() == session::RoundError::BAD_LENGTH);
+    const session::ClosingMessage closing{.round = 0x01020304};
+    std::vector<std::uint8_t> closing_bytes = session::encode_closing(closing);
+    CHECK(std::get<session::ClosingMessage>(session::decode_round_message(closing_bytes).value()) == closing);
+    closing_bytes.push_back(0);
+    CHECK(session::decode_round_message(closing_bytes).error() == session::RoundError::BAD_LENGTH);
 
     const session::RoundFinalMessage final_msg{
         .round = 12, .verified = {0, 2}, .left = {{.peer = 1, .fault = session::RoundPeerFault::HASH_MISMATCH}}};

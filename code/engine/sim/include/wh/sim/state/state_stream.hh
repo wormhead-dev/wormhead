@@ -29,6 +29,7 @@ struct StateImage {
     // outside WA's stream and checksum. The streamed image is what compares.
     std::optional<SimultaneousTurnState> simultaneous_turns;
     ImmediateShots immediate_shots{};
+    RoundGate round_gate{};
 
     friend bool operator==(const StateImage& left, const StateImage& right) {
         return left.hashed == right.hashed && left.unhashed == right.unhashed;

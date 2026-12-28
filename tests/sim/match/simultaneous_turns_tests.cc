@@ -30,7 +30,6 @@
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/match.hh>
-#include <wh/sim/match/placement.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/reload.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
@@ -5298,36 +5297,6 @@ TEST_CASE("sequential IMMEDIATE starts the next turn while physics and busy proj
     CHECK(immediate.state.transient.lines.tail == 0u);
 }
 
-TEST_CASE("a held IMMEDIATE handoff keeps the turn after a placement but not the match's first turn",
-          "[simultaneous turns]") {
-    const auto between_turns = [](std::uint32_t last_team) {
-        TestMatch match = simultaneous_match({1, 1});
-        match.state.wormhead_rules =
-            WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
-        ManagerTurnBlock& turn = match.manager().turn;
-        match.manager().frame.team_count = 2;
-        turn.cursors.placing_worms = 1;
-        turn.turn_end_phase = 1;
-        turn.last_team = last_team;
-        match.record(2, 1).control_state = WormState::AWAITING_SPAWN;
-        match.state.defer_next_simultaneous_window = true;
-        return match;
-    };
-
-    TestMatch first = between_turns(0);
-    update(first);
-    CHECK(first.manager().turn.team == 2u);
-    CHECK(first.manager().turn.turn_time_left_ms == MANUAL_PLACEMENT_TIME_MS);
-
-    TestMatch later = between_turns(1);
-    update(later);
-    CHECK(later.manager().turn.team == 0u);
-    later.state.defer_next_simultaneous_window = false;
-    update(later);
-    CHECK(later.manager().turn.team == 2u);
-    CHECK_FALSE(simultaneous_turn(later.state));
-}
-
 TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy effects continue",
           "[simultaneous turns]") {
     TestMatch match = simultaneous_match({1, 1});
@@ -5365,12 +5334,6 @@ TEST_CASE("simultaneous IMMEDIATE starts the next window while physics and busy 
     match.state.settings.hurt_keeps_turn = false;
     match.manager().turn.poison_pending = 1;
     match.worm(2, 1).block.poison = 10;
-    match.state.defer_next_simultaneous_window = true;
-    update(match);
-    CHECK(match.manager().turn.team == 0u);
-    CHECK(match.record(2, 1).health == 100);
-
-    match.state.defer_next_simultaneous_window = false;
     update(match);
     CHECK(match.manager().turn.turn_time_left_ms == 1000 * match.state.settings.turn_seconds);
     CHECK(match.record(2, 1).health == 90);

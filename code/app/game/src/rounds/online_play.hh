@@ -13,6 +13,7 @@
 #include <wh/sim/setup/match_request.hh>
 #include <wh/sim/setup/pre_match.hh>
 #include <wh/sim/setup/setup_stop.hh>
+#include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/settings.hh>
 
 #include <cstdint>
@@ -59,13 +60,9 @@ public:
     static constexpr std::uint32_t DEFAULT_REVEAL_TIMEOUT_TICKS = 500;
     static constexpr std::uint32_t DEFAULT_FINAL_DRAIN_TICKS = 500;
 
-    // Enables WORMHEAD's Battle Royale commit-reveal exchange on this round's
-    // session (only used for simultaneous matches). When `max_frames` is unset,
-    // derives the limit from `settings.turn_seconds * FRAMES_A_SECOND`, capped
-    // at ROUND_MAX_FRAMES. `placement` says the first round places a worm: it
-    // gets the placement's own limit, and combat keeps this one.
-    void enable_rounds(const sim::Settings& settings, std::size_t action_count,
-                       std::optional<std::uint16_t> max_frames = std::nullopt, bool placement = false);
+    // Enables WORMHEAD's Battle Royale commit-reveal exchange on the session of
+    // `match`, a simultaneous match as it was set up.
+    void enable_rounds(const sim::MatchState& match, std::size_t action_count);
 
     [[nodiscard]] bool simultaneous() const { return round_exchange_ != nullptr; }
 
@@ -76,9 +73,17 @@ public:
     [[nodiscard]] std::uint32_t round_number() const { return round_number_; }
 
     [[nodiscard]] bool round_submitted() const;
+    // Commits this machine's recording of the round, taken from a match of
+    // `start_checksum`. One too large for the wire is shortened until it fits.
     [[nodiscard]] std::expected<void, std::string> submit_round(const RoundInput& input,
-                                                                const protocol::session::RoundNonce& nonce);
-    [[nodiscard]] std::expected<void, std::string> close_round(std::uint64_t now_ms);
+                                                                const protocol::session::RoundNonce& nonce,
+                                                                std::uint32_t start_checksum);
+    // This machine's match has moved, which the others wait for.
+    void note_progress();
+
+    // The host closes the round: a recording under way is committed as it is.
+    [[nodiscard]] bool closing() const { return round_exchange_ && round_exchange_->closing(); }
+
     [[nodiscard]] bool has_pending_round_delivery() const;
     void begin_final_drain();
 
@@ -87,8 +92,7 @@ public:
     void set_final_drain_ticks(std::uint32_t ticks) { final_drain_limit_ = ticks; }
 
     [[nodiscard]] std::optional<protocol::session::RoundResult> take_completed_round();
-    // `placement` as in enable_rounds, for the round that opens.
-    void next_round(bool placement = false);
+    void next_round();
 
     // The session's ticks due by `now_ms`, 50 a second, at most five behind.
     void service(std::uint64_t now_ms);
@@ -112,7 +116,6 @@ private:
     // Destroyed before session_ so its reference stays valid.
     std::unique_ptr<protocol::session::RoundExchange> round_exchange_;
     std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
-    std::uint16_t combat_max_frames_ = max_frames_;
     std::uint32_t round_number_ = 0;
     bool completed_taken_ = false;
     bool draining_final_ = false;
@@ -124,13 +127,10 @@ private:
     // The next of the session's ticks, from the app's time; none before the
     // first.
     std::optional<std::uint64_t> next_tick_;
-    // Set when close_round() hit the per-call poll budget while input was
-    // still arriving; service() completes the close once drained.
-    std::optional<std::uint64_t> pending_close_ms_;
     // Set when a REVEALING pre-deadline drain hit its per-call poll budget;
     // the next service() resumes draining even before the next 20 ms tick.
     bool pending_reveal_drain_ = false;
-    // Number of service()/close_round() calls deferred in the current phase.
+    // Number of service() calls deferred in the current phase.
     int phase_defer_calls_ = 0;
 
     [[nodiscard]] bool drain_buffered_round(int& polls_left);

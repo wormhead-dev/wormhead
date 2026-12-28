@@ -79,12 +79,31 @@ inline void add_sprites(std::vector<match_setup::test::ArchiveRecord>& records,
     }
 }
 
-// The worm calling its Teleport. A worm is placed once this has played, so it
-// has more than the one frame the other sprites get, and a real pace.
-inline match_setup::test::ArchiveRecord placement_sprite() {
+// Sprite `file` with more than the one frame the other sprites get, and a real
+// pace: what a worm does while it plays takes its time.
+inline match_setup::test::ArchiveRecord animated_sprite(std::string file) {
     constexpr std::uint32_t FRAMES_PER_SECOND = 25U << 16U;
     const renderer::testing::FrameRecord pixel{.right = 1, .bottom = 1, .pixels = {1}};
-    return {"wteltlk.spr", renderer::testing::sprite_record(1, 1, {pixel, pixel}, 0, 0, FRAMES_PER_SECOND)};
+    return {std::move(file), renderer::testing::sprite_record(1, 1, {pixel, pixel}, 0, 0, FRAMES_PER_SECOND)};
+}
+
+// The worm calling its Teleport: a worm is placed once this has played.
+inline match_setup::test::ArchiveRecord placement_sprite() { return animated_sprite("wteltlk.spr"); }
+
+// Every sprite of a worm like that, for a match in which worms do more than
+// stand: a worm that lands hard or winds up a punch waits for the sprite to end.
+inline std::vector<match_setup::test::ArchiveRecord> animated_worm_sprites() {
+    constexpr char WORM = 'w';
+    std::vector<match_setup::test::ArchiveRecord> records;
+    for (const assets::SpriteTableEntry& entry : assets::gfx_sprites()) {
+        const std::string name(entry.file);
+        if (name.starts_with(WORM) &&
+            std::ranges::none_of(records, [&name](const auto& record) { return record.name == name; })) {
+            records.push_back(animated_sprite(name));
+        }
+    }
+
+    return records;
 }
 
 // `sprites` take the place of the one-frame sprites of the same names.

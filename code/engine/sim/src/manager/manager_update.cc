@@ -12,7 +12,9 @@
 #include <match/camera.hh>
 #include <match/draws.hh>
 #include <match/registry.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
+#include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <turn/turn_policy.hh>
 
@@ -54,21 +56,12 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // death.
 void run_turn_clocks(ManagerTurnBlock& turn, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    if (!turn_policy(match).timer_runs(match, turn)) {
+    const TurnPolicy& policy = turn_policy(match);
+    if (!policy.timer_runs(match, turn)) {
         return;
     }
 
-    if (turn.turn_time_left_ms != 0) {
-        // The turn's frame counts are statistics. The time running out ticks
-        // its last tick.
-        turn.turn_time_left_ms = wrapping_sub(turn.turn_time_left_ms, FRAME_MS);
-
-        if (turn.turn_time_left_ms <= 0) {
-            turn.turn_time_left_ms = 0;
-            queue_countdown_tick(delivery, 0);
-        }
-    }
-
+    policy.count_turn_time(turn, delivery);
     match.data.frame.turn_time_ms += FRAME_MS;
     const auto delay = static_cast<std::int32_t>(turn.round_time_left_ms);
     if (delay == 0 || turn.cursors.placing_worms != 0) {
@@ -205,8 +198,11 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
             inventory.counts[MORE_TIME] = 0;
         }
 
+        const TurnPolicy& policy = turn_policy(match);
+        std::int32_t& time_left_ms = policy.turn_time_left_ms(match, turn, team);
+        std::uint32_t& time_doublings = policy.turn_time_doublings(match, turn, team);
         const std::int32_t limit = settings.utility_turn_limit;
-        const auto doublings = static_cast<std::int32_t>(turn.turn_time_doublings);
+        const auto doublings = static_cast<std::int32_t>(time_doublings);
         if (limit == 0 || doublings < limit) {
             std::int32_t adjusted = amount;
 
@@ -218,10 +214,10 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
                 adjusted = 1;
             }
 
-            ++turn.turn_time_doublings;
-            const std::uint32_t count = turn.turn_time_doublings;
+            ++time_doublings;
+            const std::uint32_t count = time_doublings;
 
-            std::uint32_t& retreat_time_ms = turn_policy(match).retreat_time_ms(match, turn, team);
+            std::uint32_t& retreat_time_ms = policy.retreat_time_ms(match, turn, team);
             if (adjusted >= 0) {
                 if (settings.rules().double_time_lengthens_retreat()) {
                     retreat_time_ms += static_cast<std::uint32_t>(adjusted) * retreat_time_ms / count;
@@ -229,16 +225,15 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
 
                 if (!settings.rules().double_time_spares_long_turns() ||
                     static_cast<std::int32_t>(turn.smoothed_turn_time_ms) < 32768000) {
-                    turn.turn_time_left_ms =
-                        wrapping_add(turn.turn_time_left_ms, math::wrapping_mul(adjusted, turn.turn_time_left_ms) /
-                                                                 static_cast<std::int32_t>(count));
+                    time_left_ms = wrapping_add(
+                        time_left_ms, math::wrapping_mul(adjusted, time_left_ms) / static_cast<std::int32_t>(count));
                 }
             } else {
                 if (static_cast<std::int32_t>(retreat_time_ms) > 0) {
                     retreat_time_ms = 0x7FFFFFFF;
                 }
 
-                turn.turn_time_left_ms = 0x7FFFFFFF;
+                time_left_ms = 0x7FFFFFFF;
             }
 
             if (settings.rules().turn_time_extension_reported()) {
@@ -248,7 +243,7 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
                                                  .doublings = static_cast<std::int32_t>(count)});
             }
 
-            turn.turn_time_doublings += static_cast<std::uint32_t>(adjusted - 1);
+            time_doublings += static_cast<std::uint32_t>(adjusted - 1);
 
             if (settings.utilities_stack && amount >= adjusted) {
                 inventory.counts[MORE_TIME] = amount - adjusted;
@@ -303,6 +298,39 @@ void poll_replay_keys(MatchDelivery& delivery) {
 }
 
 namespace {
+
+// The next team's turn starts.
+void start_next_turn(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    ManagerTurnBlock& turn = manager.turn;
+    turn.turn_end_phase = 0;
+    // The game log's lines are statistics.
+    const std::int32_t next = next_turn_team(manager, match);
+    start_turn(manager, delivery, next);
+
+    if (turn.sudden_death != 0) {
+        turn.water_rise_pending = 1;
+    }
+
+    turn.poison_pending = 1;
+    turn.drop_pending = 1;
+}
+
+// An online round has opened: its turn starts, and the teams that take no
+// part in it end theirs.
+void open_next_round(Manager& manager, MatchDelivery& delivery) {
+    MatchState& match = delivery.context();
+    if (!pass_round_gate(manager, match)) {
+        return;
+    }
+
+    start_next_turn(manager, delivery);
+    for (std::uint32_t team = 1; team <= SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if ((match.round_gate.teams & (1U << (team - 1U))) == 0) {
+            end_simultaneous_team(manager, delivery, team);
+        }
+    }
+}
 
 // The turn's end has been played out; what comes before the next turn.
 bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
@@ -486,17 +514,13 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         hold_physics(match, 50);
     }
 
-    turn.turn_end_phase = 0;
-    // The game log's lines are statistics.
-    const std::int32_t next = next_turn_team(manager, match);
-    start_turn(manager, delivery, next);
-
-    if (turn.sudden_death != 0) {
-        turn.water_rise_pending = 1;
+    // An online round's recordings all begin here, with the turn's own start.
+    if (rounds_gated(match)) {
+        wait_for_round(manager, match);
+        return true;
     }
 
-    turn.poison_pending = 1;
-    turn.drop_pending = 1;
+    start_next_turn(manager, delivery);
     return true;
 }
 
@@ -648,8 +672,12 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    // The online driver also holds the handoff after a manual placement turn.
-    if (match.defer_next_simultaneous_window && turn.last_team != 0) {
+    if (match.round_gate.phase == RoundGatePhase::WAITING) {
+        return;
+    }
+
+    if (match.round_gate.phase == RoundGatePhase::OPENING) {
+        open_next_round(manager, delivery);
         return;
     }
 

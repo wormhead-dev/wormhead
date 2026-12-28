@@ -115,10 +115,10 @@ public:
 
     [[nodiscard]] const game::Match& match() const { return match_; }
 
-    // Milliseconds remaining on an active simultaneous round clock at `now_ms`,
-    // or none when no recording clock is running.
-    [[nodiscard]] std::optional<std::uint64_t> simultaneous_round_remaining_ms(std::uint64_t now_ms) const {
-        return round_loop_.round_remaining_ms(now_ms);
+    // What this machine's recording of a simultaneous round has left, in ms
+    // (game::Match::recording_left_ms).
+    [[nodiscard]] std::optional<std::uint64_t> simultaneous_round_remaining_ms() const {
+        return match_.recording_left_ms();
     }
 
     // Whether this machine is waiting on other peers' commits or reveals in a
@@ -130,6 +130,9 @@ public:
     [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults() {
         return round_loop_.take_new_round_faults(match_);
     }
+
+    // The peers whose match has parted from this machine's, once in a match.
+    [[nodiscard]] std::vector<std::uint8_t> take_parted_peers() { return round_loop_.take_parted_peers(match_); }
 
     // An online round's end, its session gone (game::Match::finish_online).
     [[nodiscard]] std::optional<game::OnlineRoundEnd> finish_online(std::uint32_t random) {

@@ -3,7 +3,13 @@
 // are merged frame by frame, each team's producers making its commands from
 // the real state. Within a frame the teams take turns in a rotating order, so
 // no team wins every tie. Teams without an input entry supply none.
+//
+// In a match that waits between its rounds (sim::RoundGate) the play-out opens
+// the round first, and a team whose frames have run out has its time run out
+// too: its worm finishes what it is doing and has the scheme's retreat.
 #pragma once
+
+#include <rounds/round_controls.hh>
 
 #include <wh/controls/commands/recorded_input.hh>
 #include <wh/game/match/match.hh>
@@ -20,19 +26,16 @@
 
 namespace wh::game {
 
-// Private recording and verified playback start a placement with the same cursor.
-void seed_placement_cursor(controls::MatchInput& input, const sim::MatchState& match, std::int32_t team);
-
 class RoundPlayback final : public match_engine::LiveInput, public sim::MatchObserver {
 public:
     // `inputs` names each team and its recorded frames; `match` gives each
     // team's player. `local_team` is this machine's team for cursor input;
     // `round` picks the team that goes first, kept for every frame of this
     // round and advanced by the caller for the next round. `panel_line_height`
-    // is font 15's line height for each team's weapon panel. With
-    // `verified_only`, a team stops supplying controls at the end of its log.
+    // is font 15's line height for each team's weapon panel. In a round that
+    // places a worm only the placing team's entry is played.
     RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
-                  std::size_t round = 0, std::int32_t panel_line_height = 0, bool verified_only = false);
+                  std::size_t round = 0, std::int32_t panel_line_height = 0);
 
     RoundPlayback(const RoundPlayback&) = delete;
     RoundPlayback& operator=(const RoundPlayback&) = delete;
@@ -57,11 +60,12 @@ public:
 
     [[nodiscard]] std::size_t round() const { return round_; }
 
+    // Every recorded frame has been played.
     [[nodiscard]] bool done() const;
 
-    // After the verified input is exhausted, finish the active teams' turns
-    // on a neutral step. Later steps have no recorded controls.
-    void close_window(const sim::MatchState& match);
+    // Whether the round is over in `match`: it waits for the next one, or, in a
+    // match without the wait, the frames are played and the land has settled.
+    [[nodiscard]] bool over(const sim::MatchState& match) const;
 
     [[nodiscard]] controls::MatchInput* team_input(std::int32_t team);
 
@@ -83,6 +87,10 @@ private:
         controls::RecordedInput input;
     };
 
+    // Cuts the time of every team without a frame left to play.
+    void end_time(const sim::MatchState& match, std::vector<sim::Command>& commands);
+
+    RoundOpening opening_;
     std::vector<Team> teams_;
     std::vector<sim::Command> initial_commands_;
     sim::SessionPeers peers_;
@@ -90,7 +98,7 @@ private:
     std::int32_t local_team_ = 0;
     std::size_t round_ = 0;
     std::size_t frame_ = 0;
-    bool verified_only_ = false;
+    bool placement_ended_ = false;
 };
 
 }  // namespace wh::game

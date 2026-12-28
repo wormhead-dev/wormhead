@@ -264,6 +264,41 @@ bool SequentialTurnPolicy::timer_runs(MatchState& match, const ManagerTurnBlock&
     return !match.settings.timer_waits_for_worm || worm_record(match, turn.team, turn.worm).turn_running == 0;
 }
 
+void SequentialTurnPolicy::count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const {
+    if (turn.turn_time_left_ms == 0) {
+        return;
+    }
+
+    // The turn's frame counts are statistics. The time running out ticks
+    // its last tick.
+    turn.turn_time_left_ms = math::wrapping_sub(turn.turn_time_left_ms, FRAME_MS);
+
+    if (turn.turn_time_left_ms <= 0) {
+        turn.turn_time_left_ms = 0;
+        queue_countdown_tick(delivery, 0);
+    }
+}
+
+void SequentialTurnPolicy::hold_turn_time(MatchState& /*match*/, ManagerTurnBlock& turn, std::uint32_t /*team*/,
+                                          bool held) const {
+    turn.timer_frozen = held ? 1 : 0;
+}
+
+std::int32_t& SequentialTurnPolicy::turn_time_left_ms(MatchState& /*match*/, ManagerTurnBlock& turn,
+                                                      std::uint32_t /*team*/) const {
+    return turn.turn_time_left_ms;
+}
+
+std::uint32_t& SequentialTurnPolicy::turn_time_doublings(MatchState& /*match*/, ManagerTurnBlock& turn,
+                                                         std::uint32_t /*team*/) const {
+    return turn.turn_time_doublings;
+}
+
+std::uint32_t SequentialTurnPolicy::message_team(const MatchState& /*match*/, const ManagerTurnBlock& turn,
+                                                 const Message& /*message*/) const {
+    return turn.last_team;
+}
+
 void SequentialTurnPolicy::start_turn_extension(Manager& /*manager*/, MatchDelivery& /*delivery*/) const {}
 
 void SequentialTurnPolicy::end_turn(Manager& manager, MatchDelivery& delivery) const {

@@ -214,7 +214,7 @@ private:
     void follow_escape_menu(MatchScreen& match);
     // Updates the simultaneous-round overlay and shows peer fault notices once
     // per play-out round.
-    void follow_simultaneous_hud(MatchScreen* match, std::uint64_t now_ms);
+    void follow_simultaneous_hud(MatchScreen* match);
     // A sample of the voice or fanfare the Team editor's team has now, read
     // from the game's folder (game::voice_sample, game::fanfare_sample).
     void play_team_sample(const MenuScreen& menu, game::TeamSample sample);

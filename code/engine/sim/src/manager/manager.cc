@@ -10,6 +10,7 @@
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
+#include <match/round_gate.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/attack_scope.hh>
@@ -270,11 +271,13 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     }
 
     const std::uint8_t limit = match.settings.utility_turn_limit;
-    if (limit != 0 && static_cast<std::int32_t>(turn.turn_time_doublings) >= limit) {
+    std::uint32_t& doublings =
+        turn_policy(match).turn_time_doublings(match, turn, static_cast<std::uint32_t>(effect.team));
+    if (limit != 0 && static_cast<std::int32_t>(doublings) >= limit) {
         return;
     }
 
-    ++turn.turn_time_doublings;
+    ++doublings;
 
     if (!match.settings.rules().turn_time_extension_reported()) {
         return;
@@ -283,7 +286,7 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
     send_registered(delivery, 0, RegistryKind::MANAGER,
                     TurnTimeExtended{.team = static_cast<std::int32_t>(turn.team),
                                      .amount = 1,
-                                     .doublings = static_cast<std::int32_t>(turn.turn_time_doublings)});
+                                     .doublings = static_cast<std::int32_t>(doublings)});
 }
 
 }  // namespace
@@ -542,7 +545,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn_policy(match).weapon_done(manager, message, delivery);
         return;
     case MessageId::CRATE_BONUS: {
-        const std::uint32_t team = turn.last_team;
+        const TurnPolicy& policy = turn_policy(match);
+        const std::uint32_t team = policy.message_team(match, turn, message);
         if (team == 0) {
             return;
         }
@@ -552,15 +556,22 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         receive_base(manager, message, delivery);
         // Read again after the children, as WA.exe does.
         const auto seconds = static_cast<std::uint32_t>(decode<CrateBonus>(message).seconds);
-        turn.turn_time_left_ms =
-            static_cast<std::int32_t>(static_cast<std::uint32_t>(turn.turn_time_left_ms) + 1000u * seconds);
+        std::int32_t& time_left_ms = policy.turn_time_left_ms(match, turn, team);
+        time_left_ms = static_cast<std::int32_t>(static_cast<std::uint32_t>(time_left_ms) + 1000u * seconds);
         return;
     }
     case MessageId::WAIT:
-        turn.timer_frozen = 1;
+    case MessageId::TEAM_READY: {
+        const TurnPolicy& policy = turn_policy(match);
+        const std::uint32_t team = policy.message_team(match, turn, message);
+        policy.hold_turn_time(match, turn, team, message.id == MessageId::WAIT);
         return;
-    case MessageId::TEAM_READY:
-        turn.timer_frozen = 0;
+    }
+    case MessageId::OPEN_ROUND:
+        receive_open_round(match, message);
+        return;
+    case MessageId::TURN_TIME_UP:
+        receive_turn_time_up(manager, match, message);
         return;
     case MessageId::UTILITY_EFFECT:
         utility_effect(manager, message, delivery);

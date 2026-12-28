@@ -291,14 +291,20 @@ public:
     [[nodiscard]] bool online() const;
     // Whether this machine hosts the online match (start_online).
     [[nodiscard]] bool online_host() const;
-    // This machine's first living team (1..6), or 0 for a spectator or a
-    // player with no living team. During Immediate manual placement, only
-    // the owner of the placement turn gets a team to record.
+    // The team this machine records (sim::round_team, 1..6): its player's
+    // first team in play. 0 for a spectator, a player with no team in play, and
+    // in an Immediate round that places another player's worm.
     [[nodiscard]] std::int32_t online_local_team() const;
     // Number of held-action frames recorded in the active recording stage.
     [[nodiscard]] std::size_t recording_stage_frames() const;
-    // The private stage has finished the worm's manual placement turn.
-    [[nodiscard]] bool recording_placement_finished() const;
+    // Whether the recording is to be committed as it is: the team's turn is
+    // over (Immediate), its longest length is reached, or the host closes the
+    // round.
+    [[nodiscard]] bool recording_done() const;
+    // What the recording has left, in ms: of the team's turn or retreat under
+    // Immediate, whose clock is the private match's, and of its frames under
+    // Settle. None without a recording, and before its turn has started.
+    [[nodiscard]] std::optional<std::uint64_t> recording_left_ms() const;
     // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
     [[nodiscard]] bool simultaneous() const;
     [[nodiscard]] std::uint32_t round_number() const;
@@ -308,11 +314,13 @@ public:
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input);
     [[nodiscard]] std::expected<void, std::string> submit_online_round(const RoundInput& input,
                                                                        const protocol::session::RoundNonce& nonce);
-    [[nodiscard]] std::expected<void, std::string> close_online_round(std::uint64_t now_ms);
     [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
     // The round number that last_round_faults() belongs to, or none before
     // the first simultaneous play-out starts.
     [[nodiscard]] std::optional<std::uint32_t> last_round_faults_round() const;
+    // The peers whose match was not this machine's as they recorded the last
+    // round played out: the two have parted, and play on differently.
+    [[nodiscard]] const std::vector<std::uint8_t>& parted_peers() const;
     // The UTF-8 display name of online participant `peer`, or empty if absent.
     [[nodiscard]] std::string online_peer_name(std::uint8_t peer) const;
     // Whether this machine's chat line is open: the text typed goes into it.

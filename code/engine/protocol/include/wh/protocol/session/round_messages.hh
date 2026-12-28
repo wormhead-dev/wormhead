@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // wh::protocol::session -- wire codec, chunking and validation for WORMHEAD's
-// Battle Royale round exchange (commit, host close list, chunked reveal and
-// host peer-left notice). Pure byte functions: no sockets, clocks or global
-// state; every message fits inside FRAME_CAPACITY (1,017 bytes).
+// Battle Royale round exchange (commit, host close list, chunked reveal, host
+// peer-left notice, progress and closing notices). Pure byte functions: no
+// sockets, clocks or global state; every message fits inside FRAME_CAPACITY
+// (1,017 bytes). Every message and every payload starts with the wire version,
+// so builds that write them differently refuse each other's.
 #pragma once
 
 #include <wh/protocol/session/session.hh>
@@ -19,11 +21,12 @@
 
 namespace wh::protocol::session {
 
-inline constexpr std::uint8_t ROUND_WIRE_VERSION = 1;
+inline constexpr std::uint8_t ROUND_WIRE_VERSION = 2;
 inline constexpr std::size_t ROUND_NONCE_SIZE = 32;
 inline constexpr std::size_t ROUND_MAX_TEAMS = 6;
-inline constexpr std::size_t ROUND_MAX_FRAMES = 1500;
-inline constexpr std::size_t ROUND_MAX_PAYLOAD_SIZE = 65536;
+// Five minutes at 50 Hz: no peer's recording is longer, whatever its scheme.
+inline constexpr std::size_t ROUND_MAX_FRAMES = 15000;
+inline constexpr std::size_t ROUND_MAX_PAYLOAD_SIZE = 262144;
 inline constexpr std::size_t ROUND_ENVELOPE_HEADER_SIZE = ROUND_NONCE_SIZE + 4;
 inline constexpr std::size_t ROUND_MAX_ENVELOPE_SIZE = ROUND_MAX_PAYLOAD_SIZE + ROUND_ENVELOPE_HEADER_SIZE;
 inline constexpr std::size_t ROUND_CHUNK_HEADER_SIZE = 16;
@@ -48,6 +51,8 @@ enum class RoundMessageKind : std::uint8_t {
     REVEAL_CHUNK = 3,
     PEER_LEFT = 4,
     ROUND_FINAL = 5,
+    PROGRESS = 6,
+    CLOSING = 7,
 };
 
 enum class RoundPeerFault : std::uint8_t {
@@ -55,6 +60,7 @@ enum class RoundPeerFault : std::uint8_t {
     HASH_MISMATCH = 2,
     DISCONNECTED = 3,
     REVEAL_TIMEOUT = 4,
+    OTHER_VERSION = 5,  // the peer's messages are of another wire version
 };
 
 enum class RoundError : std::uint8_t {
@@ -119,6 +125,7 @@ struct RoundValidation {
 
 struct CommitMessage {
     std::uint32_t round = 0;
+    std::uint32_t start_checksum = 0;  // the sender's match as the round began
     sha256::Digest hash{};
 
     friend bool operator==(const CommitMessage&, const CommitMessage&) = default;
@@ -126,6 +133,7 @@ struct CommitMessage {
 
 struct CloseEntry {
     std::uint8_t peer = 0;
+    std::uint32_t start_checksum = 0;  // as the peer's commit gave it
     sha256::Digest hash{};
 
     friend bool operator==(const CloseEntry&, const CloseEntry&) = default;
@@ -171,8 +179,23 @@ struct RoundFinalMessage {
     friend bool operator==(const RoundFinalMessage&, const RoundFinalMessage&) = default;
 };
 
-using RoundMessage =
-    std::variant<CommitMessage, CloseListMessage, RevealChunkMessage, PeerLeftMessage, RoundFinalMessage>;
+// The sender is still playing: a client recording or watching its play-out in
+// `round`, or the host at any time.
+struct ProgressMessage {
+    std::uint32_t round = 0;
+
+    friend bool operator==(const ProgressMessage&, const ProgressMessage&) = default;
+};
+
+// The host is about to close `round`: whoever still records commits what it has.
+struct ClosingMessage {
+    std::uint32_t round = 0;
+
+    friend bool operator==(const ClosingMessage&, const ClosingMessage&) = default;
+};
+
+using RoundMessage = std::variant<CommitMessage, CloseListMessage, RevealChunkMessage, PeerLeftMessage,
+                                  RoundFinalMessage, ProgressMessage, ClosingMessage>;
 
 struct RevealEnvelope {
     RoundNonce nonce{};
@@ -187,6 +210,14 @@ struct RevealEnvelope {
                                                std::span<const std::uint8_t> payload);
 
 // Canonical encoding and strict decoding of a team round input payload.
+// `version` u8, `round` u32 and the count of teams u8; then each team's number
+// u8, its recording's length u16 and its count of entries u16. An entry stands
+// for a frame that differs from the one before it (the first from a frame of
+// nothing): the frames since the last entry as a varint, a u8 mask of what
+// follows, and those fields. The held actions (u64 words), the elapsed time,
+// the engine's flags and the camera's figures last until an entry changes them;
+// the repeated actions and the pointer's motion are that frame's alone. Signed
+// values are zigzag varints. Only the shortest form of anything is read.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RoundError> encode_round_payload(const RoundPayload& payload,
                                                                                         const RoundValidation& rules);
 [[nodiscard]] std::expected<RoundPayload, RoundError> decode_round_payload(std::span<const std::uint8_t> bytes,
@@ -208,6 +239,8 @@ struct RevealEnvelope {
                                                                                     std::size_t max_peers = MAX_PEERS);
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RoundError> encode_round_final(
     const RoundFinalMessage& message, std::size_t max_peers = MAX_PEERS);
+[[nodiscard]] std::vector<std::uint8_t> encode_progress(const ProgressMessage& message);
+[[nodiscard]] std::vector<std::uint8_t> encode_closing(const ClosingMessage& message);
 [[nodiscard]] std::expected<RoundMessage, RoundError> decode_round_message(
     std::span<const std::uint8_t> bytes, std::size_t max_peers = MAX_PEERS,
     std::size_t max_payload_bytes = ROUND_MAX_PAYLOAD_SIZE);

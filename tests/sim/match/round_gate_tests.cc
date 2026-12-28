@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// WORMHEAD's simultaneous turns with IMMEDIATE turn end: every team's own turn
+// clock, and the gate an online match waits at between two rounds.
+#include <manager/manager_update.hh>
+#include <manager/turn.hh>
+#include <match/round_gate.hh>
+#include <match/simultaneous_turns.hh>
+#include <turn/turn_policy.hh>
+
+#include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/frame_rate.hh>
+#include <wh/sim/match/placement.hh>
+#include <wh/sim/messages/crate_bonus.hh>
+#include <wh/sim/messages/round_messages.hh>
+#include <wh/sim/messages/team_message.hh>
+#include <wh/sim/reload.hh>
+#include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
+#include <wh/sim/state/state_stream.hh>
+#include <wh/sim/state/wormhead_rules.hh>
+
+#include <support/raw_payload.hh>
+#include <support/test_match.hh>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <type_traits>
+#include <utility>
+
+using namespace wh::sim;
+using wh::sim::testing::TestMatch;
+
+namespace {
+
+constexpr std::int32_t TURN_MS = 30000;
+
+TestMatch immediate_match(std::initializer_list<int> worms) {
+    TestMatch match(worms);
+    Settings& settings = match.state.settings;
+    settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    settings.win_condition = WinCondition::LAST_ALLIANCE;
+    settings.fixed_wind = true;
+    settings.turn_seconds = TURN_MS / 1000;
+    settings.retreat_seconds = 3;
+    settings.min_retreat_seconds = 1;
+    settings.retreat_on_timeout = true;
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    match.manager().frame.team_count = static_cast<std::int32_t>(worms.size());
+    ManagerTurnBlock& turn = match.manager().turn;
+    turn.scheduler_team_count = static_cast<std::uint32_t>(worms.size());
+    for (std::uint32_t team = 1; team <= worms.size(); ++team) {
+        turn.cursors.teams[team - 1] = team;
+    }
+
+    return match;
+}
+
+// An online match between two turns.
+TestMatch online_match(std::initializer_list<int> worms) {
+    TestMatch match = immediate_match(worms);
+    match.state.setup.network = true;
+    match.manager().turn.turn_end_phase = 1;
+    return match;
+}
+
+template <typename F>
+void on_manager(TestMatch& match, const F& act) {
+    match.call(match.root, [&](auto& object, MatchDelivery& delivery) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(object)>, Manager>) {
+            act(object, delivery);
+        }
+    });
+}
+
+void start(TestMatch& match, std::int32_t team) {
+    on_manager(match, [&](Manager& manager, MatchDelivery& delivery) { start_turn(manager, delivery, team); });
+}
+
+void update(TestMatch& match, int frames = 1) {
+    for (int frame = 0; frame < frames; ++frame) {
+        on_manager(match, [](Manager& manager, MatchDelivery& delivery) { update_turn(manager, delivery); });
+    }
+}
+
+void tell(TestMatch& match, MessageId id, std::initializer_list<std::int32_t> words, ObjectId sender = NO_OBJECT) {
+    const Payload payload = payload_of(words);
+    match.deliver(match.root, Message{.id = id, .sender = sender, .payload = payload, .size = PAYLOAD_SIZE});
+}
+
+void tell(TestMatch& match, const Command& command) {
+    match.deliver(match.root, Message{.id = command.id, .payload = command.payload, .size = command.size});
+}
+
+SimultaneousTeamTurn& turn_of(TestMatch& match, std::uint32_t team) {
+    return match.state.simultaneous_turns.value().teams[team - 1];
+}
+
+}  // namespace
+
+TEST_CASE("each team of an Immediate window runs out of time by itself", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    start(match, 1);
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 2).time_left_ms == TURN_MS);
+
+    turn_of(match, 1).time_left_ms = 2 * FRAME_MS;
+    update(match);
+    CHECK_FALSE(simultaneous_time_over(match.state, 1));
+    CHECK(match.manager().turn.turn_time_left_ms == TURN_MS - FRAME_MS);
+    update(match);
+    CHECK(simultaneous_time_over(match.state, 1));
+    CHECK_FALSE(simultaneous_time_over(match.state, 2));
+
+    // Its retreat is the scheme's, and the other team plays on.
+    update(match);
+    CHECK(turn_of(match, 1).retreat_time_total_ms == 3000u);
+    CHECK_FALSE(simultaneous_clock_shown(match.state, 1));
+    CHECK(simultaneous_clock_shown(match.state, 2));
+    CHECK(turn_of(match, 2).retreat_time_ms == 0u);
+    CHECK(match.manager().turn.timer_target != 0u);
+    update(match, 3000 / FRAME_MS + 2);
+    CHECK_FALSE(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
+
+    // The timer box goes away with the last clock.
+    turn_of(match, 2).time_left_ms = FRAME_MS;
+    update(match, 2);
+    CHECK_FALSE(simultaneous_clock_shown(match.state, 2));
+    CHECK(match.manager().turn.timer_target == 0u);
+    CHECK_FALSE(simultaneous_time_over(match.state, 3));
+    CHECK_FALSE(simultaneous_clock_shown(match.state, 3));
+}
+
+TEST_CASE("each team of an Immediate window waits out its own hot seat delay", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    match.state.settings.ready_seconds = 5;
+    start(match, 1);
+    CHECK(turn_of(match, 1).timer_held == 1);
+    CHECK(turn_of(match, 2).timer_held == 1);
+    CHECK(match.manager().turn.timer_frozen == 1u);
+    update(match, 3);
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 2).time_left_ms == TURN_MS);
+
+    // Team 2's first key ends its own delay alone.
+    tell(match, MessageId::KEY_PRESSED, {2});
+    CHECK(turn_of(match, 1).timer_held == 1);
+    CHECK(turn_of(match, 2).timer_held == 0);
+    CHECK(match.manager().turn.timer_frozen == 0u);
+    update(match, 3);
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 2).time_left_ms == TURN_MS - 3 * FRAME_MS);
+
+    // A held clock is not over, whatever it shows.
+    turn_of(match, 1).time_left_ms = 0;
+    CHECK_FALSE(simultaneous_time_over(match.state, 1));
+
+    // The notice of a team that plays no turn is the manager's own clock's.
+    match.manager().turn.last_team = 0;
+    tell(match, MessageId::WAIT, {});
+    CHECK(match.manager().turn.timer_frozen == 1u);
+    CHECK(turn_of(match, 2).timer_held == 0);
+}
+
+TEST_CASE("an Immediate team's extra time is its own", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    start(match, 1);
+    tell(match, MessageId::CRATE_BONUS, {7, 10}, match.worm_id(2, 1));
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 2).time_left_ms == TURN_MS + 10000);
+    CHECK(match.state.data.teams.teams[1].hud_figure == 7);
+
+    // A bonus nobody in the window asked for goes to the shown team, as in
+    // the original game.
+    tell(match, MessageId::CRATE_BONUS, {3, 1}, match.landscape);
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS + 1000);
+    tell(match, MessageId::CRATE_BONUS, {3, 1});
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS + 2000);
+
+    // Double Time doubles the time of the team that holds it.
+    TestMatch doubled = immediate_match({1, 1});
+    start(doubled, 1);
+    doubled.state.data.teams.inventories[1].counts[weapon_index(Weapon::DOUBLE_TIME)] = 1;
+    update(doubled);
+    CHECK(turn_of(doubled, 1).time_left_ms == TURN_MS - FRAME_MS);
+    CHECK(turn_of(doubled, 2).time_left_ms == 2 * (TURN_MS - FRAME_MS));
+    CHECK(turn_of(doubled, 1).time_doublings == 0u);
+    CHECK(turn_of(doubled, 2).time_doublings == 1u);
+    CHECK(doubled.manager().turn.turn_time_doublings == 0u);
+}
+
+TEST_CASE("the time of a team that plays no Immediate turn is the match's own", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    start(match, 1);
+    tell(match, MessageId::END_TURN, {2});
+    REQUIRE_FALSE(simultaneous_plays(match.state, 2));
+    on_manager(match, [](Manager& manager, MatchDelivery& delivery) {
+        MatchState& state = delivery.context();
+        CHECK(&turn_policy(state).turn_time_left_ms(state, manager.turn, 2) == &manager.turn.turn_time_left_ms);
+        CHECK(&turn_policy(state).turn_time_doublings(state, manager.turn, 2) == &manager.turn.turn_time_doublings);
+    });
+}
+
+TEST_CASE("the timer box stays while the shown Immediate team retreats", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    match.state.setup.weapons[1].starts_retreat = 1;
+    match.state.setup.weapons[1].retreat_time = 3000;
+    start(match, 1);
+    REQUIRE(match.manager().turn.team == 1u);
+    const auto shown = match.manager().turn.timer_target;
+    REQUIRE(shown != 0u);
+    tell(match, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
+    CHECK(turn_of(match, 1).retreat_active == 1);
+    CHECK(match.manager().turn.timer_target == shown);
+}
+
+TEST_CASE("an Immediate team's time is up only once its worm is free", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    start(match, 1);
+    turn_of(match, 2).time_left_ms = 0;
+    match.record(2, 1).turn_running = 1;
+    update(match, 5);
+    CHECK(simultaneous_clock_shown(match.state, 2));
+
+    // Between the shots of a burst the worm is let go first, though another
+    // team's blast still moves the land.
+    match.record(2, 1).turn_running = 0;
+    turn_of(match, 2).worm_turn_ended = 1;
+    match.state.data.frame.physics_countdown = 50;
+    update(match);
+    CHECK(turn_of(match, 2).worm_turn_ended == 0);
+    CHECK(simultaneous_clock_shown(match.state, 2));
+    update(match);
+    CHECK_FALSE(simultaneous_clock_shown(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 2));
+
+    // Every clock at nothing, and every worm still busy.
+    TestMatch busy = immediate_match({1, 1});
+    start(busy, 1);
+    for (std::uint32_t team = 1; team <= 2; ++team) {
+        turn_of(busy, team).time_left_ms = FRAME_MS;
+        busy.record(team, 1).turn_running = 1;
+    }
+
+    update(busy, 3);
+    CHECK(busy.manager().turn.turn_time_left_ms == 0);
+    CHECK(simultaneous_clock_shown(busy.state, 1));
+    CHECK(simultaneous_clock_shown(busy.state, 2));
+
+    // A burst's own shot is still on: the worm waits for it.
+    TestMatch burst = immediate_match({1, 1});
+    start(burst, 1);
+    turn_of(burst, 1).worm_turn_ended = 1;
+    burst.record(1, 1).turn_running = 1;
+    update(burst);
+    CHECK(turn_of(burst, 1).worm_turn_ended == 1);
+    CHECK(turn_of(burst, 1).time_left_ms == TURN_MS);
+}
+
+TEST_CASE("an Immediate turn with no worm to retreat ends with its time", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1, 1, 1});
+    start(match, 1);
+    match.state.settings.hurt_keeps_turn = true;
+    match.record(2, 1).health = 0;
+    turn_of(match, 2).worm_turn_ended = 1;
+    turn_of(match, 2).time_left_ms = 0;
+    match.state.data.teams.teams[2].active_worm = 0;
+    turn_of(match, 3).time_left_ms = 0;
+    match.state.data.teams.teams[3].active_worm = 9;
+    turn_of(match, 4).time_left_ms = 0;
+    update(match);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK_FALSE(simultaneous_plays(match.state, 3));
+    CHECK_FALSE(simultaneous_plays(match.state, 4));
+    CHECK(simultaneous_plays(match.state, 1));
+
+    // A scheme without the retreat at the turn's end: the turn is over, and
+    // with the last one the window is.
+    TestMatch plain = immediate_match({1, 1});
+    plain.state.settings.retreat_on_timeout = false;
+    start(plain, 1);
+    turn_of(plain, 1).time_left_ms = 0;
+    turn_of(plain, 2).time_left_ms = 0;
+    update(plain);
+    CHECK_FALSE(simultaneous_turn(plain.state));
+    CHECK(plain.manager().turn.team == 0u);
+}
+
+TEST_CASE("an Immediate team's clock waits for its own worm when the scheme says so",
+          "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1, 1, 1});
+    match.state.settings.timer_waits_for_worm = true;
+    start(match, 1);
+    match.record(2, 1).turn_running = 1;
+    match.state.data.teams.teams[2].active_worm = 0;
+    match.state.data.teams.teams[3].active_worm = 9;
+    on_manager(match, [](Manager& manager, MatchDelivery& delivery) {
+        CHECK(turn_policy(delivery.context()).timer_runs(delivery.context(), manager.turn));
+        turn_policy(delivery.context()).count_turn_time(manager.turn, delivery);
+    });
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS - FRAME_MS);
+    CHECK(turn_of(match, 2).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 3).time_left_ms == TURN_MS - FRAME_MS);
+    CHECK(turn_of(match, 4).time_left_ms == TURN_MS - FRAME_MS);
+}
+
+TEST_CASE("the teams' own clocks are in an Immediate match's checksum and in no other's",
+          "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    start(match, 1);
+    const auto differs = [&](auto change) {
+        const SimultaneousTurnState saved = match.state.simultaneous_turns.value();
+        const std::uint32_t before = simultaneous_checksum(match.state);
+        change(turn_of(match, 2));
+        const bool changed = simultaneous_checksum(match.state) != before;
+        CHECK_FALSE(match.state.simultaneous_turns.value() == saved);
+        match.state.simultaneous_turns = saved;
+        return changed;
+    };
+    const auto time = [](SimultaneousTeamTurn& turn) { turn.time_left_ms = 5; };
+    const auto doublings = [](SimultaneousTeamTurn& turn) { turn.time_doublings = 5; };
+    const auto held = [](SimultaneousTeamTurn& turn) { turn.timer_held = 1; };
+    CHECK(differs(time));
+    CHECK(differs(doublings));
+    CHECK(differs(held));
+    match.state.wormhead_rules.value().turn_end = WormheadTurnEndPolicy::SETTLE;
+    CHECK_FALSE(differs(time));
+    CHECK_FALSE(differs(doublings));
+    CHECK_FALSE(differs(held));
+}
+
+TEST_CASE("an online Immediate match waits for its round to open", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    CHECK(rounds_gated(match.state));
+    CHECK_FALSE(round_waiting(match.state));
+
+    // Nothing opens a round before the match waits for one.
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    CHECK(match.state.round_gate == RoundGate{});
+    update(match);
+    CHECK(round_waiting(match.state));
+    const std::uint32_t waiting = match_checksum(match.state);
+    update(match, 10);
+    CHECK(round_waiting(match.state));
+    CHECK(match.manager().turn.team == 0u);
+    CHECK(match.state.round_gate.placing_team == 0);
+
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    CHECK(match.state.round_gate.phase == RoundGatePhase::OPENING);
+    CHECK(match_checksum(match.state) != waiting);
+    update(match);
+    CHECK(match.state.round_gate.phase == RoundGatePhase::PASSED);
+    CHECK(simultaneous_plays(match.state, 1));
+    CHECK(simultaneous_plays(match.state, 2));
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+
+    // No other match has a gate.
+    TestMatch offline = immediate_match({1, 1});
+    offline.manager().turn.turn_end_phase = 1;
+    update(offline);
+    CHECK_FALSE(rounds_gated(offline.state));
+    CHECK(simultaneous_turn(offline.state));
+    CHECK(round_gate_checksum(offline.state) == 0u);
+    TestMatch settle = online_match({1, 1});
+    settle.state.wormhead_rules.value().turn_end = WormheadTurnEndPolicy::SETTLE;
+    CHECK_FALSE(rounds_gated(settle.state));
+    TestMatch sequential = online_match({1, 1});
+    sequential.state.wormhead_rules.value().turn_mode = WormheadTurnMode::SEQUENTIAL;
+    CHECK_FALSE(rounds_gated(sequential.state));
+}
+
+TEST_CASE("a round opened for some teams starts the same turn and quietly ends the others'",
+          "[simultaneous turns][round gate]") {
+    TestMatch whole = online_match({1, 1, 1});
+    TestMatch alone = online_match({1, 1, 1});
+    for (TestMatch* const match : {&whole, &alone}) {
+        match->state.settings.fixed_wind = false;
+        match->state.settings.max_wind = 100;
+        match->state.setup.map_width = 1920;
+        update(*match);
+    }
+
+    tell(whole, open_round(ALL_ROUND_TEAMS));
+    update(whole);
+    tell(alone, open_round(0x02));
+    update(alone);
+    CHECK_FALSE(simultaneous_plays(alone.state, 1));
+    CHECK(simultaneous_plays(alone.state, 2));
+    CHECK_FALSE(simultaneous_plays(alone.state, 3));
+    CHECK(alone.state.data.teams.teams[1].active_worm == whole.state.data.teams.teams[1].active_worm);
+    CHECK(alone.manager().turn.team == whole.manager().turn.team);
+    CHECK(alone.state.data.random.match_random == whole.state.data.random.match_random);
+    CHECK(alone.state.transient.lines.tail == whole.state.transient.lines.tail);
+
+    // The turn is over with the one team's.
+    tell(alone, MessageId::END_TURN, {2});
+    CHECK_FALSE(simultaneous_turn(alone.state));
+    CHECK(alone.state.data.frame.turn_team == 0u);
+}
+
+TEST_CASE("the online round that places a worm is the placing team's alone", "[simultaneous turns][round gate]") {
+    const auto placing = [] {
+        TestMatch match = online_match({1, 1, 1});
+        match.manager().turn.cursors.placing_worms = 1;
+        match.record(1, 1).control_state = WormState::AWAITING_SPAWN;
+        match.record(2, 1).control_state = WormState::AWAITING_SPAWN;
+        update(match);
+        return match;
+    };
+    TestMatch match = placing();
+    REQUIRE(round_waiting(match.state));
+    CHECK(match.state.round_gate.placing_team == 1);
+    CHECK(round_team(match.state, 0) == 1u);
+    CHECK(round_team(match.state, 1) == 0u);
+
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    CHECK(match.manager().turn.team == 1u);
+    CHECK_FALSE(simultaneous_turn(match.state));
+    CHECK(match.manager().turn.turn_time_left_ms == MANUAL_PLACEMENT_TIME_MS);
+
+    // The placement's time can be cut, for the placing team alone.
+    match.manager().turn.timer_frozen = 1;
+    tell(match, turn_time_up(2));
+    CHECK(match.manager().turn.turn_time_left_ms == MANUAL_PLACEMENT_TIME_MS);
+    tell(match, turn_time_up(1));
+    CHECK(match.manager().turn.turn_time_left_ms == 0);
+    CHECK(match.manager().turn.timer_frozen == 0u);
+
+    // The placing team leaves as its round opens: the match waits for a round
+    // of the next one's.
+    TestMatch left = placing();
+    tell(left, open_round(ALL_ROUND_TEAMS));
+    left.state.data.teams.teams[0].eliminated = 1;
+    update(left);
+    CHECK(round_waiting(left.state));
+    CHECK(left.state.round_gate.placing_team == 2);
+    CHECK(left.manager().turn.team == 0u);
+}
+
+TEST_CASE("a team's turn time can be cut short without a word", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    match.state.settings.ready_seconds = 5;
+    update(match);
+    tell(match, open_round(ALL_ROUND_TEAMS));
+    update(match);
+    const auto lines = match.state.transient.lines.tail;
+    tell(match, turn_time_up(0));
+    tell(match, turn_time_up(7));
+    tell(match, turn_time_up(2));
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    CHECK(turn_of(match, 2).time_left_ms == 0);
+    CHECK(turn_of(match, 2).timer_held == 0);
+    update(match);
+    CHECK_FALSE(simultaneous_clock_shown(match.state, 2));
+    CHECK(simultaneous_plays(match.state, 2));
+    update(match, 3000 / FRAME_MS + 2);
+    CHECK_FALSE(simultaneous_plays(match.state, 2));
+    CHECK(match.state.transient.lines.tail == lines);
+
+    // A team whose turn is over, and a match without rounds, have none to cut.
+    tell(match, turn_time_up(2));
+    CHECK(turn_of(match, 1).time_left_ms == TURN_MS);
+    TestMatch offline = immediate_match({1, 1});
+    start(offline, 1);
+    tell(offline, turn_time_up(1));
+    CHECK(turn_of(offline, 1).time_left_ms == TURN_MS);
+}
+
+TEST_CASE("a round tells what a team has left of its turn", "[simultaneous turns][round gate]") {
+    TestMatch match = immediate_match({1, 1});
+    CHECK_FALSE(round_time_left_ms(match.state, 1).has_value());
+    start(match, 1);
+    CHECK(round_time_left_ms(match.state, 1) == TURN_MS);
+    turn_of(match, 2).time_left_ms = 0;
+    update(match);
+    REQUIRE_FALSE(simultaneous_clock_shown(match.state, 2));
+    CHECK(round_time_left_ms(match.state, 2) == static_cast<std::int32_t>(turn_of(match, 2).retreat_time_ms));
+    CHECK_FALSE(round_time_left_ms(match.state, 0).has_value());
+
+    // The round that places a worm has the match's own clock.
+    TestMatch placing = online_match({1, 1});
+    placing.state.data.frame.turn_team = 2;
+    placing.manager().turn.turn_time_left_ms = 7000;
+    CHECK(round_time_left_ms(placing.state, 2) == 7000);
+    CHECK_FALSE(round_time_left_ms(placing.state, 1).has_value());
+    placing.manager().turn.retreat_time_ms = 3000;
+    CHECK(round_time_left_ms(placing.state, 2) == 3000);
+}
+
+TEST_CASE("the most a round may take follows the scheme's times", "[simultaneous turns][round gate]") {
+    Settings settings{};
+    settings.ready_seconds = 5;
+    settings.turn_seconds = 45;
+    settings.retreat_seconds = 3;
+    settings.min_retreat_seconds = 0;
+    CHECK(round_most_frames(settings) == (5U + 4U * 45U + 2U * 3U + 10U) * 50U);
+
+    // Placing a worm has ten seconds, whatever the turn has.
+    settings.turn_seconds = 1;
+    settings.min_retreat_seconds = 4;
+    CHECK(round_most_frames(settings) == (5U + 10U + 2U * 4U + 10U) * 50U);
+
+    // A turn without end is still a round with one.
+    settings.turn_seconds = 0x8000;
+    CHECK(round_most_frames(settings) == (5U + 180U + 2U * 4U + 10U) * 50U);
+}
+
+TEST_CASE("a player's team in a round is the first that can still play", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1, 1});
+    match.state.settings.roster[2].player = 0;
+    CHECK(round_team(match.state, 0) == 1u);
+    match.record(1, 1).health = 0;
+    CHECK(round_team(match.state, 0) == 3u);
+    match.state.data.teams.teams[2].eliminated = 1;
+    CHECK(round_team(match.state, 0) == 0u);
+    CHECK(round_team(match.state, 1) == 2u);
+    match.state.settings.roster[1].passive = 1;
+    CHECK_FALSE(team_in_play(match.state, 2));
+    CHECK_FALSE(team_in_play(match.state, 0));
+    CHECK_FALSE(team_in_play(match.state, 4));
+    CHECK_FALSE(team_in_play(match.state, SIMULTANEOUS_TEAM_SLOTS + 1));
+    match.state.data.teams.teams[0].worm_count = 0;
+    CHECK_FALSE(team_in_play(match.state, 1));
+}
+
+TEST_CASE("a saved online match comes back at its gate", "[simultaneous turns][round gate]") {
+    TestMatch match = online_match({1, 1});
+    update(match);
+    REQUIRE(round_waiting(match.state));
+    const StateImage saved = write_state(match.state);
+    const std::uint32_t checksum = match_checksum(match.state);
+    tell(match, open_round(0x01));
+    REQUIRE_FALSE(reload(match.state, saved).has_value());
+    CHECK(round_waiting(match.state));
+    CHECK(match.state.round_gate.teams == 0);
+    CHECK(match_checksum(match.state) == checksum);
+}

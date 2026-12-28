@@ -12,6 +12,12 @@ class SimultaneousTurnPolicy final : public TurnPolicy {
 public:
     std::uint32_t state_checksum(const MatchState& match) const override;
     bool timer_runs(MatchState& match, const ManagerTurnBlock& turn) const override;
+    void count_turn_time(ManagerTurnBlock& turn, MatchDelivery& delivery) const override;
+    void hold_turn_time(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team, bool held) const override;
+    std::int32_t& turn_time_left_ms(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) const override;
+    std::uint32_t& turn_time_doublings(MatchState& match, ManagerTurnBlock& turn, std::uint32_t team) const override;
+    std::uint32_t message_team(const MatchState& match, const ManagerTurnBlock& turn,
+                               const Message& message) const override;
     void start_turn_extension(Manager& manager, MatchDelivery& delivery) const override;
     void end_turn(Manager& manager, MatchDelivery& delivery) const override;
     void advance_turn(Manager& manager, MatchDelivery& delivery) const override;

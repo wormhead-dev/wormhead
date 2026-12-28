@@ -30,6 +30,11 @@ void end_simultaneous_turns(Manager& manager, MatchDelivery& delivery);
 // RETREAT_ENDS, and closes the window when it was the last team playing.
 void end_simultaneous_team(Manager& manager, MatchDelivery& delivery, std::uint32_t team);
 
+// Shows the longest clock of the teams still using theirs as the turn's, held
+// while all of them wait out their hot seat delay; the timer box goes away
+// when no team is left. IMMEDIATE's teams each keep their own clock.
+void show_team_clocks(const MatchState& match, ManagerTurnBlock& turn);
+
 // Sets whether `team` may choose its worm now: the holder's choice is WA's
 // frame flag, another playing team's its bit in the side state.
 void set_worm_choice(MatchState& match, std::uint32_t team, bool allowed);
