@@ -90,7 +90,9 @@ sudo apt install pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev 
     libudev-dev libdbus-1-dev libssl-dev
 ```
 
-`libssl-dev` is the OpenSSL curl builds its HTTPS support with on Linux.
+The last one, `libssl-dev`, is not SDL's and is not optional: it is the
+OpenSSL curl builds its HTTPS support with on Linux, for the release check,
+and the configure stops without it.
 
 SDL's `docs/README-linux.md` lists them for other distributions. It is in
 `build/<preset>/_deps/sdl3-src/` after a configure, or under

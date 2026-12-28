@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GitHub's latest-release answer is JSON; simdjson parses it strictly and
-# quickly, and the fuzz target exercises the same parser.
+# GitHub's latest-release answer is JSON. simdjson is the complete JSON
+# parser the release check reads it with (code/app/update), and the fuzz
+# target runs the same parser.
 include_guard(GLOBAL)
 
 CPMAddPackage(
