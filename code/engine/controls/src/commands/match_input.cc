@@ -99,6 +99,8 @@ void MatchInput::set_mouse_bound(bool bound) {
     bind_pointer();
 }
 
+void MatchInput::follow_panel(const WeaponPanel& panel) { keep_panel_context(reader_, panel, own_panel_); }
+
 void MatchInput::set_own_panel(bool own) {
     if (own == own_panel_) {
         return;

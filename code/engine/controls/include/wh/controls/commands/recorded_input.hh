@@ -109,6 +109,9 @@ public:
 
     // The frame's held actions and the pointer's motion now. A held action
     // whose control took a new stroke since the last sample is repeated too.
+    // A control another context took while it was down is no action's until
+    // it is let go: the button that picked at the weapon panel does not fire
+    // as the panel shuts.
     [[nodiscard]] ActionFrame sample(const Devices& devices, const EngineFrame& engine);
 
 private:

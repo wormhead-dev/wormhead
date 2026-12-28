@@ -33,6 +33,9 @@ RecordingStage::Input::Input(const controls::MatchInput& live, const sim::MatchS
 }
 
 void RecordingStage::Input::begin_frame(controls::Devices& devices, const controls::EngineFrame& engine_frame) {
+    // While the round's own panel is open, a control it shares with the worm
+    // is the panel's.
+    live_.follow_panel(controls.input().panel());
     const controls::ActionFrame sampled = capture_.sample(devices, engine_frame);
     controls::Pointer::commit(devices);
     const controls::ActionFrame before = std::exchange(next_, sampled);

@@ -16,6 +16,11 @@ so a later round format can encode them without reaching into the controls.
 reads the action's physical controls without taking their latches, resolves
 the binding's modifiers, records the pointer's buttons from the pointer's own
 buttons, and marks an action repeated when its control took another stroke.
+The stage's weapon panel is the round's own, so each frame the capture's input
+follows it (`MatchInput::follow_panel`): while it is open the controls it
+shares with the worm are the panel's. A control another context took while it
+was down is no action's until it is let go, so the gamepad's button that
+picked at the panel does not fire as the panel shuts.
 
 `RecordedInput` plays a log for one team. It builds a synthetic binding with
 one control for each action and feeds the recorded held and repeated bits and

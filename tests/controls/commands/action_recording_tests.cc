@@ -396,6 +396,58 @@ TEST_CASE("ActionCapture leaves out what was held before the recording until it 
     CHECK(capture.sample(match.devices, {}).held.test(Action::FIRE));
 }
 
+TEST_CASE("ActionCapture leaves out a control the weapon panel took until it is let go") {
+    InputMatch match;
+    match.input = MatchInput(ActionReader(EdgeModel::WA, default_bindings()));
+    match.input.set_own_panel(true);
+    ActionCapture capture(match.input);
+    const auto south = [&](bool down) {
+        static_cast<void>(match.devices.apply(GamepadButtonEvent{.button = GamepadButton::SOUTH, .down = down}));
+    };
+
+    // Shut, the gamepad's button fires.
+    south(true);
+    const ActionFrame fires = capture.sample(match.devices, {});
+    CHECK(fires.held.test(Action::FIRE));
+    CHECK_FALSE(fires.held.test(Action::PANEL_PICK));
+    south(false);
+    static_cast<void>(capture.sample(match.devices, {}));
+
+    // Another input's panel opens: the same button picks there.
+    WeaponPanel panel;
+    FocusStack pointer_stack;
+    panel.open_panel(pointer_stack);
+    REQUIRE(panel.open());
+    match.input.follow_panel(panel);
+    south(true);
+    const ActionFrame picks = capture.sample(match.devices, {});
+    CHECK(picks.held.test(Action::PANEL_PICK));
+    CHECK_FALSE(picks.held.test(Action::FIRE));
+
+    // The pick shuts the panel with the button still down: it does not fire.
+    panel.close(pointer_stack);
+    match.input.follow_panel(panel);
+    const ActionFrame shut = capture.sample(match.devices, {});
+    CHECK_FALSE(shut.held.test(Action::FIRE));
+    CHECK_FALSE(shut.held.test(Action::PANEL_PICK));
+    south(false);
+    static_cast<void>(capture.sample(match.devices, {}));
+    south(true);
+    CHECK(capture.sample(match.devices, {}).held.test(Action::FIRE));
+}
+
+TEST_CASE("MatchInput::follow_panel changes nothing for an input without a panel of its own") {
+    InputMatch match;
+    match.input = MatchInput(ActionReader(EdgeModel::WA, default_bindings()));
+    WeaponPanel panel;
+    FocusStack pointer_stack;
+    panel.open_panel(pointer_stack);
+    match.input.follow_panel(panel);
+    static_cast<void>(match.devices.apply(GamepadButtonEvent{.button = GamepadButton::SOUTH, .down = true}));
+    CHECK(match.input.reader().physical_held(match.devices, Action::FIRE));
+    CHECK(match.input.reader().physical_held(match.devices, Action::PANEL_PICK));
+}
+
 TEST_CASE("RecordedInput plays a frame pushed as it is taken, and keeps what it shows when asked") {
     InputMatch match;
     match.start_turn(1);

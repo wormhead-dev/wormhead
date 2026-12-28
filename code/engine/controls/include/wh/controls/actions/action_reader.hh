@@ -58,6 +58,11 @@ public:
     // A special rule is asked of a copy instead.
     [[nodiscard]] bool physical_held(const Devices& devices, Action action) const;
 
+    // A control of the action is down while the action's context is not live
+    // for it: the press is another context's, as a weapon panel's that takes
+    // the Fire button to pick. An action with a special rule answers false.
+    [[nodiscard]] bool control_taken(const Devices& devices, Action action) const;
+
 private:
     struct Seen {
         std::uint32_t presses = 0;

@@ -88,7 +88,9 @@ ActionFrame ActionCapture::sample(const Devices& devices, const EngineFrame& eng
         }
 
         if (!held) {
-            left_out_.set(action, false);
+            // A press another context took is not this action's when that
+            // context lets the control go: only its next press is.
+            left_out_.set(action, input.reader().control_taken(devices, action));
             continue;
         }
 

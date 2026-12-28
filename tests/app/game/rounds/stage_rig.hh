@@ -181,8 +181,11 @@ public:
     RoundInput record(std::uint32_t team, const Play& play, const Watch& watch) {
         auto real = std::make_unique<sim::MatchState>(*match_);
         real->settings.local_player = real->settings.roster.at(team - 1).player;
-        const controls::MatchInput live_input(
-            controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
+        // This machine's controls as the app's are: a panel of its own, the
+        // pointer's buttons from the bindings.
+        controls::MatchInput live_input(controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
+        live_input.set_own_panel(true);
+        live_input.set_mouse_bound(true);
         auto stage = RecordingStage::start(*real, settings_, start_checksum_, live_input, *resources_, *world_, nullptr,
                                            no_time, WIDTH, HEIGHT, peers_);
         REQUIRE(stage.has_value());
