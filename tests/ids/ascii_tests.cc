@@ -15,6 +15,19 @@ TEST_CASE("only ASCII letters fold to lower case", "[ascii]") {
     CHECK(ascii_lowered("Data\\GFX\\Gfx.DIR") == "data\\gfx\\gfx.dir");
 }
 
+TEST_CASE("only the 52 ASCII letters are letters", "[ascii]") {
+    CHECK(ascii_letter('A'));
+    CHECK(ascii_letter('Z'));
+    CHECK(ascii_letter('a'));
+    CHECK(ascii_letter('z'));
+    CHECK_FALSE(ascii_letter('@'));
+    CHECK_FALSE(ascii_letter('['));
+    CHECK_FALSE(ascii_letter('`'));
+    CHECK_FALSE(ascii_letter('{'));
+    CHECK_FALSE(ascii_letter('0'));
+    CHECK_FALSE(ascii_letter('\xC4'));
+}
+
 TEST_CASE("names compare and order ignoring the case of ASCII letters", "[ascii]") {
     CHECK(equal_ignoring_case("User\\Schemes", "USER\\schemes"));
     CHECK_FALSE(equal_ignoring_case("User", "Users"));

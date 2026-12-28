@@ -5,6 +5,8 @@
 
 #include <wormnet/text.hh>
 
+#include <wh/ids/ascii.hh>
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -13,8 +15,8 @@ namespace wh::protocol::wormnet::page {
 
 namespace {
 
+using ids::starts_with_ignoring_case;
 using text::is_digit;
-using text::starts_with_folded;
 
 constexpr std::string_view CONNECT_TAG = "CONNECT";
 constexpr std::string_view GAME_TAG = "GAME";
@@ -166,7 +168,7 @@ std::vector<std::string> tags(std::string_view body) {
 
 std::optional<IrcServer> find_irc_server(std::string_view body) {
     for (const std::string& tag : tags(body)) {
-        if (starts_with_folded(tag, CONNECT_TAG)) {
+        if (starts_with_ignoring_case(tag, CONNECT_TAG)) {
             return irc_server_of(argument_of(tag, CONNECT_TAG));
         }
     }
@@ -298,7 +300,7 @@ std::vector<GameRow> game_rows(std::string_view body) {
     std::vector<GameRow> rows;
 
     for (const std::string& tag : tags(body)) {
-        if (!starts_with_folded(tag, GAME_TAG)) {
+        if (!starts_with_ignoring_case(tag, GAME_TAG)) {
             continue;
         }
 
