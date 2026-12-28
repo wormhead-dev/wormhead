@@ -829,6 +829,12 @@ FrameRefusals MatchView::frame(const sim::MatchState& match, const FrameInput& i
         pools();
     }
 
+    // WORMHEAD's own line comes last, clear of the text already in the frame.
+    hud_scenes_.wormhead = wormhead_hud_scene(look, input.wormhead_phase);
+    if (const auto drawn = draw_wormhead_hud(hud_scenes_.wormhead, pictures.board, hud_list); !drawn) {
+        refusals.wormhead_hud = drawn.error();
+    }
+
     const auto gone = [&](sim::ObjectId object) { return match.objects.find(object) == nullptr; };
     std::erase_if(projectile_looks_, [&](const auto& entry) { return gone(entry.first); });
     std::erase_if(fire_looks_, [&](const auto& entry) { return gone(entry.first); });

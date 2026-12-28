@@ -201,6 +201,44 @@ TEST_CASE("a front end's own HUD leaves the clock, the board and the panel undra
     CHECK(view.hud_scenes().turn_timer.screen_width == 640);
 }
 
+TEST_CASE("a frame shows WORMHEAD's own line only when it is handed the words", "[match-view]") {
+    constexpr ImageId PHASE{fakes::BOARD_IDS + static_cast<std::uint32_t>(LineText::WORMHEAD_PHASE)};
+    fakes::MatchFixture fixture;
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    wh::renderer::DrawList ordinary;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, fakes::input(), pictures.match, ordinary)));
+    CHECK_FALSE(std::ranges::contains(images_of(ordinary), PHASE));
+    CHECK(pictures.board.texts.empty());
+    CHECK(view.hud_scenes().wormhead.phase.empty());
+
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.wormhead_phase = "Recording: 5s";
+    wh::renderer::DrawList list;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, input, pictures.match, list)));
+    CHECK(std::ranges::contains(images_of(list), PHASE));
+    CHECK(pictures.board.texts == std::vector<std::string>{"Recording: 5s"});
+    CHECK(view.hud_scenes().wormhead.phase == "Recording: 5s");
+
+    // A front end's own HUD shows it from the scene.
+    input.wa_hud_hidden = true;
+    wh::renderer::DrawList without;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, input, pictures.match, without)));
+    CHECK_FALSE(std::ranges::contains(images_of(without), PHASE));
+    CHECK(view.hud_scenes().wormhead.phase == "Recording: 5s");
+}
+
+TEST_CASE("WORMHEAD's own line refused is told with the frame's other refusals", "[match-view]") {
+    fakes::MatchFixture fixture;
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    pictures.board.fail = true;
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.wormhead_phase = "Recording";
+    wh::renderer::DrawList list;
+    CHECK(view.frame(*fixture.match, input, pictures.match, list).wormhead_hud == TextImageError::NO_FONT);
+}
+
 TEST_CASE("a line the board takes in a step restarts its picture at the next frame", "[match-view]") {
     fakes::MatchFixture fixture;
     MatchView view = view_of(fixture);

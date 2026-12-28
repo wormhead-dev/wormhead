@@ -48,7 +48,11 @@ from one section to the next. A number is never used again.
    ([testing.md](testing.md)).
 8. **The CPU renderer gets no features.** It draws what the original draws,
    pixel for pixel, and is what everything else is compared with. Our own
-   additions go in the GPU path and the app.
+   additions go in the GPU path and the app. One exception, in what the match
+   view hands to both renderers: a match of WORMHEAD's own modes may show
+   WORMHEAD's own text, in the game's font and box. The CPU renderer's own
+   code still gets nothing for it, and a match the original game could play
+   is still drawn pixel for pixel as the original draws it.
 9. **A feature the original game does not have never changes how the original
    game's matches play.** Talk to the maintainer before starting one.
 10. **Replays recorded with a logic version below 33 are not supported.**
