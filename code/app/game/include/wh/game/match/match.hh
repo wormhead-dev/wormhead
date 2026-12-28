@@ -392,8 +392,9 @@ private:
     // state, merging every team's held actions frame by frame. `round` picks
     // which team starts each frame's order, rotating from one round to the
     // next. An online match is handed its round by its session instead, and
-    // the app plays simultaneous turns online only, so this is for the tests
-    // of a play-out that need no second machine.
+    // starts the same play-out with it. The app plays simultaneous turns
+    // online only, so this is for the tests of a play-out that need no
+    // second machine.
     [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs, std::size_t round = 0);
     // Every listed team's recorded frames have been supplied to its controls,
     // including after the round's play-out finishes.
