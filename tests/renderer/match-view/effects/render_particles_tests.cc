@@ -207,6 +207,35 @@ TEST_CASE("a splash cue from something leaving the water throws no drops, and a 
     CHECK(particles.particles(Fixed{}).empty());
 }
 
+TEST_CASE("a splash from something gone from the match, or from what is never in the water, throws no drops",
+          "[render-particles]") {
+    const Fixture fixture;
+    sim::OilDrum drum{};
+    drum.entity.block.drowned = 1;
+    const sim::ObjectId object = fixture.match->objects.add(fixture.match->objects.root(), std::move(drum));
+    auto cue = heard(EffectSample::SPLASH, sim::Heard::OBJECT, 100, 500);
+    cue.source.object = object;
+
+    // Taken out of the match, and in its list until the list is swept.
+    RenderParticles particles(7);
+    particles.on_event(sim::MatchEvent{cue});
+    fixture.match->objects.remove(object);
+    fixture.steps(particles, 1);
+    CHECK(particles.particles(Fixed{}).empty());
+
+    // Swept from the list.
+    fixture.match->objects.sweep();
+    particles.on_event(sim::MatchEvent{cue});
+    fixture.steps(particles, 1);
+    CHECK(particles.particles(Fixed{}).empty());
+
+    // The match's root is in the list and is no body that sinks.
+    cue.source.object = fixture.match->objects.root();
+    particles.on_event(sim::MatchEvent{cue});
+    fixture.steps(particles, 1);
+    CHECK(particles.particles(Fixed{}).empty());
+}
+
 TEST_CASE("a fire sends embers up now and then; a fire put out sends none", "[render-particles]") {
     Fixture fixture;
     static_cast<void>(fixture.fire(40, 60));

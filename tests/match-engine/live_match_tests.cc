@@ -905,6 +905,31 @@ TEST_CASE("without tick messages the steps hear of no display tick", "[live]") {
     CHECK(ticks == std::vector<std::int32_t>{0});
 }
 
+TEST_CASE("with a fixed count of display ticks every step hears that count, whatever the display did", "[live]") {
+    const auto heard_by_steps = [](bool tick_messages) {
+        Start start = two_teams();
+        std::vector<std::int32_t> ticks;
+        EngineOptions options;
+        options.tick_messages = tick_messages;
+        options.fixed_display_ticks = 3;
+        options.after_step = [&ticks](const sim::MatchState& /*state*/, const TakenStep& taken) {
+            ticks.push_back(taken.input.display_ticks);
+        };
+        NoInput input;
+        Engine live(std::move(start.state), start.checksum, std::move(options));
+        // A step after no tick of the display, one after two, and one more.
+        live.frame(input);
+        live.display_tick();
+        live.display_tick();
+        live.frame(input);
+        live.frame(input);
+        return ticks;
+    };
+    CHECK(heard_by_steps(true) == std::vector<std::int32_t>{3, 3, 3});
+    // Without tick messages the steps hear of none, fixed or not.
+    CHECK(heard_by_steps(false) == std::vector<std::int32_t>{0, 0, 0});
+}
+
 TEST_CASE("an observer hears the commands the engine keeps, the deliveries and the events", "[live]") {
     struct Heard final : sim::MatchObserver {
         std::size_t pushed_commands = 0;
