@@ -4,14 +4,9 @@
 #include <overlays/toast.hh>
 
 #include <wh/protocol/session/round_messages.hh>
-#include <wh/rmlui/page_layer.hh>
-#include <wh/rmlui/page_values.hh>
-
-#include <spdlog/spdlog.h>
 
 #include <cstdint>
 #include <format>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,21 +16,10 @@ namespace wh::app {
 
 namespace {
 
-constexpr std::string_view PAGE_NAME = "simultaneous-hud";
 constexpr std::uint64_t MS_PER_SECOND = 1000;
 
 std::uint64_t ceil_seconds(std::uint64_t remaining_ms) {
     return (remaining_ms / MS_PER_SECOND) + (remaining_ms % MS_PER_SECOND != 0 ? std::uint64_t{1} : std::uint64_t{0});
-}
-
-std::string hud_text(const SimultaneousHudState& state) {
-    if (state.waiting) {
-        return std::string(SimultaneousHud::WAITING_TEXT);
-    }
-
-    return state.remaining_ms
-               ? std::format("{}: {}s", SimultaneousHud::RECORDING_TEXT, ceil_seconds(*state.remaining_ms))
-               : std::string(SimultaneousHud::RECORDING_TEXT);
 }
 
 std::string peer_label(const RoundFaultNotice& fault) { return player_label(fault.peer, fault.name); }
@@ -75,6 +59,19 @@ std::string_view fault_sentence(protocol::session::RoundPeerFault fault) {
 }
 
 }  // namespace
+
+std::string round_label(const RoundStatus& status) {
+    constexpr std::string_view RECORDING = "Recording";
+    if (status.waiting) {
+        return "Waiting for the others";
+    }
+
+    if (status.remaining_ms) {
+        return std::format("{}: {}s", RECORDING, ceil_seconds(*status.remaining_ms));
+    }
+
+    return status.recording ? std::string(RECORDING) : std::string();
+}
 
 std::string player_label(std::uint8_t peer, const std::string& name) {
     return name.empty() ? std::format("Player {}", static_cast<unsigned>(peer) + 1U) : name;
@@ -146,55 +143,6 @@ Toast::Words lost_turn_toast(const LostTurn& lost) {
     }
 
     return {.heading = "Your turn was lost", .name = {}, .reason = "It could not be sent to the others."};
-}
-
-std::expected<void, std::string> SimultaneousHud::add_model(rmlui::UI& ui) {
-    return ui.add_model(MODEL, {{"text", std::string()}, {"waiting", false}});
-}
-
-SimultaneousHud::SimultaneousHud(std::filesystem::path page_file) : page_file_(std::move(page_file)) {}
-
-void SimultaneousHud::follow(rmlui::UI& ui, const SimultaneousHudState& state) {
-    const bool show = state.waiting || state.recording || state.remaining_ms.has_value();
-    if (!show) {
-        if (shown_) {
-            ui.hide(PAGE_NAME);
-            shown_ = false;
-            text_.clear();
-            waiting_ = false;
-        }
-
-        return;
-    }
-
-    const bool waiting = state.waiting;
-    std::string next_text = hud_text(state);
-    if (!shown_ || next_text != text_) {
-        if (const auto set = ui.set_value(MODEL, "text", next_text); !set) {
-            spdlog::error("the simultaneous HUD can't show {}: {}", next_text, set.error());
-            return;
-        }
-
-        text_ = std::move(next_text);
-    }
-
-    if (!shown_ || waiting != waiting_) {
-        if (const auto set = ui.set_value(MODEL, "waiting", waiting); !set) {
-            spdlog::error("the simultaneous HUD can't update its state: {}", set.error());
-            return;
-        }
-
-        waiting_ = waiting;
-    }
-
-    if (!shown_) {
-        if (const auto opened = ui.show(PAGE_NAME, page_file_, rmlui::PageLayer::OVERLAY); !opened) {
-            spdlog::error("the simultaneous HUD doesn't show: {}", opened.error());
-            return;
-        }
-
-        shown_ = true;
-    }
 }
 
 }  // namespace wh::app

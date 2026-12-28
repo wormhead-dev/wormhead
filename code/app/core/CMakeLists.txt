@@ -177,7 +177,6 @@ function(wh_app_files target)
                    ${folder}/pages/settings-sound.rml ${folder}/pages/settings-controls.rml ${folder}/pages/toast.rcss
                    ${folder}/pages/kind-local.png ${folder}/pages/kind-wormnet.png ${folder}/pages/kind-steam.png
                    ${folder}/pages/toast.rml ${folder}/pages/match-mark.rml ${folder}/pages/match-mark.rcss
-                   ${folder}/pages/simultaneous-hud.rml ${folder}/pages/simultaneous-hud.rcss
                    ${folder}/pages/please-wait.rml ${folder}/pages/please-wait.rcss
                    ${folder}/pages/loading-spinner.rml ${folder}/pages/loading-spinner.rcss ${folder}/pages/spinner.rcss
                    ${folder}/pages/welcome.rml ${folder}/pages/match-setup.rml

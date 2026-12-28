@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <screens/match_screen.hh>
 
+#include <overlays/simultaneous_hud.hh>
 #include <screens/match_zoom.hh>
 #include <screens/screen_request.hh>
 #include <screens/wheel_notches.hh>
@@ -122,6 +123,10 @@ void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
     round_loop_.before_advance(match_);
     match_.advance(now_ms, devices);
     round_loop_.after_advance(match_);
+    match_.show_round_label(match_.end() ? std::string()
+                                         : round_label({.remaining_ms = simultaneous_round_remaining_ms(),
+                                                        .waiting = waiting_for_others(),
+                                                        .recording = recording_round()}));
 }
 
 void MatchScreen::set_bindings(const controls::BindingSet& bindings) {
