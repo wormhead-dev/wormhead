@@ -56,7 +56,7 @@ ReleaseAnswer nothing_newer() { return std::optional<std::string>(); }
 std::string error_of(const ReleaseAnswer& answer) { return answer ? std::string() : answer.error(); }
 
 // A lookup that answers every name at once with `addresses`.
-ReleaseCheckOptions looked_up_as(Addresses addresses) {
+ReleaseCheckOptions looked_up_as(const Addresses& addresses) {
     return {.start_lookup = [addresses](std::string_view) -> HostLookup { return [addresses] { return addresses; }; }};
 }
 

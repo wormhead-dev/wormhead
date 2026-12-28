@@ -140,6 +140,7 @@ std::optional<CURLcode> perform(CURL* easy, const ReleaseCheckOptions& options) 
     }
     int more = 0;
     const CURLMsg* const done = curl_multi_info_read(stepped.multi, &more);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): curl gives a finished request's result in a union
     return done != nullptr ? done->data.result : CURLE_FAILED_INIT;
 }
 
@@ -202,7 +203,7 @@ std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::stri
 }
 
 ReleaseAnswer newer_than(std::string_view current, std::string_view answer) {
-    const std::optional<std::string> latest = latest_release_tag(answer);
+    std::optional<std::string> latest = latest_release_tag(answer);
     if (!latest) {
         return std::unexpected("GitHub's answer names no release version");
     }

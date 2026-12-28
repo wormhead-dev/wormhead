@@ -1181,7 +1181,7 @@ TEST_CASE("in a small window the tabs keep their words whole, and the update not
 
     // Without a notice, a dev build's long version widens the corner and the
     // tabs move over.
-    must(ui.set_value(wh::app::VERSION_MODEL, std::string(wh::app::UPDATE_AVAILABLE_VALUE), false));
+    must(ui.set_value(wh::app::VERSION_MODEL, wh::app::UPDATE_AVAILABLE_VALUE, false));
     build_is("0.2.0");
     bar_reads(SMALL_WIDE, SMALL_TALL);
     const wh::rmlui::PageBox number_only = shown_box("build-version");
