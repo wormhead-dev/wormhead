@@ -1180,10 +1180,12 @@ TEST_CASE("a host gives up on a peer that shows progress but keeps its recording
     }
     SECTION("a chunk of it comes every twenty seconds") {
         constexpr std::uint64_t CHUNK_EVERY_MS = 20'000;
+        std::size_t sent = 0;
         given_up_ms = 2 * REVEAL_WAIT_MS;
         while (now_ms < given_up_ms + SECOND_MS && host.last_round_faults().empty()) {
             if (now_ms % CHUNK_EVERY_MS == 0) {
-                from_peer(chunks.at(static_cast<std::size_t>(now_ms / CHUNK_EVERY_MS)));
+                from_peer(chunks.at(sent));
+                ++sent;
             }
 
             now_ms += STEP_MS;
