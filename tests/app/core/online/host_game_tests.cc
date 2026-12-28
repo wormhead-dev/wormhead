@@ -2221,7 +2221,7 @@ TEST_CASE(
     hosting.ui.update({.width = WIDE, .height = TALL});
     CHECK(menu.apply_input(wh::ui::KeyChanged{.key = wh::ui::Key::Q, .down = true}, hosting.ui));
     hosting.ui.update({.width = WIDE, .height = TALL});
-    CHECK(wh::app::MenuScreen::focused(hosting.ui) == "wormhead-game-mode");
+    CHECK(wh::app::MenuScreen::focused(hosting.ui) == "wormhead-turn-mode");
     CHECK(menu.apply_action("wormhead:turn-mode:up", hosting.ui) == wh::app::ScreenRequest::CHANGE_LOBBY_SCHEME);
     game.set_scheme(menu.lobby_scheme(), hosting.ui);
     CHECK_FALSE(game.take_scheme_notice().has_value());

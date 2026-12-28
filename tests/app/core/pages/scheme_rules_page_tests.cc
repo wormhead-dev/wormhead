@@ -5,6 +5,7 @@
 #include <wh/game/schemes/match_scheme.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/menu/menu_action.hh>
 #include <wh/rmlui/page_values.hh>
 #include <wh/sdl/files/folders.hh>
@@ -16,6 +17,7 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -27,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -42,6 +45,7 @@ using wh::app::scheme_tab_sections;
 using wh::app::SchemeTab;
 using wh::app::step_wormhead_rule;
 using wh::app::WEAPONS_TAB;
+using wh::app::wormhead_rule_shown;
 using wh::app::wormhead_rule_step;
 using wh::app::WORMHEAD_SECTION;
 using wh::app::WORMHEAD_TAB;
@@ -73,7 +77,7 @@ std::string field_text(const PageField& field) { return std::get<std::string>(fi
 TEST_CASE("the scheme's rules show a built-in as WA's game options window shows it", "[app]") {
     const MatchScheme scheme(wh::assets::test::made_builtin_schemes());
     const PageValues values = scheme_rules_values(scheme, RuleGroup::GAME);
-    CHECK(values.size() == 25 + (2 * wh::match_setup::SCHEME_RULES.size()));
+    CHECK(values.size() == 34 + (2 * wh::match_setup::SCHEME_RULES.size()));
     CHECK(values.at("group") == text("game"));
     CHECK(values.at("scheme_name") == text("Intermediate"));
     CHECK(values.at("back_hint") == text("Back to Match setup"));
@@ -257,7 +261,58 @@ TEST_CASE("each group's first rule names its row", "[app]") {
     CHECK(first_rule_id(RuleGroup::OBJECTS) == "rule-objects");
     CHECK(first_rule_id(RuleGroup::SUDDEN_DEATH) == "rule-sudden-death");
     CHECK(first_rule_id(RuleGroup::GENERAL) == "rule-automatic-replays");
-    CHECK(first_rule_id(WORMHEAD_SECTION) == "wormhead-game-mode");
+    CHECK(first_rule_id(WORMHEAD_SECTION) == "wormhead-turn-mode");
+}
+
+TEST_CASE("the WORMHEAD tab has a row for a rule a match plays, and for one the scheme already holds", "[app]") {
+    constexpr std::array ROWS{
+        WormheadRule::TURN_MODE,           WormheadRule::TURN_END,
+        WormheadRule::GAME_MODE,           WormheadRule::GHOST_WORMS,
+        WormheadRule::CRATE_BEFORE_ATTACK, WormheadRule::ATTACK_FROM_ROPE,
+        WormheadRule::ATTACK_TARGET,       WormheadRule::FOG_OF_WAR,
+        WormheadRule::FOG_RADIUS,          WormheadRule::FOG_CELL_SIZE,
+        WormheadRule::FOG_LINE_OF_SIGHT,   WormheadRule::RISING_WATER,
+        WormheadRule::WATER_FIRST_TURN,    WormheadRule::WATER_INTERVAL,
+        WormheadRule::WATER_RISE,
+    };
+    constexpr std::array SETTINGS{
+        WormheadRule::FOG_RADIUS,       WormheadRule::FOG_CELL_SIZE,  WormheadRule::FOG_LINE_OF_SIGHT,
+        WormheadRule::WATER_FIRST_TURN, WormheadRule::WATER_INTERVAL, WormheadRule::WATER_RISE,
+    };
+
+    // A scheme with no WORMHEAD rule shows a rule's row just when the match
+    // set-up plays the rule one step from there. The settings of fog of war
+    // and rising water show with their switch.
+    std::vector<WormheadRule> shown;
+    for (const WormheadRule rule : ROWS) {
+        CAPTURE(std::to_underlying(rule));
+        MatchScheme stepped(wh::assets::test::made_builtin_schemes());
+        step_wormhead_rule(stepped, rule, StepWay::UP);
+        const bool setting = std::ranges::contains(SETTINGS, rule);
+        CHECK((stepped.wormhead_rules() == WormheadRules{}) == setting);
+        const bool played = !setting && !wh::match_setup::playable_wormhead_rules(
+                                            wh::match_setup::wormhead_rules_of(stepped.wormhead_rules()));
+        CHECK(wormhead_rule_shown(WormheadRules{}, rule) == played);
+        if (played) {
+            shown.push_back(rule);
+        }
+
+        // A scheme that holds the rule has its row, so that it can be put
+        // back: a rule no match plays would stay in the scheme otherwise.
+        if (!setting) {
+            CHECK(wormhead_rule_shown(stepped.wormhead_rules(), rule));
+        }
+    }
+
+    // What this build plays: turns at once, and a turn that ends at once.
+    CHECK(shown == std::vector{WormheadRule::TURN_MODE, WormheadRule::TURN_END});
+
+    WormheadRules with_switches;
+    with_switches.fog_of_war = wh::assets::WormheadFogOfWarRule{};
+    with_switches.rising_water = wh::assets::WormheadRisingWaterRule{};
+    for (const WormheadRule setting : SETTINGS) {
+        CHECK(wormhead_rule_shown(with_switches, setting));
+    }
 }
 
 TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stays hidden when disabled", "[app]") {
@@ -275,6 +330,7 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
     const PageValues hidden = scheme_rules_values(scheme, RuleGroup::GAME, true, false);
     CHECK(hidden.at("wormhead_game_mode") == text(""));
     CHECK(hidden.at("wormhead_turn_mode") == text(""));
+    CHECK(hidden.at("wormhead_turn_mode_shown") == PageValue{false});
     CHECK(hidden.at("wormhead_fog_radius_shown") == PageValue{false});
     CHECK(hidden.at("wormhead_water_first_turn_shown") == PageValue{false});
     CHECK(std::get<PageRows>(hidden.at("cards")).size() == wh::match_setup::SCHEME_RULES.size());
@@ -297,22 +353,30 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
     CHECK(shown.at("wormhead_water_interval_shown") == PageValue{false});
     CHECK(shown.at("wormhead_water_rise_shown") == PageValue{false});
 
-    const auto& cards = std::get<PageRows>(shown.at("cards"));
-    REQUIRE(cards.size() == wh::match_setup::SCHEME_RULES.size() + 15);
-    const std::size_t first_card = wh::match_setup::SCHEME_RULES.size();
-    for (std::size_t i = first_card; i < cards.size(); ++i) {
-        const PageFields& card = cards.at(i);
-        CAPTURE(field_text(card.at("key")));
-        CHECK(field_text(card.at("group")) == "WORMHEAD RULES");
-        CHECK_FALSE(field_text(card.at("title")).empty());
-        CHECK(field_text(card.at("help")).ends_with('.'));
-        const std::string action_name = field_text(card.at("key")).substr(std::string_view("wormhead-").size());
-        CHECK(wormhead_rule_step(std::format("wormhead:{}:up", action_name)).has_value());
+    // With no WORMHEAD rule in the scheme, only the rules a match plays have
+    // a row and a card: Turn mode and Turn end.
+    constexpr std::array<std::string_view, 2> PLAYED{"wormhead_turn_mode", "wormhead_turn_end"};
+    constexpr std::array<std::string_view, 7> NOT_PLAYED{
+        "wormhead_game_mode",     "wormhead_ghost_worms", "wormhead_crate_before_attack", "wormhead_attack_from_rope",
+        "wormhead_attack_target", "wormhead_fog_of_war",  "wormhead_rising_water",
+    };
+    for (const std::string_view name : PLAYED) {
+        CHECK(shown.at(std::format("{}_shown", name)) == PageValue{true});
     }
-    CHECK(field_text(cards.at(first_card + 1).at("help")).find("online WORMHEAD lobbies") != std::string::npos);
-    CHECK(field_text(cards.at(first_card + 2).at("help")).find("not playable yet") == std::string::npos);
-    CHECK(field_text(cards.at(first_card + 2).at("help")).find("Settle:") != std::string::npos);
-    CHECK(field_text(cards.at(first_card + 2).at("help")).find("Immediate:") != std::string::npos);
+    for (const std::string_view name : NOT_PLAYED) {
+        CHECK(shown.at(std::format("{}_shown", name)) == PageValue{false});
+    }
+    const std::size_t first_card = wh::match_setup::SCHEME_RULES.size();
+    {
+        const auto& cards = std::get<PageRows>(shown.at("cards"));
+        REQUIRE(cards.size() == first_card + PLAYED.size());
+        CHECK(field_text(cards.at(first_card).at("key")) == "wormhead-turn-mode");
+        CHECK(field_text(cards.at(first_card).at("help")).find("online WORMHEAD lobbies") != std::string::npos);
+        CHECK(field_text(cards.at(first_card + 1).at("key")) == "wormhead-turn-end");
+        CHECK(field_text(cards.at(first_card + 1).at("help")).find("not playable yet") == std::string::npos);
+        CHECK(field_text(cards.at(first_card + 1).at("help")).find("Settle:") != std::string::npos);
+        CHECK(field_text(cards.at(first_card + 1).at("help")).find("Immediate:") != std::string::npos);
+    }
 
     const auto tabs = scheme_tab_sections(WORMHEAD_TAB, true);
     const auto& rows = std::get<PageRows>(tabs.at("sections"));
@@ -394,7 +458,22 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
                         .rising_water = WormheadRisingWaterRule{.first_turn = 20, .interval = 2, .rise_pixels = 30}});
     CHECK(scheme.name() == "[ User defined ]");
 
+    // A scheme that holds every rule has every row, and a card for each.
     const PageValues active = scheme_rules_values(scheme, WORMHEAD_SECTION, false, true);
+    for (const std::string_view name : NOT_PLAYED) {
+        CHECK(active.at(std::format("{}_shown", name)) == PageValue{true});
+    }
+    const PageRows cards = std::get<PageRows>(active.at("cards"));
+    REQUIRE(cards.size() == first_card + 15);
+    for (std::size_t i = first_card; i < cards.size(); ++i) {
+        const PageFields& card = cards.at(i);
+        CAPTURE(field_text(card.at("key")));
+        CHECK(field_text(card.at("group")) == "WORMHEAD RULES");
+        CHECK_FALSE(field_text(card.at("title")).empty());
+        CHECK(field_text(card.at("help")).ends_with('.'));
+        const std::string action_name = field_text(card.at("key")).substr(std::string_view("wormhead-").size());
+        CHECK(wormhead_rule_step(std::format("wormhead:{}:up", action_name)).has_value());
+    }
     CHECK(active.at("wormhead_game_mode") == text("Race"));
     CHECK(active.at("wormhead_turn_mode") == text("Simultaneous"));
     CHECK(active.at("wormhead_turn_end") == text("Immediate"));

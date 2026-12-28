@@ -2730,7 +2730,7 @@ hint-glyph {
 }
 
 .scheme-rules.rules-wormhead .tab {
-    nav-down: #wormhead-game-mode;
+    nav-down: #wormhead-turn-mode;
 }
 
 .rules-scroll {
@@ -2757,7 +2757,7 @@ hint-glyph {
 }
 
 #rule-worm-energy, #rule-round-time, #rule-weapon-crates, #rule-objects, #rule-sudden-death, #rule-automatic-replays,
-#wormhead-game-mode {
+#wormhead-turn-mode {
     nav-up: #tab-game;
 }
 
