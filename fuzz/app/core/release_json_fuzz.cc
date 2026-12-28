@@ -13,6 +13,8 @@
 
 namespace {
 
+constexpr std::string_view BYTE_ORDER_MARK = "\xEF\xBB\xBF";
+
 void require(bool condition) {
     if (!condition) {
         std::terminate();
@@ -31,10 +33,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         return 0;
     }
     require(tag->size() <= size);
-    const std::size_t begin = text.find_first_not_of(" \t\r\n");
-    const std::size_t end = text.find_last_not_of(" \t\r\n");
+    // A byte order mark may stand before the document: RFC 8259 lets a
+    // reader pass over one, and the parser does.
+    std::string_view document = text;
+    if (document.starts_with(BYTE_ORDER_MARK)) {
+        document.remove_prefix(BYTE_ORDER_MARK.size());
+    }
+    const std::size_t begin = document.find_first_not_of(" \t\r\n");
+    const std::size_t end = document.find_last_not_of(" \t\r\n");
     require(begin != std::string_view::npos && end != std::string_view::npos);
-    require(text[begin] == '{' && text[end] == '}');
+    require(document[begin] == '{' && document[end] == '}');
     require(text.find("\"tag_name\"") != std::string_view::npos || text.find("\\u") != std::string_view::npos);
     return 0;
 }

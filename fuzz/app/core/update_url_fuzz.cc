@@ -48,8 +48,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!resolved) {
         return 0;
     }
-    require(std::ranges::none_of(resolved.value(),
-                                 [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '#' || c == '@'; }));
+    const std::string_view address = resolved.value();
+    require(std::ranges::none_of(address, [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '#'; }));
+    // User information would stand before an @ in the host's part. A path or
+    // a query may hold one.
+    const std::size_t scheme_end = address.find("://");
+    require(scheme_end != std::string_view::npos);
+    const std::size_t host_begin = scheme_end + 3;
+    const std::string_view host_part = address.substr(host_begin, address.find_first_of("/?", host_begin) - host_begin);
+    require(host_part.find('@') == std::string_view::npos);
     const std::optional<wh::app::UpdateUrl> target = wh::app::parse_update_url(resolved.value());
     require(target.has_value());
     const wh::app::UpdateUrl& target_url = target.value();

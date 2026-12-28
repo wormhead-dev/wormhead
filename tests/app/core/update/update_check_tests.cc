@@ -106,6 +106,9 @@ TEST_CASE("the release JSON parser reads a complete object and nothing else", "[
     CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uDE00"})", "tag_name") == std::nullopt);
     CHECK(json_top_level_string(R"({"tag_name":"v0.3.0","text":"\uD83D\u0041"})", "tag_name") == std::nullopt);
     CHECK(json_top_level_string(R"({"tag_name":"\uD83D\uDE00"})", "tag_name") == "\xF0\x9F\x98\x80");
+    // A byte order mark before the document is passed over.
+    CHECK(json_top_level_string("\xEF\xBB\xBF{\"tag_name\":\"v0.3.0\"}", "tag_name") == "v0.3.0");
+    CHECK(json_top_level_string("\xEF\xBB\xBF", "tag_name") == std::nullopt);
 }
 
 namespace {
