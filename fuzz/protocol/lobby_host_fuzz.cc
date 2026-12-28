@@ -124,10 +124,12 @@ void check_outgoing(std::span<const std::uint8_t> bytes, bool is_wormhead) {
         } else {
             require(channel == static_cast<std::uint8_t>(framing::Channel::LOBBY));
             const auto body = bytes.subspan(at + framing::HEADER_SIZE, length - framing::HEADER_SIZE);
-            const auto opcode = lobby::opcode_of(body);
-            require(opcode.has_value() && host_message_size(*opcode, body.size()));
+            const auto read = lobby::opcode_of(body);
+            require(read.has_value());
+            const lobby::Opcode opcode = read.value();
+            require(host_message_size(opcode, body.size()));
             require(is_wormhead ||
-                    (*opcode != lobby::Opcode::WORMHEAD_GREETING && *opcode != lobby::Opcode::WORMHEAD_RULES));
+                    (opcode != lobby::Opcode::WORMHEAD_GREETING && opcode != lobby::Opcode::WORMHEAD_RULES));
         }
 
         at += length;

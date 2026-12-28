@@ -293,3 +293,46 @@ TEST_CASE("an explosion lights a flash and throws particles at any detail, and t
     CHECK(view.lights(*fixture.base.match).empty());
     CHECK(view.particles(Fixed{}).empty());
 }
+
+TEST_CASE("lighting and particles switched off show nothing of an explosion, then or later, and each comes back alone",
+          "[match-view][landscape]") {
+    Fixture fixture;
+    fixture.look.detail = 0;
+    MatchView view = fixture.view();
+    view.after_step(*fixture.base.match);
+    sim::ExplosionEffects effects{};
+    effects.blast.x = Fixed::from_int(900);
+    effects.blast.y = Fixed::from_int(400);
+    effects.blast.strength = 100;
+    const auto explode = [&] {
+        view.on_event(effects, fixture.base.texts);
+        view.after_step(*fixture.base.match);
+    };
+
+    // Switched off while both show: the flash and the particles go at once.
+    explode();
+    REQUIRE(view.lights(*fixture.base.match).size() == 1);
+    REQUIRE_FALSE(view.particles(Fixed{}).empty());
+    view.set_effects(false, false);
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK(view.particles(Fixed{}).empty());
+
+    // An explosion while they are off is not kept for when they are back on.
+    explode();
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK(view.particles(Fixed{}).empty());
+    view.set_effects(true, true);
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK(view.particles(Fixed{}).empty());
+
+    // Lighting alone, then particles alone.
+    view.set_effects(true, false);
+    explode();
+    CHECK(view.lights(*fixture.base.match).size() == 1);
+    CHECK(view.particles(Fixed{}).empty());
+    view.set_effects(false, true);
+    CHECK(view.lights(*fixture.base.match).empty());
+    explode();
+    CHECK(view.lights(*fixture.base.match).empty());
+    CHECK_FALSE(view.particles(Fixed{}).empty());
+}

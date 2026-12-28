@@ -4904,13 +4904,15 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
         ui.update({.width = 640, .height = 480});
         CHECK(MenuScreen::focused(ui) == expected);
     }
-    const auto scroll_box = ui.box("menu", "rules-scroll");
-    const auto last_row = ui.box("menu", "wormhead-water-rise");
-    REQUIRE(scroll_box.has_value());
-    REQUIRE(last_row.has_value());
-    CAPTURE(scroll_box->top, scroll_box->height, last_row->top, last_row->height);
-    CHECK(last_row->top >= scroll_box->top);
-    CHECK(last_row->top + last_row->height <= scroll_box->top + scroll_box->height);
+    const std::optional<wh::rmlui::PageBox> scroll = ui.box("menu", "rules-scroll");
+    const std::optional<wh::rmlui::PageBox> last = ui.box("menu", "wormhead-water-rise");
+    REQUIRE(scroll.has_value());
+    REQUIRE(last.has_value());
+    const wh::rmlui::PageBox& scroll_box = scroll.value();
+    const wh::rmlui::PageBox& last_row = last.value();
+    CAPTURE(scroll_box.top, scroll_box.height, last_row.top, last_row.height);
+    CHECK(last_row.top >= scroll_box.top);
+    CHECK(last_row.top + last_row.height <= scroll_box.top + scroll_box.height);
 
     // Put back while it is lit, such a rule's row goes and the light moves to
     // the tab's first row. A setting's row goes with its switch.
@@ -4940,28 +4942,32 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     }};
     for (const auto& [width, height] : RESOLUTIONS) {
         ui.update({.width = width, .height = height});
-        const auto title = ui.box("menu", "scheme-title");
-        const auto tray = ui.box("menu", "section-line");
-        REQUIRE(title.has_value());
-        REQUIRE(tray.has_value());
-        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
-        CHECK(title->left + title->width + 10 <= tray->left);
-        CHECK(tray->left + tray->width <= width - 28);
-        CHECK(tray->height <= 42);
+        const std::optional<wh::rmlui::PageBox> title_box = ui.box("menu", "scheme-title");
+        const std::optional<wh::rmlui::PageBox> tray_box = ui.box("menu", "section-line");
+        REQUIRE(title_box.has_value());
+        REQUIRE(tray_box.has_value());
+        const wh::rmlui::PageBox& title = title_box.value();
+        const wh::rmlui::PageBox& tray = tray_box.value();
+        CAPTURE(width, height, title.left, title.width, tray.left, tray.width, tray.height);
+        CHECK(title.left + title.width + 10 <= tray.left);
+        CHECK(tray.left + tray.width <= width - 28);
+        CHECK(tray.height <= 42);
     }
 
     group_key(Key::Q);
     REQUIRE(screen.page() == MenuPage::SCHEME_WEAPONS);
     for (const auto& [width, height] : RESOLUTIONS) {
         ui.update({.width = width, .height = height});
-        const auto title = ui.box("menu", "scheme-title");
-        const auto tray = ui.box("menu", "section-line");
-        REQUIRE(title.has_value());
-        REQUIRE(tray.has_value());
-        CAPTURE(width, height, title->left, title->width, tray->left, tray->width, tray->height);
-        CHECK(title->left + title->width + 10 <= tray->left);
-        CHECK(tray->left + tray->width <= width - 28);
-        CHECK(tray->height <= 42);
+        const std::optional<wh::rmlui::PageBox> title_box = ui.box("menu", "scheme-title");
+        const std::optional<wh::rmlui::PageBox> tray_box = ui.box("menu", "section-line");
+        REQUIRE(title_box.has_value());
+        REQUIRE(tray_box.has_value());
+        const wh::rmlui::PageBox& title = title_box.value();
+        const wh::rmlui::PageBox& tray = tray_box.value();
+        CAPTURE(width, height, title.left, title.width, tray.left, tray.width, tray.height);
+        CHECK(title.left + title.width + 10 <= tray.left);
+        CHECK(tray.left + tray.width <= width - 28);
+        CHECK(tray.height <= 42);
     }
 
     rules.check_no_warnings();
