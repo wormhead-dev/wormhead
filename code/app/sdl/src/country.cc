@@ -23,6 +23,12 @@ struct FreeLocales {
 
 bool is_ascii_letter(char letter) { return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z'); }
 
+// A country code is two ASCII letters. This is the app's one check of it:
+// the platform's own answer goes through it too.
+bool is_country_code(std::string_view text) {
+    return text.size() == ISO2_LENGTH && is_ascii_letter(text[0]) && is_ascii_letter(text[1]);
+}
+
 }  // namespace
 
 std::string country_from_locales(const SDL_Locale* const* locales, int count) {
@@ -36,7 +42,7 @@ std::string country_from_locales(const SDL_Locale* const* locales, int count) {
         }
 
         const std::string_view candidate(locales[index]->country);
-        if (candidate.size() == ISO2_LENGTH && is_ascii_letter(candidate[0]) && is_ascii_letter(candidate[1])) {
+        if (is_country_code(candidate)) {
             return std::string(candidate);
         }
     }
@@ -45,7 +51,7 @@ std::string country_from_locales(const SDL_Locale* const* locales, int count) {
 }
 
 std::string preferred_country() {
-    if (std::string country = system_country(); !country.empty()) {
+    if (std::string country = system_country(); is_country_code(country)) {
         return country;
     }
 

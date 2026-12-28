@@ -3,7 +3,7 @@
 // wait for its answer, and Close.
 #include <wh/protocol/wormnet/listing.hh>
 
-#include <wormnet/text.hh>
+#include <wh/ids/ascii.hh>
 
 #include <utility>
 
@@ -220,12 +220,12 @@ void Listing::connect_irc(std::int64_t now) {
 }
 
 void Listing::handle_irc(const irc::Message& message, std::int64_t now) {
-    if (text::equal_folded(message.command, PING_COMMAND)) {
+    if (ids::equal_ignoring_case(message.command, PING_COMMAND)) {
         requests_.emplace_back(IrcSend{irc::pong_line(message)});
         return;
     }
 
-    if (text::equal_folded(message.command, ERROR_COMMAND)) {
+    if (ids::equal_ignoring_case(message.command, ERROR_COMMAND)) {
         irc_open_ = false;
         leave_irc(irc::quit_line());
 
@@ -241,8 +241,8 @@ void Listing::handle_irc(const irc::Message& message, std::int64_t now) {
     }
 
     const std::string_view joined_channel = channel_name(message.parameter(0));
-    if (text::equal_folded(message.command, JOIN_COMMAND) && text::equal_folded(message.source, nick_) &&
-        !joined_channel.empty() && text::equal_folded(joined_channel, channel_name(options_.game.channel))) {
+    if (ids::equal_ignoring_case(message.command, JOIN_COMMAND) && ids::equal_ignoring_case(message.source, nick_) &&
+        !joined_channel.empty() && ids::equal_ignoring_case(joined_channel, channel_name(options_.game.channel))) {
         joined_ = true;
         options_.game.nick = nick_;
         create(now);

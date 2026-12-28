@@ -14,6 +14,10 @@ namespace wh::ids {
     return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
 }
 
+[[nodiscard]] constexpr bool ascii_letter(char letter) {
+    return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
+}
+
 [[nodiscard]] constexpr std::string ascii_lowered(std::string_view text) {
     std::string lowered(text);
     std::ranges::transform(lowered, lowered.begin(), ascii_lower);

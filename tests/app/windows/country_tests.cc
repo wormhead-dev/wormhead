@@ -5,10 +5,12 @@
 
 #include <string>
 
-TEST_CASE("Windows' user country is empty or two ASCII letters", "[app]") {
+TEST_CASE("Windows' user country is empty or two ASCII characters, letters on a real system", "[app]") {
     const std::string country = wh::windows::user_country();
     if (!country.empty()) {
         REQUIRE(country.size() == 2);
+        CHECK(static_cast<unsigned char>(country[0]) <= 0x7FU);
+        CHECK(static_cast<unsigned char>(country[1]) <= 0x7FU);
         const auto is_letter = [](char letter) {
             return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
         };

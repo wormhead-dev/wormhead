@@ -5,6 +5,8 @@
 
 #include <wormnet/text.hh>
 
+#include <wh/ids/ascii.hh>
+
 #include <algorithm>
 #include <array>
 #include <format>
@@ -51,10 +53,6 @@ constexpr std::uint16_t packed_country(char first, char second) {
                                       (static_cast<std::uint16_t>(static_cast<std::uint8_t>(second)) << BYTE_BITS));
 }
 
-constexpr bool is_ascii_letter(char letter) {
-    return (letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z');
-}
-
 // The 49 classic WormNET country flags (Loc 0 to 48), with both "GB" and "UK"
 // mapping to the United Kingdom flag (0). Countries outside this table use
 // Loc 49 and carry their two-letter code in Type for WA.exe 3.8.1.
@@ -78,13 +76,13 @@ constexpr std::array<CountryFlag, 50> CLASSIC_COUNTRY_FLAGS{{
     {packed_country('T', 'R'), 47}, {packed_country('U', 'S'), 48},
 }};
 
+using ids::starts_with_ignoring_case;
 using text::is_digit;
 using text::skip_spaces;
-using text::starts_with_folded;
 
 // "HTTP/1.0 200 OK": the number after the first space.
 std::int32_t status_of(std::string_view line) {
-    if (!starts_with_folded(line, STATUS_PREFIX)) {
+    if (!starts_with_ignoring_case(line, STATUS_PREFIX)) {
         return NO_STATUS;
     }
 
@@ -127,7 +125,7 @@ std::optional<Cookie> cookie_of(std::string_view text) {
 }
 
 void read_header(Response& response, std::string_view line) {
-    if (starts_with_folded(line, COOKIE_HEADER)) {
+    if (starts_with_ignoring_case(line, COOKIE_HEADER)) {
         if (const auto cookie = cookie_of(line.substr(COOKIE_HEADER.size()))) {
             response.cookies.push_back(*cookie);
         }
@@ -136,19 +134,19 @@ void read_header(Response& response, std::string_view line) {
     }
 
     for (const std::string_view name : ERROR_HEADERS) {
-        if (starts_with_folded(line, name)) {
+        if (starts_with_ignoring_case(line, name)) {
             response.error = header_value(line.substr(name.size()));
             return;
         }
     }
 
-    if (starts_with_folded(line, INFORMATION_HEADER)) {
+    if (starts_with_ignoring_case(line, INFORMATION_HEADER)) {
         response.information = header_value(line.substr(INFORMATION_HEADER.size()));
-    } else if (starts_with_folded(line, GAME_ID_HEADER)) {
+    } else if (starts_with_ignoring_case(line, GAME_ID_HEADER)) {
         response.game_id = header_value(line.substr(GAME_ID_HEADER.size()));
-    } else if (starts_with_folded(line, USER_ID_HEADER)) {
+    } else if (starts_with_ignoring_case(line, USER_ID_HEADER)) {
         response.user_id = header_value(line.substr(USER_ID_HEADER.size()));
-    } else if (starts_with_folded(line, PLAYER_LEVEL_HEADER)) {
+    } else if (starts_with_ignoring_case(line, PLAYER_LEVEL_HEADER)) {
         response.player_level = header_value(line.substr(PLAYER_LEVEL_HEADER.size()));
     }
 }
@@ -311,7 +309,7 @@ std::string failed_game_path(std::string_view game_id, std::string_view user_id)
 std::int32_t game_type_value(std::uint16_t country) { return GAME_TYPE_BASE + country; }
 
 std::uint16_t country_word(std::string_view code) {
-    if (code.size() != ISO2_LENGTH || !is_ascii_letter(code[0]) || !is_ascii_letter(code[1])) {
+    if (code.size() != ISO2_LENGTH || !ids::ascii_letter(code[0]) || !ids::ascii_letter(code[1])) {
         return 0;
     }
 

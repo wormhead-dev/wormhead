@@ -6,6 +6,7 @@
 // does), fed the way libpng feeds it, because where a stream ends and how
 // it fails decide whether a map loads.
 #include <wh/assets/maps/map.hh>
+#include <wh/ids/ascii.hh>
 
 #include <algorithm>
 #include <format>
@@ -107,7 +108,7 @@ int paeth_predictor(int left, int up, int up_left) {
     return up_left;
 }
 
-bool is_letter(std::uint8_t byte) { return (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z'); }
+bool is_letter(std::uint8_t byte) { return ids::ascii_letter(static_cast<char>(byte)); }
 
 std::uint32_t big_endian_u32(std::span<const std::uint8_t> bytes) {
     return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) |
