@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The release check: whether GitHub has a release newer than this build. The
-# one library that speaks HTTPS and reads JSON, so curl, CPR and simdjson are
-# linked here and nowhere else. It may link wh-app-network and wh-app-utils.
+# The release check: whether GitHub has a release newer than this build, and
+# where WORMHEAD's releases are. The one library that speaks HTTPS and reads
+# JSON, so curl, CPR and simdjson are linked here and nowhere else. It may
+# link wh-app-network and wh-app-utils.
 add_library(wh-app-update STATIC
+    include/wh/update/release_addresses.hh
     include/wh/update/update_check.hh
     src/release_check.cc
     src/release_check.hh

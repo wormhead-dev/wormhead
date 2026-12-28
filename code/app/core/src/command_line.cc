@@ -21,11 +21,13 @@ namespace {
 constexpr const char* GAME_DIR = "game-dir";
 constexpr const char* WORMNET = "wormnet";
 constexpr const char* WORMNAT = "wormnat";
+constexpr const char* NO_UPDATE_CHECK = "no-update-check";
 constexpr const char* VERSION = "version";
 // The file to play, which cxxopts takes as its positional argument.
 constexpr const char* REPLAY = "replay";
 constexpr const char* USAGE =
-    "wormhead [--game-dir DIR] [--wormnet HOST[:PORT]] [--wormnat HOST[:PORT]] [FILE.WAgame], or wormhead --version";
+    "wormhead [--game-dir DIR] [--wormnet HOST[:PORT]] [--wormnat HOST[:PORT]] [--no-update-check] [FILE.WAgame], or "
+    "wormhead --version";
 
 std::unexpected<std::string> refusal(const std::string& reason) {
     return std::unexpected(std::format("{}; the command line is {}", reason, USAGE));
@@ -61,8 +63,8 @@ std::expected<CommandLine, std::string> CommandLine::parse(int argc, const char*
     options.add_options()(GAME_DIR, "The game's folder, for this run", cxxopts::value<std::string>(), "DIR")(
         WORMNET, "WormNET's server, for this run", cxxopts::value<std::string>(), "HOST[:PORT]")(
         WORMNAT, "The WormNAT2 proxy, for this run", cxxopts::value<std::string>(), "HOST[:PORT]")(
-        VERSION, "Print the version and stop")(REPLAY, "A recorded match to play", cxxopts::value<std::string>(),
-                                               "FILE.WAgame");
+        NO_UPDATE_CHECK, "Don't ask GitHub for a newer release, for this run")(VERSION, "Print the version and stop")(
+        REPLAY, "A recorded match to play", cxxopts::value<std::string>(), "FILE.WAgame");
     options.parse_positional(REPLAY);
 
     // Its errors are exceptions: an unknown option, a missing value.
@@ -80,6 +82,7 @@ std::expected<CommandLine, std::string> CommandLine::parse(int argc, const char*
 
     CommandLine command_line;
     command_line.version = result[VERSION].as<bool>();
+    command_line.update_check = !result[NO_UPDATE_CHECK].as<bool>();
     if (result.count(GAME_DIR) > 1) {
         return refusal(std::format("--{} can be given once", GAME_DIR));
     }

@@ -83,6 +83,7 @@
 #include <wh/sdl/url.hh>
 #include <wh/sdl/window/window.hh>
 #include <wh/ui/sound.hh>
+#include <wh/update/release_addresses.hh>
 #include <wh/utils/utf8.hh>
 #include <wh/wormnet/game_list.hh>
 #include <wh/wormnet/listed_game.hh>
@@ -357,7 +358,7 @@ RunningApp::RunningApp(sdl::Video&& video, sdl::Gamepads&& gamepads, sdl::Window
     , sound_(std::move(sound)) {}
 
 std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) {
-    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting, update_url] =
+    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting, update_url, open_url] =
         std::move(options);
     // A file's volumes are in range already; ones given from code are held
     // there before the page shows them or a step starts from them.
@@ -563,7 +564,12 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
         app.settings_changed_ = true;
     }
 
-    app.update_check_.start(std::move(update_url), std::string(build_version().number));
+    if (!open_url) {
+        open_url = [](std::string_view url) { return sdl::open_url(std::string(url)); };
+    }
+
+    app.open_url_ = std::move(open_url);
+    app.update_check_.start(update_url, build_version().number);
     app.read_builtin_schemes();
     app.show_screens_now();
     app.show_renderers_now();
@@ -1624,6 +1630,8 @@ void RunningApp::advance(std::uint64_t now_ms) {
         } else if (const std::optional<std::string>& latest = *answer; latest) {
             spdlog::info("a newer release {} is available; this build is {}", *latest, build_version().number);
             show_update(ui_, *latest);
+        } else {
+            spdlog::info("no release is newer than this build, {}", build_version().number);
         }
     }
 
@@ -2169,7 +2177,7 @@ void RunningApp::handle_ui_requests() {
         }
 
         if (releases_pressed(action)) {
-            if (const auto opened = sdl::open_url(std::string(RELEASES_URL)); !opened) {
+            if (const auto opened = open_url_(update::RELEASES_PAGE_URL); !opened) {
                 spdlog::warn("the releases page doesn't open: {}", opened.error());
                 toast_.show(
                     ui_, {.heading = "The releases page doesn't open", .name = {}, .reason = sentence(opened.error())});

@@ -56,6 +56,13 @@ TEST_CASE("a run asks for the version with --version, alone or with other argume
     CHECK_FALSE(parsed({"--version=false"}).version);
 }
 
+TEST_CASE("a run asks GitHub for a newer release unless --no-update-check says not to", "[app]") {
+    CHECK(parsed({}).update_check);
+    CHECK_FALSE(parsed({"--no-update-check"}).update_check);
+    CHECK_FALSE(parsed({"--game-dir", "WA", "--no-update-check", "a.WAgame"}).update_check);
+    CHECK(refused({"--no-update-check=sometimes"}));
+}
+
 TEST_CASE("an unknown option, --game-dir without a folder or a second file is refused", "[app]") {
     CHECK(refused({"--game"}));
     CHECK(refused({"-x", "a.WAgame"}));
@@ -109,6 +116,7 @@ TEST_CASE("a server with no host, a port that isn't 1 to 65535, or named twice i
 TEST_CASE("a refusal says what the command line is", "[app]") {
     CHECK(parse({"--game"})
               .error()
-              .contains("wormhead [--game-dir DIR] [--wormnet HOST[:PORT]] [--wormnat HOST[:PORT]] [FILE.WAgame]"));
+              .contains("wormhead [--game-dir DIR] [--wormnet HOST[:PORT]] [--wormnat HOST[:PORT]] "
+                        "[--no-update-check] [FILE.WAgame]"));
     CHECK(parse({"a.WAgame", "b.WAgame"}).error().contains("unknown argument b.WAgame"));
 }

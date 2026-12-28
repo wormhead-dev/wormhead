@@ -13,9 +13,11 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace wh::app {
 
@@ -55,6 +57,10 @@ struct AppOptions {
     // Where the release check reads GitHub's latest release as the app
     // starts. Left as it is, no check is made.
     std::string update_url{};
+    // Opens an address in the player's browser, as Settings' Open does with
+    // the releases page; why not, when it doesn't open. Left as it is, the
+    // system opens it. A test takes the address instead.
+    std::function<std::expected<void, std::string>(std::string_view)> open_url{};
 };
 
 class App {

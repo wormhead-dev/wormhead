@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <update_url.hh>
 
+#include <wh/update/release_addresses.hh>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <optional>
@@ -92,6 +94,17 @@ TEST_CASE("a redirect is followed from HTTPS to HTTPS, and on this machine to th
     CHECK(may_follow(here, parsed("http://localhost/releases")));
     CHECK_FALSE(may_follow(here, parsed("https://api.github.com/releases")));
     CHECK_FALSE(may_follow(here, parsed("http://example.com/releases")));
+}
+
+TEST_CASE("WORMHEAD's own release addresses are HTTPS addresses on GitHub", "[update]") {
+    const UpdateUrl latest = parsed(wh::update::LATEST_RELEASE_URL);
+    CHECK(may_ask(latest));
+    CHECK(latest.scheme == "https");
+    CHECK(latest.host == "api.github.com");
+
+    const UpdateUrl page = parsed(wh::update::RELEASES_PAGE_URL);
+    CHECK(page.scheme == "https");
+    CHECK(page.host == "github.com");
 }
 
 TEST_CASE("a redirect's Location leads from the address that sent it", "[update]") {

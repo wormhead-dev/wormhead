@@ -210,6 +210,10 @@ takes the chat server from that server's login page, as WA.exe does.
 in place of `proxy.wormnet.net`, on port 9301 when it names none. The log
 says which servers the run asks.
 
+As it starts, the app asks GitHub once which WORMHEAD release is the latest,
+and the menu says so when a newer one is out. `--no-update-check` keeps a run
+from asking.
+
 Name a WormNET on your own machine by the machine's network address, not
 127.0.0.1. A game hosted directly is listed at the address its host reaches
 the server from, and a game at 127.0.0.1 is never listed, as in WA.exe.

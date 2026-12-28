@@ -191,8 +191,8 @@ function(wh_app_files target)
 endfunction()
 
 add_executable(wormhead main.cc)
-target_link_libraries(wormhead PRIVATE wh-app-core wh-app-game wh-app-network wh-app-sdl wh-app-steam wh-app-utils
-                                       wh-app-wormnet wh-controls wh-filesystem wh-match-setup wh-protocol
+target_link_libraries(wormhead PRIVATE wh-app-core wh-app-game wh-app-network wh-app-sdl wh-app-steam wh-app-update
+                                       wh-app-utils wh-app-wormnet wh-controls wh-filesystem wh-match-setup wh-protocol
                                        spdlog::spdlog)
 wh_warnings(wormhead)
 wh_source_groups(wormhead)

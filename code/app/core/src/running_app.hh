@@ -68,6 +68,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -543,6 +544,8 @@ private:
     ReplayMaps replay_maps_;
     // Whether GitHub has a newer release, read once as the app starts.
     update::UpdateCheck update_check_;
+    // Opens an address in the player's browser (AppOptions::open_url).
+    std::function<std::expected<void, std::string>(std::string_view)> open_url_;
     // What Match setup chose, kept while a match takes the menu's place, and
     // handed to the menu shown next.
     MatchChoices match_choices_;
