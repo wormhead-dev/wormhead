@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <radiance_cascades.hh>
+#include <colour/radiance_cascades.hh>
 
 #include <packing.hh>
 #include <pipelines.hh>

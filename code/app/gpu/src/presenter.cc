@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/gpu/presenter.hh>
 
-#include <colour_picture.hh>
+#include <colour/colour_picture.hh>
 #include <palette_rows.hh>
 #include <pipelines.hh>
 #include <shader_code.hh>

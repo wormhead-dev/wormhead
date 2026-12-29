@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <colour_picture.hh>
+#include <colour/colour_picture.hh>
 
-#include <light_words.hh>
+#include <colour/light_words.hh>
+#include <colour/particle_words.hh>
 #include <packing.hh>
 #include <palette_rows.hh>
-#include <particle_words.hh>
 #include <pipelines.hh>
 #include <shader_code.hh>
 

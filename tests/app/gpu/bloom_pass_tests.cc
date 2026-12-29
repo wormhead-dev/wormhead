@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The look a frame's bloom is drawn with. The passes themselves are checked
 // through the presenter (presenter_tests.cc), which needs a GPU.
-#include <bloom_pass.hh>
+#include <colour/bloom_pass.hh>
 
 #include <wh/renderer/gpu/bloom.hh>
 

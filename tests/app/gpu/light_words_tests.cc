@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The words a frame's lights are sent to the shaders in, which need no GPU
 // to check: the tile lists, the records and the limits they are held to.
-#include <light_words.hh>
+#include <colour/light_words.hh>
 
 #include <wh/assets/pictures/rgb.hh>
 #include <wh/renderer/gpu/lighting.hh>

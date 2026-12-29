@@ -11,36 +11,36 @@ add_library(wh-app-gpu STATIC
     include/wh/gpu/presenter.hh
     include/wh/gpu/screen_picture.hh
     include/wh/gpu/zoom_canvas.hh
-    src/bloom_pass.cc
-    src/bloom_pass.hh
-    src/colour_pass.cc
-    src/colour_pass.hh
-    src/colour_picture.cc
-    src/colour_picture.hh
+    src/colour/bloom_pass.cc
+    src/colour/bloom_pass.hh
+    src/colour/colour_pass.cc
+    src/colour/colour_pass.hh
+    src/colour/colour_picture.cc
+    src/colour/colour_picture.hh
+    src/colour/effect_words.cc
+    src/colour/effect_words.hh
+    src/colour/light_words.cc
+    src/colour/light_words.hh
+    src/colour/particle_words.cc
+    src/colour/particle_words.hh
+    src/colour/radiance_cascades.cc
+    src/colour/radiance_cascades.hh
+    src/colour/terrain_mask.cc
+    src/colour/terrain_mask.hh
     src/cpu_picture.cc
-    src/effect_words.cc
-    src/effect_words.hh
     src/gpu_renderer.cc
     src/index_texture.cc
     src/index_texture.hh
     src/lens.cc
-    src/light_words.cc
-    src/light_words.hh
     src/packing.hh
     src/palette_rows.cc
     src/palette_rows.hh
-    src/particle_words.cc
-    src/particle_words.hh
     src/pipelines.cc
     src/pipelines.hh
     src/presenter.cc
-    src/radiance_cascades.cc
-    src/radiance_cascades.hh
     src/screen_picture.cc
     src/shader_code.cc
     src/shader_code.hh
-    src/terrain_mask.cc
-    src/terrain_mask.hh
     src/under_copies.cc
     src/under_copies.hh
     src/zoom_canvas.cc

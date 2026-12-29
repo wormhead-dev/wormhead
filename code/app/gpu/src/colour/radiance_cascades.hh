@@ -3,9 +3,9 @@
 // frame's lights and a grid of sky visibility over the map.
 #pragma once
 
-#include <colour_pass.hh>
-#include <light_words.hh>
-#include <terrain_mask.hh>
+#include <colour/colour_pass.hh>
+#include <colour/light_words.hh>
+#include <colour/terrain_mask.hh>
 
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/sdl/gpu/frame.hh>

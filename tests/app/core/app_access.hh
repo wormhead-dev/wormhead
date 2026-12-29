@@ -5,19 +5,19 @@
 // of which main.cc needs.
 #pragma once
 
-#include <colour_picture.hh>
+#include <colour/colour_picture.hh>
+#include <colour/radiance_cascades.hh>
+#include <colour/terrain_mask.hh>
 #include <overlays/match_mark.hh>
 #include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
-#include <radiance_cascades.hh>
 #include <running_app.hh>
 #include <screens/loading_screen.hh>
 #include <screens/match_exit.hh>
 #include <screens/menu_screen.hh>
 #include <screens/porthole.hh>
 #include <screens/screen.hh>
-#include <terrain_mask.hh>
 
 #include <wh/app/app.hh>
 #include <wh/game/maps/match_map.hh>

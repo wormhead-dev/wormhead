@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <effect_words.hh>
+#include <colour/effect_words.hh>
 
 #include <wh/sdl/messages.hh>
 

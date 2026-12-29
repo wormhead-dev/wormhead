@@ -2,7 +2,7 @@
 // The map's terrain on the GPU, as the sky's light reads it.
 #pragma once
 
-#include <colour_pass.hh>
+#include <colour/colour_pass.hh>
 
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/sdl/gpu/frame.hh>

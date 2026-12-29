@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <colour_pass.hh>
+#include <colour/colour_pass.hh>
 
 #include <pipelines.hh>
 

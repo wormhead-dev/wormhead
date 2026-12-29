@@ -2,7 +2,7 @@
 // Which map terrain a frame hands over can be read as a mask. The mask's
 // uploads are checked through the presenter (presenter_tests.cc), which needs
 // a GPU.
-#include <terrain_mask.hh>
+#include <colour/terrain_mask.hh>
 
 #include <wh/renderer/gpu/effects.hh>
 

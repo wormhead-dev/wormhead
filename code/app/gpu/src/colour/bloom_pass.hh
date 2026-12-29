@@ -3,7 +3,7 @@
 // its passes.
 #pragma once
 
-#include <colour_pass.hh>
+#include <colour/colour_pass.hh>
 
 #include <wh/renderer/gpu/bloom.hh>
 #include <wh/sdl/gpu/gpu_objects.hh>

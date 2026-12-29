@@ -3,9 +3,9 @@
 // a CPU picture directly through the palette. Read back the placed rectangle
 // and the rest of the screen on every available GPU driver. Without a GPU
 // the tests skip.
-#include <colour_picture.hh>
-#include <radiance_cascades.hh>
-#include <terrain_mask.hh>
+#include <colour/colour_picture.hh>
+#include <colour/radiance_cascades.hh>
+#include <colour/terrain_mask.hh>
 
 #include <wh/assets/pictures/rgb.hh>
 #include <wh/gpu/cpu_picture.hh>

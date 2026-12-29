@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <bloom_pass.hh>
+#include <colour/bloom_pass.hh>
 
 #include <pipelines.hh>
 #include <shader_code.hh>

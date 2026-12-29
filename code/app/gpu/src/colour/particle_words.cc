@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <particle_words.hh>
+#include <colour/particle_words.hh>
 
 #include <packing.hh>
 

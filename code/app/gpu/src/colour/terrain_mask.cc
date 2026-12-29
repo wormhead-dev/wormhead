@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <terrain_mask.hh>
+#include <colour/terrain_mask.hh>
 
 #include <wh/sdl/messages.hh>
 

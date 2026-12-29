@@ -3,10 +3,10 @@
 // in place of the palette's colours.
 #pragma once
 
-#include <bloom_pass.hh>
-#include <colour_pass.hh>
-#include <effect_words.hh>
-#include <radiance_cascades.hh>
+#include <colour/bloom_pass.hh>
+#include <colour/colour_pass.hh>
+#include <colour/effect_words.hh>
+#include <colour/radiance_cascades.hh>
 
 #include <wh/gpu/gpu_renderer.hh>
 #include <wh/gpu/presenter.hh>
