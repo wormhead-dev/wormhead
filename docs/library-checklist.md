@@ -113,6 +113,9 @@ are that library's own and are written only here.
 
 - [ ] It reads the match and never writes it.
 - [ ] Drawing order is the original game's.
+- [ ] A match the original game could play gets nothing of WORMHEAD's own.
+      WORMHEAD's own text (`hud/wormhead_hud.hh`) is drawn only when the app
+      hands the words over ([rules.md](rules.md), rule 8).
 - [ ] A visual effect's random numbers are its own, never the simulation's.
 - [ ] Tests draw from a test match or the fakes in
       `<support/match_view_fakes.hh>` and compare with the CPU backend's

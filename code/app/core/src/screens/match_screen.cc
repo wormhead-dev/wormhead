@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <screens/match_screen.hh>
 
+#include <overlays/round_words.hh>
 #include <screens/match_zoom.hh>
 #include <screens/screen_request.hh>
 #include <screens/wheel_notches.hh>
@@ -122,6 +123,11 @@ void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
     round_loop_.before_advance(match_);
     match_.advance(now_ms, devices);
     round_loop_.after_advance(match_);
+    // Empty once the match has ended: its end discards the recording, and the
+    // loop waits for nobody.
+    match_.show_wormhead_phase(wormhead_phase({.remaining_ms = simultaneous_round_remaining_ms(),
+                                               .waiting = waiting_for_others(),
+                                               .recording = recording_round()}));
 }
 
 void MatchScreen::set_bindings(const controls::BindingSet& bindings) {

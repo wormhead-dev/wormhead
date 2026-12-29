@@ -122,7 +122,6 @@ constexpr std::array FONT_FILES = {"fonts/Nunito-Bold.ttf", "fonts/LilitaOne-Reg
 // Next to the executable, as the menu's pages are.
 constexpr const char* TOAST_PAGE = "pages/toast.rml";
 constexpr const char* MATCH_MARK_PAGE = "pages/match-mark.rml";
-constexpr const char* SIMULTANEOUS_HUD_PAGE = "pages/simultaneous-hud.rml";
 constexpr const char* PLEASE_WAIT_PAGE = "pages/please-wait.rml";
 constexpr const char* LOADING_SPINNER_PAGE = "pages/loading-spinner.rml";
 // A match on this machine needs two teams, as the Game page says.
@@ -351,7 +350,6 @@ RunningApp::RunningApp(sdl::Video&& video, sdl::Gamepads&& gamepads, sdl::Window
     , pages_folder_(pages_folder)
     , toast_(pages_folder / TOAST_PAGE)
     , match_mark_(pages_folder / MATCH_MARK_PAGE)
-    , simultaneous_hud_(pages_folder / SIMULTANEOUS_HUD_PAGE)
     , please_wait_("please-wait", pages_folder / PLEASE_WAIT_PAGE, rmlui::PageLayer::DIALOG)
     , loading_spinner_("loading-spinner", pages_folder / LOADING_SPINNER_PAGE, rmlui::PageLayer::OVERLAY)
     , sound_(std::move(sound)) {}
@@ -460,10 +458,6 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
     }
 
     if (const auto model = Toast::add_model(*ui); !model) {
-        return std::unexpected(model.error());
-    }
-
-    if (const auto model = SimultaneousHud::add_model(*ui); !model) {
         return std::unexpected(model.error());
     }
 
@@ -638,9 +632,6 @@ void RunningApp::follow_screen() {
     // ends.
     const auto* shown = std::get_if<MatchScreen>(&screen_);
     const auto* loading = std::get_if<LoadingScreen>(&screen_);
-    if (shown == nullptr || !shown->match().simultaneous() || shown->match().end()) {
-        simultaneous_hud_.follow(ui_, {});
-    }
     sound_.set_menu_shown(std::holds_alternative<MenuScreen>(screen_) || (loading != nullptr && loading->modern()));
     sound_.hear_match(shown != nullptr ? shown->match().sound() : loading != nullptr ? loading->sound() : nullptr);
     please_wait_.follow(ui_, loading != nullptr && loading->shows_please_wait());
@@ -770,47 +761,33 @@ void RunningApp::follow_escape_menu(MatchScreen& match) {
     }
 }
 
-void RunningApp::follow_simultaneous_hud(MatchScreen* match) {
-    if (match == nullptr || !match->match().simultaneous()) {
-        simultaneous_hud_.follow(ui_, {});
+void RunningApp::follow_round_notices(MatchScreen& match) {
+    if (!match.match().simultaneous() || match.match().end() == game::MatchEnd::HOST_LOST) {
         return;
     }
 
-    const std::optional<game::MatchEnd> end = match->match().end();
-    if (end) {
-        simultaneous_hud_.follow(ui_, {});
-    } else {
-        simultaneous_hud_.follow(ui_, {.remaining_ms = match->simultaneous_round_remaining_ms(),
-                                       .waiting = match->waiting_for_others(),
-                                       .recording = match->recording_round()});
-    }
-
-    if (end == game::MatchEnd::HOST_LOST) {
-        return;
-    }
-
-    if (const std::vector<protocol::session::RoundFault> faults = match->take_new_round_faults(); !faults.empty()) {
+    if (const std::vector<protocol::session::RoundFault> faults = match.take_new_round_faults(); !faults.empty()) {
         std::vector<RoundFaultNotice> notices;
         notices.reserve(faults.size());
         for (const protocol::session::RoundFault& fault : faults) {
             notices.push_back(
-                {.peer = fault.peer, .name = match->match().online_peer_name(fault.peer), .fault = fault.fault});
+                {.peer = fault.peer, .name = match.match().online_peer_name(fault.peer), .fault = fault.fault});
         }
 
         toast_.show_next(round_fault_toast(notices));
     }
 
-    if (const std::vector<std::uint8_t> parted = match->take_parted_peers(); !parted.empty()) {
+    if (const std::vector<std::uint8_t> parted = match.take_parted_peers(); !parted.empty()) {
         std::vector<std::string> names;
         names.reserve(parted.size());
         for (const std::uint8_t peer : parted) {
-            names.push_back(player_label(peer, match->match().online_peer_name(peer)));
+            names.push_back(player_label(peer, match.match().online_peer_name(peer)));
         }
 
         toast_.show_next(parted_toast(names));
     }
 
-    if (const std::optional<LostTurn> lost = match->take_lost_turn()) {
+    if (const std::optional<LostTurn> lost = match.take_lost_turn()) {
         toast_.show_next(lost_turn_toast(*lost));
     }
 }
@@ -1718,9 +1695,8 @@ void RunningApp::advance(std::uint64_t now_ms) {
         match->scroll(game_input_.devices(), now_ms);
         match->advance(now_ms, game_input_.devices());
         follow_escape_menu(*match);
-        follow_simultaneous_hud(match);
+        follow_round_notices(*match);
     } else if (auto* shown = std::get_if<MenuScreen>(&screen_)) {
-        simultaneous_hud_.follow(ui_, {});
         shown->advance(now_ms);
         if (const auto sample = shown->take_sample_due()) {
             play_team_sample(*shown, *sample);
@@ -1731,8 +1707,6 @@ void RunningApp::advance(std::uint64_t now_ms) {
         if (!shown->team_edit() && sound_.sample_playing()) {
             sound_.stop_sample();
         }
-    } else {
-        simultaneous_hud_.follow(ui_, {});
     }
 
     if (auto* staged = std::get_if<MenuScreen>(&screen_)) {

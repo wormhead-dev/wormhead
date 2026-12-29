@@ -47,8 +47,9 @@ on, the match looks exactly as it does today.
   shows, in two parts:
   - The match view already has a flag for this (`FrameInput`'s
     `wa_hud_hidden`). It leaves out the turn clock, the message line, the
-    team panel and the wind bar, and `HudScenes` holds what they would
-    have shown. It is tested, but the app never sets it yet. The match
+    team panel, the wind bar and WORMHEAD's own line (the round's status in
+    a match of its own modes), and `HudScenes` holds what they would have
+    shown. It is tested, but the app never sets it yet. The match
     still works out everything they show, so their timing and order stay
     the game's. Because the flag hides the turn clock too, the new HUD
     draws its own (the table above).

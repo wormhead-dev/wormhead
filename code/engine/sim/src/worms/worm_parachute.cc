@@ -2,6 +2,7 @@
 #include <worms/worm_parachute.hh>
 
 #include <teams/team_effects.hh>
+#include <turn/shot_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entities.hh>
@@ -18,7 +19,7 @@ namespace wh::sim {
 void open_parachute(Worm& worm, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
-    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 

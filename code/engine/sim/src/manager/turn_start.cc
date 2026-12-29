@@ -6,6 +6,7 @@
 #include <match/draws.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
@@ -428,7 +429,7 @@ void start_turn(Manager& manager, MatchDelivery& delivery, std::int32_t team) {
     }
 
     // The turn policy starts the other teams in a simultaneous window.
-    turn_policy(match).start_turn_extension(manager, delivery);
+    turn_policy(match).flow().start_turn_extension(manager, delivery);
 }
 
 }  // namespace wh::sim

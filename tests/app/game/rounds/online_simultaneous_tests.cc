@@ -23,6 +23,7 @@
 #include <wh/game/match/frame_clock.hh>
 #include <wh/game/match/match.hh>
 #include <wh/game/rounds/online_round.hh>
+#include <wh/game/world/draw_backend.hh>
 #include <wh/match_engine/engine.hh>
 #include <wh/match_setup/online_request.hh>
 #include <wh/protocol/framing.hh>
@@ -34,6 +35,7 @@
 #include <wh/renderer/gpu/frame_ops.hh>
 #include <wh/renderer/gpu/ops.hh>
 #include <wh/renderer/gpu/texture.hh>
+#include <wh/renderer/raster/indexed_surface.hh>
 #include <wh/sdl/random.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/worm.hh>
@@ -41,6 +43,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/input_match.hh>
 #include <support/installed_schemes.hh>
+#include <support/op_raster.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
 
@@ -51,11 +54,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <iterator>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -70,10 +75,13 @@ using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::controls::Key;
 using wh::controls::KeyEvent;
+using wh::game::DrawBackend;
 using wh::game::FrameClock;
 using wh::game::Match;
 using wh::game::OnlineRound;
 using wh::game::RoundInput;
+using wh::game::testing::ops_of;
+using wh::game::testing::pixels_of;
 using wh::match_setup::OnlineChoices;
 using wh::match_setup::OnlineTeam;
 using wh::match_setup::test::SyntheticGame;
@@ -367,6 +375,86 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
         }
     }
     CHECK(replays == 0);
+}
+
+TEST_CASE("a simultaneous match shows the round's status under the board, alike on either backend",
+          "[game][online][simultaneous]") {
+    SimultaneousRig rig(2);
+    Match& match = *rig.matches[0];
+    std::uint64_t now_ms = 0;
+    constexpr int FADED_IN = 30;
+    for (int frame = 0; frame < FADED_IN; ++frame) {
+        rig.advance_all(now_ms);
+    }
+
+    const auto pixels = [&](DrawBackend backend, const std::string& label) {
+        match.set_backend(backend);
+        match.show_wormhead_phase(std::string(label));
+        const wh::game::MatchFrame frame = match.frame();
+        wh::renderer::IndexedSurface ran(WIDTH, HEIGHT);
+        if (backend == DrawBackend::SDL) {
+            wh::renderer::gpu::testing::OpRaster raster;
+            raster.run(ops_of(frame.drawn), ran);
+        }
+
+        const wh::renderer::IndexedSurface& surface = backend == DrawBackend::SDL ? ran : pixels_of(frame.drawn);
+        std::vector<std::int32_t> indices;
+        for (std::int32_t y = 0; y < HEIGHT; ++y) {
+            for (std::int32_t x = 0; x < WIDTH; ++x) {
+                indices.push_back(surface.at(x, y));
+            }
+        }
+
+        return indices;
+    };
+
+    // The rows and columns of the picture two frames differ in.
+    struct Changed {
+        std::int32_t left = WIDTH;
+        std::int32_t top = HEIGHT;
+        std::int32_t right = -1;
+        std::int32_t bottom = -1;
+    };
+
+    const auto changed = [](const std::vector<std::int32_t>& one, const std::vector<std::int32_t>& other) {
+        Changed box;
+        for (std::int32_t y = 0; y < HEIGHT; ++y) {
+            for (std::int32_t x = 0; x < WIDTH; ++x) {
+                const auto at =
+                    (static_cast<std::size_t>(y) * static_cast<std::size_t>(WIDTH)) + static_cast<std::size_t>(x);
+                if (one.at(at) != other.at(at)) {
+                    box = {.left = std::min(box.left, x),
+                           .top = std::min(box.top, y),
+                           .right = std::max(box.right, x),
+                           .bottom = std::max(box.bottom, y)};
+                }
+            }
+        }
+
+        return box;
+    };
+
+    // While the match waits, and while it shows the private recording.
+    for (const bool recording : {false, true}) {
+        CAPTURE(recording);
+        if (recording) {
+            REQUIRE(match.start_recording_stage().has_value());
+            rig.advance_all(now_ms);
+        }
+
+        const auto without = pixels(DrawBackend::CPU, {});
+        const auto with = pixels(DrawBackend::CPU, "Recording: 5s");
+        const Changed box = changed(without, with);
+        REQUIRE(box.right > box.left);
+        constexpr std::int32_t LABEL_TOP = 41;
+        constexpr std::int32_t ROUNDED = 2;
+        CHECK(box.top >= LABEL_TOP);
+        CHECK(box.top <= LABEL_TOP + ROUNDED);
+        CHECK(box.bottom < HEIGHT / 4);
+        CHECK(std::abs(box.left + box.right - WIDTH) <= 2 * ROUNDED);
+        CHECK((pixels(DrawBackend::SDL, "Recording: 5s") == with));
+        CHECK((pixels(DrawBackend::CPU, {}) == without));
+    }
 }
 
 TEST_CASE("late peer omitted from host close list plays empty input while staying in sync",

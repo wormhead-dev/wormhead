@@ -4,7 +4,7 @@
 // records it for damage attribution; run it round the attack.
 #pragma once
 
-#include <turn/turn_policy.hh>
+#include <turn/shot_policy.hh>
 
 #include <cstdint>
 
@@ -21,8 +21,8 @@ public:
 
 private:
     MatchState& match_;
-    const TurnPolicy* policy_ = nullptr;
-    TurnPolicy::AttackBindingState state_{};
+    const ShotPolicy* policy_ = nullptr;
+    ShotPolicy::AttackBindingState state_{};
 };
 
 }  // namespace wh::sim

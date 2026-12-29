@@ -11,6 +11,8 @@
 #include <match/send.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
+#include <turn/shot_policy.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/sim/messages/signal.hh>
@@ -100,7 +102,7 @@ std::int32_t surrender(Manager& manager, MatchDelivery& delivery, std::uint32_t 
 }  // namespace
 
 void end_turn(Manager& manager, MatchDelivery& delivery) {
-    turn_policy(delivery.context()).end_turn(manager, delivery);
+    turn_policy(delivery.context()).flow().end_turn(manager, delivery);
 }
 
 bool round_over(const Manager& manager, const MatchState& match) {
@@ -328,7 +330,7 @@ void blow_up_dead_worm(Manager& manager, MatchDelivery& delivery) {
 }
 
 bool say_queued_reaction(Manager& manager, MatchDelivery& delivery) {
-    return turn_policy(delivery.context()).say_queued_reaction(manager, delivery);
+    return turn_policy(delivery.context()).flow().say_queued_reaction(manager, delivery);
 }
 
 std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
@@ -396,7 +398,7 @@ void clear_turn_reactions(ManagerTurnBlock& turn) {
 
 void record_turn_shot_stats(Manager& manager, MatchState& match) {
     ManagerTurnBlock& turn = manager.turn;
-    turn_policy(match).finish_shot_stats(match);
+    turn_policy(match).shots().finish_shot_stats(match);
 
     // The shooter's statistics.
     if (turn.last_team != 0 && turn.fired != 0) {
@@ -449,7 +451,7 @@ bool react_to_turn(Manager& manager, MatchDelivery& delivery) {
         const bool valid_team = team - 1 < SIMULTANEOUS_TEAM_SLOTS;
         if (valid_team) {
             const TeamRecord& record = team_record(match, team);
-            const bool shot_ended = turn_policy(match).self_kill_shot_ended(match, turn, team);
+            const bool shot_ended = turn_policy(match).shots().self_kill_shot_ended(match, turn, team);
             if (record.eliminated == 0 && team_health(record) != 0 && shot_ended) {
                 const std::uint32_t nearest = nearest_to(team);
 

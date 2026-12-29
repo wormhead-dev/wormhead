@@ -258,6 +258,12 @@ public:
     // move, then follows the match again.
     void pan_camera(std::int32_t dx, std::int32_t dy);
 
+    // WORMHEAD's own line, `text`, in the game's font under the board of the
+    // frames from now on; empty for none. It has room for 32 characters, and
+    // what is over is cut. Only a simultaneous online match shows it: any other is
+    // drawn as WA.exe draws it.
+    void show_wormhead_phase(std::string&& text);
+
     // The match as it is now. Every frame of ops must reach the GPU, which
     // keeps the pictures the next one reads. No ops while not shown.
     [[nodiscard]] MatchFrame frame();
@@ -382,6 +388,9 @@ public:
 
 private:
     friend struct test::MatchAccess;
+
+    // WORMHEAD's line as the frames show it.
+    [[nodiscard]] const std::string& wormhead_phase() const;
 
     // The engine and the recording it plays, which are large: on the heap.
     struct Playing;

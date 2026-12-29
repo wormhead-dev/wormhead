@@ -502,6 +502,30 @@ TEST_CASE("a recording that plays a command before its start is checked parts th
                       static_cast<int>(wh::protocol::commands::Id::FRAME_END), FROM_HERE_ON));
 }
 
+TEST_CASE("a match the original game could play shows none of WORMHEAD's own text, on either backend", "[game]") {
+    constexpr std::uint64_t SECOND_MS = 1000;
+    const Recorded recorded;
+    for (const DrawBackend backend : {DrawBackend::SDL, DrawBackend::CPU}) {
+        CAPTURE(static_cast<int>(backend));
+        Match plain = recorded.load();
+        Match asked = recorded.load();
+        for (Match* match : {&plain, &asked}) {
+            match->set_backend(backend);
+            REQUIRE(match->show(WIDTH, HEIGHT, {}));
+        }
+
+        asked.show_wormhead_phase("Recording: 5s");
+        Devices devices;
+        for (std::uint64_t now = 0; now <= SECOND_MS; now += FrameClock::FRAME_MS) {
+            plain.advance(now, devices);
+            asked.advance(now, devices);
+        }
+
+        const PictureSize size{.width = WIDTH, .height = HEIGHT};
+        CHECK(same(indices_of(plain.frame().drawn, size), indices_of(asked.frame().drawn, size)));
+    }
+}
+
 TEST_CASE("a part of the frame the view refuses to draw is warned of once, and the rest is drawn", "[game]") {
     constexpr std::uint64_t MOST_TIME_MS = 60ULL * 1000;
     constexpr std::uint64_t SECOND_MS = 1000;

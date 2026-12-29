@@ -23,6 +23,7 @@
 #include <wh/renderer/match_view/hud/team_panel.hh>
 #include <wh/renderer/match_view/hud/turn_timer.hh>
 #include <wh/renderer/match_view/hud/weapon_panel.hh>
+#include <wh/renderer/match_view/hud/wormhead_hud.hh>
 #include <wh/renderer/match_view/objects/object_picture_store.hh>
 #include <wh/renderer/match_view/objects/object_view.hh>
 #include <wh/renderer/match_view/objects/objects.hh>
@@ -143,6 +144,10 @@ struct FrameInput {
     // (their pictures, bars and box go on as WA.exe's do) but left out of
     // the list. MatchView::hud_scenes has what they show.
     bool wa_hud_hidden = false;
+    // What WORMHEAD's own HUD line says, in up to 32 characters (its picture
+    // holds no more, and cuts the rest); empty for none. Only a match that
+    // plays by WORMHEAD's rules shows it.
+    std::string wormhead_phase{};
 };
 
 // What the last frame's turn clock, board, team panel and wind bar were
@@ -152,6 +157,7 @@ struct HudScenes {
     TurnTimerScene turn_timer{};
     BoardScene board{};
     TeamPanelScene team_panel{};
+    WormheadHudScene wormhead{};
     // The landscape's wind and how far its bar has slid in, both 16.16; nothing
     // before a landscape entity drew.
     std::optional<math::Fixed> wind{};
@@ -184,6 +190,7 @@ struct FrameRefusals {
     std::optional<renderer::BlitFault> team_strip{};
     std::optional<TextImageError> ready_prompt{};
     std::optional<TextImageError> popups{};
+    std::optional<TextImageError> wormhead_hud{};
 };
 
 class MatchView {

@@ -15,8 +15,8 @@
 #include <online/online_match.hh>
 #include <overlays/fallback_notices.hh>
 #include <overlays/match_mark.hh>
+#include <overlays/round_words.hh>
 #include <overlays/shown_page.hh>
-#include <overlays/simultaneous_hud.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
 #include <pages/welcome_shown.hh>
@@ -215,9 +215,9 @@ private:
     void follow_match_window();
     // What the match's Escape menu asked of the app this frame.
     void follow_escape_menu(MatchScreen& match);
-    // Updates the simultaneous-round overlay and shows peer fault notices once
-    // per play-out round.
-    void follow_simultaneous_hud(MatchScreen* match);
+    // Tells the player, once each, what happened in a simultaneous online
+    // round: the players who left it or parted from it, and a turn lost.
+    void follow_round_notices(MatchScreen& match);
     // A sample of the voice or fanfare the Team editor's team has now, read
     // from the game's folder (game::voice_sample, game::fanfare_sample).
     void play_team_sample(const MenuScreen& menu, game::TeamSample sample);
@@ -590,8 +590,6 @@ private:
     FallbackNotices fallback_notices_;
     // Names this build over a match that SDL draws.
     MatchMark match_mark_;
-    // Shows countdown or waiting status over a simultaneous online round.
-    SimultaneousHud simultaneous_hud_;
     // Over the menu while a match loading makes its land.
     ShownPage please_wait_;
     // In the corner of the menu while a match loads in the modern way.
