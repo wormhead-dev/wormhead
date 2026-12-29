@@ -14,8 +14,8 @@ What wh-sim keeps from the game is its **order of work**.
 Every kind of object is a plain struct, and its behaviour is free functions
 in its own file. The objects form the tree WA.exe keeps them in, and one
 composition stage hands each message to each object in WA.exe's order. No
-inheritance and no virtual functions among the objects; the turn policy
-(section 10) is the one small virtual interface.
+inheritance and no virtual functions among the objects; what they ask of the
+turn mode goes through the turn policy's small virtual interfaces (section 10).
 
 ## 2. The objects form WA.exe's tree
 
@@ -191,23 +191,39 @@ WA.exe, with every frame's state and every sync checksum compared.
 ## 10. Turn modes
 
 WA's sequential turn and WORMHEAD's simultaneous turn window are one closed
-set of turn modes. `src/turn/turn_policy.hh` declares the turn policy's virtual
-interface, naming the operations the shared manager, weapon and worm code asks
-for: the turn start, frame and end, worm choices, blocked actions, shot
-availability and ammo, damage attribution and shot statistics. The match's
-active rules choose the implementation through `turn_policy(match)`; that is
-the same WORMHEAD active-rules logic version and SETTLE turn-end gate that
-activates the simultaneous side state.
+set of turn modes. `src/turn/turn_policy.hh` declares the turn policy, which
+is in three parts. Each part is a virtual interface of its own and names the
+operations the shared manager, weapon and worm code asks for:
 
-`SequentialTurnPolicy` (`src/turn/sequential_turn_policy.cc`) holds WA's
-one-team turn, its timeout, retreat and messages. `SimultaneousTurnPolicy`
-(`src/turn/simultaneous_turn_policy.cc`) holds the simultaneous window, its
-manager messages and its damage and shot accounting, over the per-team side
-state in `src/turn/simultaneous_turns.cc`. Shared weapon and object code uses
-the policy's attack source binding and scope operations rather than naming
-simultaneous state. Each mode is a stateless implementation of `TurnPolicy`,
-held as a static singleton: a WA match selects the sequential policy and
-steps exactly as before.
+- `TeamTurnPolicy` (`src/turn/team_turn_policy.hh`), a team's turn state: its
+  clock, its retreat, its worm choice and the actions it is blocked from;
+- `ShotPolicy` (`src/turn/shot_policy.hh`), the shots' books: shot
+  availability and ammo, damage attribution and shot statistics;
+- `TurnFlowPolicy` (`src/turn/turn_flow_policy.hh`), the turn's course: its
+  start, frame and end, and the manager's messages that move it on.
+
+The match's active rules choose the implementation through
+`turn_policy(match)`: the simultaneous policy under the gate that activates
+the simultaneous side state (the WORMHEAD logic version, active WORMHEAD rules
+and the SIMULTANEOUS turn mode, with either turn end, SETTLE or IMMEDIATE),
+and the sequential policy otherwise. A caller names the part it asks:
+`turn_policy(match).shots().shot_available(...)`.
+
+`SequentialTurnPolicy` holds WA's one-team turn as its three parts
+(`src/turn/sequential_team_turn_policy.cc`, `sequential_shot_policy.cc` and
+`sequential_turn_flow_policy.cc`, which has its timeout, retreat and messages).
+`SimultaneousTurnPolicy` holds the simultaneous window the same way
+(`src/turn/simultaneous_team_turn_policy.cc`, `simultaneous_shot_policy.cc`
+with its damage and shot accounting, and `simultaneous_turn_flow_policy.cc`
+with the window's frame and its manager messages), over the per-team side state
+in `src/turn/simultaneous_turns.cc`. While no window is open the simultaneous
+parts of a team's turn state and of the turn's course answer with the
+sequential part they hold. Both modes say a worm's queued reaction line at the
+turn's end through `src/turn/queued_reaction.cc`. Shared weapon and object code
+uses the shot policy's attack source binding and scope operations rather than
+naming simultaneous state. Each mode is a stateless implementation of
+`TurnPolicy`, held as a static singleton: a WA match selects the sequential
+policy and steps exactly as before.
 
 With the Immediate turn end each team of the simultaneous window has a clock of
 its own, and in a networked match a gate stands before every turn

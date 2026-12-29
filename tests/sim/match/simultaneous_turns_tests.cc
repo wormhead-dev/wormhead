@@ -13,6 +13,9 @@
 #include <objects/oil_drum.hh>
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
+#include <turn/shot_policy.hh>
+#include <turn/team_turn_policy.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/arrow.hh>
 #include <weapons/dragon_ball.hh>
@@ -5166,9 +5169,42 @@ TEST_CASE("manual placement self-kill reaction speech uses the manager's shot ma
            speech->line == wh::ids::SpeechCategory::BUMMER));
 }
 
+TEST_CASE("each turn mode's policy answers with its own three parts", "[simultaneous turns]") {
+    TestMatch wa({1, 1});
+    CHECK(&turn_policy(wa.state) == &sequential_policy());
+
+    TestMatch match = simultaneous_match({1, 1});
+    start(match, 1);
+    REQUIRE(simultaneous_turn(match.state));
+    CHECK(&turn_policy(match.state) == &simultaneous_policy());
+    ManagerTurnBlock& turn = match.manager().turn;
+    REQUIRE(turn.team == 1u);
+
+    // A team's turn state: the manager's one retreat mark is the turn's team's
+    // in WA's turns and no team's in the window.
+    turn.retreat_active = 1;
+    CHECK(sequential_policy().teams().retreat_runs(match.state, turn, 1));
+    CHECK_FALSE(simultaneous_policy().teams().retreat_runs(match.state, turn, 1));
+    turn.retreat_active = 0;
+
+    // The shots' books: a rope thrown again is a new shot only in WA's turns.
+    CHECK(sequential_policy().shots().rope_rethrow_starts_new_shot(match.state));
+    CHECK_FALSE(simultaneous_policy().shots().rope_rethrow_starts_new_shot(match.state));
+
+    // The turn's course: in WA's turns only the turn's team has a turn to
+    // surrender, in the window every team in it has.
+    CHECK_FALSE(sequential_policy().flow().surrender_has_turn(match.state, turn, 2));
+    CHECK(simultaneous_policy().flow().surrender_has_turn(match.state, turn, 2));
+
+    // Only the window's side state is part of the match's checksum.
+    REQUIRE(simultaneous_checksum(match.state) != 0u);
+    CHECK(sequential_policy().state_checksum(match.state) == 0u);
+    CHECK(simultaneous_policy().state_checksum(match.state) == simultaneous_checksum(match.state));
+}
+
 TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[simultaneous turns]") {
     TestMatch sequential({1, 1});
-    const TurnPolicy& wa = turn_policy(sequential.state);
+    const TeamTurnPolicy& wa = turn_policy(sequential.state).teams();
     wa.set_worm_choice(sequential.state, 1, true);
     CHECK(sequential.state.data.frame.worm_select == 1u);
     wa.set_worm_choice(sequential.state, 1, false);
@@ -5193,20 +5229,20 @@ TEST_CASE("turn policy fallbacks outside a simultaneous window stay WA's", "[sim
     const TurnPolicy& policy = turn_policy(quiet.state);
     ManagerTurnBlock& turn = quiet.manager().turn;
 
-    CHECK_FALSE(policy.may_choose_worm(quiet.state, 1));
-    policy.set_worm_choice(quiet.state, 1, true);
+    CHECK_FALSE(policy.teams().may_choose_worm(quiet.state, 1));
+    policy.teams().set_worm_choice(quiet.state, 1, true);
     CHECK(quiet.state.data.frame.worm_select == 1u);
     turn.team = 1;
     turn.worm = 1;
     turn.turn_time_left_ms = 10000;
     turn.retreat_time_ms = 7;
-    CHECK(&policy.retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
-    CHECK_FALSE(policy.retreat_runs(quiet.state, turn, 1));
+    CHECK(&policy.teams().retreat_time_ms(quiet.state, turn, 1) == &turn.retreat_time_ms);
+    CHECK_FALSE(policy.teams().retreat_runs(quiet.state, turn, 1));
     turn.retreat_active = 1;
-    CHECK(policy.retreat_runs(quiet.state, turn, 1));
+    CHECK(policy.teams().retreat_runs(quiet.state, turn, 1));
     turn.retreat_active = 0;
-    policy.crate_shower_started(quiet.state, 1);
-    CHECK_FALSE(policy.blocks_weapon_select(quiet.state, turn, 1));
+    policy.flow().crate_shower_started(quiet.state, 1);
+    CHECK_FALSE(policy.teams().blocks_weapon_select(quiet.state, turn, 1));
 
     tell(quiet, MessageId::WEAPON_USED, {1, 1, 0, 1, 1, 1, 0, 1});
     tell(quiet, MessageId::WEAPON_PUT_AWAY, {1, 1, 1});
@@ -5239,7 +5275,7 @@ TEST_CASE("a team's retreat in a simultaneous window is the team's own", "[simul
     TestMatch match = simultaneous_match({1, 1});
     start(match, 1);
     REQUIRE(simultaneous_turn(match.state));
-    const TurnPolicy& policy = turn_policy(match.state);
+    const TeamTurnPolicy& policy = turn_policy(match.state).teams();
     ManagerTurnBlock& turn = match.manager().turn;
 
     // The manager's one retreat mark is no team's while the window is open.

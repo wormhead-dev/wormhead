@@ -15,6 +15,9 @@
 #include <teams/team_records.hh>
 #include <turn/attack_scope.hh>
 #include <turn/immediate_shots.hh>
+#include <turn/shot_policy.hh>
+#include <turn/team_turn_policy.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 #include <world/physics.hh>
 
@@ -118,7 +121,7 @@ void frame(Manager& manager, const Message& message, MatchDelivery& delivery) {
 void record_damage(Manager& manager, const Message& message, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     ManagerTurnBlock& turn = manager.turn;
-    const TurnPolicy& policy = turn_policy(match);
+    const ShotPolicy& policy = turn_policy(match).shots();
     std::int32_t shooter_team = static_cast<std::int32_t>(turn.last_team);
     std::int32_t shooter_worm = static_cast<std::int32_t>(turn.last_worm);
     bool environmental = false;
@@ -272,7 +275,7 @@ void utility_effect(Manager& manager, const Message& message, MatchDelivery& del
 
     const std::uint8_t limit = match.settings.utility_turn_limit;
     std::uint32_t& doublings =
-        turn_policy(match).turn_time_doublings(match, turn, static_cast<std::uint32_t>(effect.team));
+        turn_policy(match).teams().turn_time_doublings(match, turn, static_cast<std::uint32_t>(effect.team));
     if (limit != 0 && static_cast<std::int32_t>(doublings) >= limit) {
         return;
     }
@@ -473,12 +476,12 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         return;
     }
     case MessageId::END_TURN:
-        turn_policy(match).end_turn_message(manager, message, delivery);
+        turn_policy(match).flow().end_turn_message(manager, message, delivery);
         return;
     case MessageId::SURRENDER: {
         // A team surrenders; when it has the turn, the turn ends too.
         const std::int32_t team = decode<Surrender>(message).team;
-        const TurnPolicy& policy = turn_policy(match);
+        const TurnFlowPolicy& policy = turn_policy(match).flow();
         const bool has_turn = policy.surrender_has_turn(match, turn, team);
         receive_base(manager, message, delivery);
 
@@ -495,7 +498,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
     }
     case MessageId::SELECT_WEAPON: {
         const auto team = static_cast<std::uint32_t>(decode<SelectWeapon>(message).team);
-        if (turn_policy(match).blocks_weapon_select(match, turn, team)) {
+        if (turn_policy(match).teams().blocks_weapon_select(match, turn, team)) {
             return;
         }
 
@@ -510,7 +513,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         turn.round_time_left_ms = 0;
         return;
     case MessageId::NEXT_WORM:
-        turn_policy(match).next_worm(manager, message, delivery);
+        turn_policy(match).flow().next_worm(manager, message, delivery);
         return;
     case MessageId::SHOW_DAMAGE: {
         receive_base(manager, message, delivery);
@@ -529,8 +532,8 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         }
 
         if (!settings.worm_select_after_moving) {
-            turn_policy(match).clear_worm_choice_on_key(match,
-                                                        static_cast<std::uint32_t>(decode<KeyPressed>(message).team));
+            turn_policy(match).teams().clear_worm_choice_on_key(
+                match, static_cast<std::uint32_t>(decode<KeyPressed>(message).team));
         }
 
         receive_base(manager, message, delivery);
@@ -539,13 +542,13 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
         record_damage(manager, message, delivery);
         return;
     case MessageId::WEAPON_USED:
-        turn_policy(match).weapon_used(manager, message, delivery);
+        turn_policy(match).flow().weapon_used(manager, message, delivery);
         return;
     case MessageId::WEAPON_PUT_AWAY:
-        turn_policy(match).weapon_done(manager, message, delivery);
+        turn_policy(match).flow().weapon_done(manager, message, delivery);
         return;
     case MessageId::CRATE_BONUS: {
-        const TurnPolicy& policy = turn_policy(match);
+        const TeamTurnPolicy& policy = turn_policy(match).teams();
         const std::uint32_t team = policy.message_team(match, turn, message);
         if (team == 0) {
             return;
@@ -562,7 +565,7 @@ void receive(Manager& manager, const Message& message, MatchDelivery& delivery) 
     }
     case MessageId::WAIT:
     case MessageId::TEAM_READY: {
-        const TurnPolicy& policy = turn_policy(match);
+        const TeamTurnPolicy& policy = turn_policy(match).teams();
         const std::uint32_t team = policy.message_team(match, turn, message);
         policy.hold_turn_time(match, turn, team, message.id == MessageId::WAIT);
         return;

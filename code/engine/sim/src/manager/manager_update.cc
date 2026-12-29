@@ -16,6 +16,9 @@
 #include <match/send.hh>
 #include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
+#include <turn/shot_policy.hh>
+#include <turn/team_turn_policy.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
@@ -56,7 +59,7 @@ constexpr std::int32_t TIMER_EASE_STEP = 3276; // the timer box's slide, 0.05 a 
 // death.
 void run_turn_clocks(ManagerTurnBlock& turn, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
-    const TurnPolicy& policy = turn_policy(match);
+    const TeamTurnPolicy& policy = turn_policy(match).teams();
     if (!policy.timer_runs(match, turn)) {
         return;
     }
@@ -198,7 +201,7 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
             counts[MORE_TIME] = 0;
         }
 
-        const TurnPolicy& policy = turn_policy(match);
+        const TeamTurnPolicy& policy = turn_policy(match).teams();
         std::int32_t& time_left_ms = policy.turn_time_left_ms(match, turn, team);
         std::uint32_t& time_doublings = policy.turn_time_doublings(match, turn, team);
         const std::int32_t limit = settings.utility_turn_limit;
@@ -274,7 +277,7 @@ void use_team_utilities(Manager& manager, MatchDelivery& delivery, std::uint32_t
             turn.crate_shower_timer_ms = 0;
             turn.crate_shower_left = settings.crate_limit;
             turn.crate_shower_started = 1;
-            turn_policy(match).crate_shower_started(match, team);
+            turn_policy(match).flow().crate_shower_started(match, team);
         }
 
         if (settings.utilities_stack) {
@@ -364,7 +367,7 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         }
     }
 
-    turn_policy(match).clear_damage_source(match);
+    turn_policy(match).shots().clear_damage_source(match);
     turn.last_team = 0;
     turn.last_worm = 0;
     match.data.frame.movement_speed = 1;
@@ -681,7 +684,7 @@ void finish_turn_frame(Manager& manager, MatchDelivery& delivery) {
         return;
     }
 
-    if (!turn_policy(match).window_settled(match)) {
+    if (!turn_policy(match).flow().window_settled(match)) {
         return;
     }
 
@@ -705,7 +708,7 @@ void update_turn(Manager& manager, MatchDelivery& delivery) {
     update_animated_value(turn, match);
     update_timer_box(turn, delivery);
     run_round_time(manager, delivery);
-    turn_policy(match).advance_turn(manager, delivery);
+    turn_policy(match).flow().advance_turn(manager, delivery);
 }
 
 }  // namespace wh::sim

@@ -4,7 +4,7 @@
 // and restores the source around the attack.
 #pragma once
 
-#include <turn/turn_policy.hh>
+#include <turn/shot_policy.hh>
 
 #include <cstdint>
 
@@ -20,8 +20,8 @@ public:
 
 private:
     MatchState& match_;
-    const TurnPolicy* policy_ = nullptr;
-    TurnPolicy::AttackScopeState state_{};
+    const ShotPolicy* policy_ = nullptr;
+    ShotPolicy::AttackScopeState state_{};
 };
 
 }  // namespace wh::sim

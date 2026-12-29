@@ -4,6 +4,8 @@
 #include <manager/turn.hh>
 #include <match/object_random.hh>
 #include <teams/team_records.hh>
+#include <turn/team_turn_policy.hh>
+#include <turn/turn_flow_policy.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/math/wrapping.hh>
@@ -240,7 +242,7 @@ void run_round_time(Manager& manager, MatchDelivery& delivery) {
 
     ++match.round_gate.frames;
     if (round_overdue(match) && match.data.frame.turn_team != 0) {
-        turn_policy(match).end_turn(manager, delivery);
+        turn_policy(match).flow().end_turn(manager, delivery);
         manager.turn.turn_end_phase = 1;
     }
 }
@@ -272,7 +274,7 @@ void receive_turn_time_up(Manager& manager, MatchState& match, const Message& me
         return;
     }
 
-    const TurnPolicy& policy = turn_policy(match);
+    const TeamTurnPolicy& policy = turn_policy(match).teams();
     policy.turn_time_left_ms(match, turn, team) = 0;
     policy.hold_turn_time(match, turn, team, false);
 }
