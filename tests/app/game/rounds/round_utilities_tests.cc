@@ -484,8 +484,9 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
     REQUIRE(frame >= USES_AT);
     REQUIRE(recorded_left == 1);
 
-    // The second team's turn begins in the play-out only. It holds nothing of
-    // what the first has left, and uses nothing.
+    // The second team's turn begins with the first's, on the stage and in the
+    // play-out, and ends at once in both. It holds nothing of what the first
+    // has left, and uses nothing.
     frame = 0;
     rig.play_on({first, opponent}, [&](const MatchState& match) {
         if (++frame == USES_AT) {

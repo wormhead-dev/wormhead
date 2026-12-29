@@ -161,11 +161,12 @@ manual placement. An endless supply stays endless for each team. Weapon
 delays stay with the alliance.
 
 An alliance with one playing team gives it the whole stock. A team that
-sits the round out beside a playing ally holds nothing during it: its turn
-begins in the play-out only and is ended at once, and it must not take the
-Double Time or Damage x2 the playing team recorded with. What it picks up
-from a crate is its own until the round ends. A team with no ally in play has
-no share and uses the alliance's stock as before.
+sits the round out beside a playing ally holds nothing during it. Its turn
+begins with the others', on the private stage and in the play-out, and ends
+at once in both. It must not take the Double Time or Damage x2 the playing
+team recorded with. What it picks up from a crate is its own until the round
+ends. A team with no ally in play has no share and uses the alliance's stock
+as before.
 
 A crate adds to the collecting team's share. Double Time, Damage x2,
 Crate Spy and Crate Shower take effect for the team that holds them. Each
