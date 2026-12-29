@@ -3,9 +3,7 @@
 
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/round_gate.hh>
-#include <wh/sim/state/simultaneous_turns.hh>
 
-#include <cstdint>
 #include <optional>
 #include <utility>
 
