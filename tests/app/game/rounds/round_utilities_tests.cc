@@ -464,7 +464,9 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
           "[game][online][simultaneous]") {
     const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY, Weapon::CRATE_SHOWER);
     CAPTURE(utility);
-    StageRig rig({.second_team = true});
+    StageRig rig({.retreat_on_timeout = true, .utilities_stack = true, .second_team = true});
+    REQUIRE(rig.match().settings.retreat_on_timeout);
+    REQUIRE(rig.match().settings.utilities_stack);
     give(rig.match(), 1, utility);
     const auto kind = static_cast<std::size_t>(utility);
     rig.match().data.teams.inventories[0].counts[kind] = 2;
@@ -480,9 +482,10 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
     });
     const auto opponent = rig.record(3, idle, ignore_step);
     REQUIRE(frame >= USES_AT);
+    REQUIRE(recorded_left == 1);
 
-    // The second team's turn begins in the play-out only, and uses nothing
-    // of what the first recorded with.
+    // The second team's turn begins in the play-out only. It holds nothing of
+    // what the first has left, and uses nothing.
     frame = 0;
     rig.play_on({first, opponent}, [&](const MatchState& match) {
         if (++frame == USES_AT) {

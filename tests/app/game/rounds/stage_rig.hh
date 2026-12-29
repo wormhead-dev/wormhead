@@ -106,6 +106,8 @@ struct StageRules {
     std::optional<std::uint8_t> round_seconds{};
     std::uint8_t sudden_death = 0;
     bool hurt_keeps_turn = false;
+    bool retreat_on_timeout = false;  // a worm whose time runs out still has its retreat
+    bool utilities_stack = false;     // a turn uses one of each utility, one Double Time included
     bool allies = false;  // teams 1 and 2 play together against a third player
     // Teams 1 and 2 are the first player's, of one colour, and team 3 the
     // second player's.
@@ -178,7 +180,8 @@ public:
         }
     }
 
-    // The turn of `team`'s player on a stage of their own. Before each step
+    // The turn of `team`, its player's team in the round, on a stage of the
+    // player's own. Before each step
     // `play(step, devices, match)` works the devices; after it `watch(match)`
     // sees what the player sees. Under Immediate the recording ends with the
     // team's turn; under Settle it has `frames` steps.
@@ -186,6 +189,8 @@ public:
     RoundInput record(std::uint32_t team, const Play& play, const Watch& watch, int frames = MOST_STEPS) {
         auto real = std::make_unique<sim::MatchState>(*match_);
         real->settings.local_player = real->settings.roster.at(team - 1).player;
+        // The stage records the player's round team, whichever `team` says.
+        REQUIRE(sim::round_team(*real, real->settings.local_player) == team);
         // This machine's controls as the app's are: a panel of its own, the
         // pointer's buttons from the bindings.
         controls::MatchInput live_input(controls::ActionReader(controls::EdgeModel::WA, controls::default_bindings()));
@@ -335,9 +340,19 @@ private:
             option(SchemeOption::ROUND_TIME) = static_cast<std::uint8_t>(-*rules.round_seconds);
             option(SchemeOption::SUDDEN_DEATH) = rules.sudden_death;
         }
+        using assets::ExtendedOption;
+        const auto extended = [&made](ExtendedOption which) -> std::uint8_t& {
+            return made.scheme.at(assets::SCHEME_EXTENDED_OFFSET + std::to_underlying(which));
+        };
         if (rules.hurt_keeps_turn) {
-            made.scheme.at(assets::SCHEME_EXTENDED_OFFSET +
-                           std::to_underlying(assets::ExtendedOption::LOSS_OF_CONTROL_DOESNT_END_TURN)) = 1;
+            extended(ExtendedOption::LOSS_OF_CONTROL_DOESNT_END_TURN) = 1;
+        }
+        if (rules.retreat_on_timeout) {
+            extended(ExtendedOption::AUTOMATIC_END_TURN_RETREAT) = 1;
+        }
+        if (rules.utilities_stack) {
+            extended(ExtendedOption::CONSERVE_INSTANT_UTILITIES) = 1;
+            extended(ExtendedOption::DOUBLE_TIME_STACK_LIMIT) = 1;
         }
         for (std::size_t weapon = 0; weapon < assets::SCHEME_WEAPON_COUNT; ++weapon) {
             const std::size_t settings = assets::SCHEME_WEAPONS_OFFSET + WEAPON_BYTES * weapon;
