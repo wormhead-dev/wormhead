@@ -42,6 +42,8 @@ namespace test {
 struct MatchAccess;
 }  // namespace test
 
+struct MatchPlay;
+
 // The Escape menu's picture that takes the pointer: none while it is closed,
 // the menu, or the confirmation of a choice in it.
 enum class EscapeMenuShown : std::uint8_t {
@@ -392,10 +394,7 @@ private:
     // WORMHEAD's line as the frames show it.
     [[nodiscard]] const std::string& wormhead_phase() const;
 
-    // The engine and the recording it plays, which are large: on the heap.
-    struct Playing;
-
-    explicit Match(std::unique_ptr<Playing> playing);
+    explicit Match(std::unique_ptr<MatchPlay> playing);
 
     // Plays `inputs` on a match that no session feeds, from its round-start
     // state, merging every team's held actions frame by frame. `round` picks
@@ -420,7 +419,9 @@ private:
         const std::filesystem::path& game_folder, const assets::BuiltinSchemes& builtins,
         const controls::BindingSet& bindings, const MatchLoadSteps& steps);
 
-    std::unique_ptr<Playing> playing_;
+    // The match as it plays, with its engine and the recording it plays, which
+    // are large: on the heap.
+    std::unique_ptr<MatchPlay> playing_;
     bool keeps_colour_ = false;
 };
 

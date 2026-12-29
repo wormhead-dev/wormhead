@@ -64,8 +64,11 @@ add_library(wh-app-game STATIC
     src/match/frame_slew.hh
     src/match/game_input.cc
     src/match/loading_scene.cc
+    src/match/live_keys.hh
     src/match/match.cc
     src/match/match_loading.cc
+    src/match/match_play.cc
+    src/match/match_play.hh
     src/match/match_sound_load.cc
     src/match/match_sound_load.hh
     src/match/match_statistics.cc
