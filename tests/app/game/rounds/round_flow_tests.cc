@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A simultaneous online match drives its own rounds: whole matches of several
 // machines in one process, each advanced frame by frame as the app does.
-#include <rounds/match_access.hh>
-
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/controls/devices/devices.hh>
 #include <wh/controls/events/key.hh>
@@ -13,6 +11,7 @@
 #include <wh/game/match/match.hh>
 #include <wh/protocol/session/round_exchange.hh>
 
+#include <support/match_access.hh>
 #include <support/rounds_rig.hh>
 
 #include <catch2/catch_message.hpp>

@@ -33,7 +33,6 @@ add_executable(wh-app-game-tests
     resources/team_pictures_tests.cc
     rounds/immediate_matches_tests.cc
     rounds/immediate_rounds_tests.cc
-    rounds/match_access.hh
     rounds/online_match_tests.cc
     rounds/online_simultaneous_tests.cc
     rounds/recording_stage_tests.cc
@@ -71,7 +70,8 @@ target_include_directories(wh-app-game-tests
 # The map tests write PNG map files with zlib's compress2 and crc32.
 target_link_libraries(wh-app-game-tests
     PRIVATE wh-app-game wh-app-sound wh-match-engine wh-match-setup wh-protocol wh-renderer wh-renderer-cpu
-            wh-renderer-gpu wh-renderer-match-view wh-assets wh-filesystem wh-ids wh-zlib wh-test-support spdlog::spdlog)
+            wh-renderer-gpu wh-renderer-match-view wh-assets wh-filesystem wh-ids wh-zlib wh-app-game-test-support
+            wh-test-support spdlog::spdlog)
 # The recordings the repository holds, which play on a game folder the tests write.
 target_compile_definitions(wh-app-game-tests
     PRIVATE WH_PROTOCOL_DATASET_DIR="${PROJECT_SOURCE_DIR}/tests/protocol/dataset")

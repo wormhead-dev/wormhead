@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <resources/match_resources.hh>
-#include <rounds/match_access.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
@@ -28,6 +27,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/input_match.hh>
 #include <support/installed_schemes.hh>
+#include <support/match_access.hh>
 #include <support/match_sound_files.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>

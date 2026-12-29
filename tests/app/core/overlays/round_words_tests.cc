@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <match_access.hh>
 #include <overlays/round_words.hh>
 #include <overlays/toast.hh>
 #include <screens/match_screen.hh>
@@ -28,6 +27,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/gpu_support.hh>
 #include <support/installed_schemes.hh>
+#include <support/match_access.hh>
 #include <support/shown_words.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>

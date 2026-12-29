@@ -3,7 +3,6 @@
 // StreamLinks (full framing byte transport): RecordingStage -> RoundExchange
 // (commit, host close list, chunked reveal, peer-left handling) -> RoundPlayback.
 #include <resources/match_resources.hh>
-#include <rounds/match_access.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_codec.hh>
@@ -44,6 +43,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/input_match.hh>
 #include <support/installed_schemes.hh>
+#include <support/match_access.hh>
 #include <support/op_raster.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>

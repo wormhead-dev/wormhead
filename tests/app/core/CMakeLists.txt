@@ -69,9 +69,9 @@ target_include_directories(wh-app-core-tests
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_PROPERTY:wh-app-core,SOURCE_DIR>/src
             $<TARGET_PROPERTY:wh-app-gpu,SOURCE_DIR>/src)
 target_link_libraries(wh-app-core-tests
-    PRIVATE wh-app-core wh-app-gpu-test-support wh-app-menu wh-app-gpu wh-app-rmlui wh-app-ui wh-app-update wh-app-utils
-            wh-app-rmlui-test-support wh-app-wormnet-test-support wh-assets wh-audio wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu
-            wh-test-support spdlog::spdlog)
+    PRIVATE wh-app-core wh-app-game-test-support wh-app-gpu-test-support wh-app-menu wh-app-gpu wh-app-rmlui
+            wh-app-ui wh-app-update wh-app-utils wh-app-rmlui-test-support wh-app-wormnet-test-support wh-assets
+            wh-audio wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-test-support spdlog::spdlog)
 # The recordings the repository holds, which play on a game folder the tests
 # write, and the version the configure step read, which build_version() names.
 target_compile_definitions(wh-app-core-tests

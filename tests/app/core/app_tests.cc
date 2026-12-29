@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <app_access.hh>
 #include <app_sound.hh>
-#include <match_access.hh>
 #include <online/game_schemes.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
@@ -84,6 +83,7 @@
 #include <support/lobby_player.hh>
 #include <support/looked_up.hh>
 #include <support/loopback_ports.hh>
+#include <support/match_access.hh>
 #include <support/match_sound_files.hh>
 #include <support/menu_sound_files.hh>
 #include <support/paletted_bmp.hh>

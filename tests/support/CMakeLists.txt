@@ -57,7 +57,6 @@ add_library(wh-test-support OBJECT
     include/support/raw_payload.hh
     include/support/recording_sink.hh
     include/support/release_server.hh
-    include/support/rounds_rig.hh
     include/support/rubberworm_cases.hh
     include/support/session_links.hh
     include/support/setup_checkpoint.hh

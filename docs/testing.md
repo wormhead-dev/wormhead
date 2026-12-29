@@ -86,9 +86,11 @@ build/linux/tests/sim/Release/wh-sim-tests "[rules]"
   folder, test matches and more. Those that need an app library have their own
   folder and target: `tests/support/wormnet` (`wh-app-wormnet-test-support`:
   the fake servers and the loopback ports), `tests/support/rmlui`
-  (`wh-app-rmlui-test-support`: the words a page shows) and `tests/support/gpu`
+  (`wh-app-rmlui-test-support`: the words a page shows), `tests/support/gpu`
   (`wh-app-gpu-test-support`: a GPU device and a frame drawn offscreen and read
-  back).
+  back) and `tests/support/game` (`wh-app-game-test-support`: a simultaneous
+  online match of several machines in one process, and the tests' way into a
+  match).
 - **Each case stands alone.** ctest runs cases in parallel as separate
   processes, so two cases must never share a file or a port.
   - Files go in a `wh::testing::TempFolder`, which has a unique name and
