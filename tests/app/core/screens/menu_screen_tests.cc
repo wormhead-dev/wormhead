@@ -1240,6 +1240,60 @@ TEST_CASE("in a small window the tabs keep their words whole, and the update not
     CHECK(ui.take_actions() == std::vector<std::string>{"quit"});
 }
 
+TEST_CASE("in a wide window the tabs stay where they are when the update notice appears", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    must(wh::app::add_settings_model(ui, Settings{}));
+    must(wh::app::add_sections_model(ui));
+    must(wh::app::add_version_model(ui));
+    MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
+
+    // Where each tab and each hint starts, from left to right.
+    static constexpr std::array<std::string_view, 5> ACROSS{"prev-tab-hint", "tab-game", "tab-replays", "tab-settings",
+                                                            "next-tab-hint"};
+    const auto starts = [&ui] {
+        ui.update({.width = WIDE, .height = TALL});
+        std::array<int, ACROSS.size()> lefts{};
+        for (std::size_t at = 0; at < ACROSS.size(); ++at) {
+            const std::optional<wh::rmlui::PageBox> shown = ui.box("menu", ACROSS.at(at));
+            REQUIRE(shown.has_value());
+            lefts.at(at) = shown.value().left;
+        }
+
+        return lefts;
+    };
+
+    // Beside a release build's version the tabs sit in the middle of the
+    // bar: as far from its left end as from its right.
+    must(ui.set_value(wh::app::VERSION_MODEL, "version", std::string("0.2.0 (1a2b3c4d5e6f)")));
+    const std::array<int, ACROSS.size()> in_the_middle = starts();
+    const std::optional<wh::rmlui::PageBox> last = ui.box("menu", ACROSS.back());
+    REQUIRE(last.has_value());
+    const int left_of_them = in_the_middle.front();
+    const int right_of_them = WIDE - (last.value().left + last.value().width);
+    CHECK(std::max(left_of_them, right_of_them) - std::min(left_of_them, right_of_them) <= 1);
+
+    // The notice takes its place beside the version, and no tab moves.
+    wh::app::show_update(ui, "0.3.0");
+    CHECK(starts() == in_the_middle);
+    CHECK(ui.box("menu", "update-notice"));
+    must(ui.set_value(wh::app::VERSION_MODEL, wh::app::UPDATE_AVAILABLE_VALUE, false));
+    CHECK(starts() == in_the_middle);
+
+    // Beside a dev build's long version the tabs start further right, and
+    // the notice leaves them there too.
+    must(ui.set_value(wh::app::VERSION_MODEL, "version", std::string("0.2.0 (1a2b3c4d5e6f-modified)")));
+    const std::array<int, ACROSS.size()> moved_over = starts();
+    CHECK(moved_over.front() > in_the_middle.front());
+    wh::app::show_update(ui, "0.3.0");
+    CHECK(starts() == moved_over);
+}
+
 TEST_CASE("the General section's Reset all settings says when it asks to be pressed again, and when it's done",
           "[app]") {
     if (!gpu_available()) {

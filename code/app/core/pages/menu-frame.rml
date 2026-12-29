@@ -48,7 +48,7 @@ On a tab with more than one page, its sections, from the data model
 <div id="tab-settings" class="tab" action="tab:settings">SETTINGS</div>
 <hint-glyph id="next-tab-hint" key="next-tab"/>
 </div>
-<div id="quit-place">
+<div id="quit-place" data-model="version" data-class-beside-notice="update_available">
 <div class="quit" action="quit"><div class="quit-ring"/><div class="quit-gap"/><div class="quit-bar"/></div>
 </div>
 </div>

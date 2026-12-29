@@ -409,6 +409,15 @@ hint-glyph {
     justify-content: flex-end;
 }
 
+/* Beside the update notice the corner is wider by the notice's width, 138dp
+   for a release written in five characters ("0.3.0"), so the tabs stay
+   where they are when the notice appears. Each character more moves them
+   3dp to the right. The Welcome page's rule for the corner comes later in
+   this file and still holds there. */
+#quit-place.beside-notice {
+    flex: 0 1000 274dp;
+}
+
 /* Quit's power sign, 16dp centred in the button: a ring open at the top,
    with a bar through the gap. The gap is a cover the colour of the face
    under it. */
