@@ -2,13 +2,17 @@
 // wh::renderer::match_view's WORMHEAD HUD: the line it draws, and the place it
 // takes clear of the game's own text.
 #include <wh/ids/sprite_ids.hh>
+#include <wh/renderer/match_view/hud/weapon_panel.hh>
 #include <wh/renderer/match_view/hud/wormhead_hud.hh>
+#include <wh/sim/state/match_state.hh>
+#include <wh/sim/state/rules.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -107,15 +111,21 @@ std::int32_t top_over(DrawList list) {
 }  // namespace
 
 TEST_CASE("WORMHEAD's HUD reads its words, and the board's colours and height from the look", "[hud][wormhead]") {
+    const auto match = std::make_unique<wh::sim::MatchState>();
+    match->settings.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION;
     HudLook look;
     look.view_height = 400;
     look.palette.at(static_cast<std::size_t>(HudColour::BACKGROUND)) = 21;
     look.palette.at(static_cast<std::size_t>(HudColour::TEXT_BORDER)) = 22;
-    const WormheadHudScene scene = wh::renderer::match_view::wormhead_hud_scene(look, "Waiting for the others");
+    const WormheadHudScene scene = wh::renderer::match_view::wormhead_hud_scene(*match, look, "Waiting for the others");
     CHECK(scene.phase == "Waiting for the others");
     CHECK(scene.screen_height == 400);
     CHECK(scene.background == 21);
     CHECK(scene.border == 22);
+
+    // The newest logic version the original game plays.
+    match->settings.logic_version = 500;
+    CHECK(wh::renderer::match_view::wormhead_hud_scene(*match, look, "Waiting for the others").phase.empty());
 }
 
 TEST_CASE("WORMHEAD's line is boxed in the plain font, centred under the board's line", "[hud][wormhead]") {
@@ -200,4 +210,43 @@ TEST_CASE("WORMHEAD's line goes under the replay's \"R\" and clock where the vie
     CHECK(top_over(list) == 87);
     list.push(text_at(250, 93, 80, LINE_HEIGHT));
     CHECK(top_over(list) == 115);
+}
+
+TEST_CASE("WORMHEAD's line stays in its place over an open weapon panel on a narrow view", "[hud][wormhead]") {
+    constexpr std::int32_t WIDTH = 320;
+    constexpr std::int32_t HEIGHT = 240;
+    constexpr std::int32_t TOP = 41;
+    // The panel's picture (wh-controls' WeaponPanel): 29 a row, and 24 more for
+    // the grid's edges and the weapon's name along the foot.
+    constexpr std::int32_t PANEL_WIDTH = 177;
+    constexpr std::int32_t ROW_HEIGHT = 29;
+    constexpr std::int32_t NAME_HEIGHT = 24;
+    for (const std::int32_t rows : {5, 13}) {
+        CAPTURE(rows);
+        const std::int32_t panel_height = (rows * ROW_HEIGHT) + NAME_HEIGHT;
+        DrawList list;
+        wh::renderer::match_view::draw_weapon_panel({.slide = Fixed::ONE_RAW,
+                                                     .width = PANEL_WIDTH,
+                                                     .height = panel_height,
+                                                     .image = OTHER_IMAGE,
+                                                     .screen_width = WIDTH,
+                                                     .screen_height = HEIGHT},
+                                                    list);
+        const ScreenImage panel = std::get<ScreenImage>(list.records().front());
+
+        FakePictures pictures;
+        WormheadHudScene scene = a_line();
+        scene.phase = "Waiting for the others";
+        scene.screen_height = HEIGHT;
+        REQUIRE(wh::renderer::match_view::draw_wormhead_hud(scene, pictures, list).has_value());
+        const ScreenImage line = std::get<ScreenImage>(list.records().back());
+        REQUIRE(line.image == PHASE_IMAGE);
+        CHECK(line.y == Fixed::from_int(TOP + (LINE_HEIGHT / 2) - (HEIGHT / 2)));
+
+        // They meet, the words are in front, and the weapon's name along the
+        // panel's foot is clear of them.
+        CHECK(line.source_right / 2 > panel.x.whole() - (PANEL_WIDTH / 2));
+        CHECK(std::to_underlying(line.key) < std::to_underlying(panel.key));
+        CHECK(line.y.whole() + (LINE_HEIGHT / 2) < panel.y.whole() + (panel_height / 2) - NAME_HEIGHT);
+    }
 }

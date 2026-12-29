@@ -144,8 +144,9 @@ struct FrameInput {
     // (their pictures, bars and box go on as WA.exe's do) but left out of
     // the list. MatchView::hud_scenes has what they show.
     bool wa_hud_hidden = false;
-    // What WORMHEAD's own HUD line says in a match of its own modes; empty
-    // for none, as in every match the original game could play.
+    // What WORMHEAD's own HUD line says, in up to 32 characters (its picture
+    // holds no more, and cuts the rest); empty for none. Only a match that
+    // plays by WORMHEAD's rules shows it.
     std::string wormhead_phase{};
 };
 

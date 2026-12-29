@@ -5,6 +5,7 @@
 #include <wh/math/fixed.hh>
 #include <wh/math/wrapping.hh>
 #include <wh/renderer/list/record.hh>
+#include <wh/sim/state/rules.hh>
 
 #include <algorithm>
 #include <cstdlib>
@@ -24,6 +25,8 @@ constexpr std::int32_t OPAQUE = 0x10000;
 // The team colours' slots come first; 6 is the plain one, which the replay
 // clock and a calm ready prompt take.
 constexpr std::int32_t PLAIN_SLOT = 6;
+// The key of the game's own text on the screen (the board's line, the ready
+// prompt, the clocks), in front of its pictures: the weapon panel's is 2.
 constexpr renderer::SortKey TEXT_KEY{0};
 // Pixels from the view's top. The board's line starts 3.5 down in a box 25
 // high, and the instant replay pushes it 10 further, to 38.5.
@@ -44,10 +47,11 @@ struct Placed {
     std::int32_t height = 0;
 };
 
-// Where `record` is on the screen: a text or picture, or the instant replay's
-// "R"; nothing for the rest.
+// Where `record` is on the screen, if the line makes way for it: the game's
+// text, or the instant replay's "R". Not a picture such as the weapon panel,
+// which can be as tall as the view and would push the line off it.
 std::optional<Placed> placed(const renderer::Record& record) {
-    if (const auto* image = std::get_if<renderer::ScreenImage>(&record)) {
+    if (const auto* image = std::get_if<renderer::ScreenImage>(&record); image != nullptr && image->key == TEXT_KEY) {
         return Placed{.x = image->x.raw(),
                       .y = image->y.raw(),
                       .width = image->source_right,
@@ -67,8 +71,8 @@ bool overlap(const Placed& one, const Placed& other) {
            std::abs(wrapping_sub(one.y, other.y)) < half_of(one.height) + half_of(other.height);
 }
 
-// `line` where it is, or the nearest place below that covers nothing `list`
-// puts on the screen.
+// `line` where it is, or the nearest place below that covers none of the text
+// in `list`.
 Placed clear_of(const renderer::DrawList& list, Placed line) {
     const auto covered = [&line](const renderer::Record& record) {
         const std::optional<Placed> other = placed(record);
@@ -86,8 +90,8 @@ Placed clear_of(const renderer::DrawList& list, Placed line) {
 
 }  // namespace
 
-WormheadHudScene wormhead_hud_scene(const HudLook& look, std::string_view phase) {
-    return {.phase = std::string(phase),
+WormheadHudScene wormhead_hud_scene(const sim::MatchState& match, const HudLook& look, std::string_view phase) {
+    return {.phase = match.settings.rules().wormhead() ? std::string(phase) : std::string(),
             .screen_height = look.view_height,
             .background = hud_colour(look, HudColour::BACKGROUND),
             .border = hud_colour(look, HudColour::TEXT_BORDER)};
