@@ -12,9 +12,25 @@
 
 namespace wh::game {
 
+namespace {
+
+// The teams with an entry in `inputs`, team k as bit k - 1.
+std::uint8_t teams_with_entry(const RoundInputs& inputs) {
+    std::uint32_t teams = 0;
+    for (std::uint32_t team = 1; team <= sim::SIMULTANEOUS_TEAM_SLOTS; ++team) {
+        if (std::ranges::contains(inputs, static_cast<std::int32_t>(team), &RoundInput::team)) {
+            teams |= 1U << (team - 1U);
+        }
+    }
+
+    return static_cast<std::uint8_t>(teams);
+}
+
+}  // namespace
+
 RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& inputs, std::int32_t local_team,
                              const RoundPlaybackOptions& options, const TeamControls* kept)
-    : opening_(match, sim::ALL_ROUND_TEAMS)
+    : opening_(match, teams_with_entry(inputs))
     , local_team_(local_team)
     , round_(options.round) {
     const auto kept_of = [kept](std::int32_t team) { return kept != nullptr ? kept->of(team) : nullptr; };

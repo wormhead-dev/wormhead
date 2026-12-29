@@ -162,11 +162,10 @@ delays stay with the alliance.
 
 An alliance with one playing team gives it the whole stock. A team that
 sits the round out beside a playing ally holds nothing during it: its turn
-begins in the play-out only and is ended at once, and where the scheme
-gives a retreat when the time runs out it must not take the Double Time or
-Damage x2 the playing team recorded with. What it picks up from a crate is
-its own until the round ends. A team with no ally in play has no share and
-uses the alliance's stock as before.
+begins in the play-out only and is ended at once, and it must not take the
+Double Time or Damage x2 the playing team recorded with. What it picks up
+from a crate is its own until the round ends. A team with no ally in play has
+no share and uses the alliance's stock as before.
 
 A crate adds to the collecting team's share. Double Time, Damage x2,
 Crate Spy and Crate Shower take effect for the team that holds them. Each
@@ -225,6 +224,11 @@ A team whose frames have all been played has its keys let go, and `TURN_TIME_UP`
 ends its time through the way every time-up takes. What the worm is doing is
 finished first: a shot charging, winding up or between two of its bursts comes
 out. The scheme's retreat follows. No Skip Go is played for anybody.
+
+A team with no recording in the round, as when its machine was left out, has
+no such retreat. `OPEN_ROUND` does not name it, so its turn ends as the round
+opens and it keeps its Double Time and the other utilities that work by
+themselves.
 
 A worm hit by a shot still flying from the turn before loses its turn, as being
 hit does in the original game, unless the rules let it keep it. Its player's
