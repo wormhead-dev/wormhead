@@ -23,7 +23,9 @@ body.toast-page {
 }
 
 /* The animation's 4s is the app's Toast::SHOWN_MS, after which the app
-   takes the toast away: the two change together. */
+   takes the toast away: the two change together. The fade can end a little
+   before then, as after the window was minimised. The opacity here is what
+   shows from its end on: nothing. */
 .toast {
     width: 520dp;
     max-width: 80%;
@@ -33,6 +35,7 @@ body.toast-page {
     border: 2dp #F08A4B;
     background-color: #120C2CF2;
     text-align: left;
+    opacity: 0;
     animation: 4s linear-in-out toast-fade;
 }
 

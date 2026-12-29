@@ -52,7 +52,9 @@ public:
     void follow(rmlui::UI& ui, std::uint64_t now_ms);
     // In place of follow() while nobody can see the toast: what is left of its
     // time is kept for when it is followed again. The page isn't updated
-    // meanwhile, so its fade stands still too.
+    // meanwhile, so its fade waits too, but for a step of up to a tenth of a
+    // second as it is updated again: it may end that much before the toast's
+    // time, and the page shows nothing from then on.
     void hold(std::uint64_t now_ms);
 
     [[nodiscard]] bool shown() const { return shown_; }
