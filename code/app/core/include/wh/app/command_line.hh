@@ -10,8 +10,8 @@
 namespace wh::app {
 
 // What a run was started with: wormhead [--game-dir DIR] [--wormnet
-// HOST[:PORT]] [--wormnat HOST[:PORT]] [FILE.WAgame], or wormhead --version.
-// None of it is saved.
+// HOST[:PORT]] [--wormnat HOST[:PORT]] [--no-update-check] [FILE.WAgame], or
+// wormhead --version. None of it is saved.
 struct CommandLine {
     // A server named for the run, and its port when one is named.
     struct Server {
@@ -34,6 +34,9 @@ struct CommandLine {
     // a WormNET of one's own, or one on this machine to try a game on.
     std::optional<Server> wormnet;
     std::optional<Server> wormnat;
+    // Whether the run asks GitHub for a newer release as it starts;
+    // --no-update-check keeps it from asking.
+    bool update_check = true;
     // Print the version and stop, starting nothing.
     bool version = false;
 };

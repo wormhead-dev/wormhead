@@ -25,6 +25,7 @@
 #include <wh/sdl/log.hh>
 #include <wh/sdl/messages.hh>
 #include <wh/steam/install_folders.hh>
+#include <wh/update/release_addresses.hh>
 #include <wh/utils/utf8.hh>
 #include <wh/wormnet/game_list.hh>
 
@@ -37,6 +38,7 @@
 #include <optional>
 #include <print>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -220,12 +222,14 @@ int main(int argc, char* argv[]) {
             wh::network::Endpoint{.address = wh::network::BROADCAST, .port = wh::protocol::lan::DISCOVERY_PORT},
         .game_at = {.address = wh::network::ANY_ADDRESS, .port = wh::protocol::lan::DEFAULT_GAME_PORT},
         .country = wh::sdl::preferred_country()};
-    auto app = wh::app::App::create({.settings = settings,
-                                     .game_folder = game_folder,
-                                     .match = load_match(command_line->replay, game_folder, settings.controls.bindings),
-                                     .first_run = first,
-                                     .wormnet = std::move(wormnet_options),
-                                     .hosting = std::move(hosting)});
+    auto app = wh::app::App::create(
+        {.settings = settings,
+         .game_folder = game_folder,
+         .match = load_match(command_line->replay, game_folder, settings.controls.bindings),
+         .first_run = first,
+         .wormnet = std::move(wormnet_options),
+         .hosting = std::move(hosting),
+         .update_url = std::string(command_line->update_check ? wh::update::LATEST_RELEASE_URL : std::string_view())});
     if (!app) {
         return fail(app.error());
     }

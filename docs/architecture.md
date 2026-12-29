@@ -24,7 +24,7 @@ code/tools/             command-line checks that play replays through the engine
 tests/<name>/           a library's tests (tests/app/<name>/ for an app library)
 tests/support/          helpers the tests share, included as <support/x.hh>
 tests/deps/<name>/      a dependency's own tests, as the project builds it (RmlUi)
-fuzz/<name>/            a library's libFuzzer targets and their seed datasets
+fuzz/<name>/            a library's libFuzzer targets and their seed datasets (fuzz/app/<name>/ for an app library)
 cmake/                  build settings and the dependencies' fetch files
 scripts/                the library gate (docs/testing.md)
 docs/                   these documents
@@ -161,6 +161,7 @@ gate's `format` part checks it.
 | `wh-app-utils` | `wh::utils` | Small helpers: UTF-8 and Windows-1252 text, paths, background work | nothing |
 | `wh-app-windows` | `wh::windows` | Windows' own APIs. Built on Windows only | Win32 (`bcrypt`, `user32`, `ws2_32`) |
 | `wh-app-network` | `wh::network` | Non-blocking IPv4 TCP and UDP sockets, moved on once a frame | `wh-app-windows` on Windows |
+| `wh-app-update` | `wh::update` | The release check: whether GitHub has a release newer than this build, asked once on a thread of its own | `wh-app-network`, `wh-app-utils`, curl, CPR, simdjson |
 | `wh-app-wormnet` | `wh::wormnet` | What the app does on WormNET and the local network: `wh-protocol`'s conversations over the app's sockets. WormNET's lists and the proxy in `server/`, a hosted or joined game's lobby in `lobby/`, the game list, a hosted game and the local network's games at the top | `wh-app-network`, `wh-app-utils`, `wh-protocol`, `wh-match-setup` |
 | `wh-app-sdl` | `wh::sdl` | Everything SDL: the window and cursor (`window/`), the monitors (`screens/`), the GPU device (`gpu/`), events, gamepads, text and the clipboard (`input/`), folders and picture files (`files/`), the audio stream | SDL3, SDL3_image, `wh-app-utils`, spdlog; `wh-app-windows` on Windows |
 | `wh-app-steam` | `wh::steam` | Finds the installed game through Steam's files | `wh-app-utils`, spdlog; `wh-app-windows` on Windows, `wh-app-sdl` elsewhere |
@@ -170,8 +171,8 @@ gate's `format` part checks it.
 | `wh-app-rmlui` | `wh::rmlui` | RmlUi: pages, layers, data models, drawn through SDL_GPU | `wh-app-sdl`, `wh-app-ui`, RmlUi with its SDL_GPU renderer, spdlog |
 | `wh-app-game` | `wh::game` | A match in the app: setting it up, stepping it, its input (`match/`), its rounds (`rounds/`), the world it draws (`world/`), its resources (`resources/`); the teams (`teams/`), maps (`maps/`), recordings (`replays/`), schemes (`schemes/`) and files (`files/`) in the game folder; the menu's scene (`menu/`) | `wh-app-sdl`, `wh-app-sound`, `wh-app-utils`, spdlog, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-ids`, `wh-match-engine`, `wh-match-setup`, `wh-math`, `wh-protocol`, `wh-renderer`, `wh-renderer-cpu`, `wh-renderer-match-view`, `wh-renderer-gpu`, `wh-sim` |
 | `wh-app-gpu` | `wh::gpu` | The match drawn by the GPU from `wh-renderer-gpu`'s ops and resolved with its effects (`colour/`) before it is shown, and a picture of the screen shown again through a lens (the modern ways into a match and out of it) | `wh-renderer`, `wh-renderer-gpu`, `wh-app-sdl`, `wh-assets` |
-| `wh-app-core` | `wh::app` | `App` and its loop, the screens and the ways into and out of a match (`screens/`), the pages' logic (`pages/`), the toast and the pages over the others (`overlays/`), the Controls page's questions (`controls/`), an offline match between its rounds (`match/`), the online flow of hosting and joining (`online/`), settings, the command line | `wh-app-game`, `wh-app-menu`, `wh-app-network`, `wh-app-gpu`, `wh-app-rmlui`, `wh-app-sdl`, `wh-app-sound`, `wh-app-steam`, `wh-app-ui`, `wh-app-utils`, `wh-app-wormnet`, cxxopts, spdlog, toml++, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, `wh-renderer`, `wh-renderer-gpu`, `wh-sim` |
-| `wormhead` | | The executable: `main.cc` only | `wh-app-core`, `wh-app-game`, `wh-app-network`, `wh-app-sdl`, `wh-app-steam`, `wh-app-utils`, `wh-app-wormnet`, `wh-controls`, `wh-protocol`, spdlog |
+| `wh-app-core` | `wh::app` | `App` and its loop, the screens and the ways into and out of a match (`screens/`), the pages' logic (`pages/`), the toast and the pages over the others (`overlays/`), the Controls page's questions (`controls/`), an offline match between its rounds (`match/`), the online flow of hosting and joining (`online/`), settings, the command line | `wh-app-game`, `wh-app-menu`, `wh-app-network`, `wh-app-gpu`, `wh-app-rmlui`, `wh-app-sdl`, `wh-app-sound`, `wh-app-steam`, `wh-app-ui`, `wh-app-update`, `wh-app-utils`, `wh-app-wormnet`, cxxopts, spdlog, toml++, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, `wh-renderer`, `wh-renderer-gpu`, `wh-sim` |
+| `wormhead` | | The executable: `main.cc` only | `wh-app-core`, `wh-app-game`, `wh-app-network`, `wh-app-sdl`, `wh-app-steam`, `wh-app-update`, `wh-app-utils`, `wh-app-wormnet`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, spdlog |
 
 What must stay true:
 
@@ -182,6 +183,9 @@ What must stay true:
   texture handle) but call no SDL function.
 - **RmlUi stays in `wh-app-rmlui`.** No other library includes an RmlUi header.
 - **`<windows.h>` stays in `wh-app-windows`.**
+- **curl, CPR and simdjson stay in `wh-app-update`.** No other library
+  includes their headers. Of the app, only this library is built for the fuzz
+  targets, with `wh-app-network` and `wh-app-utils` under it.
 - **The interface does not depend on `wh-controls`.** `wh-app-ui` has its own
   neutral input types. A match's input goes through `wh-app-game` to
   `wh-controls`.

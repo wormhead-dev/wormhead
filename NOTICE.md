@@ -65,6 +65,9 @@ Fetched at configure time (CPM.cmake), not stored in this repository:
 | [spdlog](https://github.com/gabime/spdlog) | 1.17.0 | MIT | the app's log (cmake/spdlog.cmake) |
 | [toml++](https://github.com/marzer/tomlplusplus) | 3.4.0 | MIT | the app's settings (cmake/tomlplusplus.cmake) |
 | [cxxopts](https://github.com/jarro2783/cxxopts) | 3.3.1 | MIT | the app's command line (cmake/cxxopts.cmake) |
+| [curl](https://github.com/curl/curl) | 8.24.0 | curl (MIT-like) | the app's release check (cmake/curl.cmake); on Linux it uses the system's OpenSSL |
+| [CPR](https://github.com/libcpr/cpr) | 1.15.1 | MIT | the app's HTTPS requests for the release check (cmake/cpr.cmake) |
+| [simdjson](https://github.com/simdjson/simdjson) | 5.4.1 | Apache-2.0 or MIT | the app's reading of GitHub's latest-release answer (cmake/simdjson.cmake) |
 
 Some parts of these libraries, built into the app, carry licences of their
 own. The release archives ship each one in `third-party/`:
@@ -75,6 +78,9 @@ own. The release archives ship each one in `third-party/`:
 | SDL's HIDAPI, for gamepads | BSD-3-Clause, GPL-3.0 or HIDAPI's own, at the user's choice; WORMHEAD takes BSD-3-Clause | src/hidapi/LICENSE.txt and LICENSE-bsd.txt |
 | RmlUi's containers (robin_hood, itlib) | MIT | Include/RmlUi/Core/Containers/LICENSE.txt |
 | FreeType's BDF and PCF drivers | X11-style | src/bdf/README and src/pcf/README |
+| simdjson's reading of what the processor can do, from PyTorch | BSD-3-Clause | the comment that starts src/internal/isadetection.h |
+| simdjson's fast_float, for long numbers | Apache-2.0, MIT or BSL-1.0, at the user's choice | the comment that starts include/simdjson/internal/fast_float.h |
+| simdjson's printing of numbers, a port of Żmij | MIT or BSL-1.0, at the user's choice | the comment over `dtoa_impl` in src/to_chars.cpp |
 
 WORMHEAD uses FreeType under the FreeType License (FTL), which asks for this
 credit: Portions of this software are copyright © 2026 The FreeType Project

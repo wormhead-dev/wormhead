@@ -200,6 +200,17 @@ are that library's own and are written only here.
 - [ ] Both implementations (POSIX and Winsock) are changed together.
 - [ ] Tests use loopback only.
 
+### `wh-app-update`
+
+- [ ] Nothing waits for the network without the time limit and the cancel
+      flag: a quit never hangs on the check.
+- [ ] A failed check is logged and never shown: the player is told only of a
+      newer release.
+- [ ] Tests use loopback only, and nothing asks GitHub
+      ([rules.md](rules.md), rule 11).
+- [ ] A parser of bytes from the network has a fuzz target in
+      `fuzz/app/update/`.
+
 ### `wh-app-wormnet`
 
 - [ ] The messages are `wh-protocol`'s. This library only carries the

@@ -12,7 +12,7 @@ preset yet.
   - GCC 16;
   - Clang 23 with libc++.
 - Git and a network connection for the first configure: the dependencies
-  (Catch2, zlib, SDL3, SDL_image, RmlUi, FreeType, spdlog, toml++, cxxopts) are
+  (Catch2, zlib, SDL3, SDL_image, RmlUi, FreeType, spdlog, toml++, cxxopts, curl, CPR, simdjson) are
   fetched by CPM.cmake at pinned versions. Set the `CPM_SOURCE_CACHE`
   environment variable to a folder to keep them between build folders.
 - Python 3, only for the scripts (the library gate, the shader compiler, the
@@ -87,8 +87,12 @@ configure; on Debian and Ubuntu:
 sudo apt install pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
     libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev \
     libegl-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
-    libudev-dev libdbus-1-dev
+    libudev-dev libdbus-1-dev libssl-dev
 ```
+
+The last one, `libssl-dev`, is not SDL's and is not optional: it is the
+OpenSSL curl builds its HTTPS support with on Linux, for the release check,
+and the configure stops without it.
 
 SDL's `docs/README-linux.md` lists them for other distributions. It is in
 `build/<preset>/_deps/sdl3-src/` after a configure, or under
@@ -149,7 +153,7 @@ Pass these with `-D` at configure time.
 
 | Option | Default | What it does |
 |---|---|---|
-| `WH_APP` | `ON` | Builds the app, its libraries and their tests, and fetches SDL3, SDL_image, RmlUi, spdlog, toml++ and cxxopts. `OFF` builds only the libraries under `code/engine` |
+| `WH_APP` | `ON` | Builds the app, its libraries and their tests, and fetches SDL3, SDL_image, RmlUi, spdlog, toml++, cxxopts, curl, CPR and simdjson. `OFF` builds only the libraries under `code/engine` |
 | `WH_RMLUI` | `ON` | Fetches RmlUi and FreeType and builds their tests |
 | `WH_CCACHE` | `AUTO` | Compiles through ccache: `AUTO` when it is installed, `ON` to require it, `OFF` never |
 | `WH_VERSION` | the newest release tag | The version, MAJOR.MINOR.PATCH ("Versions" below) |
@@ -207,6 +211,10 @@ takes the chat server from that server's login page, as WA.exe does.
 `--wormnat HOST[:PORT]` names the WormNAT2 server for games hosted through it,
 in place of `proxy.wormnet.net`, on port 9301 when it names none. The log
 says which servers the run asks.
+
+As it starts, the app asks GitHub once which WORMHEAD release is the latest,
+and the menu says so when a newer one is out. `--no-update-check` keeps a run
+from asking.
 
 Name a WormNET on your own machine by the machine's network address, not
 127.0.0.1. A game hosted directly is listed at the address its host reaches

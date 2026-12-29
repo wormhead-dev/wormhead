@@ -36,9 +36,16 @@ option(WH_RMLUI "Fetch and build RmlUi and FreeType (cmake/RmlUi.cmake) and thei
 if(WH_RMLUI AND NOT WH_FUZZ)
     include(cmake/RmlUi.cmake)
 endif()
-# No fuzz target uses the app. Its interface draws with RmlUi, so the app
-# fetches it whether or not WH_RMLUI is on.
-option(WH_APP "Fetch and build SDL3, SDL3_image, spdlog, toml++ and cxxopts (cmake/SDL.cmake, cmake/SDL_image.cmake, cmake/spdlog.cmake, cmake/tomlplusplus.cmake, cmake/cxxopts.cmake), the app's libraries, the app and their tests" ON)
+# The app. Its interface draws with RmlUi, so the app fetches it whether or
+# not WH_RMLUI is on. One app library has fuzz targets, the release check
+# (wh-app-update): the fuzz build fetches what it links and builds it with
+# the two app libraries under it, and nothing else of the app.
+option(WH_APP "Fetch and build SDL3, SDL3_image, spdlog, toml++, cxxopts, curl, CPR and simdjson (cmake/SDL.cmake, cmake/SDL_image.cmake, cmake/spdlog.cmake, cmake/tomlplusplus.cmake, cmake/cxxopts.cmake, cmake/curl.cmake, cmake/cpr.cmake, cmake/simdjson.cmake), the app's libraries, the app and their tests" ON)
+if(WH_APP OR WH_FUZZ)
+    include(cmake/curl.cmake)
+    include(cmake/cpr.cmake)
+    include(cmake/simdjson.cmake)
+endif()
 if(WH_APP AND NOT WH_FUZZ)
     include(cmake/RmlUi.cmake)
     include(cmake/SDL.cmake)
@@ -54,6 +61,7 @@ if(WH_APP AND NOT WH_FUZZ)
         add_subdirectory(code/app/windows)
     endif()
     add_subdirectory(code/app/network)
+    add_subdirectory(code/app/update)
     add_subdirectory(code/app/wormnet)
     add_subdirectory(code/app/sdl)
     add_subdirectory(code/app/steam)
@@ -69,6 +77,13 @@ endif()
 # writer test writes.
 set(WH_FUZZ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
 if(WH_FUZZ)
+    set(CMAKE_FOLDER app)
+    add_subdirectory(code/app/utils)
+    if(WIN32)
+        add_subdirectory(code/app/windows)
+    endif()
+    add_subdirectory(code/app/network)
+    add_subdirectory(code/app/update)
     set(CMAKE_FOLDER fuzz)
     add_subdirectory(fuzz)
 else()

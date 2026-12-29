@@ -169,6 +169,10 @@ struct RendererChosen {
 // button, which asks on its first press and resets on the one after.
 [[nodiscard]] bool reset_pressed(std::string_view action);
 
+// Whether `action` is a press of the General section's Open button for the
+// releases page.
+[[nodiscard]] bool releases_pressed(std::string_view action);
+
 // The look one of the Match section's steppers asks for: `now` with its
 // setting changed. None for any other action, and for a detail level out of
 // range.

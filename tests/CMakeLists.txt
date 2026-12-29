@@ -3,9 +3,9 @@
 # share (support/: the datasets' folders, a match to test on), RmlUi's
 # tests (deps/rmlui/) when the build fetches it (WH_RMLUI), and the app
 # libraries' (app/: wh-app-utils, wh-app-windows, wh-app-network,
-# wh-app-wormnet, wh-app-sdl, wh-app-steam, wh-app-ui, wh-app-menu,
-# wh-app-sound, wh-app-rmlui, wh-app-game, wh-app-gpu and wh-app-core)
-# when it builds the app (WH_APP).
+# wh-app-update, wh-app-wormnet, wh-app-sdl, wh-app-steam, wh-app-ui,
+# wh-app-menu, wh-app-sound, wh-app-rmlui, wh-app-game, wh-app-gpu and
+# wh-app-core) when it builds the app (WH_APP).
 include(Catch)
 add_subdirectory(support)
 add_subdirectory(math)
@@ -35,6 +35,7 @@ if(WH_APP)
         add_subdirectory(app/windows)
     endif()
     add_subdirectory(app/network)
+    add_subdirectory(app/update)
     add_subdirectory(app/wormnet)
     add_subdirectory(app/sdl)
     add_subdirectory(app/steam)

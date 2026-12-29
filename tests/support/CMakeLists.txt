@@ -12,9 +12,10 @@
 # wh-filesystem), the SDL backend's op raster (its ops drawn on the CPU by
 # the GPU's rules), the game's 8-bit pictures, a recording of a match a test
 # plays itself, the key scripts of the matches WA.exe played (fixtures/), the
-# network tests' wait for what a socket has not done yet, and no_dialogs.cc
-# and silent_audio.cc, compiled into every test executable (an object
-# library, so the linker keeps them).
+# network tests' wait for what a socket has not done yet, the release check's
+# stand-in for GitHub (header only, for the tests that link wh-app-network),
+# and no_dialogs.cc and silent_audio.cc, compiled into every test executable
+# (an object library, so the linker keeps them).
 add_library(wh-test-support OBJECT
     include/support/archive_builder.hh
     include/support/builtin_schemes_folder.hh
@@ -55,6 +56,7 @@ add_library(wh-test-support OBJECT
     include/support/profile_cases.hh
     include/support/raw_payload.hh
     include/support/recording_sink.hh
+    include/support/release_server.hh
     include/support/rubberworm_cases.hh
     include/support/session_links.hh
     include/support/setup_checkpoint.hh

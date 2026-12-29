@@ -112,7 +112,7 @@ jobs:
         id: tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake ninja-build ccache zstd
+          apt-get install -y --no-install-recommends cmake ninja-build ccache zstd libssl-dev
           echo "gcc=$(gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
       - uses: ./.github/actions/restore-caches
@@ -150,7 +150,7 @@ jobs:
       - name: Install Ninja and ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libssl-dev
       - uses: ./.github/actions/restore-caches
         with:
           key: clang-${{ env.LLVM_VERSION }}

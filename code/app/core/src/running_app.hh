@@ -59,6 +59,7 @@
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
 #include <wh/ui/ui_input.hh>
+#include <wh/update/update_check.hh>
 #include <wh/wormnet/game_list.hh>
 #include <wh/wormnet/lobby/lobby_round.hh>
 
@@ -66,6 +67,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -539,6 +541,10 @@ private:
     // The maps of the rows lit, read while the frames go on; the map of the
     // row lit last shows on the card once it is read.
     ReplayMaps replay_maps_;
+    // Whether GitHub has a newer release, read once as the app starts.
+    update::UpdateCheck update_check_;
+    // Opens an address in the player's browser (AppOptions::open_url).
+    std::function<std::expected<void, std::string>(std::string_view)> open_url_;
     // What Match setup chose, kept while a match takes the menu's place, and
     // handed to the menu shown next.
     MatchChoices match_choices_;

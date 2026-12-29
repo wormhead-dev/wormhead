@@ -155,7 +155,7 @@ target_include_directories(wh-app-core PUBLIC include PRIVATE src)
 target_compile_features(wh-app-core PUBLIC cxx_std_23)
 target_link_libraries(wh-app-core
     PUBLIC wh-app-game wh-app-network wh-app-sdl wh-app-sound wh-app-wormnet wh-assets wh-controls wh-protocol
-    PRIVATE wh-app-menu wh-app-gpu wh-app-rmlui wh-app-steam wh-app-ui wh-app-utils wh-audio
+    PRIVATE wh-app-menu wh-app-gpu wh-app-rmlui wh-app-steam wh-app-ui wh-app-update wh-app-utils wh-audio
             wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
             tomlplusplus::tomlplusplus)
 wh_warnings(wh-app-core)
@@ -188,8 +188,8 @@ function(wh_app_files target)
 endfunction()
 
 add_executable(wormhead main.cc)
-target_link_libraries(wormhead PRIVATE wh-app-core wh-app-game wh-app-network wh-app-sdl wh-app-steam wh-app-utils
-                                       wh-app-wormnet wh-controls wh-filesystem wh-match-setup wh-protocol
+target_link_libraries(wormhead PRIVATE wh-app-core wh-app-game wh-app-network wh-app-sdl wh-app-steam wh-app-update
+                                       wh-app-utils wh-app-wormnet wh-controls wh-filesystem wh-match-setup wh-protocol
                                        spdlog::spdlog)
 wh_warnings(wormhead)
 wh_source_groups(wormhead)

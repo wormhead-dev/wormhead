@@ -33,6 +33,7 @@
 #include <screens/stage_view.hh>
 
 #include <wh/app/game_files.hh>
+#include <wh/app/version.hh>
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/team.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
@@ -78,8 +79,10 @@
 #include <wh/sdl/random.hh>
 #include <wh/sdl/screens/saved_screen.hh>
 #include <wh/sdl/screens/screens.hh>
+#include <wh/sdl/url.hh>
 #include <wh/sdl/window/window.hh>
 #include <wh/ui/sound.hh>
+#include <wh/update/release_addresses.hh>
 #include <wh/utils/utf8.hh>
 #include <wh/wormnet/game_list.hh>
 #include <wh/wormnet/listed_game.hh>
@@ -352,7 +355,8 @@ RunningApp::RunningApp(sdl::Video&& video, sdl::Gamepads&& gamepads, sdl::Window
     , sound_(std::move(sound)) {}
 
 std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) {
-    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting] = std::move(options);
+    auto [settings, game_folder, visibility, match, first_run, wormnet_options, hosting, update_url, open_url] =
+        std::move(options);
     // A file's volumes are in range already; ones given from code are held
     // there before the page shows them or a step starts from them.
     Settings checked = settings;
@@ -549,6 +553,12 @@ std::expected<RunningApp, std::string> RunningApp::create(AppOptions&& options) 
         app.settings_changed_ = true;
     }
 
+    if (!open_url) {
+        open_url = [](std::string_view url) { return sdl::open_url(std::string(url)); };
+    }
+
+    app.open_url_ = std::move(open_url);
+    app.update_check_.start(update_url, build_version().number);
     app.read_builtin_schemes();
     app.show_screens_now();
     app.show_renderers_now();
@@ -1585,6 +1595,18 @@ void RunningApp::advance(std::uint64_t now_ms) {
         show_replay_map(ui_, *map);
     }
 
+    if (const std::optional<update::ReleaseAnswer> checked = update_check_.follow()) {
+        const update::ReleaseAnswer& answer = *checked;
+        if (!answer) {
+            spdlog::info("the update check found nothing: {}", answer.error());
+        } else if (const std::optional<std::string>& latest = *answer; latest) {
+            spdlog::info("a newer release {} is available; this build is {}", *latest, build_version().number);
+            show_update(ui_, *latest);
+        } else {
+            spdlog::info("no release is newer than this build, {}", build_version().number);
+        }
+    }
+
     // The round a match plays ends before the app stops: its session goes
     // before the game whose connections it plays on. A round still loading
     // is loaded first.
@@ -2120,6 +2142,15 @@ void RunningApp::handle_ui_requests() {
 
         if (controls_reset_pressed(action)) {
             set_bindings(controls::default_bindings());
+            continue;
+        }
+
+        if (releases_pressed(action)) {
+            if (const auto opened = open_url_(update::RELEASES_PAGE_URL); !opened) {
+                spdlog::warn("the releases page doesn't open: {}", opened.error());
+                toast_.show(
+                    ui_, {.heading = "The releases page doesn't open", .name = {}, .reason = sentence(opened.error())});
+            }
             continue;
         }
 

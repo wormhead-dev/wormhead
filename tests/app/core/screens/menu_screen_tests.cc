@@ -1051,13 +1051,47 @@ TEST_CASE("every menu page names this build's version under the wordmark", "[app
     CHECK(shown_words(ui, "menu", "build-version") == version);
 }
 
-TEST_CASE("in a small window a dev build's long version widens the corner and the tabs give way", "[app]") {
+TEST_CASE("the menu shows the update notice only when a newer release exists", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    must(wh::app::add_settings_model(ui, Settings{}));
+    must(wh::app::add_sections_model(ui));
+    must(wh::app::add_version_model(ui));
+    MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(ui.box("menu", "update-notice"));
+
+    // The bar keeps "Update" and the release on one line, with a space that
+    // doesn't break.
+    wh::app::show_update(ui, "0.3.0");
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(ui.box("menu", "update-notice"));
+    CHECK(shown_words(ui, "menu", "update-notice") == "Update&nbsp;0.3.0 available");
+
+    // The General section's Updates row shows the same notice.
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(ui.box("menu", "update-notice"));
+    CHECK(ui.box("menu", "settings-update-notice"));
+    CHECK(shown_words(ui, "menu", "settings-update-notice") == "Update 0.3.0 available");
+}
+
+TEST_CASE("in a small window the tabs keep their words whole, and the update notice gives way", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
     constexpr int SMALL_WIDE = 640;
     constexpr int SMALL_TALL = 480;
+    constexpr int MIDDLE_WIDE = 800;
+    constexpr int MIDDLE_TALL = 600;
+    static constexpr std::string_view RELEASE_BUILD = "0.2.0 (1a2b3c4d5e6f)";
+    static constexpr std::string_view DEV_BUILD = "0.2.0 (1a2b3c4d5e6f-modified)";
     const HiddenWindow window = hidden_window();
     UI ui = must(UI::create(window.device, window.swapchain));
     load_fonts(ui);
@@ -1071,15 +1105,193 @@ TEST_CASE("in a small window a dev build's long version widens the corner and th
         REQUIRE(shown.has_value());
         return shown.value();
     };
-    const auto version_box = [&ui, &shown_box](std::string_view version) {
+    const auto build_is = [&ui](std::string_view version) {
         must(ui.set_value(wh::app::VERSION_MODEL, "version", std::string(version)));
-        ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
-        return shown_box("build-version");
     };
-    const wh::rmlui::PageBox number_only = version_box("0.1.0");
-    const wh::rmlui::PageBox dev = version_box("0.1.0 (1a2b3c4d5e6f-modified)");
-    CHECK(dev.width > number_only.width);
-    CHECK(shown_box("tabs").left >= dev.left + dev.width);
+
+    // The tabs and their hints from left to right, each as wide as a wide
+    // window has it, and the whole notice as wide as it is there.
+    static constexpr std::array<std::string_view, 5> ACROSS{"prev-tab-hint", "tab-game", "tab-replays", "tab-settings",
+                                                            "next-tab-hint"};
+    build_is(RELEASE_BUILD);
+    wh::app::show_update(ui, "0.3.0");
+    ui.update({.width = WIDE, .height = TALL});
+    std::array<int, ACROSS.size()> whole{};
+    for (std::size_t at = 0; at < ACROSS.size(); ++at) {
+        whole.at(at) = shown_box(ACROSS.at(at)).width;
+        CHECK(whole.at(at) > 0);
+    }
+    const int whole_notice = shown_box("update-notice").width;
+
+    // In a window of this size the bar keeps the version, each tab and each
+    // hint whole and apart, and Quit's button inside the window.
+    const auto bar_reads = [&ui, &shown_box, &whole](int width, int height) {
+        constexpr int QUIT_BUTTON = 28;
+        CAPTURE(width);
+        ui.update({.width = width, .height = height});
+        const wh::rmlui::PageBox version = shown_box("build-version");
+        const wh::rmlui::PageBox tabs = shown_box("tabs");
+        const wh::rmlui::PageBox quit = shown_box("quit-place");
+        CHECK(tabs.left >= version.left + version.width);
+        CHECK(tabs.left + tabs.width <= quit.left);
+        CHECK(quit.width >= QUIT_BUTTON);
+        CHECK(quit.left + quit.width <= width);
+        int reached = tabs.left;
+        for (std::size_t at = 0; at < ACROSS.size(); ++at) {
+            CAPTURE(ACROSS.at(at));
+            const wh::rmlui::PageBox box = shown_box(ACROSS.at(at));
+            CHECK(box.width == whole.at(at));
+            CHECK(box.left >= reached);
+            reached = box.left + box.width;
+        }
+
+        CHECK(reached <= tabs.left + tabs.width);
+    };
+    // How wide the part of the notice on the bar's line is: none of it once
+    // it starts on the line under, which the bar doesn't show.
+    const auto notice_on_the_line = [&shown_box] {
+        const wh::rmlui::PageBox place = shown_box("update-place");
+        const wh::rmlui::PageBox notice = shown_box("update-notice");
+        CHECK(notice.left >= place.left);
+        return notice.top < place.top + place.height ? notice.width : 0;
+    };
+    // The pixels in the notice's colour the bar draws in the notice's place.
+    const auto notice_pixels = [&window, &ui, &shown_box](int width, int height) {
+        constexpr std::uint8_t MUCH_RED = 0xC0;
+        constexpr std::uint8_t LITTLE_BLUE = 0x80;
+        ui.update({.width = width, .height = height});
+        const wh::rmlui::PageBox place = shown_box("update-place");
+        const wh::testing::Picture drawn = wh::testing::draw_offscreen(
+            window.device, window.window, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+            {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+            [&ui](const wh::sdl::CommandBuffer& buffer, const wh::sdl::SwapchainTexture& frame) {
+                ui.draw(buffer, frame);
+            });
+        std::size_t pixels = 0;
+        for (int y = place.top; y < place.top + place.height; ++y) {
+            for (int x = place.left; x < place.left + place.width; ++x) {
+                const wh::testing::Colour colour =
+                    drawn.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                pixels += colour[0] >= MUCH_RED && colour[2] < LITTLE_BLUE ? 1U : 0U;
+            }
+        }
+
+        return pixels;
+    };
+
+    // Without a notice, a dev build's long version widens the corner and the
+    // tabs move over.
+    must(ui.set_value(wh::app::VERSION_MODEL, wh::app::UPDATE_AVAILABLE_VALUE, false));
+    build_is("0.2.0");
+    bar_reads(SMALL_WIDE, SMALL_TALL);
+    const wh::rmlui::PageBox number_only = shown_box("build-version");
+    build_is(DEV_BUILD);
+    bar_reads(SMALL_WIDE, SMALL_TALL);
+    CHECK(shown_box("build-version").width > number_only.width);
+    build_is(RELEASE_BUILD);
+    bar_reads(SMALL_WIDE, SMALL_TALL);
+
+    // Beside a release build's version the small window has room for
+    // "Update 0.3.0" and not for "available".
+    wh::app::show_update(ui, "0.3.0");
+    bar_reads(SMALL_WIDE, SMALL_TALL);
+    const int release_only = notice_on_the_line();
+    CHECK(release_only > 0);
+    CHECK(release_only < whole_notice);
+    CHECK(notice_pixels(SMALL_WIDE, SMALL_TALL) > 0);
+
+    // Beside a dev build's version it has room for none of it, and draws
+    // none of it.
+    build_is(DEV_BUILD);
+    bar_reads(SMALL_WIDE, SMALL_TALL);
+    CHECK(notice_on_the_line() == 0);
+    CHECK(notice_pixels(SMALL_WIDE, SMALL_TALL) == 0);
+
+    // At 800 by 600 the bar shows the whole notice beside either version.
+    for (const std::string_view build : {RELEASE_BUILD, DEV_BUILD}) {
+        CAPTURE(build);
+        build_is(build);
+        bar_reads(MIDDLE_WIDE, MIDDLE_TALL);
+        CHECK(notice_on_the_line() == whole_notice);
+    }
+
+    // The longest release the notice names, and one it has to shorten, leave
+    // the bar whole in either window.
+    for (const std::string_view latest : {"999.999.999", "123456789012345678901234567890.1.2"}) {
+        CAPTURE(latest);
+        wh::app::show_update(ui, std::string(latest));
+        for (const std::string_view build : {RELEASE_BUILD, DEV_BUILD}) {
+            build_is(build);
+            bar_reads(SMALL_WIDE, SMALL_TALL);
+            bar_reads(MIDDLE_WIDE, MIDDLE_TALL);
+        }
+    }
+
+    CHECK(shown_words(ui, "menu", "update-notice") == "Update&nbsp;12345678... available");
+
+    // Quit still takes the focus and asks to quit.
+    ui.update({.width = SMALL_WIDE, .height = SMALL_TALL});
+    constexpr float BLANK_X = 6.0F;
+    constexpr float BLANK_Y = 6.0F;
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = BLANK_X, .y = BLANK_Y}));
+    CHECK(ui.apply(UP_DOWN));
+    CHECK(ui.apply(ENTER_DOWN));
+    CHECK(ui.take_actions() == std::vector<std::string>{"quit"});
+}
+
+TEST_CASE("in a wide window the tabs stay where they are when the update notice appears", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    must(wh::app::add_settings_model(ui, Settings{}));
+    must(wh::app::add_sections_model(ui));
+    must(wh::app::add_version_model(ui));
+    MenuScreen screen = must(MenuScreen::create(ui, {.folder = must(base_folder())}));
+
+    // Where each tab and each hint starts, from left to right.
+    static constexpr std::array<std::string_view, 5> ACROSS{"prev-tab-hint", "tab-game", "tab-replays", "tab-settings",
+                                                            "next-tab-hint"};
+    const auto starts = [&ui] {
+        ui.update({.width = WIDE, .height = TALL});
+        std::array<int, ACROSS.size()> lefts{};
+        for (std::size_t at = 0; at < ACROSS.size(); ++at) {
+            const std::optional<wh::rmlui::PageBox> shown = ui.box("menu", ACROSS.at(at));
+            REQUIRE(shown.has_value());
+            lefts.at(at) = shown.value().left;
+        }
+
+        return lefts;
+    };
+
+    // Beside a release build's version the tabs sit in the middle of the
+    // bar: as far from its left end as from its right.
+    must(ui.set_value(wh::app::VERSION_MODEL, "version", std::string("0.2.0 (1a2b3c4d5e6f)")));
+    const std::array<int, ACROSS.size()> in_the_middle = starts();
+    const std::optional<wh::rmlui::PageBox> last = ui.box("menu", ACROSS.back());
+    REQUIRE(last.has_value());
+    const int left_of_them = in_the_middle.front();
+    const int right_of_them = WIDE - (last.value().left + last.value().width);
+    CHECK(std::max(left_of_them, right_of_them) - std::min(left_of_them, right_of_them) <= 1);
+
+    // The notice takes its place beside the version, and no tab moves.
+    wh::app::show_update(ui, "0.3.0");
+    CHECK(starts() == in_the_middle);
+    CHECK(ui.box("menu", "update-notice"));
+    must(ui.set_value(wh::app::VERSION_MODEL, wh::app::UPDATE_AVAILABLE_VALUE, false));
+    CHECK(starts() == in_the_middle);
+
+    // Beside a dev build's long version the tabs start further right, and
+    // the notice leaves them there too.
+    must(ui.set_value(wh::app::VERSION_MODEL, "version", std::string("0.2.0 (1a2b3c4d5e6f-modified)")));
+    const std::array<int, ACROSS.size()> moved_over = starts();
+    CHECK(moved_over.front() > in_the_middle.front());
+    wh::app::show_update(ui, "0.3.0");
+    CHECK(starts() == moved_over);
 }
 
 TEST_CASE("the General section's Reset all settings says when it asks to be pressed again, and when it's done",
@@ -9096,6 +9308,43 @@ TEST_CASE("Weapons page hides RS Value when #weapon-show has focus in gamepad mo
     const std::string show_words = foot_words();
     CHECK(show_words.contains(std::format("{} Value", STEP_CAPS)));
     CHECK_FALSE(show_words.contains("RS Value"));
+}
+
+TEST_CASE("the General section's Open button asks for the releases page from keyboard and gamepad", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("tab:settings", ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+
+    const auto press_key = [&ui](Key key) {
+        CHECK(ui.apply(KeyChanged{.key = key, .down = true}));
+        CHECK(ui.apply(KeyChanged{.key = key, .down = false}));
+    };
+    const auto press_action = [&ui](UIAction action) {
+        CHECK(ui.apply(ActionChanged{.action = action, .down = true}));
+        CHECK(ui.apply(ActionChanged{.action = action, .down = false}));
+    };
+
+    for (int step = 0; step < 3; ++step) {
+        press_key(Key::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_key(Key::RETURN);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
+
+    REQUIRE(MenuScreen::focus(ui, "change-folder"));
+    for (int step = 0; step < 3; ++step) {
+        press_action(UIAction::DOWN);
+    }
+    CHECK(MenuScreen::focused(ui) == "open-releases");
+    press_action(UIAction::ACCEPT);
+    CHECK(ui.take_actions() == std::vector<std::string>{"settings:releases"});
 }
 
 TEST_CASE("Settings General footer action hint tracks Change, Reset, and hides on name field", "[app]") {

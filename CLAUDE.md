@@ -25,8 +25,9 @@ documents when the task calls for them:
   nothing in the engine uses the app.
 - `tests/<name>`, `tests/app/<name>`: the tests. `tests/support`: shared
   helpers, included as `<support/x.hh>`.
-- `fuzz/<name>`: a library's libFuzzer targets (`<target>_fuzz.cc`), with each
-  target's seeds in `fuzz/<name>/dataset/<target>_fuzz/`.
+- `fuzz/<name>`, `fuzz/app/<name>`: a library's libFuzzer targets
+  (`<target>_fuzz.cc`), with each target's seeds in its
+  `dataset/<target>_fuzz/`.
 
 ## Commands
 

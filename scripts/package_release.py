@@ -53,6 +53,10 @@ LICENCES = (
     ("spdlog-src", "LICENSE", "spdlog-LICENSE.txt"),
     ("tomlplusplus-src", "LICENSE", "tomlplusplus-LICENSE.txt"),
     ("cxxopts-src", "LICENSE", "cxxopts-LICENSE.txt"),
+    ("curl-src", "COPYING", "curl-LICENSE.txt"),
+    ("cpr-src", "LICENSE", "cpr-LICENSE.txt"),
+    ("simdjson-src", "LICENSE", "simdjson-LICENSE.txt"),
+    ("simdjson-src", "LICENSE-MIT", "simdjson-LICENSE-MIT.txt"),
     ("zlib-src", "LICENSE", "zlib-LICENSE.txt"),
     # Parts of those libraries under licences of their own, built in too.
     ("sdl3-src", "src/video/yuv2rgb/LICENSE", "SDL3-yuv2rgb-LICENSE.txt"),
@@ -68,6 +72,33 @@ LICENCES = (
 STB_IMAGE = ("sdl3_image-src", "src/stb_image.h", "stb_image-LICENSE.txt")
 STB_LICENCE_START = "This software is available under 2 licenses"
 STB_LICENCE_END = "-" * 78
+
+# Parts of simdjson that keep their notice in a comment of one of its sources:
+# the source, the name the notice is packed as, and what the notice's first
+# and last lines hold.
+SOURCE_NOTICES = (
+    (
+        "simdjson-src",
+        "src/internal/isadetection.h",
+        "simdjson-isadetection-LICENSE.txt",
+        "Copyright (c) 2016-",
+        "POSSIBILITY OF SUCH DAMAGE.",
+    ),
+    (
+        "simdjson-src",
+        "include/simdjson/internal/fast_float.h",
+        "simdjson-fast_float-LICENSE.txt",
+        "simdjson_fast_float by",
+        "DEALINGS IN THE SOFTWARE.",
+    ),
+    (
+        "simdjson-src",
+        "src/to_chars.cpp",
+        "simdjson-zmij-LICENSE.txt",
+        "Zmij: https://github.com/vitaut/zmij",
+        "License, Version 1.0",
+    ),
+)
 
 
 def built_version(program: pathlib.Path) -> str:
@@ -88,6 +119,18 @@ def stb_licence(header: pathlib.Path) -> str:
     if end <= start:
         sys.exit(f"{header}'s licence has no end after its start")
     return "\n".join(lines[start:end]) + "\n"
+
+
+def source_notice(source: pathlib.Path, first: str, last: str) -> str:
+    """The lines of `source` from the first one that holds `first` to the last one that holds `last`."""
+    lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+    start = next((i for i, line in enumerate(lines) if first in line), None)
+    if start is None:
+        sys.exit(f"{source} has no notice that starts with {first!r}")
+    end = max((i for i, line in enumerate(lines) if last in line), default=start)
+    if end <= start:
+        sys.exit(f"{source}'s notice has no {last!r} after its start")
+    return "\n".join(lines[start : end + 1]) + "\n"
 
 
 def executable(app_dir: pathlib.Path) -> pathlib.Path:
@@ -116,6 +159,9 @@ def fill(folder: pathlib.Path, app_dir: pathlib.Path, deps_dir: pathlib.Path) ->
         shutil.copy2(path, third_party / packed)
     source, file, packed = STB_IMAGE
     (third_party / packed).write_text(stb_licence(deps_dir / source / file), encoding="utf-8", newline="\n")
+    for source, file, packed, first, last in SOURCE_NOTICES:
+        notice = source_notice(deps_dir / source / file, first, last)
+        (third_party / packed).write_text(notice, encoding="utf-8", newline="\n")
 
 
 def pack(folder: pathlib.Path, out: pathlib.Path, windows: bool) -> pathlib.Path:
