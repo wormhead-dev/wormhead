@@ -15,7 +15,7 @@
 #include <teams/team_effects.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
-#include <turn/turn_policy.hh>
+#include <turn/queued_reaction.hh>
 
 #include <wh/math/wrapping.hh>
 #include <wh/sim/events/shown_only.hh>

@@ -290,6 +290,8 @@ add_library(wh-sim STATIC
     src/turn/attack_scope.hh
     src/turn/immediate_shots.cc
     src/turn/immediate_shots.hh
+    src/turn/queued_reaction.cc
+    src/turn/queued_reaction.hh
     src/turn/sequential_shot_policy.cc
     src/turn/sequential_shot_policy.hh
     src/turn/sequential_team_turn_policy.cc

@@ -203,24 +203,27 @@ operations the shared manager, weapon and worm code asks for:
   start, frame and end, and the manager's messages that move it on.
 
 The match's active rules choose the implementation through
-`turn_policy(match)`; that is the same WORMHEAD active-rules logic version and
-SETTLE turn-end gate that activates the simultaneous side state. A caller
-names the part it asks: `turn_policy(match).shots().shot_available(...)`.
+`turn_policy(match)`: the simultaneous policy under the gate that activates
+the simultaneous side state (the WORMHEAD logic version, active WORMHEAD rules
+and the SIMULTANEOUS turn mode, with either turn end, SETTLE or IMMEDIATE),
+and the sequential policy otherwise. A caller names the part it asks:
+`turn_policy(match).shots().shot_available(...)`.
 
 `SequentialTurnPolicy` holds WA's one-team turn as its three parts
 (`src/turn/sequential_team_turn_policy.cc`, `sequential_shot_policy.cc` and
-`sequential_turn_flow_policy.cc`, which has its timeout, retreat and
-messages). `SimultaneousTurnPolicy` holds the simultaneous window the same way
+`sequential_turn_flow_policy.cc`, which has its timeout, retreat and messages).
+`SimultaneousTurnPolicy` holds the simultaneous window the same way
 (`src/turn/simultaneous_team_turn_policy.cc`, `simultaneous_shot_policy.cc`
 with its damage and shot accounting, and `simultaneous_turn_flow_policy.cc`
-with the window's frame and its manager messages), over the per-team side
-state in `src/turn/simultaneous_turns.cc`. While no window is open the
-simultaneous parts of a team's turn state and of the turn's course answer
-with the sequential part they hold. Shared weapon and object code uses the
-shot policy's attack source binding and scope operations rather than naming
-simultaneous state. Each mode is a stateless implementation of `TurnPolicy`,
-held as a static singleton: a WA match selects the sequential policy and
-steps exactly as before.
+with the window's frame and its manager messages), over the per-team side state
+in `src/turn/simultaneous_turns.cc`. While no window is open the simultaneous
+parts of a team's turn state and of the turn's course answer with the
+sequential part they hold. Both modes say a worm's queued reaction line at the
+turn's end through `src/turn/queued_reaction.cc`. Shared weapon and object code
+uses the shot policy's attack source binding and scope operations rather than
+naming simultaneous state. Each mode is a stateless implementation of
+`TurnPolicy`, held as a static singleton: a WA match selects the sequential
+policy and steps exactly as before.
 
 With the Immediate turn end each team of the simultaneous window has a clock of
 its own, and in a networked match a gate stands before every turn

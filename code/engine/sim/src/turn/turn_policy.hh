@@ -7,7 +7,7 @@
 // implementations hold the mode's behavior.
 #pragma once
 
-#include <match/handlers.hh>
+#include <wh/sim/state/match_state.hh>
 
 #include <cstdint>
 
@@ -44,8 +44,5 @@ public:
 
 [[nodiscard]] const TurnPolicy& sequential_policy();
 [[nodiscard]] const TurnPolicy& simultaneous_policy();
-
-// One worm's queued reaction line, shared by both policies' turn speech.
-[[nodiscard]] bool say_queued_reaction_worm(MatchDelivery& delivery, std::uint32_t team, std::uint32_t worm);
 
 }  // namespace wh::sim
