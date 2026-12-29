@@ -32,7 +32,9 @@
 //      lost, inconsistent, silent for host_silence_ticks (host_startup_ticks
 //      while it has not been heard at all) counted across rounds, or advances
 //      past ROUND_FUTURE_WINDOW. A host sends PROGRESS in every phase, its
-//      play-out included, so only one that has stopped is silent.
+//      play-out included, until its own match is over. So a host is silent
+//      once it has stopped or its match has ended: a client still in the last
+//      play-out host_silence_ticks after that loses the host too.
 #pragma once
 
 #include <wh/protocol/session/round_messages.hh>
