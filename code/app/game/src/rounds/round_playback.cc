@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <rounds/round_playback.hh>
 
+#include <wh/sim/messages/message.hh>
+#include <wh/sim/messages/team_message.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <utility>
@@ -54,16 +57,55 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
     }
 }
 
+namespace {
+
+// The step in which the last turn started that every team plays at once.
+std::int32_t window_start(const sim::MatchState& match) {
+    return match.simultaneous_turns ? match.simultaneous_turns->window_start_frame : 0;
+}
+
+}  // namespace
+
+void RoundPlayback::set_leavers(const sim::MatchState& match, std::vector<std::int32_t> teams) {
+    leavers_ = std::move(teams);
+    window_before_ = window_start(match);
+    turn_on_before_ = sim::simultaneous_turn(match);
+    for (const std::int32_t team : leavers_) {
+        opening_.leave_out(team);
+    }
+}
+
+sim::SessionPeers RoundPlayback::peers() const {
+    return {.present = peers_.present, .playing = leavers_.empty() ? peers_.playing : playing_before_};
+}
+
+bool RoundPlayback::leavers_surrender(const sim::MatchState& match, bool opens) const {
+    if (opening_.gated()) {
+        return match.round_gate.placing_team != 0 ? opens : opening_.opened(match);
+    }
+
+    const bool turn_started =
+        window_start(match) != window_before_ || (!turn_on_before_ && sim::simultaneous_turn(match));
+    return turn_started || recordings_over();
+}
+
 std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {
     std::vector<sim::Command> commands;
     const bool waiting = opening_.holds(match, commands);
-    // OPEN_ROUND divides each alliance's stock among its teams that play
-    // the round, a player's who left while recording too. Only then may
-    // that player's team surrender, still before the first input.
-    if (!initial_commands_.empty() && (!waiting || !commands.empty())) {
-        commands.insert(commands.end(), initial_commands_.begin(), initial_commands_.end());
-        initial_commands_.clear();
+    if (!leavers_.empty() && leavers_surrender(match, !commands.empty())) {
+        for (const std::int32_t team : leavers_) {
+            // Once a round is over the match itself makes the teams of
+            // whoever is gone surrender.
+            if (match.data.teams.teams.at(static_cast<std::size_t>(team - 1)).eliminated != 0) {
+                continue;
+            }
+
+            commands.push_back({.id = sim::MessageId::SURRENDER, .payload = {team}, .size = sizeof(sim::Surrender)});
+        }
+
+        leavers_.clear();
     }
+
     if (waiting) {
         return commands;
     }
@@ -145,9 +187,11 @@ void RoundPlayback::on_event(const sim::MatchEvent& event) noexcept {
     }
 }
 
-bool RoundPlayback::done() const {
-    return initial_commands_.empty() && std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
+bool RoundPlayback::recordings_over() const {
+    return std::ranges::all_of(teams_, [](const Team& team) { return team.input.done(); });
 }
+
+bool RoundPlayback::done() const { return leavers_.empty() && recordings_over(); }
 
 bool RoundPlayback::over(const sim::MatchState& match) const {
     return opening_.gated() ? opening_.over(match) : done() && sim::simultaneous_settled(match);

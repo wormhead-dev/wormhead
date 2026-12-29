@@ -149,8 +149,8 @@ divides each alliance's ammunition and utilities among its teams that play
 the round. A player plays one team a round, the first of their teams still
 in play (`sim::round_team`), so a player's second team of the same colour
 takes no share while the first plays. The game works out the shares before
-a private stage ends the other turns and before the play-out applies any
-surrenders for players who left, so the team of a player who left while
+a private stage ends the other turns and before the team of a player who
+left surrenders in the play-out, so the team of a player who left while
 recording still counts and the others' shares stay as their stages had
 them. Each ally sees its own share on the weapon panel during its turn. A
 panel open for no team's turn shows all the alliance holds. Two allies with
@@ -299,8 +299,30 @@ SHA-256 digest covering the round, sender, per-round nonce and encoded
 sends its reveal in chunks within the session's 1,017-byte frame capacity and
 `0x1000` / `0x4000` block queues without dropping blocks. Listed peers whose
 reveal fails validation, mismatches its digest, times out or disconnects are
-marked as having left and surrendered on every surviving machine before frame 0
-of the play-out.
+marked as having left on every surviving machine before the play-out starts, and
+their teams surrender in it.
+
+### When a leaver's team surrenders
+
+The players who stayed recorded their turns on stages where the leaver's team
+was still in the match. It took part in the start of the turn there: the wind
+depends on whose worm the turn starts with, and each ally's turn takes one off
+the delays of the alliance's weapons. So the turn starts with that team in the
+play-out as well, and only then does it surrender. Otherwise a weapon a player
+picked while recording could still be waiting out its delay in the play-out.
+
+- **Immediate.** `OPEN_ROUND` leaves the team out, so its turn ends as the round
+  opens, as it did on the others' stages. It surrenders in the next step, before
+  the round's first input. In a round that places a worm it surrenders with
+  `OPEN_ROUND`, for the worm to place may be its own.
+- **Settle.** A turn may start in the middle of a round, or not at all. The team
+  surrenders in the step after the first turn to start in the play-out. If none
+  starts it surrenders once every recording has been played, and stands still
+  until then, as on the stages. If the round is over before that, the match
+  makes the teams of whoever is gone surrender by itself, as the original game
+  does.
+
+The match alone says which step it is, so it is the same step on every machine.
 
 ### One deadline
 

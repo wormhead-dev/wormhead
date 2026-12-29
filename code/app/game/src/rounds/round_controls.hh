@@ -34,6 +34,9 @@ public:
 
     [[nodiscard]] bool gated() const { return gated_; }
 
+    // Takes `team` out of the turn: its turn ends as the round opens.
+    void leave_out(std::int32_t team);
+
     // Whether the coming step comes before the round's first: nobody's frames
     // are played yet. Adds the command that opens the round to `commands` when
     // the match first waits for it.

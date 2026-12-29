@@ -876,7 +876,7 @@ TEST_CASE("RoundPlayback keeps pre-leave peers for frame 0 initial surrenders an
     after.playing.at(1) = false;
 
     wh::game::RoundPlayback playback(match.state, {}, 0);
-    playback.set_initial_commands({sim::Command{.id = sim::MessageId::SURRENDER, .payload = {2}, .size = 4}});
+    playback.set_leavers(match.state, {2});
     playback.set_peers(after, before);
 
     CHECK(playback.peers().playing.at(1));

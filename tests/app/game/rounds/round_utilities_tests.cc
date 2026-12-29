@@ -382,16 +382,27 @@ TEST_CASE("an ally can spend a pickup at once or leave it for the next round", "
     CHECK(rig.match().data.teams.inventories[0].counts[KIND] == (use ? 0 : 1));
 }
 
-TEST_CASE("a dropped ally surrenders after the shares are fixed", "[game][online][simultaneous]") {
+TEST_CASE("a dropped ally surrenders once the round has opened, its turn over by then",
+          "[game][online][simultaneous]") {
     StageRig rig({.allies = true});
     auto& match = rig.match();
     wh::game::RoundPlayback playback(match, {}, 1);
     using wh::sim::MessageId;
-    playback.set_initial_commands({wh::sim::Command{.id = MessageId::SURRENDER, .payload = {2}, .size = 4}});
+    playback.set_leavers(match, {2});
+    const auto opening = playback.produce(match);
+    REQUIRE(opening.size() == 1);
+    CHECK(opening.front().id == MessageId::OPEN_ROUND);
+    CHECK((opening.front().payload.at(0) & 0b10) == 0);
+    CHECK_FALSE(playback.done());
+
+    // Nothing more until the round has opened.
+    CHECK(playback.produce(match).empty());
+    match.round_gate.phase = wh::sim::RoundGatePhase::PASSED;
     const auto commands = playback.produce(match);
-    REQUIRE(commands.size() == 2);
-    CHECK(commands.front().id == MessageId::OPEN_ROUND);
-    CHECK(commands.back().id == MessageId::SURRENDER);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front().id == MessageId::SURRENDER);
+    CHECK(commands.front().payload.at(0) == 2);
+    CHECK(playback.done());
 }
 
 TEST_CASE("an ally's share is the same on stage and in play when the other ally left while recording",

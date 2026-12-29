@@ -44,7 +44,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -112,6 +111,8 @@ struct StageRules {
     // Teams 1 and 2 are the first player's, of one colour, and team 3 the
     // second player's.
     bool second_team = false;
+    // With `allies`, a fourth player's team plays together with the first two.
+    bool third_ally = false;
     assets::WormheadTurnEndPolicy turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE;
 };
 
@@ -224,7 +225,7 @@ public:
     // the next round. The players of the teams in `left` went away while
     // the others recorded, and have no recording.
     template <typename Watch>
-    void play_on(const RoundInputs& inputs, const Watch& watch, std::initializer_list<std::uint32_t> left = {}) {
+    void play_on(const RoundInputs& inputs, const Watch& watch, const std::vector<std::uint32_t>& left = {}) {
         match_ = played_out(inputs, watch, kept_, left);
         REQUIRE(sim::round_waiting(*match_) == gated_);
         peers_ = without(left);
@@ -233,7 +234,7 @@ public:
 private:
     // The players still there once the players of the teams in `left` are
     // gone.
-    [[nodiscard]] sim::SessionPeers without(std::initializer_list<std::uint32_t> left) const {
+    [[nodiscard]] sim::SessionPeers without(const std::vector<std::uint32_t>& left) const {
         sim::SessionPeers peers = peers_;
         for (const std::uint32_t team : left) {
             const auto player = static_cast<std::size_t>(settings_.roster.at(team - 1).player);
@@ -247,17 +248,16 @@ private:
     // `kept` takes what the play-out leaves of each team's controls.
     template <typename Watch>
     std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch, TeamControls& kept,
-                                                std::initializer_list<std::uint32_t> left = {}) {
+                                                const std::vector<std::uint32_t>& left = {}) {
         RoundPlayback playback(*match_, inputs, 1, {.panel_line_height = resources_->panel_line_height()}, &kept_);
         // As the app starts a play-out without the players who left: they
         // are gone from the match, and their teams surrender.
-        std::vector<sim::Command> surrenders;
+        std::vector<std::int32_t> leavers;
+        leavers.reserve(left.size());
         for (const std::uint32_t team : left) {
-            surrenders.push_back({.id = sim::MessageId::SURRENDER,
-                                  .payload = {static_cast<std::int32_t>(team)},
-                                  .size = sizeof(std::int32_t)});
+            leavers.push_back(static_cast<std::int32_t>(team));
         }
-        playback.set_initial_commands(std::move(surrenders));
+        playback.set_leavers(*match_, std::move(leavers));
         playback.set_peers(without(left), peers_);
 
         struct Listener final : sim::MatchObserver {
@@ -362,7 +362,7 @@ private:
         made.builtin_scheme = -1;
 
         const lobby::VersionBlob blob = lobby::encode_version_info({});
-        for (std::size_t row = 0; row < (rules.allies ? 3U : PLAYERS); ++row) {
+        for (std::size_t row = 0; row < players_of(rules); ++row) {
             auto& player = made.players.at(row);
             const std::string nick = std::format("Player{}", row);
             std::ranges::transform(nick, std::next(player.begin(), lobby::row::NICK),
@@ -394,13 +394,28 @@ private:
         std::uint8_t alliance = 0;
     };
 
+    static std::size_t players_of(const StageRules& rules) {
+        constexpr std::size_t WITH_ALLIES = 3;
+        if (!rules.allies) {
+            return PLAYERS;
+        }
+
+        return rules.third_ally ? WITH_ALLIES + 1 : WITH_ALLIES;
+    }
+
     // Each team's player and colour, in the teams' order.
     static std::vector<TeamOwner> team_owners(const StageRules& rules) {
         if (rules.second_team) {
             return {{.player = 0, .alliance = 0}, {.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};
         }
         if (rules.allies) {
-            return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 0}, {.player = 2, .alliance = 2}};
+            std::vector<TeamOwner> owners{
+                {.player = 0, .alliance = 0}, {.player = 1, .alliance = 0}, {.player = 2, .alliance = 2}};
+            if (rules.third_ally) {
+                owners.push_back({.player = 3, .alliance = 0});
+            }
+
+            return owners;
         }
 
         return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};

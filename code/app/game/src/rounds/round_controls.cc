@@ -3,7 +3,9 @@
 
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 
+#include <cstdint>
 #include <optional>
 #include <utility>
 
@@ -46,6 +48,12 @@ controls::RecordedInput round_controls(const sim::MatchState& match, controls::A
 RoundOpening::RoundOpening(const sim::MatchState& match, std::uint8_t teams)
     : gated_(sim::rounds_gated(match))
     , teams_(teams) {}
+
+void RoundOpening::leave_out(std::int32_t team) {
+    if (team >= 1 && std::cmp_less_equal(team, sim::SIMULTANEOUS_TEAM_SLOTS)) {
+        teams_ = static_cast<std::uint8_t>(teams_ & ~(1U << static_cast<std::uint32_t>(team - 1)));
+    }
+}
 
 bool RoundOpening::holds(const sim::MatchState& match, std::vector<sim::Command>& commands) {
     if (opened(match)) {
