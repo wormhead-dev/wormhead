@@ -224,6 +224,21 @@ TEST_CASE("the release check says why it couldn't tell", "[update]") {
         CHECK(error_of(asked(server, server.url())) == "GitHub's answer is too large");
     }
 
+    SECTION("an answer that doesn't say how long it is grows far larger than a release") {
+        server.answer("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + std::string(std::size_t{300} * 1024, 'x'));
+        CHECK(error_of(asked(server, server.url())) == "GitHub's answer is too large");
+    }
+
+    SECTION("an answer as large as the most that is read is read whole") {
+        constexpr std::size_t MOST = std::size_t{256} * 1024;
+        std::string body = R"({"tag_name":"v0.3.0","body":")";
+        body.append(MOST - body.size() - 2, 'x');
+        body += R"("})";
+        REQUIRE(body.size() == MOST);
+        server.answer(http_answer("200 OK", body));
+        CHECK(asked(server, server.url()) == newer("0.3.0"));
+    }
+
     SECTION("the server hangs up without an answer") {
         server.answer("");
         CHECK(error_of(asked(server, server.url())).starts_with("curl error "));

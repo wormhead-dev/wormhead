@@ -155,8 +155,6 @@ struct HttpAnswer {
 std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::string& addresses, std::int64_t remaining,
                                            const ReleaseCheckOptions& options) {
     const std::int64_t connect = remaining < CONNECT_TIMEOUT_MS ? remaining : CONNECT_TIMEOUT_MS;
-    std::string body;
-    bool too_large = false;
     cpr::Session session;
     session.SetUrl(cpr::Url{url.url});
     session.SetHeader(cpr::Header{{"Accept", "application/vnd.github+json"}});
@@ -171,21 +169,18 @@ std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::stri
     // and curl connects to those addresses. Through a proxy curl would look
     // the proxy's own name up, which nothing here can time or cancel.
     session.SetProxies(cpr::Proxies{{"no_proxy", "*"}});
-    session.SetWriteCallback(cpr::WriteCallback([&body, &too_large](std::string_view data, std::intptr_t) {
-        if (data.size() > MOST_ANSWER_BYTES - body.size()) {
-            too_large = true;
-            return false;
-        }
-        body.append(data);
-        return true;
-    }));
     session.PrepareGet();
-    const std::optional<CURLcode> result = perform(session.GetCurlHolder()->handle, options);
+    CURL* const easy = session.GetCurlHolder()->handle;
+    // curl itself ends an answer that is larger, whether or not the server
+    // said how long it would be, and CPR collects what curl reads.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): curl takes an option's value through a variadic call
+    curl_easy_setopt(easy, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(MOST_ANSWER_BYTES));
+    const std::optional<CURLcode> result = perform(easy, options);
     if (!result) {
         return std::unexpected(std::string(CANCELLED));
     }
-    const cpr::Response response = session.Complete(*result);
-    if (too_large) {
+    cpr::Response response = session.Complete(*result);
+    if (*result == CURLE_FILESIZE_EXCEEDED) {
         return std::unexpected("GitHub's answer is too large");
     }
     if (response.error.code == cpr::ErrorCode::OPERATION_TIMEDOUT) {
@@ -195,7 +190,7 @@ std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::stri
         return std::unexpected(
             std::format("curl error {}: {}", static_cast<int>(response.error.code), response.error.message));
     }
-    HttpAnswer answer{.status = response.status_code, .location = {}, .body = std::move(body)};
+    HttpAnswer answer{.status = response.status_code, .location = {}, .body = std::move(response.text)};
     if (const auto location = response.header.find("Location"); location != response.header.end()) {
         answer.location = location->second;
     }
