@@ -77,4 +77,5 @@ target_compile_definitions(wh-app-game-tests
     PRIVATE WH_PROTOCOL_DATASET_DIR="${PROJECT_SOURCE_DIR}/tests/protocol/dataset")
 wh_warnings(wh-app-game-tests)
 wh_source_groups(wh-app-game-tests)
-catch_discover_tests(wh-app-game-tests TEST_PREFIX "app-game: " DISCOVERY_MODE PRE_TEST)
+catch_discover_tests(wh-app-game-tests TEST_PREFIX "app-game: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})
