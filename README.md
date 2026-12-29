@@ -84,7 +84,7 @@ Ubuntu:
 sudo apt install pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
     libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev \
     libegl-dev libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
-    libudev-dev libdbus-1-dev
+    libudev-dev libdbus-1-dev libssl-dev
 ```
 
 Then:
