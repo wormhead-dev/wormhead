@@ -27,6 +27,8 @@ add_library(wh-app-gpu STATIC
     src/colour/radiance_cascades.hh
     src/colour/terrain_mask.cc
     src/colour/terrain_mask.hh
+    src/colour/tile_list.cc
+    src/colour/tile_list.hh
     src/cpu_picture.cc
     src/gpu_renderer.cc
     src/index_texture.cc

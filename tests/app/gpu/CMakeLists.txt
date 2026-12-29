@@ -11,6 +11,7 @@ add_executable(wh-app-gpu-tests
     screen_picture_tests.cc
     shader_linkage_tests.cc
     terrain_mask_tests.cc
+    tile_list_tests.cc
     under_copies_tests.cc
     zoom_canvas_tests.cc
 )
