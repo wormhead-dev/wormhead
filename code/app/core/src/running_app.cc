@@ -1681,7 +1681,9 @@ void RunningApp::advance(std::uint64_t now_ms) {
 
     // What a toast tells is for the player to see, so its time waits while the
     // window is minimised.
-    if (!sdl::is_minimized(window_)) {
+    if (sdl::is_minimized(window_)) {
+        toast_.hold(now_ms);
+    } else {
         toast_.follow(ui_, now_ms);
     }
 

@@ -48,8 +48,12 @@ public:
     // again.
     void show_next(const Words& words);
     // The toast's time starts on its first moment, and ends it; the one that
-    // waits next takes its place. Not followed, a toast keeps its time.
+    // waits next takes its place.
     void follow(rmlui::UI& ui, std::uint64_t now_ms);
+    // In place of follow() while nobody can see the toast: what is left of its
+    // time is kept for when it is followed again. The page isn't updated
+    // meanwhile, so its fade stands still too.
+    void hold(std::uint64_t now_ms);
 
     [[nodiscard]] bool shown() const { return shown_; }
 
@@ -58,6 +62,8 @@ private:
     Words words_;
     bool shown_ = false;
     std::optional<std::uint64_t> until_ms_;
+    // What is left of its time, while it is held.
+    std::optional<std::uint64_t> left_ms_;
     std::deque<Words> waiting_;
 };
 

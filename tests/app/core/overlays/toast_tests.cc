@@ -207,6 +207,50 @@ TEST_CASE("a toast shown at once takes the place of the one shown, and those tha
     CHECK(said() == "b");
 }
 
+TEST_CASE("a toast held out of sight shows for the rest of its time once it is followed again", "[app]") {
+    constexpr std::uint64_t SEEN_MS = 1000;
+    constexpr std::uint64_t HELD_MS = START_MS + SEEN_MS;
+    constexpr std::uint64_t BACK_MS = HELD_MS + 60'000;
+    constexpr std::uint64_t GOES_MS = BACK_MS + Toast::SHOWN_MS - SEEN_MS;
+
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    ToastUI shown;
+    Toast toast(toast_page());
+    toast.show(shown.ui, words("a"));
+    toast.follow(shown.ui, START_MS);
+    toast.hold(HELD_MS);
+    toast.hold(BACK_MS - 1);
+
+    SECTION("it goes once it was seen for its whole time") {
+        toast.follow(shown.ui, BACK_MS);
+        toast.follow(shown.ui, GOES_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, GOES_MS);
+        CHECK_FALSE(toast.shown());
+    }
+    SECTION("held again, it keeps what is left then") {
+        toast.follow(shown.ui, BACK_MS);
+        toast.hold(BACK_MS + SEEN_MS);
+        toast.follow(shown.ui, 2 * BACK_MS);
+        toast.follow(shown.ui, 2 * BACK_MS + Toast::SHOWN_MS - 2 * SEEN_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, 2 * BACK_MS + Toast::SHOWN_MS - 2 * SEEN_MS);
+        CHECK_FALSE(toast.shown());
+    }
+    SECTION("one that takes its place meanwhile has its whole time") {
+        toast.show(shown.ui, words("b"));
+        toast.hold(BACK_MS - 1);
+        toast.follow(shown.ui, BACK_MS);
+        toast.follow(shown.ui, BACK_MS + Toast::SHOWN_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, BACK_MS + Toast::SHOWN_MS);
+        CHECK_FALSE(toast.shown());
+    }
+}
+
 TEST_CASE("a toast whose page doesn't open isn't shown, and says why", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
