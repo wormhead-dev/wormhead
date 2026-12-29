@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Online matches whose turns end at once, played by several machines through
-// the app's own round loop with real keys: how long a turn lasts, what a late
-// shot does, and what a slow, stopped or absent machine costs the others.
-#include <screens/loop_rig.hh>
+// each match driving its own rounds with real keys: how long a turn lasts, what
+// a late shot does, and what a slow, stopped or absent machine costs the others.
 
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/controls/devices/devices.hh>
@@ -11,6 +10,8 @@
 #include <wh/game/match/match.hh>
 #include <wh/game/world/draw_backend.hh>
 #include <wh/sim/match/round_results.hh>
+
+#include <support/rounds_rig.hh>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -26,13 +27,13 @@
 
 namespace {
 
-using wh::app::LostTurn;
-using wh::app::TurnLoss;
-using wh::app::test::FRAME_MS;
-using wh::app::test::LoopRig;
 using wh::controls::Devices;
 using wh::controls::Key;
 using wh::controls::KeyEvent;
+using wh::game::LostTurn;
+using wh::game::TurnLoss;
+using wh::game::test::FRAME_MS;
+using wh::game::test::RoundsRig;
 
 constexpr std::size_t FRAMES_A_SECOND = 50;
 constexpr auto IMMEDIATE = wh::assets::WormheadTurnEndPolicy::IMMEDIATE;
@@ -55,7 +56,7 @@ struct Seen {
 
 // Plays the round every machine is in to its end. `steps`, when given, says
 // whether a machine runs at that time.
-Seen play_round(LoopRig& rig, std::uint64_t& now_ms, const std::vector<Player>& players,
+Seen play_round(RoundsRig& rig, std::uint64_t& now_ms, const std::vector<Player>& players,
                 const std::function<bool(std::size_t slot, std::uint64_t into_ms)>& runs = {}) {
     constexpr std::uint64_t LONGEST_MS = 400'000;
     const std::size_t peers = rig.matches.size();
@@ -123,8 +124,8 @@ TEST_CASE("an Immediate turn lasts as long as the scheme gives it, hot seat and 
     constexpr std::uint8_t TURN_SECONDS = 45;
     constexpr std::size_t HOT_SEAT = 5;
     constexpr std::size_t RETREAT = 3;
-    LoopRig rig(2, TURN_SECONDS, std::nullopt, true,
-                {.turn_end = IMMEDIATE, .hot_seat_seconds = HOT_SEAT, .retreat_seconds = RETREAT});
+    RoundsRig rig(2, TURN_SECONDS, std::nullopt, true,
+                  {.turn_end = IMMEDIATE, .hot_seat_seconds = HOT_SEAT, .retreat_seconds = RETREAT});
     std::uint64_t now_ms = 0;
     const Seen seen = play_round(rig, now_ms, {});
     // The round opens in the recording's first steps, and its last frames are
@@ -137,7 +138,7 @@ TEST_CASE("an Immediate turn lasts as long as the scheme gives it, hot seat and 
 }
 
 TEST_CASE("an Immediate shot still charging as the time runs out comes out", "[app]") {
-    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+    RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
     std::uint64_t now_ms = 0;
     // The time is up after 200 frames, with the shot held since frame 190.
     constexpr std::size_t PRESSED = 190;
@@ -163,7 +164,7 @@ TEST_CASE("an Immediate shot fired as the time runs out leaves the worm, whateve
     const Key weapon = GENERATE(Key::F1, Key::F2, Key::F3, Key::F5);
     CAPTURE(weapon);
     // The match ends with its first turn, and its statistics count the shots.
-    LoopRig rig(
+    RoundsRig rig(
         2, 4, std::nullopt, true,
         {.turn_end = IMMEDIATE, .retreat_seconds = 3, .round_seconds = std::uint8_t{1}, .worms_animated = true});
     // The time is up after 200 frames.
@@ -190,7 +191,7 @@ TEST_CASE("an Immediate shot fired as the time runs out leaves the worm, whateve
 TEST_CASE("a machine that reaches its Immediate turn late keeps the whole of it", "[app]") {
     constexpr std::uint64_t LATE_MS = 3000;
     const auto play = [](bool moves) {
-        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
         std::uint64_t now_ms = 0;
         return play_round(rig, now_ms, {{}, moves ? holds(Key::LEFT, 150, 190) : Player{}},
                           [](std::size_t slot, std::uint64_t into_ms) { return slot == 0 || into_ms >= LATE_MS; })
@@ -201,7 +202,7 @@ TEST_CASE("a machine that reaches its Immediate turn late keeps the whole of it"
 
 TEST_CASE("a machine that stops for several seconds in its Immediate turn loses none of it", "[app]") {
     const auto play = [](bool moves) {
-        LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+        RoundsRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
         std::uint64_t now_ms = 0;
         // Its frames 100 on come after the stop.
         return play_round(rig, now_ms, {{}, moves ? holds(Key::LEFT, 200, 240) : Player{}},
@@ -217,7 +218,7 @@ TEST_CASE("a machine that stops for longer in its Immediate turn loses none of i
     constexpr std::uint64_t STOPS_AT_MS = 2000;
     constexpr std::uint64_t STOPPED_MS = 13'000;
     const auto play = [](bool before, bool after) {
-        LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+        RoundsRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
         std::uint64_t now_ms = 0;
         // Its frames 100 on come after the stop.
         const Player player = [=](std::size_t frame, Devices& devices) {
@@ -245,7 +246,7 @@ TEST_CASE("a machine that stops while a round plays out has the whole of its nex
     constexpr std::uint64_t STOPPED_MS = 13'000;
     constexpr std::uint64_t LONGEST_MS = 120'000;
     const auto play = [](bool moves) {
-        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
         std::uint64_t now_ms = 0;
         std::vector<Devices> devices(2);
         std::optional<std::uint64_t> stopped_at;
@@ -279,23 +280,23 @@ TEST_CASE("a machine that stops while a round plays out has the whole of its nex
 }
 
 TEST_CASE("a player whose machine stopped for too long is told that the turn was left out", "[app]") {
-    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     static_cast<void>(play_round(rig, now_ms, {}, [](std::size_t slot, std::uint64_t into_ms) {
         return slot == 0 || into_ms < 2000 || into_ms >= 35'000;
     }));
     CHECK(rig.matches[1]->last_round_faults().empty());
-    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
-    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::LEFT_OUT});
-    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+    CHECK_FALSE(rig.matches[0]->take_lost_turn());
+    CHECK(rig.matches[1]->take_lost_turn() == LostTurn{.loss = TurnLoss::LEFT_OUT});
+    CHECK_FALSE(rig.matches[1]->take_lost_turn());
 
     // Its next turn counts again.
     static_cast<void>(play_round(rig, now_ms, {}));
-    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+    CHECK_FALSE(rig.matches[1]->take_lost_turn());
 }
 
 TEST_CASE("a player whose recording could not be sent is told, and nobody waits for it", "[app]") {
-    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(2);
     while (now_ms < 2000) {
@@ -307,16 +308,16 @@ TEST_CASE("a player whose recording could not be sent is told, and nobody waits 
     REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).has_value());
     static_cast<void>(play_round(rig, now_ms, {}));
     CHECK(rig.matches[0]->last_round_faults().empty());
-    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
-    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::NOT_SENT});
-    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+    CHECK_FALSE(rig.matches[0]->take_lost_turn());
+    CHECK(rig.matches[1]->take_lost_turn() == LostTurn{.loss = TurnLoss::NOT_SENT});
+    CHECK_FALSE(rig.matches[1]->take_lost_turn());
 }
 
 TEST_CASE("a player of two teams plays the first of them in every Immediate turn", "[app]") {
     // The team whose number comes up first changes from turn to turn.
     constexpr std::uint32_t ROUNDS = 4;
     const auto play = [](std::uint32_t moves_in) {
-        LoopRig rig(2, 3, std::size_t{3}, true, {.turn_end = IMMEDIATE, .owners = {0, 1, 0}});
+        RoundsRig rig(2, 3, std::size_t{3}, true, {.turn_end = IMMEDIATE, .owners = {0, 1, 0}});
         std::uint64_t now_ms = 0;
         std::uint32_t checksum = 0;
         for (std::uint32_t round = 0; round < ROUNDS; ++round) {
@@ -333,7 +334,7 @@ TEST_CASE("a player of two teams plays the first of them in every Immediate turn
 }
 
 TEST_CASE("an Immediate round is over as soon as every player has finished", "[app]") {
-    LoopRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+    RoundsRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
     std::uint64_t now_ms = 0;
     const Player shooter = [](std::size_t frame, Devices& devices) {
         if (frame == 1) {
@@ -354,7 +355,7 @@ TEST_CASE("an Immediate round is over as soon as every player has finished", "[a
 TEST_CASE("the recording's countdown never says that nothing is left of a turn that goes on", "[app]") {
     const Key weapon = GENERATE(Key::F1, Key::F2, Key::F5);
     CAPTURE(weapon);
-    LoopRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3, .worms_animated = true});
+    RoundsRig rig(2, 45, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3, .worms_animated = true});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(2);
     std::vector<std::optional<std::uint64_t>> shown;
@@ -375,7 +376,7 @@ TEST_CASE("the recording's countdown never says that nothing is left of a turn t
 TEST_CASE("a player who finishes an Immediate turn early waits for the one who plays on", "[app]") {
     constexpr std::uint8_t TURN_SECONDS = 20;
     const auto play = [](bool moves_late) {
-        LoopRig rig(2, TURN_SECONDS, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
+        RoundsRig rig(2, TURN_SECONDS, std::nullopt, true, {.turn_end = IMMEDIATE, .retreat_seconds = 3});
         std::uint64_t now_ms = 0;
         const Player shooter = [](std::size_t frame, Devices& devices) {
             if (frame == 1) {
@@ -404,7 +405,7 @@ TEST_CASE("a player who finishes an Immediate turn early waits for the one who p
 }
 
 TEST_CASE("a machine that stops for good in an Immediate turn does not hold up the others", "[app]") {
-    LoopRig rig(3, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(3, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(3);
     constexpr std::uint64_t STOPS_AT_MS = 2000;
@@ -427,7 +428,7 @@ TEST_CASE("a machine that stops for good in an Immediate turn does not hold up t
 }
 
 TEST_CASE("a machine that stays stopped is waited for once, and plays again as it comes back", "[app]") {
-    LoopRig rig(3, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(3, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(3);
     constexpr std::uint64_t STOPS_AT_MS = 2000;
@@ -480,7 +481,7 @@ TEST_CASE("a machine that stays stopped is waited for once, and plays again as i
 }
 
 TEST_CASE("a host that stops for good ends the Immediate match for the others", "[app]") {
-    LoopRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(2, 6, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(2);
     constexpr std::uint64_t STOPS_AT_MS = 2000;
@@ -499,7 +500,7 @@ TEST_CASE("a host that stops for good ends the Immediate match for the others", 
 }
 
 TEST_CASE("a minimised machine keeps to the Immediate rounds of the others", "[app]") {
-    LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(2);
     const auto play_until = [&](std::uint32_t round, std::uint64_t within_ms) {
@@ -531,7 +532,7 @@ TEST_CASE("a player whose window was minimised for too long is told that the tur
     CAPTURE(slot);
     constexpr std::uint64_t MINIMISED_AT_MS = 1000;
     const auto play = [slot](std::uint64_t minimised_ms) {
-        LoopRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
+        RoundsRig rig(2, 4, std::nullopt, true, {.turn_end = IMMEDIATE});
         std::uint64_t now_ms = 0;
         std::vector<Devices> devices(2);
         while (now_ms < MINIMISED_AT_MS) {
@@ -545,9 +546,9 @@ TEST_CASE("a player whose window was minimised for too long is told that the tur
 
         rig.matches[slot]->set_minimized(false, devices[slot]);
         static_cast<void>(play_round(rig, now_ms, {}));
-        CHECK_FALSE(rig.loops[1 - slot].take_lost_turn(*rig.matches[1 - slot]));
-        const std::optional<LostTurn> told = rig.loops[slot].take_lost_turn(*rig.matches[slot]);
-        CHECK_FALSE(rig.loops[slot].take_lost_turn(*rig.matches[slot]));
+        CHECK_FALSE(rig.matches[1 - slot]->take_lost_turn());
+        const std::optional<LostTurn> told = rig.matches[slot]->take_lost_turn();
+        CHECK_FALSE(rig.matches[slot]->take_lost_turn());
         return told;
     };
     constexpr std::uint64_t WAITED_FOR_MS = 8000;
@@ -557,7 +558,7 @@ TEST_CASE("a player whose window was minimised for too long is told that the tur
 }
 
 TEST_CASE("a player whose machine is too slow for the round is told that the turn ended early", "[app]") {
-    LoopRig rig(2, 8, std::nullopt, true, {.turn_end = IMMEDIATE});
+    RoundsRig rig(2, 8, std::nullopt, true, {.turn_end = IMMEDIATE});
     std::uint64_t now_ms = 0;
     // It plays a few frames every five seconds, until the host has told it
     // that the round's time is over.
@@ -567,13 +568,13 @@ TEST_CASE("a player whose machine is too slow for the round is told that the tur
     static_cast<void>(play_round(rig, now_ms, {}, [](std::size_t slot, std::uint64_t into_ms) {
         return slot == 0 || into_ms % EVERY_MS < PLAYS_FOR_MS || into_ms >= TOLD_BY_MS;
     }));
-    CHECK_FALSE(rig.loops[0].take_lost_turn(*rig.matches[0]));
-    CHECK(rig.loops[1].take_lost_turn(*rig.matches[1]) == LostTurn{.loss = TurnLoss::TIME_OVER});
-    CHECK_FALSE(rig.loops[1].take_lost_turn(*rig.matches[1]));
+    CHECK_FALSE(rig.matches[0]->take_lost_turn());
+    CHECK(rig.matches[1]->take_lost_turn() == LostTurn{.loss = TurnLoss::TIME_OVER});
+    CHECK_FALSE(rig.matches[1]->take_lost_turn());
 }
 
 TEST_CASE("machines whose Immediate matches differ are told so once", "[app]") {
-    LoopRig rig(2, 2, std::nullopt, true, {.turn_end = IMMEDIATE, .other_seed_slot = std::uint8_t{1}});
+    RoundsRig rig(2, 2, std::nullopt, true, {.turn_end = IMMEDIATE, .other_seed_slot = std::uint8_t{1}});
     REQUIRE(rig.matches[0]->checksum() != rig.matches[1]->checksum());
     std::uint64_t now_ms = 0;
     std::vector<Devices> devices(2);
@@ -582,7 +583,7 @@ TEST_CASE("machines whose Immediate matches differ are told so once", "[app]") {
     while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() < 2 || rig.matches[1]->round_number() < 2)) {
         rig.step_all(now_ms, devices);
         for (std::size_t slot = 0; slot < told.size(); ++slot) {
-            std::ranges::copy(rig.loops[slot].take_parted_peers(*rig.matches[slot]), std::back_inserter(told[slot]));
+            std::ranges::copy(rig.matches[slot]->take_parted_peers(), std::back_inserter(told[slot]));
         }
     }
 
@@ -596,12 +597,12 @@ TEST_CASE("an online match of turns in sequence that end at once plays alike on 
     constexpr std::uint8_t ROUND_SECONDS = 60;
     constexpr std::uint64_t DELAY_MS = 60;
     constexpr std::size_t PEERS = 3;
-    LoopRig rig(PEERS, TURN_SECONDS, std::nullopt, true,
-                {.turn_end = IMMEDIATE,
-                 .retreat_seconds = 3,
-                 .turn_mode = wh::assets::WormheadTurnMode::SEQUENTIAL,
-                 .round_seconds = ROUND_SECONDS,
-                 .worms_animated = true});
+    RoundsRig rig(PEERS, TURN_SECONDS, std::nullopt, true,
+                  {.turn_end = IMMEDIATE,
+                   .retreat_seconds = 3,
+                   .turn_mode = wh::assets::WormheadTurnMode::SEQUENTIAL,
+                   .round_seconds = ROUND_SECONDS,
+                   .worms_animated = true});
     for (auto& wire : rig.wires) {
         wire.delay_ms = DELAY_MS;
     }

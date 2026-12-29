@@ -9,6 +9,7 @@
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/match/match_look.hh>
 #include <wh/game/match/match_teams.hh>
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/game/rounds/offline_round.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/game/rounds/played_round.hh>
@@ -243,7 +244,11 @@ public:
     // The engine frames due by `now_ms`, in the app's milliseconds; none
     // once the match has ended. The display's ticks go on. A match this
     // machine plays reads `devices` first, as a frame shown reads them: the
-    // keys pressed since the last frame, and the pointer's moves.
+    // keys pressed since the last frame, and the pointer's moves. A
+    // simultaneous online match drives its rounds around the frame: it starts
+    // the recording stage as a round takes commits, submits the recording
+    // once it is done, and plays the round out when its exchange has closed
+    // it.
     void advance(std::uint64_t now_ms, controls::Devices& devices);
 
     // The window is minimized, or shown again. A match this machine plays
@@ -336,6 +341,19 @@ public:
     // The peers whose match was not this machine's as they recorded the last
     // round played out: the two have parted, and play on differently.
     [[nodiscard]] const std::vector<std::uint8_t>& parted_peers() const;
+    // True while a simultaneous online match waits on other peers' commits or
+    // reveals before the play-out.
+    [[nodiscard]] bool waiting_for_others() const;
+    // The peer faults reported for the most recently started play-out round,
+    // at most once per round; empty before the first play-out, when a round
+    // has no faults, or on repeated calls for the same round.
+    [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults();
+    // What became of the player's turn when the others don't see all of it or
+    // it ended before its time, once for each such turn.
+    [[nodiscard]] std::optional<LostTurn> take_lost_turn();
+    // The peers whose match has parted from this machine's (parted_peers),
+    // once in a match: from then on it differs in every round.
+    [[nodiscard]] std::vector<std::uint8_t> take_parted_peers();
     // The UTF-8 display name of online participant `peer`, or empty if absent.
     [[nodiscard]] std::string online_peer_name(std::uint8_t peer) const;
     // Whether this machine's chat line is open: the text typed goes into it.
@@ -407,6 +425,10 @@ private:
     // Every listed team's recorded frames have been supplied to its controls,
     // including after the round's play-out finishes.
     [[nodiscard]] bool play_out_done() const;
+
+    // advance() without the rounds driven around the frame: for the tests that
+    // start, finish and submit a round's recording themselves.
+    void advance_frame(std::uint64_t now_ms, controls::Devices& devices);
 
     // R while a recording plays alone: it plays again from its start, loaded
     // again, at the speed set, drawn as it was.

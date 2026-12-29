@@ -8,99 +8,49 @@
 #include <match/chat_host.hh>
 #include <match/engine_timing.hh>
 #include <match/escape_menu.hh>
-#include <match/frame_slew.hh>
 #include <match/live_keys.hh>
-#include <match/match_sound_load.hh>
 #include <match/sound_hooks.hh>
 #include <resources/match_resources.hh>
 #include <rounds/online_play.hh>
-#include <rounds/recording_stage.hh>
-#include <rounds/round_codec.hh>
+#include <rounds/round_flow.hh>
 #include <rounds/round_log.hh>
-#include <rounds/round_playback.hh>
-#include <rounds/team_controls.hh>
 #include <world/match_world.hh>
 
-#include <wh/assets/game_files/builtin_schemes.hh>
-#include <wh/assets/landgen/land_builder.hh>
-#include <wh/assets/maps/map.hh>
-#include <wh/assets/text/language.hh>
-#include <wh/audio/classic/classic_director.hh>
-#include <wh/audio/director/listener.hh>
-#include <wh/controls/actions/action.hh>
-#include <wh/controls/actions/action_reader.hh>
 #include <wh/controls/actions/binding_set.hh>
-#include <wh/controls/actions/edge_model.hh>
 #include <wh/controls/commands/match_input.hh>
 #include <wh/controls/devices/devices.hh>
-#include <wh/controls/devices/pointer.hh>
-#include <wh/controls/engine/chat_line.hh>
-#include <wh/controls/engine/chat_setup.hh>
 #include <wh/controls/engine/local_action.hh>
-#include <wh/controls/events/control.hh>
 #include <wh/filesystem/game_folder.hh>
-#include <wh/game/maps/match_map.hh>
 #include <wh/game/match/frame_clock.hh>
 #include <wh/game/match/match.hh>
-#include <wh/game/replays/replay_facts.hh>
+#include <wh/game/match/match_look.hh>
 #include <wh/game/world/draw_backend.hh>
+#include <wh/game/world/picture_sizes.hh>
 #include <wh/match_engine/engine.hh>
 #include <wh/match_engine/engine_options.hh>
-#include <wh/match_engine/load_progress.hh>
 #include <wh/match_engine/replay_checks.hh>
-#include <wh/match_engine/replay_steps.hh>
-#include <wh/match_engine/round_end.hh>
 #include <wh/match_engine/step_feed.hh>
-#include <wh/match_setup/live_request.hh>
-#include <wh/match_setup/match_setup.hh>
-#include <wh/match_setup/replay_map.hh>
-#include <wh/match_setup/replay_request.hh>
-#include <wh/math/fixed.hh>
 #include <wh/protocol/wagame.hh>
-#include <wh/protocol/wagame_header.hh>
-#include <wh/renderer/match_view/hud/chat_history.hh>
-#include <wh/renderer/match_view/hud/pause_menu.hh>
-#include <wh/renderer/match_view/teams/teams_seen.hh>
 #include <wh/sdl/clock.hh>
-#include <wh/sdl/random.hh>
-#include <wh/sim/checksum/match_checksum.hh>
-#include <wh/sim/command.hh>
 #include <wh/sim/events/match_event.hh>
-#include <wh/sim/events/sound.hh>
-#include <wh/sim/match.hh>
-#include <wh/sim/match/placement.hh>
-#include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/setup/match_request.hh>
-#include <wh/sim/setup/next_round.hh>
 #include <wh/sim/setup/pre_match.hh>
-#include <wh/sim/setup/setup_blocker.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/settings_block.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sound/match_sound.hh>
-#include <wh/sound/volume.hh>
-#include <wh/utils/windows_1252.hh>
 
-#include <spdlog/spdlog.h>
-
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <filesystem>
-#include <format>
-#include <fstream>
-#include <ios>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <variant>
 #include <vector>
 
 namespace wh::game {
@@ -209,26 +159,6 @@ struct MatchPlay {
         return taken;
     }
 
-    // A displayed frame's stage steps, as many as the stage clock makes due,
-    // each after the sound's fade, until the real time they took passes what
-    // the game allows: the number run.
-    template <typename StageFrame>
-    [[nodiscard]] std::size_t run_stage_frames(StageFrame stage_frame) {
-        const std::uint64_t allowed_ns = stage_timing.allowance_ns(stage_clock.passed_ms());
-        const std::uint64_t started_ns = sdl::ticks_ns();
-        const std::size_t due = stage_timing.frames(stage_clock.passed_ms());
-        std::size_t taken = 0;
-        while (taken < due && !stage->over() && stage->engine().phase() != match_engine::EnginePhase::STOPPED) {
-            stage_frame();
-            ++taken;
-            if (sdl::ticks_ns() - started_ns > allowed_ns) {
-                break;
-            }
-        }
-
-        return taken;
-    }
-
     // The chat lines the engine dispatched since the last frame, shown.
     void show_chat_lines();
     // A recording's engine frames of a displayed frame: as run_frames runs
@@ -243,25 +173,10 @@ struct MatchPlay {
     void close_escape_menu();
     void frame();
     void live_frame(controls::Devices& devices);
-    // The private recording stage's frame and the play-out's frame.
-    void advance_stage(std::uint64_t now, controls::Devices& devices);
-    void advance_play_out(std::uint64_t now, controls::Devices& devices);
-    // A round's play-out starts on the real match: `inputs` played together
-    // from the round's start, in the order of teams `round` gives, with each
-    // team's kept controls. The clock and its timing start over, so the time
-    // the round took to come gives no frames to catch up.
-    void begin_play_out(const RoundInputs& inputs, std::size_t round);
-    // An online round's play-out: begin_play_out with what its session
-    // closed the round with, after the players who left are taken out.
-    void start_online_play_out(const protocol::session::RoundResult& result);
-    // Compares what each peer's match was as it recorded with this one.
-    void check_peers_match(const protocol::session::RoundResult& result);
 
     // Whether the match waits between its rounds, each opened by a command.
     [[nodiscard]] bool gated() const { return sim::rounds_gated(engine.match()); }
 
-    void end_play_out();
-    void stage_tick_display(std::size_t ticks);
     // Whether the match ends where the sim did a step it doesn't do yet.
     [[nodiscard]] bool stops_unported();
     // Once a match, what wh-controls doesn't do yet.
@@ -287,12 +202,6 @@ struct MatchPlay {
     std::vector<std::uint8_t> land_dat;
     // What the match is heard with, which the app's sound plays too.
     std::shared_ptr<sound::MatchSound> sound;
-    // The round's play-out, when active (declared before heard and engine so
-    // heard.extra stays valid until the engine is destroyed).
-    std::unique_ptr<RoundPlayback> playback;
-    // Each team's controls as the last play-out left them, which the next
-    // round's recording and play-out go on from.
-    TeamControls team_controls;
     // The request an online round's sound is still to be loaded for
     // (load_sound).
     std::optional<sim::setup::MatchRequest> unheard;
@@ -303,7 +212,6 @@ struct MatchPlay {
     // The engine frames each displayed frame runs, at the speed a
     // recording's keys set.
     EngineTiming timing;
-    EngineTiming stage_timing;
     // What the chat line is measured in, once the match is shown.
     std::unique_ptr<ScreenChatHost> chat_host;
     // The frame M marked, which a restart plays fast to; 0 for none. Space
@@ -355,13 +263,7 @@ struct MatchPlay {
     // past it, as WA.exe does.
     std::optional<std::size_t> recording_steps;
     std::optional<MatchEnd> end;
-    bool play_out_finished = false;
     sim::SessionPeers online_peers;
-    std::vector<protocol::session::RoundFault> last_round_faults;
-    std::optional<std::uint32_t> last_round_faults_round;
-    bool last_round_left_out = false;
-    // The peers whose match was not this one at the last round's start.
-    std::vector<std::uint8_t> parted_peers;
     // What wh-controls doesn't do yet was warned of.
     bool input_warned = false;
     bool minimized = false;
@@ -380,15 +282,9 @@ struct MatchPlay {
     // The display's ticks so far, and the same by the app's time, 16.16.
     std::uint32_t ticks_shown = 0;
     std::uint32_t time_shown = 0;
-    // The recording stage's own clock and display ticks, so the real match's
-    // display timing stays as it was before the stage.
-    std::uint64_t stage_now_ms = 0;
-    FrameClock stage_clock;
-    std::uint32_t stage_ticks_shown = 0;
-    std::uint32_t stage_time_shown = 0;
-    // Declared after resources, world, settings and stage timing so the stage
-    // is always destroyed before anything it borrows.
-    std::unique_ptr<RecordingStage> stage;
+    // The rounds of simultaneous turns on this match. Declared last: it is
+    // destroyed first, and its recording stage before anything it borrows.
+    RoundFlow rounds;
 };
 
 }  // namespace wh::game

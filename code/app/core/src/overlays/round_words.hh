@@ -4,8 +4,8 @@
 #pragma once
 
 #include <overlays/toast.hh>
-#include <screens/simultaneous_round_loop.hh>
 
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/protocol/session/round_messages.hh>
 
 #include <cstdint>
@@ -51,6 +51,6 @@ struct RoundFaultNotice {
 
 // Tells the player that the others don't see their turn, or not all of it, or
 // that it ended before its time.
-[[nodiscard]] Toast::Words lost_turn_toast(const LostTurn& lost);
+[[nodiscard]] Toast::Words lost_turn_toast(const game::LostTurn& lost);
 
 }  // namespace wh::app

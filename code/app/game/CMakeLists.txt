@@ -19,6 +19,7 @@ add_library(wh-app-game STATIC
     include/wh/game/replays/replay_facts.hh
     include/wh/game/replays/replay_list.hh
     include/wh/game/replays/replay_map.hh
+    include/wh/game/rounds/lost_turn.hh
     include/wh/game/rounds/offline_round.hh
     include/wh/game/rounds/online_round.hh
     include/wh/game/rounds/played_round.hh
@@ -103,6 +104,8 @@ add_library(wh-app-game STATIC
     src/rounds/online_play.cc
     src/rounds/recording_stage.cc
     src/rounds/round_codec.cc
+    src/rounds/round_flow.cc
+    src/rounds/round_flow.hh
     src/rounds/round_codec.hh
     src/rounds/round_controls.cc
     src/rounds/round_controls.hh

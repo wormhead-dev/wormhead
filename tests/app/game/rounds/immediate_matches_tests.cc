@@ -2,7 +2,6 @@
 // Whole matches of online Immediate rounds as they are really played: every
 // machine has a clock and a frame rate of its own, the links are slow, and the
 // players do a bit of everything until somebody has won.
-#include <screens/loop_rig.hh>
 
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/controls/devices/devices.hh>
@@ -14,6 +13,8 @@
 #include <wh/game/match/match.hh>
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/sim/match/round_results.hh>
+
+#include <support/rounds_rig.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -28,9 +29,9 @@
 
 namespace {
 
-using wh::app::test::LoopRig;
 using wh::controls::Devices;
 using wh::controls::Key;
+using wh::game::test::RoundsRig;
 
 // A player who picks weapons, aims, walks, jumps, points and fires as it comes.
 class RestlessPlayer {
@@ -103,13 +104,13 @@ wh::sim::RoundResults play_match(std::uint8_t sudden_death, std::uint32_t seed) 
     constexpr std::array<std::uint64_t, PEERS> FRAME_EVERY_MS{7, 20, 33};
     constexpr std::array<std::uint64_t, PEERS> AHEAD_MS{0, 100'013, 377};
     constexpr std::array<std::uint64_t, PEERS - 1> DELAY_MS{60, 240};
-    LoopRig rig(PEERS, TURN_SECONDS, std::nullopt, true,
-                {.turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE,
-                 .retreat_seconds = 3,
-                 .round_seconds = ROUND_SECONDS,
-                 .sudden_death = sudden_death,
-                 .eventful = true,
-                 .worms_animated = true});
+    RoundsRig rig(PEERS, TURN_SECONDS, std::nullopt, true,
+                  {.turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE,
+                   .retreat_seconds = 3,
+                   .round_seconds = ROUND_SECONDS,
+                   .sudden_death = sudden_death,
+                   .eventful = true,
+                   .worms_animated = true});
     for (std::size_t wire = 0; wire < rig.wires.size(); ++wire) {
         rig.wires[wire].delay_ms = DELAY_MS.at(wire);
     }
@@ -142,7 +143,7 @@ wh::sim::RoundResults play_match(std::uint8_t sudden_death, std::uint32_t seed) 
                                         AtGate{.steps = match.steps(), .checksum = match.checksum()});
             }
 
-            CHECK_FALSE(rig.loops[slot].take_lost_turn(match));
+            CHECK_FALSE(match.take_lost_turn());
             REQUIRE(match.last_round_faults().empty());
             REQUIRE(match.parted_peers().empty());
         }

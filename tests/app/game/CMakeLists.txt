@@ -31,6 +31,9 @@ add_executable(wh-app-game-tests
     resources/match_resources_tests.cc
     resources/panel_picture_tests.cc
     resources/team_pictures_tests.cc
+    rounds/immediate_matches_tests.cc
+    rounds/immediate_rounds_tests.cc
+    rounds/match_access.hh
     rounds/online_match_tests.cc
     rounds/online_simultaneous_tests.cc
     rounds/recording_stage_tests.cc
@@ -38,6 +41,7 @@ add_executable(wh-app-game-tests
     rounds/round_chance_tests.cc
     rounds/round_controls_tests.cc
     rounds/round_events_tests.cc
+    rounds/round_flow_tests.cc
     rounds/round_utilities_tests.cc
     rounds/stage_rig.hh
     schemes/match_scheme_tests.cc

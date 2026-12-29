@@ -242,6 +242,19 @@ match that no session feeds. The app plays simultaneous turns online only, so
 it is private: the tests of a play-out that need no second machine reach it
 through `test::MatchAccess`.
 
+The stage, the submission, the play-out and the next round are one class,
+`RoundFlow` (`src/rounds/round_flow.hh` of `wh-app-game`), which the match as
+it plays holds (`MatchPlay`, `src/match/match_play.hh`). `Match`'s functions
+named here call it. In an online match `Match::advance` drives the round
+around each displayed frame. Before the frame, a round that newly takes
+commits gets its stage, or an empty commit at once for a player with nothing
+to play. After it, a recording that is done is finished and submitted, and one
+the round went on without is discarded. The screen only calls
+`Match::advance` and asks the match what to tell the player
+(`waiting_for_others`, `take_lost_turn`, `take_new_round_faults`,
+`take_parted_peers`). A test that starts, finishes and submits a recording
+itself advances its frames without that, through `test::MatchAccess`.
+
 The stage mirrors a live displayed frame: it samples the local input and
 pointer motion once, ticks the display, then runs the engine frames the stage
 clock makes due up to the same real-time allowance as live play. Every due

@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A simultaneous online match of several machines in one process, each with
-// its own SimultaneousRoundLoop, joined by in-memory wires that can hold their
+// A simultaneous online match of several machines in one process, each a match
+// that drives its own rounds, joined by in-memory wires that can hold their
 // bytes back: no socket and no server.
 #pragma once
-
-#include <screens/simultaneous_round_loop.hh>
 
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
@@ -39,12 +37,11 @@
 #include <utility>
 #include <vector>
 
-namespace wh::app::test {
+namespace wh::game::test {
 
 namespace lobby = wh::protocol::lobby;
 namespace session = wh::protocol::session;
 
-using wh::app::SimultaneousRoundLoop;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
@@ -78,7 +75,7 @@ inline OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::stri
     return selector;
 }
 
-struct LoopRules {
+struct RoundsRules {
     wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE;
     bool place_by_hand = false;
     std::uint8_t hot_seat_seconds = 0;
@@ -127,7 +124,7 @@ inline void make_eventful(OnlineChoices& choices) {
 }
 
 inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds,
-                                          std::size_t team_count, const LoopRules& rules) {
+                                          std::size_t team_count, const RoundsRules& rules) {
     constexpr std::int32_t INTERMEDIATE = 2;
 
     OnlineChoices choices;
@@ -215,12 +212,11 @@ struct StreamWire {
     }
 };
 
-struct LoopRig {
-    explicit LoopRig(std::size_t peer_count, std::uint8_t turn_seconds = 1,
-                     std::optional<std::size_t> team_count = std::nullopt, bool show = true,
-                     const LoopRules& rules = {})
-        : wires(peer_count - 1)
-        , loops(peer_count) {
+struct RoundsRig {
+    explicit RoundsRig(std::size_t peer_count, std::uint8_t turn_seconds = 1,
+                       std::optional<std::size_t> team_count = std::nullopt, bool show = true,
+                       const RoundsRules& rules = {})
+        : wires(peer_count - 1) {
         constexpr std::size_t TABLE_SIZE = 1840;
         constexpr std::uint8_t TABLE_BYTE = 18;
         std::vector<wh::match_setup::test::ArchiveRecord> sprites;
@@ -269,11 +265,7 @@ struct LoopRig {
         }
     }
 
-    void step(std::size_t slot, std::uint64_t now_ms, Devices& devices) {
-        loops.at(slot).before_advance(*matches.at(slot));
-        matches.at(slot)->advance(now_ms, devices);
-        loops.at(slot).after_advance(*matches.at(slot));
-    }
+    void step(std::size_t slot, std::uint64_t now_ms, Devices& devices) { matches.at(slot)->advance(now_ms, devices); }
 
     void step_all(std::uint64_t& now_ms, std::vector<Devices>& devices) {
         pump(now_ms);
@@ -286,8 +278,7 @@ struct LoopRig {
 
     SyntheticGame game;
     std::vector<StreamWire> wires;
-    std::vector<SimultaneousRoundLoop> loops;
     std::vector<std::unique_ptr<Match>> matches;
 };
 
-}  // namespace wh::app::test
+}  // namespace wh::game::test

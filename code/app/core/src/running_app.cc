@@ -52,6 +52,7 @@
 #include <wh/game/menu/menu_stage.hh>
 #include <wh/game/replays/replay_facts.hh>
 #include <wh/game/replays/replay_list.hh>
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/game/rounds/offline_round.hh>
 #include <wh/game/rounds/played_round.hh>
 #include <wh/game/schemes/user_schemes.hh>
@@ -787,7 +788,7 @@ void RunningApp::follow_round_notices(MatchScreen& match) {
         toast_.show_next(parted_toast(names));
     }
 
-    if (const std::optional<LostTurn> lost = match.take_lost_turn()) {
+    if (const std::optional<game::LostTurn> lost = match.take_lost_turn()) {
         toast_.show_next(lost_turn_toast(*lost));
     }
 }

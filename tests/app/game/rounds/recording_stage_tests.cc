@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <resources/match_resources.hh>
+#include <rounds/match_access.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
@@ -57,17 +58,6 @@ using wh::game::RoundInput;
 using wh::game::RoundInputs;
 using wh::game::test::MatchAccess;
 using wh::match_setup::test::SyntheticGame;
-
-// A round's play-out on a match that no session feeds: the test hands it the
-// round's inputs, as its session hands them to an online match.
-struct wh::game::test::MatchAccess {
-    [[nodiscard]] static std::expected<void, std::string> play_out(Match& match, const RoundInputs& inputs,
-                                                                   std::size_t round = 0) {
-        return match.play_out(inputs, round);
-    }
-
-    [[nodiscard]] static bool play_out_done(const Match& match) { return match.play_out_done(); }
-};
 
 namespace {
 
