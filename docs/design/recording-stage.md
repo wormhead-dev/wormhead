@@ -226,10 +226,16 @@ ends its time through the way every time-up takes. What the worm is doing is
 finished first: a shot charging, winding up or between two of its bursts comes
 out. The scheme's retreat follows. No Skip Go is played for anybody.
 
-A team with no recording in the round, as when its machine was left out, has
-no such retreat. `OPEN_ROUND` does not name it, so its turn ends as the round
-opens and it keeps its Double Time and the other utilities that work by
-themselves.
+Under Immediate a team with no recording in the round, as when its machine was
+left out, has no such retreat. `OPEN_ROUND` does not name it, so its turn ends
+as the round opens and it keeps its Double Time and the other utilities that
+work by themselves. A share it has of the alliance's stock goes back unused
+when the round ends. A player who was there and pressed nothing does have a
+recording, one without frames: the team's time is up as the round opens, and
+the scheme's retreat follows. A round that places a worm by hand has only the
+placing team's turn, which `OPEN_ROUND` does not end. Without a recording it
+lasts until `TURN_TIME_UP`, which comes at once, and the game then places the
+worm.
 
 A worm hit by a shot still flying from the turn before loses its turn, as being
 hit does in the original game, unless the rules let it keep it. Its player's
@@ -334,12 +340,14 @@ any peer still sending its recording, even if chunks keep arriving. Both
 hold under Settle too.
 
 After the 20 seconds the host sends the list with whoever committed; a machine
-left out of it plays the round with empty input and stays in the match. Its
-player reads the notice "Your turn was left out". One that stays stopped is
-waited for only this once: until it is heard again, the next rounds go on as
-soon as everybody else has committed. So a stopped machine holds the others up
-for half a minute at most, and a round's recordings together never take longer
-than the longest recording, a minute and the 20 seconds.
+left out of it has no recording in the round and stays in the match. Under
+Immediate its team then has no turn to play ("When a log runs out", above).
+Under Settle, which has no gate, the team keeps any turn it has and stands
+still. Its player reads the notice "Your turn was left out". One that stays
+stopped is waited for only this once: until it is heard again, the next rounds
+go on as soon as everybody else has committed. So a stopped machine holds the
+others up for half a minute at most, and a round's recordings together never
+take longer than the longest recording, a minute and the 20 seconds.
 
 A client that hears nothing from the host for a minute ends the match with the
 host lost. It gives a host that has yet to be heard, as one still loading,
@@ -369,8 +377,9 @@ A recording is stored as the frames that differ from the one before. One that
 still outgrows the wire's 256 KB, such as minutes of a mouse in constant
 motion, is sent as the longest start of it that fits, and its player reads the
 notice "Your turn was cut short" with the seconds that count. A recording that
-can't be sent at all is replaced by empty input at once, so nobody waits for it,
-and its player reads "Your turn was lost".
+can't be sent at all is replaced at once by a commit that names no team, so
+nobody waits for it. The team has no recording in the round, as if it had been
+left out, and its player reads "Your turn was lost".
 
 ### Placing worms by hand
 

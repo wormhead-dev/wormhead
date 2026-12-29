@@ -7,8 +7,9 @@
 // In a match that waits between its rounds (sim::RoundGate) the play-out opens
 // the round first, and a team whose frames have run out has its time run out
 // too: its worm finishes what it is doing and has the scheme's retreat. A team
-// without an entry sits the round out: its turn ends as the round opens, so it
-// uses nothing up.
+// without an entry has no such retreat: its turn ends as the round opens, so it
+// uses nothing up. Only in a round that places a worm does the placing team's
+// turn go on without one, until its time is cut and the game places the worm.
 //
 // Each team's controls go on from what the last play-out left of them
 // (TeamControls), and a team that plays nothing this round still hears what
