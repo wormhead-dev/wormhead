@@ -8,8 +8,8 @@
 #include <colour/effect_words.hh>
 #include <colour/radiance_cascades.hh>
 
+#include <wh/gpu/frame_effects.hh>
 #include <wh/gpu/gpu_renderer.hh>
-#include <wh/gpu/presenter.hh>
 #include <wh/renderer/palette/palette.hh>
 #include <wh/renderer/raster/indexed_surface.hh>
 #include <wh/sdl/gpu/frame.hh>

@@ -6,6 +6,7 @@
 # shaders/compile_shaders.py, so the build needs no shader tools.
 add_library(wh-app-gpu STATIC
     include/wh/gpu/cpu_picture.hh
+    include/wh/gpu/frame_effects.hh
     include/wh/gpu/gpu_renderer.hh
     include/wh/gpu/lens.hh
     include/wh/gpu/presenter.hh
