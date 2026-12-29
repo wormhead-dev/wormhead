@@ -48,7 +48,7 @@ public:
     // Before a displayed frame of a simultaneous online match: a round that
     // newly takes commits gets its recording stage, so that the first frame's
     // input is recorded, or an empty commit at once for a player with nothing
-    // to play.
+    // to play. Neither before the match is shown.
     void before_frame();
     // The displayed frame, when it is the rounds': of the recording stage, of
     // the play-out, or of a simultaneous online match that waits for the

@@ -597,3 +597,49 @@ TEST_CASE("a finished simultaneous online match answers every question about its
     tell(100, now_ms);
     CHECK_FALSE(rig.matches[0]->loading_peers());
 }
+
+TEST_CASE("a simultaneous online match records nothing before it is shown, and still answers the others", "[app]") {
+    // Two teams and somebody who watches.
+    RoundsRig rig(3, 1, std::size_t{2}, false);
+    std::vector<Devices> devices(3);
+    std::uint64_t now_ms = 0;
+    constexpr std::uint64_t LOADING_MS = 2000;
+    while (now_ms < LOADING_MS) {
+        rig.step_all(now_ms, devices);
+    }
+
+    for (const auto& match : rig.matches) {
+        const auto& rounds = MatchAccess::rounds(*match);
+        CHECK_FALSE(rounds.online_round_submitted());
+        CHECK(rounds.online_round_phase() == session::RoundPhase::COMMITTING);
+        CHECK_FALSE(match->waiting_for_others());
+        CHECK_FALSE(match->take_lost_turn().has_value());
+    }
+
+    // The host tells the others that it is there.
+    constexpr std::uint64_t A_WHILE_MS = 1500;
+    for (const std::uint64_t until = now_ms + A_WHILE_MS; now_ms < until; now_ms += FRAME_MS) {
+        rig.step(0, now_ms, devices[0]);
+    }
+
+    const auto told = rig.wires[0].host_end.take_outgoing();
+    CHECK_FALSE(told.empty());
+    rig.wires[0].client_end.push(told);
+    for (const auto& match : rig.matches) {
+        REQUIRE(match->show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    }
+
+    rig.step_all(now_ms, devices);
+    CHECK(rig.matches[0]->recording_stage());
+    CHECK(rig.matches[1]->recording_stage());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).online_round_submitted());
+    while (now_ms < MINUTE_MS && MatchAccess::rounds(*rig.matches[0]).round_number() == 0) {
+        rig.step_all(now_ms, devices);
+    }
+
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    for (const auto& match : rig.matches) {
+        CHECK_FALSE(match->take_lost_turn().has_value());
+        CHECK(match->take_parted_peers().empty());
+    }
+}

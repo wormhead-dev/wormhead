@@ -78,7 +78,9 @@ void RoundFlow::before_frame() {
         return;
     }
 
-    if (playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
+    // A match not shown yet has nobody at it, and its first round isn't open
+    // yet: nothing is committed until it is shown.
+    if (!play_.shown || playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
         refresh_waiting();
         return;
     }

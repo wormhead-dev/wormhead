@@ -237,7 +237,8 @@ public:
     // simultaneous online match drives its rounds around the frame: it starts
     // the recording stage as a round takes commits, submits the recording
     // once it is done, and plays the round out when its exchange has closed
-    // it.
+    // it. Until it is shown it records and commits nothing, while its session
+    // goes on.
     void advance(std::uint64_t now_ms, controls::Devices& devices);
 
     // The window is minimized, or shown again. A match this machine plays
