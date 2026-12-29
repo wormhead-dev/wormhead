@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -3302,6 +3303,98 @@ TEST_CASE("a client gives a silent host up, but not one that only waits", "[roun
 
     CHECK(waited >= 95);
     CHECK(waited <= 105);
+}
+
+TEST_CASE("a host that falls silent during a play-out is given up on no later for the next round",
+          "[round][exchange]") {
+    const session::RoundExchangeOptions options = patient_options();
+    constexpr std::uint32_t PLAY_OUT_TICKS = 60;
+    Mesh mesh(2, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 1);
+    mesh.pump(50);
+    REQUIRE(mesh.all_complete());
+    auto& client = *mesh.exchanges[1];
+    std::uint32_t silent = 0;
+    const auto tick_client = [&] {
+        mesh.sessions[1]->service();
+        client.tick();
+        ++silent;
+    };
+
+    SECTION("nothing of the next round had come") {}
+    SECTION("the next round's list had come, and is read as that round opens") {
+        const std::vector<std::uint8_t> list = session::encode_close_list({.round = 1, .entries = {}}, 2).value();
+        mesh.wires[0].client_end.inbox.emplace_back(
+            session::packet({.slot = 0, .type = session::PacketType::ROUND, .value = 0}, list));
+    }
+
+    // The host stops, its connection open.
+    while (silent < PLAY_OUT_TICKS) {
+        tick_client();
+    }
+
+    client.start_round(1);
+    while (silent < 2 * options.host_silence_ticks && client.phase() != session::RoundPhase::HOST_LOST) {
+        tick_client();
+    }
+
+    CHECK(client.phase() == session::RoundPhase::HOST_LOST);
+    CHECK(silent >= options.host_silence_ticks - options.progress_interval_ticks);
+    CHECK(silent <= options.host_silence_ticks + options.progress_interval_ticks);
+}
+
+TEST_CASE("a host still in its play-out is heard by a client already in the next round", "[round][exchange]") {
+    const session::RoundExchangeOptions options = patient_options();
+    Mesh mesh(2, options);
+    mesh.start_all(0);
+    submit(mesh, 0);
+    submit(mesh, 1);
+    mesh.pump(50);
+    REQUIRE(mesh.all_complete());
+    mesh.exchanges[1]->start_round(1);
+    submit(mesh, 1, 1);
+    mesh.pump(std::size_t{3} * options.host_silence_ticks);
+    CHECK(mesh.exchanges[0]->phase() == session::RoundPhase::COMPLETE);
+    CHECK(mesh.exchanges[1]->phase() == session::RoundPhase::COMMITTING);
+
+    // The host's round opens, and goes on as any other.
+    mesh.exchanges[0]->start_round(1);
+    submit(mesh, 0, 1);
+    mesh.pump(50);
+    CHECK(mesh.all_complete());
+}
+
+TEST_CASE("a host that only hands on another player's recording is heard", "[round][exchange]") {
+    const session::RoundExchangeOptions options = patient_options();
+    const std::uint32_t chunk_every = options.host_silence_ticks - 10;
+    const auto bytes = session::encode_round_payload(make_team_payload(0, 3, 200, 0, 200), {}).value();
+    const auto nonce = make_nonce(3);
+    const auto chunks = session::chunk_round_reveal(0, nonce, bytes).value();
+    REQUIRE(chunks.size() > 3);
+    Mesh mesh(3, options);
+    mesh.exchanges[1]->start_round(0);
+    const auto from_host = [&](std::uint8_t sender, std::span<const std::uint8_t> message) {
+        mesh.wires[0].client_end.inbox.emplace_back(
+            session::packet({.slot = sender, .type = session::PacketType::ROUND, .value = 0}, message));
+    };
+    from_host(0, session::encode_progress({.round = 0}));
+    from_host(
+        0, session::encode_close_list(
+               {.round = 0,
+                .entries = {{.peer = 2, .start_checksum = 0, .hash = session::round_commit_hash(0, 2, nonce, bytes)}}},
+               3)
+               .value());
+    for (std::size_t chunk = 0; chunk < 3; ++chunk) {
+        for (std::uint32_t tick = 0; tick < chunk_every; ++tick) {
+            mesh.sessions[1]->service();
+            mesh.exchanges[1]->tick();
+        }
+
+        REQUIRE(mesh.exchanges[1]->phase() == session::RoundPhase::REVEALING);
+        from_host(2, chunks.at(chunk));
+    }
 }
 
 TEST_CASE("every peer hears what each match was as the round began", "[round][exchange]") {
