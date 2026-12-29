@@ -26,6 +26,8 @@ add_library(wh-app-gpu STATIC
     src/colour/particle_words.hh
     src/colour/radiance_cascades.cc
     src/colour/radiance_cascades.hh
+    src/colour/sky_grid.cc
+    src/colour/sky_grid.hh
     src/colour/terrain_mask.cc
     src/colour/terrain_mask.hh
     src/colour/tile_list.cc

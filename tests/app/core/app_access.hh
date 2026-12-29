@@ -7,6 +7,7 @@
 
 #include <colour/colour_picture.hh>
 #include <colour/radiance_cascades.hh>
+#include <colour/sky_grid.hh>
 #include <colour/terrain_mask.hh>
 #include <overlays/match_mark.hh>
 #include <overlays/simultaneous_hud.hh>
@@ -61,12 +62,12 @@ struct PresenterAccess {
     };
 
     [[nodiscard]] static TerrainUpload terrain(const Presenter& presenter) {
-        return {.uploaded = presenter.colour_->cascades_.terrain_.state_->uploaded,
-                .width = presenter.colour_->cascades_.terrain_.state_->width,
-                .height = presenter.colour_->cascades_.terrain_.state_->height,
-                .stride = presenter.colour_->cascades_.terrain_.state_->stride,
-                .revision = presenter.colour_->cascades_.terrain_.state_->revision,
-                .has_source = presenter.colour_->cascades_.terrain_.state_->source != nullptr};
+        return {.uploaded = presenter.colour_->cascades_.sky_.terrain_.state_->uploaded,
+                .width = presenter.colour_->cascades_.sky_.terrain_.state_->width,
+                .height = presenter.colour_->cascades_.sky_.terrain_.state_->height,
+                .stride = presenter.colour_->cascades_.sky_.terrain_.state_->stride,
+                .revision = presenter.colour_->cascades_.sky_.terrain_.state_->revision,
+                .has_source = presenter.colour_->cascades_.sky_.terrain_.state_->source != nullptr};
     }
 
     static SDL_GPUTexture* refuse_picture_texture(SDL_GPUDevice* device, const SDL_GPUTextureCreateInfo* info) {

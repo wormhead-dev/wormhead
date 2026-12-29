@@ -5,6 +5,7 @@
 // the tests skip.
 #include <colour/colour_picture.hh>
 #include <colour/radiance_cascades.hh>
+#include <colour/sky_grid.hh>
 #include <colour/terrain_mask.hh>
 
 #include <wh/assets/pictures/rgb.hh>
@@ -145,39 +146,39 @@ struct wh::gpu::testing::PresenterAccess {
     }
 
     static std::uint64_t sky_builds(const Presenter& presenter) {
-        return presenter.colour_->cascades_.sky_cache_->builds;
+        return presenter.colour_->cascades_.sky_.cache_->builds;
     }
 
     static std::uint64_t sky_cells_updated(const Presenter& presenter) {
-        return presenter.colour_->cascades_.sky_cache_->cells_updated;
+        return presenter.colour_->cascades_.sky_.cache_->cells_updated;
     }
 
     static std::uint64_t terrain_uploads(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->uploads;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->uploads;
     }
 
     static std::uint64_t terrain_uploaded_bytes(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->uploaded_bytes;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->uploaded_bytes;
     }
 
     static std::uint64_t terrain_hierarchy_bytes(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->hierarchy_bytes;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->hierarchy_bytes;
     }
 
     static std::uint64_t terrain_copy_passes(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->copy_passes;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->copy_passes;
     }
 
     static std::uint64_t terrain_upload_regions(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->upload_regions;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->upload_regions;
     }
 
     static std::uint32_t terrain_last_row_pitch(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->last_row_pitch;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->last_row_pitch;
     }
 
     static std::uint64_t terrain_scan_bytes(const Presenter& presenter) {
-        return presenter.colour_->cascades_.terrain_.state_->scan_bytes;
+        return presenter.colour_->cascades_.sky_.terrain_.state_->scan_bytes;
     }
 
     static SDL_GPUTextureFormat sdf_format(const Presenter& presenter) {
@@ -189,7 +190,7 @@ struct wh::gpu::testing::PresenterAccess {
     }
 
     static SDL_GPUTexture* sky_texture(const Presenter& presenter) {
-        return presenter.colour_->cascades_.sky_cache_->texture.get();
+        return presenter.colour_->cascades_.sky_.cache_->texture.get();
     }
 
     static SDL_GPUTexture* mask_texture(const Presenter& presenter, std::size_t level) {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Global illumination of the full-colour picture: radiance cascades for the
-// frame's lights and a grid of sky visibility over the map.
+// frame's lights, lit together with the sky's light over the map.
 #pragma once
 
 #include <colour/colour_pass.hh>
 #include <colour/light_words.hh>
-#include <colour/terrain_mask.hh>
+#include <colour/sky_grid.hh>
 
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/sdl/gpu/frame.hh>
@@ -16,7 +16,6 @@
 #include <array>
 #include <cstdint>
 #include <expected>
-#include <memory>
 #include <optional>
 #include <string>
 
@@ -77,8 +76,8 @@ public:
     [[nodiscard]] const std::optional<std::string>& error() const { return error_; }
 
     // Gets ready for a frame of a `width` by `height` picture: the passes,
-    // their targets, the terrain mask brought up to `sky` in a copy pass of
-    // `commands`, and the sky grid. False when something could not be made:
+    // their targets, and the sky grid with the terrain mask brought up to
+    // `sky` in a copy pass of `commands`. False when something could not be made:
     // everything is released then, and no later frame tries again.
     [[nodiscard]] bool prepare(const wh::sdl::CommandBuffer& commands, std::int32_t width, std::int32_t height,
                                const renderer::gpu::SkyTerrain& sky, TextureMaker make);
@@ -88,70 +87,20 @@ public:
     [[nodiscard]] std::expected<SDL_GPUTexture*, std::string> draw(const wh::sdl::CommandBuffer& commands,
                                                                    const RadianceFrame& frame);
 
-    // Releases the passes, the targets, the terrain mask and the sky grid.
+    // Releases the passes, the targets and the sky grid with its terrain mask.
     void reset();
 
 private:
     friend struct testing::PresenterAccess;
-
-    // The sky result: the map's cells' open-ray counts in an R8_UINT texture,
-    // keyed by the terrain's content and the anchored grid. Shared with a
-    // submission callback, which commits the key once the pass that wrote it
-    // is submitted.
-    struct SkyCache {
-        explicit SkyCache(SDL_GPUDevice* device) : texture(nullptr, {.device = device}) {}
-
-        wh::sdl::GPUTexture texture;
-        std::int32_t columns = 0;
-        std::int32_t rows = 0;
-        bool valid = false;
-        std::int32_t map_width = 0;
-        std::int32_t map_height = 0;
-        std::uint64_t content_revision = 0;
-        std::int32_t anchor_column = 0;
-        std::int32_t anchor_row = 0;
-        std::int32_t grid_columns = 0;
-        std::int32_t grid_rows = 0;
-        std::int32_t cell = 0;
-        std::uint64_t generation = 0;
-        std::uint64_t builds = 0;
-        std::uint64_t cells_updated = 0;
-    };
-
-    // The sky grid of the frame that prepare() got ready: where the picture
-    // lies on the map, and the map's cells the grid holds.
-    struct SkyView {
-        // Whether the frame gave a map's terrain. Without one the sky's rays
-        // read the picture's own casters.
-        bool map_terrain = false;
-        // What the frame changed of the terrain mask.
-        TerrainMask::Change terrain{};
-        std::int32_t left = 0;
-        std::int32_t top = 0;
-        std::int32_t map_width = 0;
-        std::int32_t map_height = 0;
-        std::int64_t last_map_column = 0;
-        std::int64_t last_map_row = 0;
-        std::int32_t anchor_column = 0;
-        std::int32_t anchor_row = 0;
-        std::int32_t columns = 0;
-        std::int32_t rows = 0;
-    };
 
     // The passes, made the first time a frame asks for global illumination.
     [[nodiscard]] std::expected<void, std::string> ensure();
     // The floating-point targets and the lit image, made again when the game
     // image was another size.
     [[nodiscard]] std::expected<void, std::string> fit(std::int32_t width, std::int32_t height, TextureMaker make);
-    // The sky grid for a picture at `sky`'s place on the map, and its texture.
-    [[nodiscard]] std::expected<void, std::string> fit_sky(const renderer::gpu::SkyTerrain& sky, TextureMaker make);
     // The frame's light field and the casters' distance field, which it gives.
     [[nodiscard]] std::expected<SDL_GPUTexture*, std::string> draw_light_field(SDL_GPUCommandBuffer* commands,
                                                                                const RadianceFrame& frame);
-    // The sky grid's cells: all of them, those an edit of the terrain can
-    // reach, or none when the cached ones stand.
-    [[nodiscard]] std::expected<void, std::string> draw_sky(const wh::sdl::CommandBuffer& commands,
-                                                            SDL_GPUTexture* casts);
     // The cascades' rays, merged from the furthest to the nearest, and the
     // nearest cascade's probes gathered from them.
     [[nodiscard]] std::expected<void, std::string> draw_probes(SDL_GPUCommandBuffer* commands,
@@ -162,7 +111,6 @@ private:
     SDL_GPUDevice* device_ = nullptr;
     std::optional<std::string> error_;
     wh::sdl::GPUPipeline emission_;
-    wh::sdl::GPUPipeline sky_;
     wh::sdl::GPUPipeline flood_;
     wh::sdl::GPUPipeline occupancy_;
     wh::sdl::GPUPipeline rays_;
@@ -196,11 +144,8 @@ private:
     std::int32_t width_ = 0;
     std::int32_t height_ = 0;
     std::array<RadianceCascade, RADIANCE_CASCADES> cascades_{};
-    // The R8_UINT terrain mask, uploaded only when its bytes change, and the
-    // map-anchored R8_UINT sky visibility grid at 4-pixel cells.
-    TerrainMask terrain_;
-    std::shared_ptr<SkyCache> sky_cache_;
-    SkyView view_{};
+    // The sky's light over the map, with the map's terrain mask.
+    SkyGrid sky_;
 };
 
 }  // namespace wh::gpu
