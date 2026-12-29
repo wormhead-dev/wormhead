@@ -466,6 +466,9 @@ void RoundExchange::consume_inbound() {
             const auto front = session_.round_inbound(peer).front();
             const std::vector<std::uint8_t> raw(front.begin(), front.end());
             session_.pop_round_inbound(peer);
+            // Whoever sent it, a client has it from the host. One kept for a
+            // later round is no new sign of life as that round reads it.
+            host_quiet_ticks_ = 0;
 
             const auto decoded = decode_round_message(raw, session_.peers(), options_.max_payload_bytes);
             if (!decoded) {
@@ -907,12 +910,11 @@ void RoundExchange::tell_progress(std::uint32_t elapsed_ticks) {
         std::uint32_t& own_quiet_ticks = peers_[session_.local()].quiet_ticks;
         own_quiet_ticks = saturating_add(own_quiet_ticks, std::min(elapsed_ticks, std::uint32_t{1}));
 
-        PeerSlot& host = peers_[0];
-        const std::uint32_t wait = host.heard ? options_.host_silence_ticks : options_.host_startup_ticks;
+        const std::uint32_t wait = peers_[0].heard ? options_.host_silence_ticks : options_.host_startup_ticks;
         if (wait > 0) {
-            host.quiet_ticks =
-                saturating_add(host.quiet_ticks, std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED));
-            if (host.quiet_ticks >= wait) {
+            host_quiet_ticks_ =
+                saturating_add(host_quiet_ticks_, std::min(elapsed_ticks, ROUND_MOST_STALL_TICKS_COUNTED));
+            if (host_quiet_ticks_ >= wait) {
                 enter_host_lost();
                 return;
             }

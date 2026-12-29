@@ -16,6 +16,7 @@
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -33,6 +34,34 @@ using wh::controls::KeyEvent;
 using wh::game::test::FRAME_MS;
 using wh::game::test::MatchAccess;
 using wh::game::test::RoundsRig;
+using wh::game::test::RoundsRules;
+
+constexpr std::uint64_t MINUTE_MS = 60'000;
+
+// Rounds that end their turns so, with worms that get up after a fall, so that
+// each play-out settles.
+RoundsRules ending(wh::assets::WormheadTurnEndPolicy turn_end) {
+    RoundsRules rules;
+    rules.turn_end = turn_end;
+    rules.worms_animated = true;
+    return rules;
+}
+
+// Everybody plays, a key held so that each has a turn to play out, until the
+// first round's play-out runs on every machine.
+void play_to_the_play_out(RoundsRig& rig, std::uint64_t& now_ms, std::vector<Devices>& devices) {
+    constexpr int MOST_TICKS = 3000;
+    for (Devices& keys : devices) {
+        keys.apply(KeyEvent{.key = Key::LEFT, .down = true});
+    }
+
+    const auto playing_out = [](const auto& match) { return MatchAccess::rounds(*match).playing_out(); };
+    for (int tick = 0; tick < MOST_TICKS && !std::ranges::all_of(rig.matches, playing_out); ++tick) {
+        rig.step_all(now_ms, devices);
+    }
+
+    REQUIRE(std::ranges::all_of(rig.matches, playing_out));
+}
 
 }  // namespace
 
@@ -456,4 +485,191 @@ TEST_CASE("a simultaneous online match clamps a full recording stage and waits f
     }
 
     CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() != session::RoundPhase::COMMITTING);
+}
+
+TEST_CASE("a host that freezes during a play-out is given up on after a minute, whatever rounds open", "[app]") {
+    const auto turn_end =
+        GENERATE(wh::assets::WormheadTurnEndPolicy::SETTLE, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    constexpr std::uint8_t TURN_SECONDS = 10;
+    constexpr std::uint64_t SECOND_MS = 1000;
+    RoundsRig rig(2, TURN_SECONDS, std::nullopt, true, ending(turn_end));
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    play_to_the_play_out(rig, now_ms, devices);
+
+    // The host does nothing more, with its connection open.
+    const std::uint64_t frozen_ms = now_ms;
+    std::uint64_t opened_ms = 0;
+    while (now_ms < frozen_ms + 2 * MINUTE_MS && !rig.matches[1]->end()) {
+        rig.pump(now_ms);
+        rig.step(1, now_ms, devices[1]);
+        if (opened_ms == 0 && MatchAccess::rounds(*rig.matches[1]).round_number() == 1) {
+            opened_ms = now_ms;
+        }
+
+        now_ms += FRAME_MS;
+    }
+
+    // The next round opened well into the silence.
+    REQUIRE(opened_ms > frozen_ms + 5 * SECOND_MS);
+    CHECK(rig.matches[1]->end() == wh::game::MatchEnd::HOST_LOST);
+    CHECK(now_ms - frozen_ms >= MINUTE_MS - 2 * SECOND_MS);
+    CHECK(now_ms - frozen_ms <= MINUTE_MS + SECOND_MS);
+}
+
+TEST_CASE("a slow host whose play-out takes longer than a minute is waited for", "[app]") {
+    const auto turn_end =
+        GENERATE(wh::assets::WormheadTurnEndPolicy::SETTLE, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
+    constexpr std::uint8_t TURN_SECONDS = 10;
+    // A frame so late plays a quarter of a second of the match.
+    constexpr std::uint64_t HOST_FRAME_MS = 2500;
+    RoundsRig rig(2, TURN_SECONDS, std::nullopt, true, ending(turn_end));
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    play_to_the_play_out(rig, now_ms, devices);
+
+    const std::uint64_t slow_ms = now_ms;
+    while (now_ms < slow_ms + 4 * MINUTE_MS && MatchAccess::rounds(*rig.matches[0]).round_number() == 0) {
+        rig.pump(now_ms);
+        if ((now_ms - slow_ms) % HOST_FRAME_MS == 0) {
+            rig.step(0, now_ms, devices[0]);
+        }
+
+        rig.step(1, now_ms, devices[1]);
+        now_ms += FRAME_MS;
+    }
+
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(now_ms - slow_ms > MINUTE_MS);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
+    CHECK_FALSE(rig.matches[1]->end());
+}
+
+TEST_CASE("a finished simultaneous online match answers every question about its rounds", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 2;
+    RoundsRig rig(2, TURN_SECONDS);
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    const auto tell = rig.matches[0]->loading_peers();
+    SECTION("finished while the players record") {
+        rig.step_all(now_ms, devices);
+        REQUIRE(rig.matches[0]->recording_stage());
+    }
+    SECTION("finished while it waits for the other player") {
+        while (now_ms < MINUTE_MS && !rig.matches[0]->waiting_for_others()) {
+            rig.step(0, now_ms, devices[0]);
+            now_ms += FRAME_MS;
+        }
+
+        REQUIRE(rig.matches[0]->waiting_for_others());
+    }
+    SECTION("finished during the play-out") { play_to_the_play_out(rig, now_ms, devices); }
+
+    for (std::size_t slot = 0; slot < rig.matches.size(); ++slot) {
+        wh::game::Match& match = *rig.matches[slot];
+        REQUIRE(match.finish_online(1).has_value());
+        // Whose match it was stays true; nothing of a round goes on.
+        CHECK(match.online());
+        CHECK(match.online_host() == (slot == 0));
+        CHECK_FALSE(match.simultaneous());
+        CHECK_FALSE(match.recording_stage());
+        CHECK_FALSE(match.waiting_for_others());
+        CHECK_FALSE(MatchAccess::rounds(match).playing_out());
+        CHECK_FALSE(match.recording_left_ms().has_value());
+        CHECK_FALSE(match.typing());
+        CHECK(match.sound() == nullptr);
+        CHECK(match.take_new_round_faults().empty());
+        CHECK_FALSE(match.take_lost_turn().has_value());
+        CHECK(match.take_parted_peers().empty());
+        CHECK(match.online_peer_name(1) == "Player1");
+        CHECK(match.escape_menu() == wh::game::EscapeMenuShown::NONE);
+        static_cast<void>(match.frame());
+        CHECK_FALSE(match.finish_online(1).has_value());
+
+        const std::size_t steps = match.steps();
+        match.advance(now_ms + FRAME_MS, devices[slot]);
+        CHECK(match.steps() == steps);
+        CHECK_FALSE(match.recording_stage());
+        CHECK_FALSE(match.waiting_for_others());
+    }
+
+    // The loading screen's way to the peers leads nowhere now.
+    tell(100, now_ms);
+    CHECK_FALSE(rig.matches[0]->loading_peers());
+}
+
+TEST_CASE("a match not shown yet plays the round the others closed without it once it is shown", "[app]") {
+    RoundsRig rig(3, 1, std::nullopt, false);
+    std::vector<Devices> devices(3);
+    std::uint64_t now_ms = 0;
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{1}}) {
+        REQUIRE(rig.matches[slot]->show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    }
+
+    // The others wait for the third player, then play the round without them.
+    const auto opened = [](const auto& match) { return MatchAccess::rounds(*match).round_number() == 1; };
+    while (now_ms < 2 * MINUTE_MS && !opened(rig.matches[0])) {
+        rig.step_all(now_ms, devices);
+    }
+
+    REQUIRE(opened(rig.matches[0]));
+    wh::game::Match& late = *rig.matches[2];
+    CHECK(MatchAccess::rounds(late).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK_FALSE(MatchAccess::rounds(late).playing_out());
+    CHECK(late.steps() == 0);
+    REQUIRE(late.show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    for (const std::uint64_t until = now_ms + MINUTE_MS; now_ms < until && !opened(rig.matches[2]);) {
+        rig.step_all(now_ms, devices);
+    }
+
+    CHECK(opened(rig.matches[2]));
+    CHECK(MatchAccess::rounds(late).last_round_left_out());
+    CHECK(late.take_parted_peers().empty());
+    CHECK_FALSE(late.end());
+}
+
+TEST_CASE("a simultaneous online match records nothing before it is shown, and still answers the others", "[app]") {
+    // Two teams and somebody who watches.
+    RoundsRig rig(3, 1, std::size_t{2}, false);
+    std::vector<Devices> devices(3);
+    std::uint64_t now_ms = 0;
+    constexpr std::uint64_t LOADING_MS = 2000;
+    while (now_ms < LOADING_MS) {
+        rig.step_all(now_ms, devices);
+    }
+
+    for (const auto& match : rig.matches) {
+        const auto& rounds = MatchAccess::rounds(*match);
+        CHECK_FALSE(rounds.online_round_submitted());
+        CHECK(rounds.online_round_phase() == session::RoundPhase::COMMITTING);
+        CHECK_FALSE(match->waiting_for_others());
+        CHECK_FALSE(match->take_lost_turn().has_value());
+    }
+
+    // The host tells the others that it is there.
+    constexpr std::uint64_t A_WHILE_MS = 1500;
+    for (const std::uint64_t until = now_ms + A_WHILE_MS; now_ms < until; now_ms += FRAME_MS) {
+        rig.step(0, now_ms, devices[0]);
+    }
+
+    const auto told = rig.wires[0].host_end.take_outgoing();
+    CHECK_FALSE(told.empty());
+    rig.wires[0].client_end.push(told);
+    for (const auto& match : rig.matches) {
+        REQUIRE(match->show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    }
+
+    rig.step_all(now_ms, devices);
+    CHECK(rig.matches[0]->recording_stage());
+    CHECK(rig.matches[1]->recording_stage());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).online_round_submitted());
+    while (now_ms < MINUTE_MS && MatchAccess::rounds(*rig.matches[0]).round_number() == 0) {
+        rig.step_all(now_ms, devices);
+    }
+
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    for (const auto& match : rig.matches) {
+        CHECK_FALSE(match->take_lost_turn().has_value());
+        CHECK(match->take_parted_peers().empty());
+    }
 }

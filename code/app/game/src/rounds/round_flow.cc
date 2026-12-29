@@ -78,7 +78,9 @@ void RoundFlow::before_frame() {
         return;
     }
 
-    if (playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
+    // A match not shown yet has nobody at it, and its first round isn't open
+    // yet: nothing is committed until it is shown.
+    if (!play_.shown || playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
         refresh_waiting();
         return;
     }
@@ -154,6 +156,21 @@ void RoundFlow::after_frame() {
     }
 
     refresh_waiting();
+}
+
+void RoundFlow::retire() {
+    if (stage_) {
+        if (const auto discarded = finish_recording_stage(); !discarded) {
+            spdlog::warn("could not end the recording stage as the match finished: {}", discarded.error());
+        }
+    }
+
+    if (playback_) {
+        end_play_out();
+    }
+
+    clear();
+    lost_turn_.reset();
 }
 
 bool RoundFlow::frame(std::uint64_t now_ms, controls::Devices& devices) {
@@ -241,7 +258,9 @@ void RoundFlow::advance_waiting(std::uint64_t now_ms, controls::Devices& devices
         return;
     }
 
-    if (!play_.end) {
+    // A round closed before the match is shown waits for that: a match can't be
+    // shown once it has played a step.
+    if (!play_.end && play_.shown) {
         if (const auto completed = play_.online->take_completed_round()) {
             start_online_play_out(*completed);
             return;

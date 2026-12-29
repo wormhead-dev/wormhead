@@ -565,7 +565,7 @@ std::expected<void, std::string> Match::load_sound(const MatchLoadSteps& steps) 
 
 Match::LoadingPeers Match::loading_peers() {
     OnlinePlay* const play = playing_->online.get();
-    if (play == nullptr) {
+    if (play == nullptr || play->finished()) {
         return {};
     }
 
@@ -828,7 +828,7 @@ bool Match::live() const { return playing_->keys != nullptr; }
 
 bool Match::online() const { return playing_->online != nullptr; }
 
-bool Match::online_host() const { return playing_->online != nullptr && playing_->online->session().host(); }
+bool Match::online_host() const { return playing_->online != nullptr && playing_->online->host(); }
 
 std::optional<std::uint64_t> Match::recording_left_ms() const { return playing_->rounds.recording_left_ms(); }
 
@@ -878,6 +878,7 @@ std::optional<OnlineRoundEnd> Match::finish_online(std::uint32_t random) {
         results = playing.engine.results();
     }
 
+    playing.rounds.retire();
     OnlineRoundEnd ended = playing.online->finish(results, playing.folder, random);
     playing.stop_sound();
     spdlog::info("the online round is over at step {}", playing.steps);

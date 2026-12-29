@@ -48,7 +48,7 @@ public:
     // Before a displayed frame of a simultaneous online match: a round that
     // newly takes commits gets its recording stage, so that the first frame's
     // input is recorded, or an empty commit at once for a player with nothing
-    // to play.
+    // to play. Neither before the match is shown.
     void before_frame();
     // The displayed frame, when it is the rounds': of the recording stage, of
     // the play-out, or of a simultaneous online match that waits for the
@@ -57,6 +57,10 @@ public:
     // After the frame: the recording is finished and submitted once it is done
     // (recording_done), or discarded if the round went on without it.
     void after_frame();
+    // The match is over for this machine: the recording under way is dropped,
+    // the play-out stops where it is, and nothing is waited for or left to
+    // tell.
+    void retire();
 
     // Starts the private recording stage from the match as it is now (the
     // round's start): the real match, its land, view and sound stay as they

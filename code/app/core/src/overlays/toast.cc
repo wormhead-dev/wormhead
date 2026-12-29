@@ -50,6 +50,7 @@ void Toast::show(rmlui::UI& ui, const Words& words) {
     words_ = words;
     shown_ = true;
     until_ms_.reset();
+    left_ms_.reset();
 }
 
 void Toast::show_next(const Words& words) {
@@ -60,7 +61,19 @@ void Toast::show_next(const Words& words) {
     waiting_.push_back(words);
 }
 
+void Toast::hold(std::uint64_t now_ms) {
+    if (until_ms_) {
+        left_ms_ = *until_ms_ - std::min(now_ms, *until_ms_);
+        until_ms_.reset();
+    }
+}
+
 void Toast::follow(rmlui::UI& ui, std::uint64_t now_ms) {
+    if (left_ms_) {
+        until_ms_ = now_ms + *left_ms_;
+        left_ms_.reset();
+    }
+
     if (shown_ && until_ms_ && now_ms >= *until_ms_) {
         ui.hide(PAGE_NAME);
         shown_ = false;

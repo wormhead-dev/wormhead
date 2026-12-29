@@ -9,13 +9,23 @@
 #include <wh/sdl/window/window.hh>
 
 #include <support/captured_logs.hh>
+#include <support/offscreen.hh>
 #include <support/shown_words.hh>
+#include <support/temp_folder.hh>
+#include <support/waiting.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <SDL3/SDL_pixels.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,6 +82,35 @@ struct ToastUI {
 };
 
 std::filesystem::path toast_page() { return must(wh::sdl::base_folder()) / "pages" / "toast.rml"; }
+
+// The toast's page in `folder` with its look, but that its fade is over in a
+// few milliseconds.
+std::filesystem::path quickly_faded_page(const std::filesystem::path& folder) {
+    constexpr std::string_view FADE = "animation: 4s ";
+    const std::filesystem::path pages = toast_page().parent_path();
+    for (const char* file : {"toast.rml", "base.rcss"}) {
+        std::filesystem::copy_file(pages / file, folder / file);
+    }
+
+    std::ifstream look(pages / "toast.rcss", std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(look), std::istreambuf_iterator<char>()};
+    const std::size_t at = text.find(FADE);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, FADE.size(), "animation: 0.01s ");
+    std::ofstream(folder / "toast.rcss", std::ios::binary) << text;
+    return folder / "toast.rml";
+}
+
+// Whether the pages, as they are now, draw anything.
+bool draws_something(ToastUI& shown) {
+    constexpr SDL_FColor BLACK{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    const wh::testing::Picture picture =
+        wh::testing::draw_offscreen(shown.device, shown.window, WIDTH, HEIGHT, BLACK,
+                                    [&shown](const auto& buffer, const auto& frame) { shown.ui.draw(buffer, frame); });
+    return std::ranges::any_of(picture.pixels, [](const wh::testing::Colour& pixel) {
+        return pixel.at(0) != 0 || pixel.at(1) != 0 || pixel.at(2) != 0;
+    });
+}
 
 }  // namespace
 
@@ -205,6 +244,82 @@ TEST_CASE("a toast shown at once takes the place of the one shown, and those tha
     CHECK(said() == "now");
     toast.follow(shown.ui, AT_ONCE_MS + Toast::SHOWN_MS);
     CHECK(said() == "b");
+}
+
+TEST_CASE("a toast held out of sight shows for the rest of its time once it is followed again", "[app]") {
+    constexpr std::uint64_t SEEN_MS = 1000;
+    constexpr std::uint64_t HELD_MS = START_MS + SEEN_MS;
+    constexpr std::uint64_t BACK_MS = HELD_MS + 60'000;
+    constexpr std::uint64_t GOES_MS = BACK_MS + Toast::SHOWN_MS - SEEN_MS;
+
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    ToastUI shown;
+    Toast toast(toast_page());
+    toast.show(shown.ui, words("a"));
+    toast.follow(shown.ui, START_MS);
+    toast.hold(HELD_MS);
+    toast.hold(BACK_MS - 1);
+
+    SECTION("it goes once it was seen for its whole time") {
+        toast.follow(shown.ui, BACK_MS);
+        toast.follow(shown.ui, GOES_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, GOES_MS);
+        CHECK_FALSE(toast.shown());
+    }
+    SECTION("held again, it keeps what is left then") {
+        toast.follow(shown.ui, BACK_MS);
+        toast.hold(BACK_MS + SEEN_MS);
+        toast.follow(shown.ui, 2 * BACK_MS);
+        toast.follow(shown.ui, 2 * BACK_MS + Toast::SHOWN_MS - 2 * SEEN_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, 2 * BACK_MS + Toast::SHOWN_MS - 2 * SEEN_MS);
+        CHECK_FALSE(toast.shown());
+    }
+    SECTION("one that takes its place meanwhile has its whole time") {
+        toast.show(shown.ui, words("b"));
+        toast.hold(BACK_MS - 1);
+        toast.follow(shown.ui, BACK_MS);
+        toast.follow(shown.ui, BACK_MS + Toast::SHOWN_MS - 1);
+        CHECK(toast.shown());
+        toast.follow(shown.ui, BACK_MS + Toast::SHOWN_MS);
+        CHECK_FALSE(toast.shown());
+    }
+}
+
+TEST_CASE("a toast whose fade is over before its time stays out of sight", "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    ToastUI shown;
+    const auto update = [&shown] { shown.ui.update({.width = WIDTH, .height = HEIGHT}); };
+    SECTION("while it fades it is seen") {
+        Toast toast(toast_page());
+        toast.show(shown.ui, words("a"));
+        CHECK(wh::test::until([&] {
+            update();
+            return draws_something(shown);
+        }));
+    }
+    SECTION("once it has faded it is not") {
+        constexpr auto WELL_FADED = std::chrono::milliseconds(50);
+        const wh::testing::TempFolder folder("wormhead-toast");
+        Toast toast(quickly_faded_page(folder.root()));
+        toast.show(shown.ui, words("a"));
+        const auto started = std::chrono::steady_clock::now();
+        REQUIRE(wh::test::until([&] {
+            update();
+            return std::chrono::steady_clock::now() - started > WELL_FADED;
+        }));
+        update();
+        CHECK(toast.shown());
+        CHECK(shown.ui.shows(PageLayer::OVERLAY));
+        CHECK_FALSE(draws_something(shown));
+    }
 }
 
 TEST_CASE("a toast whose page doesn't open isn't shown, and says why", "[app]") {

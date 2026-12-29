@@ -31,8 +31,11 @@
 //      left peers for RoundPlayback.
 //   4. HOST_LOST: terminal uncounted disconnect on a client when the host is
 //      lost, inconsistent, silent for host_silence_ticks (host_startup_ticks
-//      while it has not been heard at all), or advances past
-//      ROUND_FUTURE_WINDOW.
+//      while it has not been heard at all) counted across rounds, or advances
+//      past ROUND_FUTURE_WINDOW. A host sends PROGRESS in every phase, its
+//      play-out included, until its own match is over. So a host is silent
+//      once it has stopped or its match has ended: a client still in the last
+//      play-out host_silence_ticks after that loses the host too.
 #pragma once
 
 #include <wh/protocol/session/round_messages.hh>
@@ -241,6 +244,9 @@ private:
     std::uint32_t phase_ticks_ = 0;
     std::uint32_t closing_ticks_ = 0;
     std::uint32_t progress_ticks_ = 0;
+    // A client's: how long nothing has come from the host, whatever rounds
+    // have opened since.
+    std::uint32_t host_quiet_ticks_ = 0;
     bool progressed_ = false;
     std::optional<RoundClosing> closing_;
     bool local_submitted_ = false;
