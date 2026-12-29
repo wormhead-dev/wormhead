@@ -13,4 +13,5 @@ target_link_libraries(wh-app-update-tests
 wh_warnings(wh-app-update-tests)
 wh_source_groups(wh-app-update-tests)
 # The timeout keeps a connection that never ends from blocking the suite.
-catch_discover_tests(wh-app-update-tests TEST_PREFIX "app-update: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)
+catch_discover_tests(wh-app-update-tests TEST_PREFIX "app-update: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})

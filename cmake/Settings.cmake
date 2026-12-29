@@ -31,11 +31,11 @@ option(WH_COVERAGE "Instrument for llvm-cov source-based coverage (Clang or clan
 option(WH_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (Clang or clang-cl)" OFF)
 option(WH_FUZZ "Build the libFuzzer targets instead of the unit tests (Clang or clang-cl)" OFF)
 # How long a test may run, in seconds, in the app's test programs that wait on
-# a window, a GPU or a socket: core, gpu, network, rmlui, sdl and wormnet. The
-# limit keeps a wait that never ends from blocking the suite. The app's other
-# test programs have no limit. Under the sanitizers a match steps many times
-# slower: a test that plays four online matches to their end takes about ten
-# minutes there, and longer on a shared runner.
+# a window, a GPU or a socket: core, gpu, network, rmlui, sdl, update and
+# wormnet. The limit keeps a wait that never ends from blocking the suite. The
+# app's other test programs have no limit. Under the sanitizers a match steps
+# many times slower: a test that plays four online matches to their end takes
+# about ten minutes there, and longer on a shared runner.
 set(WH_APP_TEST_TIMEOUT 60)
 if(WH_SANITIZE)
     set(WH_APP_TEST_TIMEOUT 1800)
