@@ -311,18 +311,24 @@ the delays of the alliance's weapons. So the turn starts with that team in the
 play-out as well, and only then does it surrender. Otherwise a weapon a player
 picked while recording could still be waiting out its delay in the play-out.
 
-- **Immediate.** `OPEN_ROUND` leaves the team out, so its turn ends as the round
-  opens, as it did on the others' stages. It surrenders in the next step, before
-  the round's first input. In a round that places a worm it surrenders with
-  `OPEN_ROUND`, for the worm to place may be its own.
-- **Settle.** A turn may start in the middle of a round, or not at all. The team
-  surrenders in the step after the first turn to start in the play-out. If none
-  starts it surrenders once every recording has been played, and stands still
-  until then, as on the stages. If the round is over before that, the match
-  makes the teams of whoever is gone surrender by itself, as the original game
-  does.
+- **Decided without them.** If the match is over once the leavers are out of it,
+  as when the last opponent leaves, their teams surrender in the play-out's first
+  step. The simulation's own rule says so (`sim::round_end_query`). Nobody waits,
+  and what whoever stayed recorded no longer changes who wins.
+- **Immediate.** The team has no recording, so `OPEN_ROUND` does not name it and
+  its turn ends as the round opens, as it did on the others' stages. It
+  surrenders in the next step, before the round's first input. In a round that
+  places a worm it surrenders with `OPEN_ROUND`, for the worm to place may be
+  its own.
+- **Settle.** All teams share the turn's clock, the random numbers and effects
+  such as Damage x2, so a surrender in the middle of the recordings would change
+  the others' turns. The team stands still, as on the stages, and surrenders once
+  every recording has been played. That takes as long as the longest recording,
+  30 seconds at most. If the round is over before that, the match makes the teams
+  of whoever is gone surrender by itself, as the original game does.
 
-The match alone says which step it is, so it is the same step on every machine.
+The match and the recordings alone say which step it is, so it is the same step
+on every machine.
 
 ### One deadline
 

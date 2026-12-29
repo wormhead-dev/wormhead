@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <rounds/round_playback.hh>
 
+#include <wh/sim/match/round_results.hh>
 #include <wh/sim/messages/message.hh>
 #include <wh/sim/messages/team_message.hh>
 #include <wh/sim/state/round_gate.hh>
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -59,20 +61,22 @@ RoundPlayback::RoundPlayback(const sim::MatchState& match, const RoundInputs& in
 
 namespace {
 
-// The step in which the last turn started that every team plays at once.
-std::int32_t window_start(const sim::MatchState& match) {
-    return match.simultaneous_turns ? match.simultaneous_turns->window_start_frame : 0;
+// Whether `match` is decided once the teams in `leavers` are out of it, by the
+// simulation's own rule.
+bool decided_without(const sim::MatchState& match, const std::vector<std::int32_t>& leavers) {
+    const auto without = std::make_unique<sim::MatchState>(match);
+    for (const std::int32_t team : leavers) {
+        without->data.teams.teams.at(static_cast<std::size_t>(team - 1)).eliminated = 1;
+    }
+
+    return sim::round_end_query(*without).decided;
 }
 
 }  // namespace
 
 void RoundPlayback::set_leavers(const sim::MatchState& match, std::vector<std::int32_t> teams) {
     leavers_ = std::move(teams);
-    window_before_ = window_start(match);
-    turn_on_before_ = sim::simultaneous_turn(match);
-    for (const std::int32_t team : leavers_) {
-        opening_.leave_out(team);
-    }
+    decided_ = !leavers_.empty() && decided_without(match, leavers_);
 }
 
 sim::SessionPeers RoundPlayback::peers() const {
@@ -80,13 +84,15 @@ sim::SessionPeers RoundPlayback::peers() const {
 }
 
 bool RoundPlayback::leavers_surrender(const sim::MatchState& match, bool opens) const {
+    if (decided_) {
+        return true;
+    }
+
     if (opening_.gated()) {
         return match.round_gate.placing_team != 0 ? opens : opening_.opened(match);
     }
 
-    const bool turn_started =
-        window_start(match) != window_before_ || (!turn_on_before_ && sim::simultaneous_turn(match));
-    return turn_started || recordings_over();
+    return recordings_over();
 }
 
 std::vector<sim::Command> RoundPlayback::produce(const sim::MatchState& match) {

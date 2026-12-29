@@ -14,10 +14,13 @@
 // A team whose player left while the others recorded was still in the match on
 // each of their stages, so the turn starts with it here too: the worms, the
 // wind and the weapons' delays its allies share are then as they were recorded.
-// It surrenders right after the turn's start, before the turn's first input. A
-// round that places a worm loses it as it opens, since its worm may be the one
-// to place. Under Settle a round may see no turn start; the team then stands
-// still until every recording has been played.
+// Where the match waits between its rounds, the team surrenders right after the
+// turn's start, before the turn's first input. A round that places a worm loses
+// it as it opens, since its worm may be the one to place. Under Settle all teams
+// share one clock, and a team's Damage x2 holds for everybody, so there the team
+// stands still until every recording has been played. A match that is decided
+// without the leavers waits for nothing: they surrender in the first step, and
+// what whoever stayed recorded no longer changes who wins.
 //
 // Each team's controls go on from what the last play-out left of them
 // (TeamControls), and a team that plays nothing this round still hears what
@@ -135,10 +138,8 @@ private:
     std::vector<Team> listeners_;
     // The teams that have yet to surrender.
     std::vector<std::int32_t> leavers_;
-    // The step the last turn before the play-out started in, and whether it
-    // was still on as the play-out began.
-    std::int32_t window_before_ = 0;
-    bool turn_on_before_ = false;
+    // Whether the match is decided without them.
+    bool decided_ = false;
     sim::SessionPeers peers_;
     decltype(sim::SessionPeers::playing) playing_before_{};
     std::int32_t local_team_ = 0;
