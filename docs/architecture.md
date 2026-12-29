@@ -100,8 +100,9 @@ reason, agreed with the maintainer before the code is written.
    (weapons, sounds, sprites) are enums in `wh-ids`.
 10. **The CPU renderer is the reference.** `wh-renderer-cpu` draws every pixel
     as the original game draws it, and everything else is compared with it.
-    Additions such as zoom or the drop shadow belong to the GPU path
-    ([rules.md](rules.md), rule 8).
+    Additions such as zoom or the drop shadow belong to the GPU path. The one
+    thing of WORMHEAD's own that reaches both renderers is text the match view
+    adds in a match of WORMHEAD's own modes ([rules.md](rules.md), rule 8).
 
 ## The engine (`code/engine`)
 

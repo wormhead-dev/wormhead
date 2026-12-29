@@ -55,10 +55,10 @@ add_library(wh-app-core STATIC
     src/overlays/fallback_notices.hh
     src/overlays/match_mark.cc
     src/overlays/match_mark.hh
+    src/overlays/round_words.cc
+    src/overlays/round_words.hh
     src/overlays/shown_page.cc
     src/overlays/shown_page.hh
-    src/overlays/simultaneous_hud.cc
-    src/overlays/simultaneous_hud.hh
     src/overlays/toast.cc
     src/overlays/toast.hh
     src/pages/add_team_page.cc
@@ -177,7 +177,6 @@ function(wh_app_files target)
                    ${folder}/pages/settings-sound.rml ${folder}/pages/settings-controls.rml ${folder}/pages/toast.rcss
                    ${folder}/pages/kind-local.png ${folder}/pages/kind-wormnet.png ${folder}/pages/kind-steam.png
                    ${folder}/pages/toast.rml ${folder}/pages/match-mark.rml ${folder}/pages/match-mark.rcss
-                   ${folder}/pages/simultaneous-hud.rml ${folder}/pages/simultaneous-hud.rcss
                    ${folder}/pages/please-wait.rml ${folder}/pages/please-wait.rcss
                    ${folder}/pages/loading-spinner.rml ${folder}/pages/loading-spinner.rcss ${folder}/pages/spinner.rcss
                    ${folder}/pages/welcome.rml ${folder}/pages/match-setup.rml

@@ -5,6 +5,7 @@
 #include <wh/renderer/art/land_art.hh>
 #include <wh/renderer/match_view/match_view.hh>
 #include <wh/renderer/match_view/world/land_view.hh>
+#include <wh/sim/state/rules.hh>
 
 #include <support/match_view_fakes.hh>
 
@@ -199,6 +200,65 @@ TEST_CASE("a front end's own HUD leaves the clock, the board and the panel undra
     CHECK(view.hud_scenes().board.text == "line 7");
     CHECK(view.hud_scenes().team_panel.teams[0].name == "Red");
     CHECK(view.hud_scenes().turn_timer.screen_width == 640);
+}
+
+TEST_CASE("a frame shows WORMHEAD's own line only when it is handed the words", "[match-view]") {
+    constexpr ImageId PHASE{fakes::BOARD_IDS + static_cast<std::uint32_t>(LineText::WORMHEAD_PHASE)};
+    fakes::MatchFixture fixture;
+    fixture.match->settings.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION;
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    wh::renderer::DrawList ordinary;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, fakes::input(), pictures.match, ordinary)));
+    CHECK_FALSE(std::ranges::contains(images_of(ordinary), PHASE));
+    CHECK(pictures.board.texts.empty());
+    CHECK(view.hud_scenes().wormhead.phase.empty());
+
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.wormhead_phase = "Recording: 5s";
+    wh::renderer::DrawList list;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, input, pictures.match, list)));
+    CHECK(std::ranges::contains(images_of(list), PHASE));
+    CHECK(pictures.board.texts == std::vector<std::string>{"Recording: 5s"});
+    CHECK(view.hud_scenes().wormhead.phase == "Recording: 5s");
+
+    // A front end's own HUD shows it from the scene.
+    input.wa_hud_hidden = true;
+    wh::renderer::DrawList without;
+    CHECK(fakes::nothing_refused(view.frame(*fixture.match, input, pictures.match, without)));
+    CHECK_FALSE(std::ranges::contains(images_of(without), PHASE));
+    CHECK(view.hud_scenes().wormhead.phase == "Recording: 5s");
+}
+
+TEST_CASE("a match without WORMHEAD's rules shows none of its lines, whatever words it is handed", "[match-view]") {
+    constexpr std::int32_t NEWEST_WA_VERSION = 500;
+    fakes::MatchFixture fixture;
+    fixture.match->settings.logic_version = NEWEST_WA_VERSION;
+    fakes::Pictures pictures;
+    MatchView plain = view_of(fixture);
+    wh::renderer::DrawList ordinary;
+    CHECK(fakes::nothing_refused(plain.frame(*fixture.match, fakes::input(), pictures.match, ordinary)));
+
+    MatchView asked = view_of(fixture);
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.wormhead_phase = "Recording: 5s";
+    wh::renderer::DrawList list;
+    CHECK(fakes::nothing_refused(asked.frame(*fixture.match, input, pictures.match, list)));
+    CHECK(std::ranges::equal(list.records(), ordinary.records()));
+    CHECK(pictures.board.texts.empty());
+    CHECK(asked.hud_scenes().wormhead.phase.empty());
+}
+
+TEST_CASE("WORMHEAD's own line refused is told with the frame's other refusals", "[match-view]") {
+    fakes::MatchFixture fixture;
+    fixture.match->settings.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION;
+    MatchView view = view_of(fixture);
+    fakes::Pictures pictures;
+    pictures.board.fail = true;
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.wormhead_phase = "Recording";
+    wh::renderer::DrawList list;
+    CHECK(view.frame(*fixture.match, input, pictures.match, list).wormhead_hud == TextImageError::NO_FONT);
 }
 
 TEST_CASE("a line the board takes in a step restarts its picture at the next frame", "[match-view]") {

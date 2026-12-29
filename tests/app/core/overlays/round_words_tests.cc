@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <overlays/simultaneous_hud.hh>
+#include <match_access.hh>
+#include <overlays/round_words.hh>
 #include <overlays/toast.hh>
 #include <screens/match_screen.hh>
 
@@ -17,23 +18,19 @@
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/session/stream_link.hh>
-#include <wh/rmlui/page_box.hh>
 #include <wh/rmlui/page_layer.hh>
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/files/folders.hh>
 #include <wh/sdl/gpu/gpu.hh>
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
-#include <wh/ui/input.hh>
 
 #include <support/builtin_schemes_program.hh>
-#include <support/captured_logs.hh>
 #include <support/gpu_support.hh>
 #include <support/installed_schemes.hh>
 #include <support/shown_words.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
-#include <support/temp_folder.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -61,21 +58,20 @@
 using wh::app::lost_turn_toast;
 using wh::app::MatchScreen;
 using wh::app::RoundFaultNotice;
-using wh::app::SimultaneousHud;
 using wh::app::Toast;
 using wh::app::TurnLoss;
+using wh::app::wormhead_phase;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
 using wh::game::Match;
 using wh::game::OnlineRound;
+using wh::game::test::MatchAccess;
 using wh::match_setup::OnlineChoices;
 using wh::match_setup::OnlineTeam;
 using wh::match_setup::test::SyntheticGame;
 using wh::rmlui::PageLayer;
 using wh::rmlui::UI;
-using wh::ui::PointerButton;
-using wh::ui::PointerButtonChanged;
 
 namespace {
 
@@ -101,8 +97,8 @@ T must(std::expected<T, std::string>&& result) {
     return std::move(result).value();
 }
 
-struct HudUI {
-    HudUI()
+struct ToastUI {
+    ToastUI()
         : window(must(wh::sdl::create_window("wh-app-core-tests", UI_WIDTH, UI_HEIGHT, wh::sdl::WindowState::NORMAL,
                                              wh::sdl::WindowMode::WINDOWED)))
         , device(must(wh::sdl::create_gpu_device()))
@@ -113,7 +109,6 @@ struct HudUI {
             must(ui.load_font(fonts / face));
         }
 
-        must(SimultaneousHud::add_model(ui));
         must(Toast::add_model(ui));
     }
 
@@ -124,22 +119,7 @@ struct HudUI {
     UI ui;
 };
 
-std::filesystem::path hud_page() { return must(wh::sdl::base_folder()) / "pages" / "simultaneous-hud.rml"; }
-
 std::filesystem::path toast_page() { return must(wh::sdl::base_folder()) / "pages" / "toast.rml"; }
-
-std::filesystem::path copy_hud_page(const std::filesystem::path& folder) {
-    const std::filesystem::path pages = hud_page().parent_path();
-    for (const char* file : {"simultaneous-hud.rml", "simultaneous-hud.rcss", "base.rcss"}) {
-        std::filesystem::copy_file(pages / file, folder / file);
-    }
-
-    return folder / "simultaneous-hud.rml";
-}
-
-std::optional<std::string> hud_words(const UI& ui) {
-    return wh::rmlui::test::shown_words(ui, "simultaneous-hud", "simultaneous-hud-text");
-}
 
 OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view name) {
     constexpr std::size_t PLAYER = 0x00;
@@ -272,21 +252,8 @@ void drop_wire(StreamWire& wire) {
 
 }  // namespace
 
-TEST_CASE("SimultaneousHud shows ceiling countdown, waiting text, lets clicks through and hides cleanly", "[app]") {
-    if (!wh::sdl::gpu_available()) {
-        SKIP("no video driver or GPU device");
-    }
-
-    const wh::testing::CapturedLogs logs;
-    const wh::testing::TempFolder folder("wh-simultaneous-hud");
-    const std::filesystem::path page = copy_hud_page(folder.root());
-    HudUI shown;
-    SimultaneousHud hud(page);
-
-    hud.follow(shown.ui, {});
-    CHECK_FALSE(hud.shown());
-    CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
-
+TEST_CASE("wormhead_phase counts a recording's whole seconds up, says who is waited for, and is empty otherwise",
+          "[app]") {
     const std::array<std::pair<std::uint64_t, std::string_view>, 6> cases{{
         {std::uint64_t{5000}, "Recording: 5s"},
         {std::uint64_t{4001}, "Recording: 5s"},
@@ -296,56 +263,14 @@ TEST_CASE("SimultaneousHud shows ceiling countdown, waiting text, lets clicks th
         {std::uint64_t{0}, "Recording: 0s"},
     }};
     for (const auto& [remaining_ms, expected] : cases) {
-        hud.follow(shown.ui, {.remaining_ms = remaining_ms, .waiting = false});
-        shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
-        CHECK(hud.shown());
-        CHECK(shown.ui.shows(PageLayer::OVERLAY));
-        CHECK_FALSE(shown.ui.holds_input());
-        CHECK(hud_words(shown.ui) == expected);
+        CHECK(wormhead_phase({.remaining_ms = remaining_ms, .recording = true}) == expected);
     }
 
     // A recording whose clock doesn't run, as while a shot is in the air.
-    hud.follow(shown.ui, {.remaining_ms = std::nullopt, .waiting = false, .recording = true});
-    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
-    CHECK(hud.shown());
-    CHECK(hud_words(shown.ui) == SimultaneousHud::RECORDING_TEXT);
-
-    const auto box_found = shown.ui.box("simultaneous-hud", "simultaneous-hud");
-    REQUIRE(box_found.has_value());
-    const wh::rmlui::PageBox box = box_found.value_or(wh::rmlui::PageBox{});
-    const float click_x = static_cast<float>(box.left) + (static_cast<float>(box.width) / 2.0F);
-    const float click_y = static_cast<float>(box.top) + (static_cast<float>(box.height) / 2.0F);
-    CHECK_FALSE(
-        shown.ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = true, .x = click_x, .y = click_y}));
-    CHECK_FALSE(
-        shown.ui.apply(PointerButtonChanged{.button = PointerButton::LEFT, .down = false, .x = click_x, .y = click_y}));
-
-    // Removing the file after opening confirms repeated follow() does not re-open the page.
-    std::filesystem::remove(page);
-    hud.follow(shown.ui, {.remaining_ms = std::nullopt, .waiting = true});
-    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
-    CHECK(hud.shown());
-    CHECK(hud_words(shown.ui) == SimultaneousHud::WAITING_TEXT);
-    CHECK(logs.warnings().empty());
-
-    hud.follow(shown.ui, {});
-    CHECK_FALSE(hud.shown());
-    CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
-    CHECK(logs.warnings().empty());
-}
-
-TEST_CASE("SimultaneousHud logs an error and stays hidden when its page fails to load", "[app]") {
-    if (!wh::sdl::gpu_available()) {
-        SKIP("no video driver or GPU device");
-    }
-
-    const wh::testing::CapturedLogs logs;
-    HudUI shown;
-    SimultaneousHud hud(hud_page().parent_path() / "no-such-simultaneous-hud.rml");
-    hud.follow(shown.ui, {.remaining_ms = std::uint64_t{3000}, .waiting = false});
-    CHECK_FALSE(hud.shown());
-    CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
-    CHECK_FALSE(logs.warnings().empty());
+    CHECK(wormhead_phase({.remaining_ms = std::nullopt, .recording = true}) == "Recording");
+    CHECK(wormhead_phase({.remaining_ms = std::nullopt, .waiting = true}) == "Waiting for the others");
+    CHECK(wormhead_phase({.remaining_ms = std::uint64_t{3000}, .waiting = true}) == "Waiting for the others");
+    CHECK(wormhead_phase({}).empty());
 }
 
 TEST_CASE("round_fault_toast formats single, fallback and multiple peer faults clearly", "[app]") {
@@ -415,8 +340,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     }
 
     constexpr wh::sdl::PixelSize SCREEN_SIZE{.width = MATCH_WIDTH, .height = MATCH_HEIGHT};
-    HudUI shown;
-    SimultaneousHud hud(hud_page());
+    ToastUI shown;
     Toast toast(toast_page());
 
     // 3 peers so a disconnect in round 0 and another in round 1 both report faults on the host.
@@ -442,9 +366,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     REQUIRE(remaining.has_value());
     CHECK(host.recording_round());
     CHECK(remaining.value_or(0) + FRAME_MS >= std::uint64_t{2000});
-    hud.follow(shown.ui, {.remaining_ms = remaining, .waiting = host.waiting_for_others()});
-    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
-    CHECK(hud_words(shown.ui) == "Recording: 2s");
+    CHECK(MatchAccess::wormhead_phase(host.match()) == "Recording: 2s");
     CHECK(host.take_new_round_faults().empty());
 
     // Advancing past the 2s deadline submits the recorded stage and enters "Waiting for the others".
@@ -454,10 +376,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     }
     REQUIRE(host.waiting_for_others());
     CHECK_FALSE(host.recording_round());
-    hud.follow(shown.ui,
-               {.remaining_ms = host.simultaneous_round_remaining_ms(), .waiting = host.waiting_for_others()});
-    shown.ui.update({.width = UI_WIDTH, .height = UI_HEIGHT});
-    CHECK(hud_words(shown.ui) == SimultaneousHud::WAITING_TEXT);
+    CHECK(MatchAccess::wormhead_phase(host.match()) == "Waiting for the others");
 
     commit_empty(*peer1);
     commit_empty(*peer2);
@@ -478,9 +397,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         peer2->advance(now_ms, peer2_devices);
         rig.pump();
         if (host.match().playing_out()) {
-            hud.follow(shown.ui,
-                       {.remaining_ms = host.simultaneous_round_remaining_ms(), .waiting = host.waiting_for_others()});
-            CHECK_FALSE(hud.shown());
+            CHECK(MatchAccess::wormhead_phase(host.match()).empty());
             if (!toast.shown()) {
                 CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
             }
@@ -544,6 +461,35 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     REQUIRE(dropped_peer2);
     REQUIRE(saw_round1_fault);
     CHECK(host.take_new_round_faults().empty());
+}
+
+TEST_CASE("a simultaneous match that ends while the turn is recorded takes the round's status off its picture",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const wh::gpu::testing::GPU gpu = wh::gpu::testing::make_gpu();
+    constexpr wh::sdl::PixelSize SCREEN_SIZE{.width = MATCH_WIDTH, .height = MATCH_HEIGHT};
+    SimultaneousRig rig(2, 10);
+    MatchScreen guest = must(MatchScreen::create(std::move(*rig.matches[1]), gpu.device, FORMAT, SCREEN_SIZE, {}));
+    Devices devices;
+    std::uint64_t now_ms = 0;
+    guest.advance(now_ms, devices);
+    REQUIRE(guest.recording_round());
+    REQUIRE(MatchAccess::wormhead_phase(guest.match()) == "Recording: 10s");
+
+    // The host is gone, which ends the match in the middle of the recording.
+    drop_wire(rig.wires[0]);
+    constexpr int MOST_FRAMES = 500;
+    for (int frame = 0; frame < MOST_FRAMES && !guest.match().end(); ++frame) {
+        CHECK(MatchAccess::wormhead_phase(guest.match()).starts_with("Recording"));
+        now_ms += FRAME_MS;
+        guest.advance(now_ms, devices);
+    }
+
+    REQUIRE(guest.match().end() == wh::game::MatchEnd::HOST_LOST);
+    CHECK(MatchAccess::wormhead_phase(guest.match()).empty());
 }
 
 TEST_CASE("a clean simultaneous round after a faulted round does not repeat the earlier fault", "[app]") {
@@ -615,14 +561,13 @@ TEST_CASE("a clean simultaneous round after a faulted round does not repeat the 
     CHECK(round1_announcements == 0);
 }
 
-TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultaneous HUD or faults", "[app]") {
+TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no round status or faults", "[app]") {
     if (!wh::sdl::gpu_available()) {
         SKIP("no video driver or GPU device");
     }
 
     constexpr wh::sdl::PixelSize SCREEN_SIZE{.width = MATCH_WIDTH, .height = MATCH_HEIGHT};
-    HudUI shown;
-    SimultaneousHud hud(hud_page());
+    ToastUI shown;
     Devices devices;
 
     const auto check_hidden = [&](MatchScreen& screen) {
@@ -631,10 +576,7 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no simultan
         CHECK_FALSE(screen.waiting_for_others());
         CHECK(screen.take_new_round_faults().empty());
         CHECK_FALSE(screen.match().last_round_faults_round().has_value());
-        hud.follow(shown.ui,
-                   {.remaining_ms = screen.simultaneous_round_remaining_ms(), .waiting = screen.waiting_for_others()});
-        CHECK_FALSE(hud.shown());
-        CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
+        CHECK(MatchAccess::wormhead_phase(screen.match()).empty());
     };
 
     // Standard WA 3.8.1 online match (no WORMHEAD rules).

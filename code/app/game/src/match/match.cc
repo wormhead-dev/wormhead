@@ -703,6 +703,8 @@ struct Match::Playing {
     DrawBackend backend = DrawBackend::SDL;
     std::unique_ptr<MatchResources> resources;
     std::unique_ptr<MatchWorld> world;
+    // WORMHEAD's own line the world shows (Match::show_wormhead_phase).
+    std::string wormhead_phase;
     // The display's ticks so far, and the same by the app's time, 16.16.
     std::uint32_t ticks_shown = 0;
     std::uint32_t time_shown = 0;
@@ -1888,6 +1890,12 @@ void Match::set_minimized(bool minimized, controls::Devices& devices) {
 
 bool Match::minimized() const { return playing_->minimized; }
 
+void Match::show_wormhead_phase(std::string&& text) {
+    playing_->wormhead_phase = simultaneous() ? std::move(text) : std::string();
+}
+
+const std::string& Match::wormhead_phase() const { return playing_->wormhead_phase; }
+
 MatchFrame Match::frame() {
     Playing& playing = *playing_;
     if (!playing.world) {
@@ -1897,6 +1905,7 @@ MatchFrame Match::frame() {
     MatchWorld& world = playing.stage ? playing.stage->world() : *playing.world;
     const sim::MatchState& match = playing.stage ? playing.stage->match() : playing.engine.match();
     world.show_escape_menu(playing.stage ? renderer::match_view::MenuOpen::NONE : EscapeMenu::open(playing.engine));
+    world.show_wormhead_phase(playing.wormhead_phase);
     FrameTimes times = playing.times();
     if (keeps_colour_ && playing.backend == DrawBackend::SDL) {
         times.round_end_fade = 0;

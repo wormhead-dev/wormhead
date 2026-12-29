@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <app_access.hh>
 #include <app_sound.hh>
+#include <match_access.hh>
 #include <online/game_schemes.hh>
 #include <overlays/toast.hh>
 #include <pages/reset_step.hh>
@@ -158,6 +159,7 @@ using wh::controls::MouseButton;
 using wh::game::DrawBackend;
 using wh::game::FrameClock;
 using wh::game::LightingLevel;
+using wh::game::test::MatchAccess;
 using wh::match_setup::QuickOption;
 using wh::match_setup::SchemeRule;
 using wh::match_setup::StepEnds;
@@ -9057,8 +9059,10 @@ TEST_CASE("the Please wait box gives the keys back to the menu as it goes", "[ap
     CHECK(AppAccess::toast(app).shown());
 }
 
-TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a toast when the host disconnects",
-          "[app]") {
+TEST_CASE(
+    "a simultaneous online round shows its status in the match and reports HOST_LOST on a toast when the host "
+    "disconnects",
+    "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");
     }
@@ -9069,8 +9073,8 @@ TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a 
     JoinedRound round({.modern_loading = false, .wormhead_rules = *rules});
     round.start();
     round.hosting.app.advance(round.hosting.now_ms);
-    CHECK(AppAccess::simultaneous_hud(round.hosting.app).shown());
-    CHECK(AppAccess::ui(round.hosting.app).shows(wh::rmlui::PageLayer::OVERLAY));
+    CHECK(MatchAccess::wormhead_phase(std::get<MatchScreen>(AppAccess::screen(round.hosting.app)).match())
+              .starts_with("Recording"));
 
     // Close the host's side of the session so the client hits HOST_LOST.
     round.match.reset();
@@ -9078,7 +9082,6 @@ TEST_CASE("a simultaneous online round shows its HUD and reports HOST_LOST on a 
     round.garden.hosted.close();
     REQUIRE(
         round.hosting.play([&] { return std::holds_alternative<MenuScreen>(AppAccess::screen(round.hosting.app)); }));
-    CHECK_FALSE(AppAccess::simultaneous_hud(round.hosting.app).shown());
     REQUIRE(round.hosting.run([&] { return AppAccess::toast(round.hosting.app).shown(); }));
     REQUIRE(round.hosting.app.draw().has_value());
     CHECK(shown_words(AppAccess::ui(round.hosting.app), "toast", "toast-heading") == "You're out of the game");
@@ -9269,7 +9272,7 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
         if (toast_now && !toast_was_shown) {
             ++toast_show_count;
             toast_shown_at_ms = hosting.now_ms;
-            CHECK_FALSE(AppAccess::simultaneous_hud(hosting.app).shown());
+            CHECK(MatchAccess::wormhead_phase(std::get<MatchScreen>(AppAccess::screen(hosting.app)).match()).empty());
             REQUIRE(hosting.app.draw().has_value());
             toast_heading = shown_words(AppAccess::ui(hosting.app), "toast", "toast-heading");
             toast_name = shown_words(AppAccess::ui(hosting.app), "toast", "toast-name");
@@ -9286,7 +9289,6 @@ TEST_CASE("a match-ending peer fault in a simultaneous online round shows its to
     }));
     REQUIRE_FALSE(round.bob_match);
     CHECK(toast_show_count == 1);
-    CHECK_FALSE(AppAccess::simultaneous_hud(hosting.app).shown());
     CHECK(toast_heading == "Player left the round");
     CHECK(toast_name == "Bob");
     CHECK(toast_reason == "Disconnected before the round finished.");
