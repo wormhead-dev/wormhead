@@ -97,6 +97,13 @@ struct RoundsRules {
     bool worms_animated = false;
     // The machine that starts from another seed than the rest.
     std::optional<std::uint8_t> other_seed_slot{};
+    // The seed the others start from.
+    std::uint32_t seed = SEED;
+    // The size of the picture a shown match is drawn at.
+    std::int32_t width = WIDTH;
+    std::int32_t height = HEIGHT;
+    // The second team is the first one's ally.
+    bool allies = false;
 };
 
 inline void make_eventful(OnlineChoices& choices) {
@@ -159,12 +166,13 @@ inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t l
 
     for (std::size_t team = 0; team < team_count; ++team) {
         const std::uint8_t owner = team < rules.owners.size() ? rules.owners[team] : static_cast<std::uint8_t>(team);
-        choices.teams.at(team) = human_team(owner, static_cast<std::uint8_t>(team), std::format("Team{}", team));
+        const std::size_t colour = rules.allies && team == 1 ? std::size_t{0} : team;
+        choices.teams.at(team) = human_team(owner, static_cast<std::uint8_t>(colour), std::format("Team{}", team));
     }
 
     choices.map_name = LIBRARY_MAP;
     choices.map_flag = wh::assets::named_map_cavern(LIBRARY_MAP);
-    choices.seed = rules.other_seed_slot == local_slot ? SEED + 1 : SEED;
+    choices.seed = rules.other_seed_slot == local_slot ? rules.seed + 1 : rules.seed;
     choices.logic_version = LOGIC_VERSION;
     choices.from_wormnet = true;
     choices.local_slot = local_slot;
@@ -253,7 +261,7 @@ struct RoundsRig {
             REQUIRE(match.has_value());
             match->set_backend(wh::game::DrawBackend::CPU);
             if (show) {
-                REQUIRE(match->show(WIDTH, HEIGHT, {}));
+                REQUIRE(match->show(rules.width, rules.height, {}));
             }
             matches.push_back(std::make_unique<Match>(std::move(*match)));
         }

@@ -28,8 +28,7 @@
 #include <wh/match_engine/engine.hh>
 #include <wh/match_setup/online_request.hh>
 #include <wh/protocol/framing.hh>
-#include <wh/protocol/lobby/messages.hh>
-#include <wh/protocol/lobby/version_info.hh>
+#include <wh/protocol/lobby/round_over.hh>
 #include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/session/stream_link.hh>
@@ -41,11 +40,11 @@
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/worm.hh>
 
-#include <support/builtin_schemes_program.hh>
 #include <support/input_match.hh>
 #include <support/installed_schemes.hh>
 #include <support/match_access.hh>
 #include <support/op_raster.hh>
+#include <support/rounds_rig.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
 
@@ -59,8 +58,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
-#include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -83,14 +82,14 @@ using wh::game::Match;
 using wh::game::OnlineRound;
 using wh::game::RoundInput;
 using wh::game::test::MatchAccess;
+using wh::game::test::RoundsRig;
+using wh::game::test::RoundsRules;
 using wh::game::testing::ops_of;
 using wh::game::testing::pixels_of;
 using wh::match_setup::OnlineChoices;
-using wh::match_setup::OnlineTeam;
 using wh::match_setup::test::SyntheticGame;
 
 constexpr std::uint32_t SEED = 0xB4771E;
-constexpr std::int32_t LOGIC_VERSION = 500;
 constexpr std::int32_t WIDTH = 640;
 constexpr std::int32_t HEIGHT = 480;
 constexpr std::uint64_t FRAME_MS = FrameClock::FRAME_MS;
@@ -99,139 +98,47 @@ constexpr std::uint64_t REVEAL_WAIT_MS = 30'000;
 constexpr std::uint64_t LONG_STALL_MS = REVEAL_WAIT_MS + 2000;
 constexpr std::string_view LIBRARY_MAP = "Arena";
 
-OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::string_view name) {
-    constexpr std::size_t PLAYER = 0x00;
-    constexpr std::size_t ALLIANCE = 0x01;
-    constexpr std::size_t NAME = 0x03;
-    constexpr std::size_t WORMS = 0x98;
-    constexpr std::size_t TAKES_PART = 0x124;
-
-    OnlineTeam selector{};
-    selector[PLAYER] = player;
-    selector[ALLIANCE] = colour;
-    std::ranges::transform(name, std::next(selector.begin(), NAME),
-                           [](char c) { return static_cast<std::uint8_t>(c); });
-    selector[WORMS] = 2;
-    selector[TAKES_PART] = 1;
-    return selector;
+// The rig's rules for this file's matches: its seed and its picture.
+RoundsRules rules_of(wh::assets::WormheadTurnEndPolicy turn_end, bool place_by_hand, bool allies) {
+    RoundsRules rules;
+    rules.turn_end = turn_end;
+    rules.place_by_hand = place_by_hand;
+    rules.seed = SEED;
+    rules.width = WIDTH;
+    rules.height = HEIGHT;
+    rules.allies = allies;
+    return rules;
 }
 
+// What one machine of such a match was told in the lobby, a team to each.
 OnlineChoices simultaneous_choices(
     std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds = 10,
     wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE, bool place_by_hand = false,
     bool allies = false) {
-    constexpr std::int32_t INTERMEDIATE = 2;
-
-    OnlineChoices choices;
-    const wh::assets::SchemeBody scheme = wh::assets::test::made_builtin_schemes().load(INTERMEDIATE);
-    std::ranges::copy(scheme.bytes, choices.scheme.begin());
-    choices.scheme.at(std::to_underlying(SchemeOption::HOT_SEAT_DELAY)) = 0;
-    choices.scheme.at(std::to_underlying(SchemeOption::RETREAT_TIME)) = 0;
-    choices.scheme.at(std::to_underlying(SchemeOption::TURN_TIME)) = turn_seconds;
-    if (place_by_hand) {
-        choices.scheme.at(std::to_underlying(SchemeOption::MANUAL_WORM_PLACEMENT)) = 1;
-    }
-    choices.builtin_scheme = -1;
-
-    const lobby::VersionBlob blob = lobby::encode_version_info({});
-    for (std::size_t row = 0; row < peer_count; ++row) {
-        auto& player = choices.players.at(row);
-        const std::string nick = std::format("Player{}", row);
-        std::ranges::transform(nick, std::next(player.begin(), lobby::row::NICK),
-                               [](char c) { return static_cast<std::uint8_t>(c); });
-        std::ranges::copy(blob, std::next(player.begin(), lobby::row::BLOB));
-        player.at(lobby::row::PRESENT) = 1;
-        choices.teams.at(row) =
-            human_team(static_cast<std::uint8_t>(row), static_cast<std::uint8_t>(allies && row == 1 ? 0 : row),
-                       std::format("Team{}", row));
-    }
-
-    choices.map_name = LIBRARY_MAP;
-    choices.map_flag = wh::assets::named_map_cavern(LIBRARY_MAP);
-    choices.seed = SEED;
-    choices.logic_version = LOGIC_VERSION;
-    choices.from_wormnet = true;
-    choices.local_slot = local_slot;
-    choices.local_name = std::format("Player{}", local_slot);
-    choices.wormhead_rules = wh::assets::write_wormhead_rules(
-                                 {.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = turn_end})
-                                 .value();
-    return choices;
+    return wh::game::test::simultaneous_choices(peer_count, local_slot, turn_seconds, peer_count,
+                                                rules_of(turn_end, place_by_hand, allies));
 }
 
-struct StreamWire {
-    session::StreamLink host_end;
-    session::StreamLink client_end;
-
-    void pump() {
-        const auto to_client = host_end.take_outgoing();
-        if (!to_client.empty()) {
-            client_end.push(to_client);
-        }
-
-        const auto to_host = client_end.take_outgoing();
-        if (!to_host.empty()) {
-            host_end.push(to_host);
-        }
-    }
-};
-
-struct SimultaneousRig {
+// The shared rig with what these tests do by hand: a frame of every match
+// that the test drives itself, and a turn recorded with one key held.
+struct SimultaneousRig : RoundsRig {
     explicit SimultaneousRig(std::size_t peer_count, std::uint8_t turn_seconds = 10,
                              wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE,
                              bool place_by_hand = false, bool allies = false)
-        : wires(peer_count - 1) {
-        constexpr std::size_t TABLE_SIZE = 1840;
-        constexpr std::uint8_t TABLE_BYTE = 18;
-        std::vector<wh::match_setup::test::ArchiveRecord> sprites;
-        if (place_by_hand) {
-            sprites.push_back(wh::testing::placement_sprite());
-        }
-        wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN, sprites);
-        wh::testing::install_library_map(game, LIBRARY_MAP);
-        game.write(wh::assets::imgholes_path(LIBRARY_MAP), std::vector<std::uint8_t>(TABLE_SIZE, TABLE_BYTE));
-
-        const auto builtins = wh::testing::folder_builtin_schemes(game.folder().root());
-        const auto bindings = wh::controls::default_bindings();
-        for (std::size_t slot = 0; slot < peer_count; ++slot) {
-            std::vector<session::Link*> links;
-            if (slot == 0) {
-                for (StreamWire& wire : wires) {
-                    links.push_back(&wire.host_end);
-                }
-            } else {
-                links.push_back(&wires.at(slot - 1).client_end);
-            }
-
-            auto match = Match::start_online(
-                OnlineRound{.choices = simultaneous_choices(peer_count, static_cast<std::uint8_t>(slot), turn_seconds,
-                                                            turn_end, place_by_hand, allies),
-                            .links = std::move(links),
-                            .before = std::nullopt,
-                            .rounds_before = 0},
-                game.folder().root(), builtins, bindings);
-            REQUIRE(match.has_value());
-            match->set_backend(wh::game::DrawBackend::CPU);
-            REQUIRE(match->show(WIDTH, HEIGHT, {}));
+        : RoundsRig(peer_count, turn_seconds, std::nullopt, true, rules_of(turn_end, place_by_hand, allies)) {
+        for (const auto& match : matches) {
             REQUIRE(match->simultaneous());
-            matches.push_back(std::make_unique<Match>(std::move(*match)));
         }
     }
 
     void advance_all(std::uint64_t& now_ms) {
         Devices idle;
-        for (StreamWire& wire : wires) {
-            wire.pump();
-        }
-
+        pump();
         for (auto& match : matches) {
             MatchAccess::advance_frame(*match, now_ms, idle);
         }
 
-        for (StreamWire& wire : wires) {
-            wire.pump();
-        }
-
+        pump();
         now_ms += FRAME_MS;
     }
 
@@ -265,10 +172,6 @@ struct SimultaneousRig {
         REQUIRE(recorded.has_value());
         return std::move(*recorded);
     }
-
-    SyntheticGame game;
-    std::vector<StreamWire> wires;
-    std::vector<std::unique_ptr<Match>> matches;
 };
 
 session::RoundNonce nonce_for(std::uint8_t seed) {
@@ -1139,9 +1042,7 @@ TEST_CASE("online simultaneous play-out checksums stay independent of display ca
                                      !MatchAccess::rounds(*rig.matches[1]).playing_out() ||
                                      !MatchAccess::rounds(*rig.matches[2]).playing_out());
          ++tick) {
-        for (StreamWire& wire : rig.wires) {
-            wire.pump();
-        }
+        rig.pump();
         for (std::size_t slot = 0; slot < 3; ++slot) {
             MatchAccess::advance_frame(*rig.matches[slot], clock_ms[slot], idle);
             clock_ms[slot] += FRAME_MS;
