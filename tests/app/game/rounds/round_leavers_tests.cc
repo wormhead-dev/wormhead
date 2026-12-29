@@ -384,6 +384,77 @@ TEST_CASE("whoever is left wins when their last opponent leaves, whatever they r
     CHECK(wh::sim::round_end_query(*after).seen_over);
 }
 
+TEST_CASE("whoever is left stands still and wins when their last opponent leaves with a turn on",
+          "[game][online][simultaneous]") {
+    // The first turn starts some way into the first round.
+    constexpr int FIRST = 250;
+    // From the first step, or after jumping about.
+    const int fires_at = GENERATE(0, 60);
+    CAPTURE(fires_at);
+    StageRig rig({.turn_seconds = TURN_SECONDS, .turn_end = WormheadTurnEndPolicy::SETTLE});
+    arm_to_die(rig, 1);
+    rig.put_worm(2, 1, 500, StageRig::STANDS_AT);
+    rig.put_worm(2, 2, 560, StageRig::STANDS_AT);
+    // The worm has the Suicide Bomber in hand and walks as the round ends.
+    const RoundInput walks = rig.record(
+        1,
+        [](int step, Devices& devices, const MatchState& match) {
+            pick_weapon(step, devices, match, 1, Weapon::SUICIDE_BOMBER, Key::F4);
+            set_key(devices, Key::LEFT, step >= FIRST - 3);
+        },
+        [](const MatchState& /*match*/) {}, FIRST);
+    rig.play_on({walks}, [](const MatchState& /*match*/) {});
+    REQUIRE(wh::sim::simultaneous_plays(rig.match(), 1));
+    REQUIRE(team_worms(rig.match(), 1).front().weapon == static_cast<std::uint32_t>(Weapon::SUICIDE_BOMBER));
+
+    bool died = false;
+    const RoundInput dies = rig.record(
+        1,
+        [&](int step, Devices& devices, const MatchState& /*match*/) {
+            set_key(devices, Key::LEFT, step < fires_at);
+            set_key(devices, Key::RETURN, step < fires_at && step % 2 == 0);
+            set_key(devices, Key::SPACE, step >= fires_at && (step - fires_at) % 2 == 0);
+        },
+        [&](const MatchState& match) { died = died || doomed(match, 1); }, SETTLE_FRAMES);
+    REQUIRE(died);
+
+    const std::vector<WormSeen> before = team_worms(rig.match(), 1);
+    int step = 0;
+    const auto after = rig.play_without({2}, {dies}, [&](const MatchState& match) {
+        CAPTURE(step);
+        const std::vector<WormSeen> now = team_worms(match, 1);
+        REQUIRE(now.size() == before.size());
+        for (std::size_t worm = 0; worm < now.size(); ++worm) {
+            REQUIRE(now[worm].x == before[worm].x);
+            REQUIRE(now[worm].health == before[worm].health);
+        }
+        ++step;
+    });
+    CHECK(wh::sim::team_in_play(*after, 1));
+    CHECK(wh::sim::round_end_query(*after).seen_over);
+}
+
+TEST_CASE("whoever is left wins when their last opponent leaves while worms are placed by hand",
+          "[game][online][simultaneous]") {
+    const auto turn_end = GENERATE(WormheadTurnEndPolicy::SETTLE, WormheadTurnEndPolicy::IMMEDIATE);
+    CAPTURE(turn_end);
+    StageRig rig({.placed_by_hand = true, .turn_end = turn_end});
+    // Under Immediate the round is one team's, which places a worm.
+    const std::uint32_t placing = rig.match().round_gate.placing_team;
+    REQUIRE((placing != 0) == (turn_end == WormheadTurnEndPolicy::IMMEDIATE));
+    const std::uint32_t leaver = placing != 0 ? GENERATE(1U, 2U) : 2U;
+    CAPTURE(placing, leaver);
+    const std::uint32_t stays = 3 - leaver;
+    wh::game::RoundInputs inputs;
+    if (placing == 0 || placing == stays) {
+        inputs.push_back(stands_still(rig, stays, turn_end));
+    }
+    const auto after = rig.play_without({leaver}, inputs, [](const MatchState& /*match*/) {});
+    CHECK(wh::sim::team_in_play(*after, stays));
+    CHECK_FALSE(wh::sim::team_in_play(*after, leaver));
+    CHECK(wh::sim::round_end_query(*after).seen_over);
+}
+
 TEST_CASE("a player who left does not win when the two who stayed kill each other", "[game][online][simultaneous]") {
     const auto turn_end = GENERATE(WormheadTurnEndPolicy::SETTLE, WormheadTurnEndPolicy::IMMEDIATE);
     CAPTURE(turn_end);

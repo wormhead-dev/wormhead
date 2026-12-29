@@ -107,6 +107,7 @@ struct StageRules {
     std::uint8_t sudden_death = 0;
     bool hurt_keeps_turn = false;
     bool retreat_on_timeout = false;  // a worm whose time runs out still has its retreat
+    bool placed_by_hand = false;      // the players place their worms before the first turn
     bool utilities_stack = false;     // a turn uses one of each utility, one Double Time included
     bool allies = false;  // teams 1 and 2 play together against a third player
     // Teams 1 and 2 are the first player's, of one colour, and team 3 the
@@ -370,6 +371,7 @@ private:
             option(SchemeOption::ROUND_TIME) = static_cast<std::uint8_t>(-*rules.round_seconds);
             option(SchemeOption::SUDDEN_DEATH) = rules.sudden_death;
         }
+        option(SchemeOption::MANUAL_WORM_PLACEMENT) = rules.placed_by_hand ? 1 : 0;
         using assets::ExtendedOption;
         const auto extended = [&made](ExtendedOption which) -> std::uint8_t& {
             return made.scheme.at(assets::SCHEME_EXTENDED_OFFSET + std::to_underlying(which));

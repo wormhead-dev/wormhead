@@ -20,7 +20,8 @@
 // share one clock, and a team's Damage x2 holds for everybody, so there the team
 // stands still until every recording has been played. A match that is decided
 // without the leavers waits for nothing: they surrender in the first step, and
-// what whoever stayed recorded no longer changes who wins.
+// no recording is played. The worms of whoever stayed stand still while the
+// match ends, so nothing their players recorded can cost them the win.
 //
 // Each team's controls go on from what the last play-out left of them
 // (TeamControls), and a team that plays nothing this round still hears what
@@ -103,7 +104,8 @@ public:
     void keep(TeamControls& kept);
 
     // The teams whose players left while the others recorded. `match` is as
-    // the play-out begins.
+    // the play-out begins. If it is decided without them, no recording is
+    // played.
     void set_leavers(const sim::MatchState& match, std::vector<std::int32_t> teams);
 
     void set_peers(sim::SessionPeers after_leave) {

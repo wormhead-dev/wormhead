@@ -77,6 +77,16 @@ bool decided_without(const sim::MatchState& match, const std::vector<std::int32_
 void RoundPlayback::set_leavers(const sim::MatchState& match, std::vector<std::int32_t> teams) {
     leavers_ = std::move(teams);
     decided_ = !leavers_.empty() && decided_without(match, leavers_);
+    if (!decided_) {
+        return;
+    }
+
+    // The match sees that it is over only once everything lies still, and a
+    // turn may be on until then. The recordings end here, as if their frames
+    // had run out: every key is let go, and no worm acts any more.
+    for (Team& team : teams_) {
+        team.input.restart({});
+    }
 }
 
 sim::SessionPeers RoundPlayback::peers() const {

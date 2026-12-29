@@ -313,8 +313,11 @@ picked while recording could still be waiting out its delay in the play-out.
 
 - **Decided without them.** If the match is over once the leavers are out of it,
   as when the last opponent leaves, their teams surrender in the play-out's first
-  step. The simulation's own rule says so (`sim::round_end_query`). Nobody waits,
-  and what whoever stayed recorded no longer changes who wins.
+  step. The simulation's own rule says so (`sim::round_end_query`). No recording is
+  played: under Settle a turn may be on, and the match sees that it is over only
+  once everything lies still, so whoever stayed could still kill their own worms.
+  Their worms stand still, with every key let go, while the match ends. Nobody
+  waits for the length of a recording.
 - **Immediate.** The team has no recording, so `OPEN_ROUND` does not name it and
   its turn ends as the round opens, as it did on the others' stages. It
   surrenders in the next step, before the round's first input. In a round that
