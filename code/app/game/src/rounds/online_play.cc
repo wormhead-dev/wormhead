@@ -172,6 +172,7 @@ std::expected<std::unique_ptr<protocol::session::Session>, std::string> round_se
 OnlinePlay::OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim::setup::MatchRequest request,
                        std::unique_ptr<const sim::setup::PreMatch> launched, std::optional<std::string> named_map)
     : session_(std::move(session))
+    , host_(session_ != nullptr && session_->host())
     , request_(std::move(request))
     , launched_(std::move(launched))
     , named_map_(std::move(named_map)) {}
@@ -422,6 +423,10 @@ void OnlinePlay::service(std::uint64_t now_ms) {
 }
 
 void OnlinePlay::tell_loading(std::int32_t percent, std::uint64_t now_ms) {
+    if (finished()) {
+        return;
+    }
+
     match_engine::tell_loading(*session_, percent);
     service(now_ms);
 }

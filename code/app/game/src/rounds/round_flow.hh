@@ -57,6 +57,10 @@ public:
     // After the frame: the recording is finished and submitted once it is done
     // (recording_done), or discarded if the round went on without it.
     void after_frame();
+    // The match is over for this machine: the recording under way is dropped,
+    // the play-out stops where it is, and nothing is waited for or left to
+    // tell.
+    void retire();
 
     // Starts the private recording stage from the match as it is now (the
     // round's start): the real match, its land, view and sound stay as they

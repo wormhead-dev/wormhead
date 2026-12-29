@@ -156,6 +156,21 @@ void RoundFlow::after_frame() {
     refresh_waiting();
 }
 
+void RoundFlow::retire() {
+    if (stage_) {
+        if (const auto discarded = finish_recording_stage(); !discarded) {
+            spdlog::warn("could not end the recording stage as the match finished: {}", discarded.error());
+        }
+    }
+
+    if (playback_) {
+        end_play_out();
+    }
+
+    clear();
+    lost_turn_.reset();
+}
+
 bool RoundFlow::frame(std::uint64_t now_ms, controls::Devices& devices) {
     if (play_.online && !play_.end && play_.online->simultaneous()) {
         if (play_.online->round_phase() == protocol::session::RoundPhase::HOST_LOST) {

@@ -544,3 +544,56 @@ TEST_CASE("a slow host whose play-out takes longer than a minute is waited for",
     CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK_FALSE(rig.matches[1]->end());
 }
+
+TEST_CASE("a finished simultaneous online match answers every question about its rounds", "[app]") {
+    constexpr std::uint8_t TURN_SECONDS = 2;
+    RoundsRig rig(2, TURN_SECONDS);
+    std::vector<Devices> devices(2);
+    std::uint64_t now_ms = 0;
+    const auto tell = rig.matches[0]->loading_peers();
+    SECTION("finished while the players record") {
+        rig.step_all(now_ms, devices);
+        REQUIRE(rig.matches[0]->recording_stage());
+    }
+    SECTION("finished while it waits for the other player") {
+        while (now_ms < MINUTE_MS && !rig.matches[0]->waiting_for_others()) {
+            rig.step(0, now_ms, devices[0]);
+            now_ms += FRAME_MS;
+        }
+
+        REQUIRE(rig.matches[0]->waiting_for_others());
+    }
+    SECTION("finished during the play-out") { play_to_the_play_out(rig, now_ms, devices); }
+
+    for (std::size_t slot = 0; slot < rig.matches.size(); ++slot) {
+        wh::game::Match& match = *rig.matches[slot];
+        REQUIRE(match.finish_online(1).has_value());
+        // Whose match it was stays true; nothing of a round goes on.
+        CHECK(match.online());
+        CHECK(match.online_host() == (slot == 0));
+        CHECK_FALSE(match.simultaneous());
+        CHECK_FALSE(match.recording_stage());
+        CHECK_FALSE(match.waiting_for_others());
+        CHECK_FALSE(MatchAccess::rounds(match).playing_out());
+        CHECK_FALSE(match.recording_left_ms().has_value());
+        CHECK_FALSE(match.typing());
+        CHECK(match.sound() == nullptr);
+        CHECK(match.take_new_round_faults().empty());
+        CHECK_FALSE(match.take_lost_turn().has_value());
+        CHECK(match.take_parted_peers().empty());
+        CHECK(match.online_peer_name(1) == "Player1");
+        CHECK(match.escape_menu() == wh::game::EscapeMenuShown::NONE);
+        static_cast<void>(match.frame());
+        CHECK_FALSE(match.finish_online(1).has_value());
+
+        const std::size_t steps = match.steps();
+        match.advance(now_ms + FRAME_MS, devices[slot]);
+        CHECK(match.steps() == steps);
+        CHECK_FALSE(match.recording_stage());
+        CHECK_FALSE(match.waiting_for_others());
+    }
+
+    // The loading screen's way to the peers leads nowhere now.
+    tell(100, now_ms);
+    CHECK_FALSE(rig.matches[0]->loading_peers());
+}

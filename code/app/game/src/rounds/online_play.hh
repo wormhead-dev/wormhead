@@ -57,7 +57,11 @@ public:
     OnlinePlay(std::unique_ptr<protocol::session::Session> session, sim::setup::MatchRequest request,
                std::unique_ptr<const sim::setup::PreMatch> launched, std::optional<std::string> named_map);
 
+    // Only until the round is finished (finished()).
     [[nodiscard]] protocol::session::Session& session() { return *session_; }
+
+    // Whether this machine hosts the match, which stays so once it is finished.
+    [[nodiscard]] bool host() const { return host_; }
 
     // The default final-drain deadline at 50 Hz (10 seconds).
     static constexpr std::uint32_t DEFAULT_FINAL_DRAIN_TICKS = 500;
@@ -102,7 +106,7 @@ public:
 
     // A percent the round's loading screen published, sent to the peers at
     // once, then the session's ticks due by `now_ms`, as WA.exe services the
-    // session after it.
+    // session after it. Nothing once the round is finished.
     void tell_loading(std::int32_t percent, std::uint64_t now_ms);
 
     // The session goes, which puts the links back on the lobby's channel,
@@ -116,6 +120,7 @@ public:
 
 private:
     std::unique_ptr<protocol::session::Session> session_;
+    bool host_ = false;
     // Destroyed before session_ so its reference stays valid.
     std::unique_ptr<protocol::session::RoundExchange> round_exchange_;
     std::uint16_t max_frames_ = static_cast<std::uint16_t>(protocol::session::ROUND_MAX_FRAMES);
