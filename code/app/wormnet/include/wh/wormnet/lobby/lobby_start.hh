@@ -32,7 +32,8 @@ struct LobbyStart {
     bool version_conflict = false;
     // WORMHEAD's own: the players who bring more than one team to
     // simultaneous turns, in the lobby's order, in UTF-8. A round there plays
-    // one team of each player, so the others would never move.
+    // one team of each player, the first still in play, so the others would
+    // stand still until it is out.
     std::vector<std::string> several_teams;
     // WORMHEAD's own: the players whose game has not answered a change of
     // the game's WORMHEAD rules after a while, in the lobby's order, in

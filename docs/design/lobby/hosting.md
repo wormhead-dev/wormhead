@@ -331,10 +331,10 @@ on the host's screen.
 WORMHEAD adds one rule of its own, which the original game does not have: while
 the lobby's WORMHEAD rules give simultaneous turns, a player with more than one
 team in the lobby blocks the start, and the host is shown who. A round of
-simultaneous turns plays one team of each player
-([recording-stage.md](../recording-stage.md)), so a second team would never
-move. `HostedLobby::start_state` lists those players and `HostedLobby::start`
-refuses with them; nothing of it goes on the wire.
+simultaneous turns plays one team of each player, the first still in play
+([recording-stage.md](../recording-stage.md)), so a second team would stand
+still until the first is out. `HostedLobby::start_state` lists those players
+and `HostedLobby::start` refuses with them; nothing of it goes on the wire.
 
 A lobby with WORMHEAD rules also waits for every player's answer to a change
 of them. A player's game answers by itself as soon as the change arrives, and

@@ -382,9 +382,11 @@ time running out, which places it. The first combat turn has its whole time.
 
 ## 6. Limits
 
-- A player of several teams plays the first of them in play in every round. The
-  others keep still, and one with an ally that plays holds none of the
-  alliance's weapons during the round.
+- A player has one team. START refuses a player with several while the lobby's
+  rules give simultaneous turns ([hosting.md](lobby/hosting.md)). The
+  simulation would play the first of a player's teams still in play in every
+  round. The others would keep still, and one with an ally that plays would
+  hold none of the alliance's weapons during the round.
 - A Crate Shower drops as many crates as the scheme's crate limit, whatever
   already lies on the land. Under Immediate each team has a shower of its
   own, so several showers in one round together drop more crates than the
