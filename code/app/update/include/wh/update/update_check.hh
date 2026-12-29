@@ -19,8 +19,10 @@ namespace wh::update {
 using ReleaseAnswer = std::expected<std::optional<std::string>, std::string>;
 
 // The check on its thread, started once and followed each frame. Destroying
-// it stops a check that still runs and waits for its thread, a few
-// milliseconds whatever the check waits for: a quit never waits for GitHub.
+// it stops a check that still runs and waits for its thread: a few
+// milliseconds while the check waits for a lookup or the network, so a quit
+// doesn't wait for GitHub. On Windows one wait can't be cut short, the
+// system's own check of the server's certificate, which can take seconds.
 class UpdateCheck {
 public:
     UpdateCheck() = default;

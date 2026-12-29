@@ -175,6 +175,14 @@ std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::stri
     // said how long it would be, and CPR collects what curl reads.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): curl takes an option's value through a variadic call
     curl_easy_setopt(easy, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(MOST_ANSWER_BYTES));
+    // On Windows the system asks whether the server's certificate was
+    // revoked, and curl refuses the server when that can't be asked: the
+    // revocation server is out of reach, or an antivirus reads the
+    // connection. Taken as not revoked, such a certificate still passes
+    // every other check, and one that is revoked is still refused. The
+    // other option is CPR's own, which this call would otherwise clear.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): curl takes an option's value through a variadic call
+    curl_easy_setopt(easy, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA | CURLSSLOPT_REVOKE_BEST_EFFORT);
     const std::optional<CURLcode> result = perform(easy, options);
     if (!result) {
         return std::unexpected(std::string(CANCELLED));

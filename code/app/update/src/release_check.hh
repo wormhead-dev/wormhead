@@ -15,7 +15,7 @@
 
 namespace wh::update {
 
-// The longest a check takes, lookups and redirects included.
+// The longest a check waits for the network, lookups and redirects included.
 inline constexpr std::int64_t CHECK_TIME_LIMIT_MS = 6000;
 
 // A host name's lookup, asked again and again: none while it still runs,
@@ -24,8 +24,8 @@ using HostLookup = std::function<std::optional<std::vector<std::uint32_t>>()>;
 
 // How one check runs. The defaults are the app's.
 struct ReleaseCheckOptions {
-    // Set from another thread, it ends the check within a few milliseconds,
-    // whatever the check waits for.
+    // Set from another thread, it ends the check at its next step, a few
+    // milliseconds later while the check waits for a lookup or the network.
     std::shared_ptr<std::atomic<bool>> cancelled{};
     std::int64_t time_limit_ms = CHECK_TIME_LIMIT_MS;
     // Starts the lookup of a host name. Empty asks the system through
@@ -40,9 +40,14 @@ struct ReleaseCheckOptions {
 // - Only HTTPS is asked. Plain HTTP is asked on this machine alone
 //   (127.0.0.1 or localhost), which is how the tests answer.
 // - The host's name is looked up here and the request connects to the
-//   addresses found, so no wait is longer than the time limit. The lookup is
-//   IPv4 only: on a network with IPv6 alone the check finds no host.
+//   addresses found, so no wait for the network is longer than the time
+//   limit. The lookup is IPv4 only: on a network with IPv6 alone the check
+//   finds no host.
 // - No proxy is asked, whatever the environment names.
+// - On Windows the system checks the server's certificate, in one call that
+//   neither the stop nor the time limit cuts short. It can take seconds when
+//   the system asks whether the certificate was revoked. A certificate
+//   nobody can be asked about is taken as not revoked.
 // - A redirect is followed to another HTTPS address (from this machine, to
 //   another HTTP address on it), three at most.
 // - No more than 256 KB of an answer is read.
