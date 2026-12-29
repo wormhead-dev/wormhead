@@ -72,8 +72,8 @@ bool changes_team(lobby::Host& host, std::size_t slot, const std::function<void(
 }
 
 // The players with more than one team where each plays one, in the lobby's
-// order: a round of simultaneous turns records a player's first team alone
-// (docs/design/recording-stage.md).
+// order: a round of simultaneous turns records only the first of a player's
+// teams still in play (docs/design/recording-stage.md).
 std::vector<std::string> players_with_several_teams(const lobby::Host& host) {
     if (!match_setup::asks_simultaneous_turns(host.wormhead_rules())) {
         return {};

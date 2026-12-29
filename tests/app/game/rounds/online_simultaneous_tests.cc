@@ -365,8 +365,7 @@ TEST_CASE("a simultaneous match shows the round's status under the board, alike 
     }
 }
 
-TEST_CASE("late peer omitted from host close list plays empty input while staying in sync",
-          "[game][online][simultaneous]") {
+TEST_CASE("late peer omitted from host close list has no recording and stays in sync", "[game][online][simultaneous]") {
     using wh::assets::WormheadTurnEndPolicy;
     const auto turn_end = GENERATE(WormheadTurnEndPolicy::SETTLE, WormheadTurnEndPolicy::IMMEDIATE);
     SimultaneousRig rig(3, 10, turn_end);

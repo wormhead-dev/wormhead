@@ -39,8 +39,11 @@ public:
     // The retreat.
     [[nodiscard]] virtual std::uint32_t& retreat_time_ms(MatchState& match, ManagerTurnBlock& turn,
                                                          std::uint32_t team) const = 0;
-    // Whether `team`'s retreat runs: the turn's, or the team's own where
-    // every team keeps its own.
+    // Whether a retreat is due but its time has yet to start: the weapon is
+    // put away or the turn's time is up, and the worm is still finishing what
+    // it does. False again once the retreat's time counts down. A sequential
+    // turn has one such mark, whichever `team` is asked for. In a simultaneous
+    // turn each team that still plays has its own, and any other has none.
     [[nodiscard]] virtual bool retreat_runs(const MatchState& match, const ManagerTurnBlock& turn,
                                             std::uint32_t team) const = 0;
 

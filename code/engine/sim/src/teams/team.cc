@@ -36,6 +36,7 @@
 #include <wh/sim/messages/weapon_choice.hh>
 #include <wh/sim/messages/weapon_used.hh>
 #include <wh/sim/messages/worm_message.hh>
+#include <wh/sim/state/round_gate.hh>
 #include <wh/sim/teams/cursor_view.hh>
 
 #include <algorithm>
@@ -351,7 +352,10 @@ bool count_down_delays(Team& team, MatchDelivery& delivery) {
         return false;
     }
 
+    // The delays are the alliance's, so a weapon only an ally has in its share
+    // of the round is freed too.
     AllianceInventory& inventory = match.data.teams.inventories[alliance];
+    const WeaponCounts stock = alliance_stock(match, alliance);
     std::int32_t freed = 0;
 
     for (std::size_t weapon = 1; weapon < WEAPON_COUNT; ++weapon) {
@@ -364,7 +368,7 @@ bool count_down_delays(Team& team, MatchDelivery& delivery) {
             continue;
         }
 
-        if (!rules.freed_weapons_need_ammo() || weapon_counts(match, team_index)[weapon] != 0) {
+        if (!rules.freed_weapons_need_ammo() || stock[weapon] != 0) {
             ++freed;
         }
     }

@@ -152,8 +152,8 @@ void share_round_stock(MatchState& match, std::uint32_t round) {
             continue;
         }
 
-        // A player's other team begins a turn in the play-out only, and
-        // must not use there what the playing teams recorded with.
+        // A player's other team begins a turn too, on a stage and in the
+        // play-out, and must not use what the playing teams record with.
         for (std::uint32_t index = 0; index < idle_size; ++index) {
             shares[idle[index] - 1].emplace();
         }

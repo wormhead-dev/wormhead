@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // WORMHEAD's simultaneous turns with IMMEDIATE turn end: every team's own turn
 // clock, and the gate an online match waits at between two rounds.
+#include <manager/lines.hh>
 #include <manager/manager_update.hh>
 #include <manager/turn.hh>
 #include <match/round_gate.hh>
@@ -12,6 +13,7 @@
 
 #include <wh/math/fixed.hh>
 #include <wh/sim/checksum/match_checksum.hh>
+#include <wh/sim/events/line_queued.hh>
 #include <wh/sim/frame_rate.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/messages/crate_bonus.hh>
@@ -28,6 +30,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -838,6 +841,31 @@ TEST_CASE("allies divide shots before a round and pool what is left when it ends
         CHECK(match.state.round_gate == saved.round_gate);
         CHECK(match_checksum(match.state) == checksum);
     }
+}
+
+TEST_CASE("a weapon freed at a team's turn is announced when any ally in the round holds it",
+          "[simultaneous turns][round gate]") {
+    // How often the round's opening says that weapons are free.
+    const auto announcements = [](std::int32_t delay, std::int32_t shots) {
+        TestMatch match = online_match({1, 1, 1});
+        match.set_alliance(2, 0);
+        constexpr auto GUN = static_cast<std::size_t>(Weapon::HANDGUN);
+        auto& stock = match.state.data.teams.inventories[0];
+        stock.counts[GUN] = shots;
+        stock.flags[GUN] = delay;
+        match.state.data.alliance_turns[0] = 1;
+        open_round_for_all(match);
+        // Each ally's turn takes one off the delay, the second team's last. A
+        // lone Handgun is the first team's.
+        REQUIRE(stock.flags[GUN] == delay - 2);
+        REQUIRE(weapon_counts(match.state, 1)[GUN] == shots);
+        REQUIRE(weapon_counts(match.state, 2)[GUN] == 0);
+        return std::ranges::count(match.events.told<LineQueued>(), WEAPONS_FREED_LIST,
+                                  [](const LineQueued& line) { return line.text.id; });
+    };
+    CHECK(announcements(2, 1) == 1);
+    CHECK(announcements(2, 0) == 0);
+    CHECK(announcements(3, 1) == 0);
 }
 
 TEST_CASE("two alliances in a round each divide and pool their own shots", "[simultaneous turns][round gate]") {

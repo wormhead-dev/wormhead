@@ -14,9 +14,10 @@
 //      and closes closing_grace_ticks later. A machine that runs but does not
 //      play commits what it has then; one that was stopped and moves again in
 //      time takes the closing back by its PROGRESS and plays its turn on,
-//      unless the round has had its longest time. Any peer omitted plays with
-//      empty input. One omitted for standing still is not waited for in the
-//      next rounds either, until it is heard again.
+//      unless the round has had its longest time. Any peer omitted has no
+//      payload in the result; one that is still connected stays in the match.
+//      One omitted for standing still is not waited for in the next rounds
+//      either, until it is heard again.
 //   2. REVEALING: listed peers send chunked reveals paced through Session's
 //      per-peer 0x1000 outbound queues and 75% backlog limit. The host buffers
 //      and validates each peer's chunks, payload and SHA-256 digest before

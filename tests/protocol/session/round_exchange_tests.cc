@@ -249,8 +249,7 @@ TEST_CASE("every peer enforces the longest recording a round takes", "[round][ex
     play(std::numeric_limits<std::uint16_t>::max(), static_cast<std::uint16_t>(session::ROUND_MAX_FRAMES));
 }
 
-TEST_CASE("late peer excluded from close list plays empty input and forged close lists are ignored",
-          "[round][exchange]") {
+TEST_CASE("late peer excluded from close list has no payload and forged close lists are ignored", "[round][exchange]") {
     session::RoundExchangeOptions options = three_peer_options();
     options.commit_timeout_ticks = 4;
     Mesh mesh(3, options);

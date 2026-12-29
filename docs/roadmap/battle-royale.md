@@ -101,9 +101,9 @@ The host closes each round, so every machine plays exactly the same inputs.
   nothing" would always have the same hash, and anyone could see who is
   idle before the reveal.
 - **The host closes the round.** It sends one message listing which
-  players' hashes count. A player whose hash is not on the list plays the
-  round with no input. Every machine plays out exactly that list, so
-  machines can never disagree about a late player.
+  players' hashes count. A player whose hash is not on the list has no
+  inputs in the round and stays in the match. Every machine plays out
+  exactly that list, so machines can never disagree about a late player.
 - **Reveal.** Once the list is out, each machine sends its inputs and its
   random number. A player on the list whose inputs never come, or don't
   match their hash, is treated as having left the game, not as standing

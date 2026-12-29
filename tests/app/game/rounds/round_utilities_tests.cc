@@ -464,7 +464,9 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
           "[game][online][simultaneous]") {
     const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY, Weapon::CRATE_SHOWER);
     CAPTURE(utility);
-    StageRig rig({.second_team = true});
+    StageRig rig({.retreat_on_timeout = true, .utilities_stack = true, .second_team = true});
+    REQUIRE(rig.match().settings.retreat_on_timeout);
+    REQUIRE(rig.match().settings.utilities_stack);
     give(rig.match(), 1, utility);
     const auto kind = static_cast<std::size_t>(utility);
     rig.match().data.teams.inventories[0].counts[kind] = 2;
@@ -480,9 +482,11 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
     });
     const auto opponent = rig.record(3, idle, ignore_step);
     REQUIRE(frame >= USES_AT);
+    REQUIRE(recorded_left == 1);
 
-    // The second team's turn begins in the play-out only, and uses nothing
-    // of what the first recorded with.
+    // The second team's turn begins with the first's, on the stage and in the
+    // play-out, and ends at once in both. It holds nothing of what the first
+    // has left, and uses nothing.
     frame = 0;
     rig.play_on({first, opponent}, [&](const MatchState& match) {
         if (++frame == USES_AT) {
@@ -495,6 +499,30 @@ TEST_CASE("a player's second team of one colour leaves the automatic utilities t
     });
     REQUIRE(frame >= USES_AT);
     CHECK(rig.match().data.teams.inventories[0].counts[kind] == recorded_left);
+}
+
+TEST_CASE("a team with no recording in a round keeps its automatic utilities", "[game][online][simultaneous]") {
+    const auto utility = GENERATE(Weapon::DOUBLE_TIME, Weapon::DAMAGEX2, Weapon::CRATESPY, Weapon::CRATE_SHOWER);
+    const bool allies = GENERATE(false, true);
+    CAPTURE(utility, allies);
+    StageRig rig({.retreat_on_timeout = true, .allies = allies});
+    REQUIRE(rig.match().settings.retreat_on_timeout);
+    give(rig.match(), 1, utility);
+    const auto kind = static_cast<std::size_t>(utility);
+    const std::uint32_t opponent = allies ? 3 : 2;
+
+    // The first player's machine was left out of the round, so no recording of
+    // theirs comes. The utility would be the first team's in this round.
+    const auto played = rig.record(opponent, idle, ignore_step);
+    bool used = false;
+    bool opponent_plays = false;
+    rig.play_on({played}, [&](const MatchState& match) {
+        used = used || in_effect(match, 1, utility);
+        opponent_plays = opponent_plays || wh::sim::simultaneous_plays(match, opponent);
+    });
+    CHECK(opponent_plays);
+    CHECK_FALSE(used);
+    CHECK(rig.match().data.teams.inventories[0].counts[kind] == 1);
 }
 
 TEST_CASE("only the ally with the last handgun can select it on stage and in play", "[game][online][simultaneous]") {
