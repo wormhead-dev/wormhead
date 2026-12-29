@@ -75,7 +75,7 @@ constexpr std::array<std::string_view, PARTS> PART_NAMES{
     "the turn's timer",    "the board",        "the replay's clock", "the teams' panel",
     "a line of the board", "the land's view",  "the land",           "the wind bar",
     "the objects",         "the shots",        "the worms",          "the worms' icons",
-    "the teams' strip",    "the ready prompt", "the pop-ups",        "the round's status"};
+    "the teams' strip",    "the ready prompt", "the pop-ups",        "WORMHEAD's line"};
 
 std::array<bool, PARTS> refused_parts(const match_view::FrameRefusals& refusals) {
     return {refusals.turn_timer.has_value(),  refusals.board.has_value(),        refusals.replay_clock.has_value(),
@@ -537,7 +537,7 @@ WorldFrame MatchWorld::frame(const sim::MatchState& match, const FrameTimes& tim
         .camera = camera_,
         .cursor = cursor_,
         .weapon_panel = resources_.panel_scene(),
-        .wormhead_phase = round_label_};
+        .wormhead_phase = wormhead_phase_};
     std::ranges::copy(resources_.art().ui, input.look.palette.begin());
     input.look.view_width = hud.width;
     input.look.view_height = hud.height;

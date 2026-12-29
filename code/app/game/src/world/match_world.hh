@@ -176,7 +176,7 @@ public:
 
     // WORMHEAD's own line under the board from the next frame on: what a
     // simultaneous online round waits for, or none when empty.
-    void show_round_label(std::string_view text) { round_label_ = text; }
+    void show_wormhead_phase(std::string_view text) { wormhead_phase_ = text; }
 
     // The chat panel of a match this machine plays, from `chat` as the match
     // set it up: from the next frame on its band takes its rows off the top
@@ -306,7 +306,7 @@ private:
     renderer::match_view::CursorInput cursor_;
     bool free_look_ = false;
     renderer::match_view::MenuOpen escape_menu_ = renderer::match_view::MenuOpen::NONE;
-    std::string round_label_;
+    std::string wormhead_phase_;
     renderer::match_view::Phone phone_;
     // The chat line open or its history shown, which keep the phone out.
     bool chat_shown_ = false;

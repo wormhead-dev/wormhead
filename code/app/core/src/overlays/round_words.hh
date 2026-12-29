@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// What the app says of a simultaneous online round: the line the match draws
+// under its board, and the notices that go on a toast.
 #pragma once
 
 #include <overlays/toast.hh>
@@ -22,10 +24,11 @@ struct RoundStatus {
     bool recording = false;
 };
 
-// What the match says of `status` in the line under its board
-// (game::Match::show_round_label): the recording, with its whole seconds left
-// rounded up, or "Waiting for the others". Empty for neither.
-[[nodiscard]] std::string round_label(const RoundStatus& status);
+// What the match says of `status` in WORMHEAD's line under its board: the
+// recording, with its whole seconds left rounded up, or "Waiting for the
+// others". Empty for neither. Each fits the line's 32 characters
+// (game::Match::show_wormhead_phase).
+[[nodiscard]] std::string wormhead_phase(const RoundStatus& status);
 
 // A peer fault paired with that peer's display name (empty falls back to the
 // 1-based player slot label).

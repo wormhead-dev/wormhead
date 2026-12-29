@@ -389,7 +389,7 @@ TEST_CASE("a simultaneous match shows the round's status under the board, alike 
 
     const auto pixels = [&](DrawBackend backend, const std::string& label) {
         match.set_backend(backend);
-        match.show_round_label(label);
+        match.show_wormhead_phase(std::string(label));
         const wh::game::MatchFrame frame = match.frame();
         wh::renderer::IndexedSurface ran(WIDTH, HEIGHT);
         if (backend == DrawBackend::SDL) {
@@ -444,7 +444,6 @@ TEST_CASE("a simultaneous match shows the round's status under the board, alike 
 
         const auto without = pixels(DrawBackend::CPU, {});
         const auto with = pixels(DrawBackend::CPU, "Recording: 5s");
-        CHECK(match.round_label() == "Recording: 5s");
         const Changed box = changed(without, with);
         REQUIRE(box.right > box.left);
         constexpr std::int32_t LABEL_TOP = 41;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <overlays/simultaneous_hud.hh>
+#include <match_access.hh>
+#include <overlays/round_words.hh>
 #include <overlays/toast.hh>
 #include <screens/match_screen.hh>
 
@@ -56,15 +57,16 @@
 
 using wh::app::lost_turn_toast;
 using wh::app::MatchScreen;
-using wh::app::round_label;
 using wh::app::RoundFaultNotice;
 using wh::app::Toast;
 using wh::app::TurnLoss;
+using wh::app::wormhead_phase;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
 using wh::game::Match;
 using wh::game::OnlineRound;
+using wh::game::test::MatchAccess;
 using wh::match_setup::OnlineChoices;
 using wh::match_setup::OnlineTeam;
 using wh::match_setup::test::SyntheticGame;
@@ -250,7 +252,7 @@ void drop_wire(StreamWire& wire) {
 
 }  // namespace
 
-TEST_CASE("round_label counts a recording's whole seconds up, says who is waited for, and is empty otherwise",
+TEST_CASE("wormhead_phase counts a recording's whole seconds up, says who is waited for, and is empty otherwise",
           "[app]") {
     const std::array<std::pair<std::uint64_t, std::string_view>, 6> cases{{
         {std::uint64_t{5000}, "Recording: 5s"},
@@ -261,14 +263,14 @@ TEST_CASE("round_label counts a recording's whole seconds up, says who is waited
         {std::uint64_t{0}, "Recording: 0s"},
     }};
     for (const auto& [remaining_ms, expected] : cases) {
-        CHECK(round_label({.remaining_ms = remaining_ms, .recording = true}) == expected);
+        CHECK(wormhead_phase({.remaining_ms = remaining_ms, .recording = true}) == expected);
     }
 
     // A recording whose clock doesn't run, as while a shot is in the air.
-    CHECK(round_label({.remaining_ms = std::nullopt, .recording = true}) == "Recording");
-    CHECK(round_label({.remaining_ms = std::nullopt, .waiting = true}) == "Waiting for the others");
-    CHECK(round_label({.remaining_ms = std::uint64_t{3000}, .waiting = true}) == "Waiting for the others");
-    CHECK(round_label({}).empty());
+    CHECK(wormhead_phase({.remaining_ms = std::nullopt, .recording = true}) == "Recording");
+    CHECK(wormhead_phase({.remaining_ms = std::nullopt, .waiting = true}) == "Waiting for the others");
+    CHECK(wormhead_phase({.remaining_ms = std::uint64_t{3000}, .waiting = true}) == "Waiting for the others");
+    CHECK(wormhead_phase({}).empty());
 }
 
 TEST_CASE("round_fault_toast formats single, fallback and multiple peer faults clearly", "[app]") {
@@ -364,7 +366,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     REQUIRE(remaining.has_value());
     CHECK(host.recording_round());
     CHECK(remaining.value_or(0) + FRAME_MS >= std::uint64_t{2000});
-    CHECK(host.match().round_label() == "Recording: 2s");
+    CHECK(MatchAccess::wormhead_phase(host.match()) == "Recording: 2s");
     CHECK(host.take_new_round_faults().empty());
 
     // Advancing past the 2s deadline submits the recorded stage and enters "Waiting for the others".
@@ -374,7 +376,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     }
     REQUIRE(host.waiting_for_others());
     CHECK_FALSE(host.recording_round());
-    CHECK(host.match().round_label() == "Waiting for the others");
+    CHECK(MatchAccess::wormhead_phase(host.match()) == "Waiting for the others");
 
     commit_empty(*peer1);
     commit_empty(*peer2);
@@ -395,7 +397,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         peer2->advance(now_ms, peer2_devices);
         rig.pump();
         if (host.match().playing_out()) {
-            CHECK(host.match().round_label().empty());
+            CHECK(MatchAccess::wormhead_phase(host.match()).empty());
             if (!toast.shown()) {
                 CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
             }
@@ -459,6 +461,35 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     REQUIRE(dropped_peer2);
     REQUIRE(saw_round1_fault);
     CHECK(host.take_new_round_faults().empty());
+}
+
+TEST_CASE("a simultaneous match that ends while the turn is recorded takes the round's status off its picture",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const wh::gpu::testing::GPU gpu = wh::gpu::testing::make_gpu();
+    constexpr wh::sdl::PixelSize SCREEN_SIZE{.width = MATCH_WIDTH, .height = MATCH_HEIGHT};
+    SimultaneousRig rig(2, 10);
+    MatchScreen guest = must(MatchScreen::create(std::move(*rig.matches[1]), gpu.device, FORMAT, SCREEN_SIZE, {}));
+    Devices devices;
+    std::uint64_t now_ms = 0;
+    guest.advance(now_ms, devices);
+    REQUIRE(guest.recording_round());
+    REQUIRE(MatchAccess::wormhead_phase(guest.match()) == "Recording: 10s");
+
+    // The host is gone, which ends the match in the middle of the recording.
+    drop_wire(rig.wires[0]);
+    constexpr int MOST_FRAMES = 500;
+    for (int frame = 0; frame < MOST_FRAMES && !guest.match().end(); ++frame) {
+        CHECK(MatchAccess::wormhead_phase(guest.match()).starts_with("Recording"));
+        now_ms += FRAME_MS;
+        guest.advance(now_ms, devices);
+    }
+
+    REQUIRE(guest.match().end() == wh::game::MatchEnd::HOST_LOST);
+    CHECK(MatchAccess::wormhead_phase(guest.match()).empty());
 }
 
 TEST_CASE("a clean simultaneous round after a faulted round does not repeat the earlier fault", "[app]") {
@@ -545,7 +576,7 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no round st
         CHECK_FALSE(screen.waiting_for_others());
         CHECK(screen.take_new_round_faults().empty());
         CHECK_FALSE(screen.match().last_round_faults_round().has_value());
-        CHECK(screen.match().round_label().empty());
+        CHECK(MatchAccess::wormhead_phase(screen.match()).empty());
     };
 
     // Standard WA 3.8.1 online match (no WORMHEAD rules).

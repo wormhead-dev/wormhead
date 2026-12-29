@@ -195,11 +195,13 @@ air, it shows no number.
 
 The match itself draws that line, in the game's font and box: "Recording: 12s",
 "Recording" without a number, or "Waiting for the others" once the turn is
-sent. The app hands the words to the match (`Match::show_round_label`), and the
+sent. The app hands the words to the match (`Match::show_wormhead_phase`), and the
 match view puts them at the top centre, 41 pixels down. That is under a board
 of one line, which ends at 38.5 when an instant replay pushes it. Where the
 board has two lines, or a team's ready prompt or (in a narrow window) the
-replay clock is in the way, the line goes under them. It is drawn
+replay clock is in the way, the line goes under them. The weapon panel does not
+move it: where the two meet in a narrow window, the line is over the panel's
+edge, as the board's line is. It is drawn
 with either renderer ([rules.md](../rules.md), rule 8), and only in an online
 simultaneous match.
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <overlays/simultaneous_hud.hh>
+#include <overlays/round_words.hh>
 
 #include <overlays/toast.hh>
 
@@ -60,7 +60,7 @@ std::string_view fault_sentence(protocol::session::RoundPeerFault fault) {
 
 }  // namespace
 
-std::string round_label(const RoundStatus& status) {
+std::string wormhead_phase(const RoundStatus& status) {
     constexpr std::string_view RECORDING = "Recording";
     if (status.waiting) {
         return "Waiting for the others";

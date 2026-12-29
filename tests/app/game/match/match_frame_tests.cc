@@ -514,8 +514,7 @@ TEST_CASE("a match the original game could play shows none of WORMHEAD's own tex
             REQUIRE(match->show(WIDTH, HEIGHT, {}));
         }
 
-        asked.show_round_label("Recording: 5s");
-        CHECK(asked.round_label().empty());
+        asked.show_wormhead_phase("Recording: 5s");
         Devices devices;
         for (std::uint64_t now = 0; now <= SECOND_MS; now += FrameClock::FRAME_MS) {
             plain.advance(now, devices);

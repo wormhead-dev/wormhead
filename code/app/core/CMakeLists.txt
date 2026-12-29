@@ -55,10 +55,10 @@ add_library(wh-app-core STATIC
     src/overlays/fallback_notices.hh
     src/overlays/match_mark.cc
     src/overlays/match_mark.hh
+    src/overlays/round_words.cc
+    src/overlays/round_words.hh
     src/overlays/shown_page.cc
     src/overlays/shown_page.hh
-    src/overlays/simultaneous_hud.cc
-    src/overlays/simultaneous_hud.hh
     src/overlays/toast.cc
     src/overlays/toast.hh
     src/pages/add_team_page.cc
