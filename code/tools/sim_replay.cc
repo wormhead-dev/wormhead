@@ -15,8 +15,9 @@
 // Each replay is set up from its header and map alone
 // (wh::match_setup::set_up_match), its start checksum checked against
 // command 9, then its commands played step by step with every command 8
-// checked against wh-sim's last sync point. One line per replay: where it
-// stopped and why. --list prints the commands of steps FROM to TO (from 0)
+// checked against wh-sim's last sync point. A checksum missing when it is due
+// is counted, and the replay plays on, as in WA.exe. One line per replay: where
+// it stopped and why. --list prints the commands of steps FROM to TO (from 0)
 // instead, one step a line.
 //
 // --entities prints every entity after the last step played (with
@@ -115,10 +116,6 @@ std::string_view kind_name(wh::match_engine::Divergence::Kind kind) {
         return "sync checksum";
     case wh::match_engine::Divergence::Kind::NO_SYNC_POINT:
         return "sync before any sync point";
-    case wh::match_engine::Divergence::Kind::START_MISSING:
-        return "command before the start checksum";
-    case wh::match_engine::Divergence::Kind::SYNC_MISSING:
-        return "command before the sync checksum";
     }
 
     return "check";
@@ -574,6 +571,11 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
 
     if (result.spurious_checks != 0) {
         line += std::format(", {} with none due", result.spurious_checks);
+    }
+
+    if (result.missing_checks != 0) {
+        line +=
+            std::format(", {} missing when due ({} came late and equal)", result.missing_checks, result.late_checks);
     }
 
     if (result.divergence) {

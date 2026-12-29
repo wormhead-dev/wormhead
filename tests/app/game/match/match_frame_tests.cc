@@ -485,21 +485,20 @@ TEST_CASE("a recording that checks a point the match didn't reach parts there, o
                                                LONG_RECORDING_FIRST_SYNC, FROM_HERE_ON));
 }
 
-TEST_CASE("a recording that plays a command before its start is checked parts there, once", "[game]") {
+TEST_CASE("a recording whose start checksum comes a frame late plays to its end with nothing said", "[game]") {
+    constexpr std::uint64_t MOST_TIME_MS = 60ULL * 1000;
+
     const Recorded recorded;
     const std::filesystem::path file = recorded.frame_before_start(recorded.starting_here(RECORDING, RECORDING_START));
     const wh::testing::CapturedLogs logs;
     Match match = recorded.load(file);
     Devices devices;
-    match.advance(0, devices);
-    match.advance(FrameClock::FRAME_MS, devices);
+    for (std::uint64_t now = 0; now <= MOST_TIME_MS && !match.end(); now += FrameClock::FRAME_MS) {
+        match.advance(now, devices);
+    }
 
-    const auto warnings = logs.warnings();
-    REQUIRE(warnings.size() == 1);
-    CHECK(warnings.front().text ==
-          std::format("the match parts from its recording at step 1: the recording plays command {} before its start "
-                      "is checked{}",
-                      static_cast<int>(wh::protocol::commands::Id::FRAME_END), FROM_HERE_ON));
+    CHECK(match.steps() == RECORDING_STEPS);
+    CHECK(logs.warnings().empty());
 }
 
 TEST_CASE("a match the original game could play shows none of WORMHEAD's own text, on either backend", "[game]") {

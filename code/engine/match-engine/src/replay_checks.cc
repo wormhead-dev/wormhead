@@ -115,7 +115,8 @@ bool ReplayChecks::heard(const sim::MatchState& match, std::span<const FedComman
     // as WA.exe dispatches it now. What it checks itself was checked the
     // first time.
     for (const FedCommand& command : fed) {
-        if (!before(match, command) || (!command.again && !take(match, command))) {
+        before(match, command.command);
+        if (!command.again && !take(match, command)) {
             return false;
         }
     }
@@ -129,24 +130,23 @@ bool ReplayChecks::start_due(const sim::MatchState& match) const {
     return format >= CHECKED_START_FORMAT && !(match.settings.peers && format >= PEERS_FORMAT);
 }
 
-bool ReplayChecks::before(const sim::MatchState& match, const FedCommand& fed) {
+void ReplayChecks::before(const sim::MatchState& match, const commands::Command& command) {
     if (!due_) {
-        return true;
+        return;
     }
 
-    const commands::Command& command = fed.command;
     if (match.data.frame.frame == 0 && start_due(match)) {
-        if (may_precede_start(match, command)) {
-            return true;
+        if (!may_precede_start(match, command)) {
+            due_ = false;
+            start_missed_ = true;
+            ++missing_checks_;
         }
 
-        due_ = false;
-        fail(Divergence::Kind::START_MISSING, fed.offset, static_cast<std::uint32_t>(command.id), start_checksum_);
-        return false;
+        return;
     }
 
     if (in_checksum_set(command.id)) {
-        return true;
+        return;
     }
 
     // The check goes, said from playback format 9 on, and not while the peers
@@ -156,31 +156,22 @@ bool ReplayChecks::before(const sim::MatchState& match, const FedCommand& fed) {
     due_ = false;
     if (format_of(match) < CHECKED_START_FORMAT ||
         (match.settings.peers && match.transient.active_teams.with_player == 0)) {
-        return true;
+        return;
     }
 
-    fail(Divergence::Kind::SYNC_MISSING, fed.offset, static_cast<std::uint32_t>(command.id), last_sync_);
-    return false;
+    ++missing_checks_;
+    // With no sync point taken yet the check is still the start's.
+    if (sync_frame_) {
+        missed_syncs_.insert_or_assign(*sync_frame_, last_sync_);
+    } else {
+        start_missed_ = true;
+    }
 }
 
 bool ReplayChecks::take(const sim::MatchState& match, const FedCommand& fed) {
     const commands::Command& command = fed.command;
-    const std::uint32_t frame = match.data.frame.frame;
     if (command.id == commands::Id::START_CHECKSUM) {
-        // With no check due ("Checksum Spurious in Frame N / 0"), or after
-        // frame 0 ("Checksum Mismatch in Frame N / 0"), WA.exe notes it and
-        // compares nothing.
-        const bool due = due_;
-        due_ = false;
-        if (!due) {
-            ++spurious_checks_;
-        } else if (frame != 0) {
-            ++other_frame_checks_;
-        } else if (word(command, 0) != start_checksum_) {
-            fail(Divergence::Kind::START_CHECKSUM, fed.offset, word(command, 0), start_checksum_);
-        } else {
-            start_checked_ = true;
-        }
+        take_start(match, fed);
     } else if (command.id == commands::Id::CHECKSUM_DISAGREED && divergence_ && word(command, 0) == start_checksum_) {
         // The recording machine's own start differed from another machine's,
         // and wh-sim's is that other one: the match's machines disagreed,
@@ -194,11 +185,52 @@ bool ReplayChecks::take(const sim::MatchState& match, const FedCommand& fed) {
     return true;
 }
 
+void ReplayChecks::take_start(const sim::MatchState& match, const FedCommand& fed) {
+    const std::uint32_t recorded = word(fed.command, 0);
+    const bool late = std::exchange(start_missed_, false);
+    const bool on_time = due_ && match.data.frame.frame == 0;
+    // With no check due ("Checksum Spurious in Frame N / 0"), or after frame 0
+    // ("Checksum Mismatch in Frame N / 0"), WA.exe notes it and compares
+    // nothing. The late one of a start that was missing is compared here.
+    if (!on_time && !late) {
+        ++(due_ ? other_frame_checks_ : spurious_checks_);
+        due_ = false;
+        return;
+    }
+
+    // A late one leaves a sync point's check due, so that is still made.
+    due_ = due_ && !on_time;
+    if (recorded != start_checksum_) {
+        fail(Divergence::Kind::START_CHECKSUM, fed.offset, recorded, start_checksum_);
+        return;
+    }
+
+    start_checked_ = true;
+    if (late) {
+        ++late_checks_;
+    }
+}
+
 bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed) {
     const commands::Command& command = fed.command;
     const std::uint32_t frame = match.data.frame.frame;
-    const bool due = due_;
-    due_ = false;
+    // The late check of a sync point that was missing, which WA.exe notes as
+    // it does any other with none due or for another frame: compared with the
+    // checksum of the point its frame names, never with a later point's. A
+    // later point's check stays due, so that is still made.
+    if (const auto missed = missed_syncs_.find(word(command, 0)); missed != missed_syncs_.end()) {
+        const std::uint32_t ours = missed->second;
+        missed_syncs_.erase(missed);
+        if (word(command, 1) != ours) {
+            fail(Divergence::Kind::SYNC_CHECKSUM, fed.offset, word(command, 1), ours);
+            return false;
+        }
+
+        ++late_checks_;
+        return true;
+    }
+
+    const bool due = std::exchange(due_, false);
     // With peers and no team of theirs in play it is compared with nothing.
     if (match.settings.peers && match.transient.active_teams.with_player == 0) {
         return true;
@@ -247,6 +279,8 @@ void ReplayChecks::stepped(const sim::MatchState& match, const TakenStep& taken)
     if (taken.taken == taken.commands.size() && sim::took_sync_point(match)) {
         last_sync_ = sim::match_checksum(match) + art();
         sync_frame_ = match.data.frame.frame;
+        // A frame's number names its last sync point.
+        missed_syncs_.erase(match.data.frame.frame);
         due_ = true;
     }
 }

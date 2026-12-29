@@ -77,6 +77,8 @@ PlaybackResult Checker::take_result() {
     result_.sync_checks = checks_.sync_checks();
     result_.other_frame_checks = checks_.other_frame_checks();
     result_.spurious_checks = checks_.spurious_checks();
+    result_.missing_checks = checks_.missing_checks();
+    result_.late_checks = checks_.late_checks();
     result_.start_checked = checks_.start_checked();
     result_.start_disputed = checks_.start_disputed();
     result_.divergence = checks_.divergence();
