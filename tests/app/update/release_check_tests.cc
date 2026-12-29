@@ -240,8 +240,13 @@ TEST_CASE("the release check says why it couldn't tell", "[update]") {
     }
 
     SECTION("the server hangs up without an answer") {
+        // The number is curl's own, as its documents list it: 52 for a server
+        // that sent nothing, 56 where the system says the connection was
+        // reset instead.
         server.answer("");
-        CHECK(error_of(asked(server, server.url())).starts_with("curl error "));
+        const std::string error = error_of(asked(server, server.url()));
+        CAPTURE(error);
+        CHECK((error.starts_with("curl error 52: ") || error.starts_with("curl error 56: ")));
     }
 }
 

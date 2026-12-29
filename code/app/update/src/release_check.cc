@@ -183,12 +183,12 @@ std::expected<HttpAnswer, std::string> get(const UpdateUrl& url, const std::stri
     if (*result == CURLE_FILESIZE_EXCEEDED) {
         return std::unexpected("GitHub's answer is too large");
     }
-    if (response.error.code == cpr::ErrorCode::OPERATION_TIMEDOUT) {
+    if (*result == CURLE_OPERATION_TIMEDOUT) {
         return std::unexpected(std::string(TIMED_OUT));
     }
-    if (response.error) {
-        return std::unexpected(
-            std::format("curl error {}: {}", static_cast<int>(response.error.code), response.error.message));
+    if (*result != CURLE_OK) {
+        // curl's own number for what went wrong, the one its documents list.
+        return std::unexpected(std::format("curl error {}: {}", static_cast<int>(*result), response.error.message));
     }
     HttpAnswer answer{.status = response.status_code, .location = {}, .body = std::move(response.text)};
     if (const auto location = response.header.find("Location"); location != response.header.end()) {
