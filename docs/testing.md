@@ -112,8 +112,11 @@ build/linux/tests/sim/Release/wh-sim-tests "[rules]"
   `<support/waiting.hh>`.
 - **Keep it quick.** As a guideline, a case that takes more than about 5
   seconds in an MSVC Debug build should be trimmed or split. App tests that
-  open a window have a 60-second timeout. Two things that are slow on real
-  hardware and easy to avoid:
+  wait on a window, a GPU or a socket (`core`, `gpu`, `network`, `rmlui`,
+  `sdl` and `wormnet`) have a 60-second timeout, and 30 minutes under the
+  sanitizers, where a match steps many times slower (`WH_APP_TEST_TIMEOUT`
+  in `cmake/Settings.cmake`). The app's other tests have no timeout. Two
+  things that are slow on real hardware and easy to avoid:
   - `GENERATE` runs the whole case again for each value, so a case that
     creates a GPU device or a page pays for it each time. Loop inside the case
     instead.

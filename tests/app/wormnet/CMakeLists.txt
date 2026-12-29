@@ -18,4 +18,5 @@ target_link_libraries(wh-app-wormnet-tests PRIVATE wh-app-wormnet wh-app-wormnet
 wh_warnings(wh-app-wormnet-tests)
 wh_source_groups(wh-app-wormnet-tests)
 # The timeout keeps a connection that never ends from blocking the suite.
-catch_discover_tests(wh-app-wormnet-tests TEST_PREFIX "app-wormnet: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)
+catch_discover_tests(wh-app-wormnet-tests TEST_PREFIX "app-wormnet: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})

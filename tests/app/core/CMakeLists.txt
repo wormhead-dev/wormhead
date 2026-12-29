@@ -83,7 +83,8 @@ wh_source_groups(wh-app-core-tests)
 # The app opens its fonts and its pages from beside the executable.
 wh_app_files(wh-app-core-tests)
 # The timeout keeps a hung swapchain wait from blocking the suite.
-catch_discover_tests(wh-app-core-tests TEST_PREFIX "app-core: " DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 60)
+catch_discover_tests(wh-app-core-tests TEST_PREFIX "app-core: " DISCOVERY_MODE PRE_TEST
+                     PROPERTIES TIMEOUT ${WH_APP_TEST_TIMEOUT})
 
 # The version's build steps, which no C++ test reaches: cmake/ReadVersion.cmake
 # and cmake/WriteVersion.cmake in git repositories the tests make, and the
