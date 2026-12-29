@@ -13,7 +13,6 @@ using renderer::gpu::Particle;
 
 ParticleWords pack_particles(std::span<const Particle> particles, std::int32_t width, std::int32_t height,
                              std::vector<std::uint32_t>& words) {
-    constexpr std::uint32_t WHOLE = 256;
     constexpr std::uint32_t BLEND_SHIFT = 8;
     constexpr std::uint32_t STRENGTH_SHIFT = 16;
     constexpr std::int32_t TILE = 16;
@@ -65,7 +64,8 @@ ParticleWords pack_particles(std::span<const Particle> particles, std::int32_t w
         const std::size_t at = index * 4;
         records.at(at) = static_cast<std::uint32_t>(centre_x);
         records.at(at + 1) = static_cast<std::uint32_t>(centre_y);
-        records.at(at + 2) = radius | (blend << BLEND_SHIFT) | (std::min(particle.strength, WHOLE) << STRENGTH_SHIFT);
+        records.at(at + 2) =
+            radius | (blend << BLEND_SHIFT) | (std::min(particle.strength, WHOLE_COLOUR) << STRENGTH_SHIFT);
         records.at(at + 3) = packed_rgb(particle.colour);
 
         const auto [first_x, last_x] = tile_range(centre_x, static_cast<std::int32_t>(radius), width, tiles_x);

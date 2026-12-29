@@ -23,7 +23,6 @@ std::uint32_t lighting_most(const Lighting& lighting) { return std::clamp(lighti
 LightWords pack_lights(std::span<const Light> lights, std::int32_t width, std::int32_t height,
                        std::vector<std::uint32_t>& words) {
     LightWords result;
-    constexpr std::uint32_t WHOLE = 256;
     constexpr std::uint32_t STRENGTH_SHIFT = 16;
     constexpr std::int32_t TILE = 64;
     const std::span<const Light> drawn = lights.first(std::min(lights.size(), renderer::gpu::MOST_LIGHTS));
@@ -72,7 +71,7 @@ LightWords pack_lights(std::span<const Light> lights, std::int32_t width, std::i
         const auto y = static_cast<std::int32_t>(
             std::clamp(light.y, -renderer::gpu::LIGHT_CENTRE_BOUND, renderer::gpu::LIGHT_CENTRE_BOUND));
         const auto radius = static_cast<std::int32_t>(std::clamp(light.radius, 0, renderer::gpu::MOST_LIGHT_RADIUS));
-        const std::uint32_t strength = std::min(light.strength, WHOLE);
+        const std::uint32_t strength = std::min(light.strength, WHOLE_COLOUR);
         const bool emits = radius > 0 && strength > 0 &&
                            (light.colour.red != 0 || light.colour.green != 0 || light.colour.blue != 0) &&
                            x + radius > 0 && x - radius < width && y + radius > 0 && y - radius < height;
