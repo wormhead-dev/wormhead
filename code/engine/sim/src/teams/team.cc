@@ -10,6 +10,8 @@
 #include <match/registry.hh>
 #include <match/send.hh>
 #include <teams/team_records.hh>
+#include <turn/shot_policy.hh>
+#include <turn/team_turn_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entities.hh>
@@ -118,7 +120,7 @@ void end_wait(Team& team, MatchDelivery& delivery) {
 // The used weapon's ammo is taken.
 void take_owed_ammo(Team& team, MatchState& match) {
     team.block.ammo_owed = 0;
-    if (!turn_policy(match).take_reserved_ammo(match, static_cast<std::uint32_t>(team.block.team))) {
+    if (!turn_policy(match).shots().take_reserved_ammo(match, static_cast<std::uint32_t>(team.block.team))) {
         std::int32_t& count =
             weapon_counts(match, static_cast<std::uint32_t>(team.block.team))[weapon_index(team.block.weapon)];
         if (count > 0) {
@@ -321,8 +323,9 @@ std::int32_t next_worm(Team& team, MatchState& match) {
             }
         }
 
-        const bool same_again = attempts < 2 && picked == block.worm &&
-                                turn_policy(match).may_choose_worm(match, static_cast<std::uint32_t>(block.team));
+        const bool same_again =
+            attempts < 2 && picked == block.worm &&
+            turn_policy(match).teams().may_choose_worm(match, static_cast<std::uint32_t>(block.team));
         if (!same_again && standing(picked)) {
             return picked;
         }
@@ -699,8 +702,8 @@ void weapon_chosen(Team& team, const Message& message, MatchDelivery& delivery) 
         if ((block.player == match.settings.local_player || block.player >= 0) &&
             (traits.aims_at_point != 0 || traits.aims_with_direction != 0) &&
             !(rules.retreat_holds_cursor() &&
-              turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
-                                              static_cast<std::uint32_t>(block.team)))) {
+              turn_policy(match).teams().retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                                      static_cast<std::uint32_t>(block.team)))) {
             take_cursor(team, delivery);
         }
 
@@ -1033,7 +1036,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
     case MessageId::FIRE:
     case MessageId::FIRE_RELEASED:
         if (for_this_team(team, message) && block.worm_done == 0 && block.has_turn != 0) {
-            if (turn_policy(match).blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+            if (turn_policy(match).teams().blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
                 return;
             }
 
@@ -1073,7 +1076,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
         if (for_this_team(team, message) && block.worm_done == 0 && block.has_turn != 0 &&
             worm_record(match, static_cast<std::uint32_t>(block.team), static_cast<std::uint32_t>(block.worm))
                     .turn_running == 0) {
-            if (!turn_policy(match).blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+            if (!turn_policy(match).teams().blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
                 delivery.forward(message);
             }
         }
@@ -1082,7 +1085,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
     case MessageId::SET_TARGET:
         if (for_this_team(team, message) && decode<SetTarget>(message).worm == block.worm && block.worm_done == 0 &&
             block.has_turn != 0) {
-            if (turn_policy(match).blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+            if (turn_policy(match).teams().blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
                 return;
             }
 
@@ -1093,7 +1096,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
     case MessageId::SELECT_WEAPON:
     case MessageId::WEAPON_SCAN:
         if (for_this_team(team, message)) {
-            if (turn_policy(match).blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
+            if (turn_policy(match).teams().blocks_action(match, static_cast<std::uint32_t>(block.team), message.id)) {
                 return;
             }
 
@@ -1269,7 +1272,7 @@ void receive(Team& team, const Message& message, MatchDelivery& delivery) {
         block.reselect_weapon = Weapon::NONE;
 
         if (!match.settings.worm_select_after_moving) {
-            turn_policy(match).set_worm_choice(match, static_cast<std::uint32_t>(block.team), false);
+            turn_policy(match).teams().set_worm_choice(match, static_cast<std::uint32_t>(block.team), false);
         }
 
         return;

@@ -11,6 +11,8 @@
 #include <match/send.hh>
 #include <teams/team_effects.hh>
 #include <teams/team_records.hh>
+#include <turn/shot_policy.hh>
+#include <turn/team_turn_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/launch.hh>
 #include <weapons/projectile_sound.hh>
@@ -659,7 +661,7 @@ void fire_from_aim(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
-    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 
@@ -915,8 +917,8 @@ void fire_key(Worm& worm, MatchDelivery& delivery) {
     // From rules 487 the key does nothing while the turn's retreat runs (the
     // manager's round query, its word 5).
     if (match.settings.rules().retreat_ignores_fire_key() &&
-        turn_policy(match).retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
-                                        worm.block.team)) {
+        turn_policy(match).teams().retreat_runs(match, match.objects.get<Manager>(match.objects.root()).turn,
+                                                worm.block.team)) {
         return;
     }
 
@@ -1105,7 +1107,7 @@ bool fire_from(Worm& worm, const LaunchAim& aimed, MatchDelivery& delivery) {
     const WeaponDef& weapon = definition_of(match, block.weapon);
 
     const bool repeat_shot = block.repeat_count != 0 && block.burst_shots > 1;
-    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
+    if (!turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon), repeat_shot)) {
         return false;
     }
 
@@ -1360,7 +1362,7 @@ void fire_targeted_in_flight(Worm& worm, MatchDelivery& delivery) {
 void use_in_place_in_flight(Worm& worm, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     WormBlock& block = worm.block;
-    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 

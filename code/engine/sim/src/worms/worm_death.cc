@@ -15,6 +15,7 @@
 #include <turn/attack_binding.hh>
 #include <turn/attack_scope.hh>
 #include <turn/immediate_shots.hh>
+#include <turn/shot_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <world/entity_sound.hh>
@@ -308,7 +309,7 @@ void struck(Worm& worm, const Message& message, MatchDelivery& delivery, Fixed e
     const Settings& settings = match.settings;
     const auto push = decode<Push>(message);
     std::optional<AttackScope> attack;
-    if (turn_policy(match).opens_strike_scope(match)) {
+    if (turn_policy(match).shots().opens_strike_scope(match)) {
         attack.emplace(match, push.team);
     }
 

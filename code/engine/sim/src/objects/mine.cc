@@ -14,6 +14,7 @@
 #include <teams/team_records.hh>
 #include <turn/attack_binding.hh>
 #include <turn/immediate_shots.hh>
+#include <turn/shot_policy.hh>
 #include <turn/turn_policy.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -254,7 +255,7 @@ constexpr std::int32_t MINE_SOUND_PRIORITY = 5;
 void blow_up(Mine& mine, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const EntityBlock& entity = mine.entity.block;
-    const std::uint32_t shot_worm = turn_policy(match).mine_shot_worm(match, mine.block);
+    const std::uint32_t shot_worm = turn_policy(match).shots().mine_shot_worm(match, mine.block);
     const bool player_shot = shot_worm != 0;
     const ImmediateShotScope source(delivery.context(), delivery.self());
     const AttackBinding binding(match, shot_worm, !player_shot);

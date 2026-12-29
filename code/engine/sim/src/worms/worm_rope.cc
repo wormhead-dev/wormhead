@@ -3,6 +3,7 @@
 
 #include <manager/lines.hh>
 #include <match/send.hh>
+#include <turn/shot_policy.hh>
 #include <turn/turn_policy.hh>
 #include <weapons/traits.hh>
 #include <weapons/weapon_settings.hh>
@@ -194,7 +195,8 @@ void fly_rope(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
-    if (block.rope_used == 0 && !turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (block.rope_used == 0 &&
+        !turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
         // The window's last shot went to another team while the rope flew:
         // it drops instead of attaching as a free shot.
         block.rope_flying = 0;
@@ -326,7 +328,8 @@ bool use_in_air(Worm& worm, MatchDelivery& delivery) {
             return true;
         }
 
-        if (block.rope_used == 0 && !turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+        if (block.rope_used == 0 &&
+            !turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
             return true;
         }
 
@@ -336,7 +339,7 @@ bool use_in_air(Worm& worm, MatchDelivery& delivery) {
             return true;
         }
 
-        if (can_rethrow && turn_policy(match).rope_rethrow_starts_new_shot(match)) {
+        if (can_rethrow && turn_policy(match).shots().rope_rethrow_starts_new_shot(match)) {
             block.rope_used = 0;
         }
 

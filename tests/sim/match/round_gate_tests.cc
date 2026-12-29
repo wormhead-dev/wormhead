@@ -7,6 +7,7 @@
 #include <match/simultaneous_turns.hh>
 #include <teams/team_records.hh>
 #include <turn/immediate_shots.hh>
+#include <turn/team_turn_policy.hh>
 #include <turn/turn_policy.hh>
 
 #include <wh/math/fixed.hh>
@@ -220,8 +221,9 @@ TEST_CASE("the time of a team that plays no Immediate turn is the match's own", 
     REQUIRE_FALSE(simultaneous_plays(match.state, 2));
     on_manager(match, [](Manager& manager, MatchDelivery& delivery) {
         MatchState& state = delivery.context();
-        CHECK(&turn_policy(state).turn_time_left_ms(state, manager.turn, 2) == &manager.turn.turn_time_left_ms);
-        CHECK(&turn_policy(state).turn_time_doublings(state, manager.turn, 2) == &manager.turn.turn_time_doublings);
+        CHECK(&turn_policy(state).teams().turn_time_left_ms(state, manager.turn, 2) == &manager.turn.turn_time_left_ms);
+        CHECK(&turn_policy(state).teams().turn_time_doublings(state, manager.turn, 2) ==
+              &manager.turn.turn_time_doublings);
     });
 }
 
@@ -422,8 +424,8 @@ TEST_CASE("an Immediate team's clock waits for its own worm when the scheme says
     match.state.data.teams.teams[2].active_worm = 0;
     match.state.data.teams.teams[3].active_worm = 9;
     on_manager(match, [](Manager& manager, MatchDelivery& delivery) {
-        CHECK(turn_policy(delivery.context()).timer_runs(delivery.context(), manager.turn));
-        turn_policy(delivery.context()).count_turn_time(manager.turn, delivery);
+        CHECK(turn_policy(delivery.context()).teams().timer_runs(delivery.context(), manager.turn));
+        turn_policy(delivery.context()).teams().count_turn_time(manager.turn, delivery);
     });
     CHECK(turn_of(match, 1).time_left_ms == TURN_MS - FRAME_MS);
     CHECK(turn_of(match, 2).time_left_ms == TURN_MS);

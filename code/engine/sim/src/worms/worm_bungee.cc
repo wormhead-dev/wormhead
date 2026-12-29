@@ -3,6 +3,7 @@
 
 #include <manager/turn.hh>
 #include <teams/team_effects.hh>
+#include <turn/shot_policy.hh>
 #include <turn/turn_policy.hh>
 #include <world/collision.hh>
 #include <world/entities.hh>
@@ -90,7 +91,7 @@ void bungee_off_ledge(Worm& worm, MatchDelivery& delivery) {
         return;
     }
 
-    if (!turn_policy(match).shot_available(match, block.team, weapon_kind(block.weapon))) {
+    if (!turn_policy(match).shots().shot_available(match, block.team, weapon_kind(block.weapon))) {
         return;
     }
 
