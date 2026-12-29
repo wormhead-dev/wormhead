@@ -64,8 +64,8 @@ add_library(wh-app-game STATIC
     src/match/frame_slew.cc
     src/match/frame_slew.hh
     src/match/game_input.cc
-    src/match/loading_scene.cc
     src/match/live_keys.hh
+    src/match/loading_scene.cc
     src/match/match.cc
     src/match/match_loading.cc
     src/match/match_play.cc
@@ -104,11 +104,12 @@ add_library(wh-app-game STATIC
     src/rounds/online_play.cc
     src/rounds/recording_stage.cc
     src/rounds/round_codec.cc
-    src/rounds/round_flow.cc
-    src/rounds/round_flow.hh
     src/rounds/round_codec.hh
     src/rounds/round_controls.cc
     src/rounds/round_controls.hh
+    src/rounds/round_flow.cc
+    src/rounds/round_flow.hh
+    src/rounds/round_input.hh
     src/rounds/round_playback.cc
     src/rounds/round_playback.hh
     src/rounds/team_controls.cc

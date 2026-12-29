@@ -11,9 +11,9 @@
 #include <wh/controls/events/pointer_button_event.hh>
 #include <wh/controls/events/pointer_motion.hh>
 #include <wh/game/match/match.hh>
-#include <wh/protocol/session/round_exchange.hh>
 #include <wh/sim/match/round_results.hh>
 
+#include <support/match_access.hh>
 #include <support/rounds_rig.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -31,6 +31,7 @@ namespace {
 
 using wh::controls::Devices;
 using wh::controls::Key;
+using wh::game::test::MatchAccess;
 using wh::game::test::RoundsRig;
 
 // A player who picks weapons, aims, walks, jumps, points and fires as it comes.
@@ -139,13 +140,13 @@ wh::sim::RoundResults play_match(std::uint8_t sudden_death, std::uint32_t seed) 
             players[slot].play(own_ms, devices[slot]);
             rig.step(slot, own_ms, devices[slot]);
             if (match.recording_stage()) {
-                gates[slot].try_emplace(match.round_number(),
+                gates[slot].try_emplace(MatchAccess::rounds(match).round_number(),
                                         AtGate{.steps = match.steps(), .checksum = match.checksum()});
             }
 
             CHECK_FALSE(match.take_lost_turn());
-            REQUIRE(match.last_round_faults().empty());
-            REQUIRE(match.parted_peers().empty());
+            REQUIRE(MatchAccess::rounds(match).last_round_faults().empty());
+            REQUIRE(MatchAccess::rounds(match).parted_peers().empty());
         }
     }
 

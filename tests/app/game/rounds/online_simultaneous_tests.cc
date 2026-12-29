@@ -6,6 +6,7 @@
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_codec.hh>
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
 #include <world_ops.hh>
@@ -239,18 +240,19 @@ struct SimultaneousRig {
         constexpr std::uint64_t SECOND_MS = 1000;
         constexpr int MOST_SECONDS = 90;
         Devices idle;
-        for (int second = 0;
-             second < MOST_SECONDS && matches[0]->online_round_phase() == session::RoundPhase::COMMITTING; ++second) {
+        for (int second = 0; second < MOST_SECONDS &&
+                             MatchAccess::rounds(*matches[0]).online_round_phase() == session::RoundPhase::COMMITTING;
+             ++second) {
             now_ms += SECOND_MS;
             MatchAccess::advance_frame(*matches[0], now_ms, idle);
         }
 
-        REQUIRE(matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
+        REQUIRE(MatchAccess::rounds(*matches[0]).online_round_phase() != session::RoundPhase::COMMITTING);
     }
 
     RoundInput record(std::size_t slot, Key key, std::uint64_t start_ms, std::size_t frames) {
         Match& match = *matches.at(slot);
-        REQUIRE(match.start_recording_stage().has_value());
+        REQUIRE(MatchAccess::rounds(match).start_recording_stage().has_value());
         Devices devices;
         devices.apply(KeyEvent{.key = key, .down = true});
         MatchAccess::advance_frame(match, start_ms, devices);
@@ -259,7 +261,7 @@ struct SimultaneousRig {
         }
 
         devices.apply(KeyEvent{.key = key, .down = false});
-        auto recorded = match.finish_recording_stage();
+        auto recorded = MatchAccess::rounds(match).finish_recording_stage();
         REQUIRE(recorded.has_value());
         return std::move(*recorded);
     }
@@ -331,9 +333,9 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
     SimultaneousRig rig(2);
     const std::uint32_t start_checksum = rig.matches[0]->checksum();
     CHECK(rig.matches[1]->checksum() == start_checksum);
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
-    REQUIRE(rig.matches[0]->start_recording_stage().has_value());
-    REQUIRE(rig.matches[0]->finish_recording_stage().has_value());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).finish_recording_stage().has_value());
 
     std::uint64_t now_ms = 0;
     for (std::uint32_t round = 0; round < 2; ++round) {
@@ -343,20 +345,21 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
         CHECK_FALSE(host_input.frames.empty());
         CHECK_FALSE(guest_input.frames.empty());
 
-        REQUIRE(rig.matches[0]->submit_online_round(host_input));
-        REQUIRE(rig.matches[1]->submit_online_round(guest_input, nonce_for(static_cast<std::uint8_t>(20 + round))));
-        CHECK_FALSE(rig.matches[0]->start_recording_stage().has_value());
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input));
+        REQUIRE(MatchAccess::rounds(*rig.matches[1])
+                    .submit_online_round(guest_input, nonce_for(static_cast<std::uint8_t>(20 + round))));
+        CHECK_FALSE(MatchAccess::rounds(*rig.matches[0]).start_recording_stage().has_value());
 
-        for (int tick = 0;
-             tick < 400 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+        for (int tick = 0; tick < 400 && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                          MatchAccess::rounds(*rig.matches[1]).round_number() == round);
              ++tick) {
             rig.advance_all(now_ms);
         }
 
-        CHECK(rig.matches[0]->round_number() == round + 1);
-        CHECK(rig.matches[1]->round_number() == round + 1);
-        CHECK(rig.matches[0]->last_round_faults().empty());
-        CHECK(rig.matches[1]->last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == round + 1);
+        CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == round + 1);
+        CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
         CHECK(rig.matches[0]->checksum() != start_checksum);
     }
@@ -440,7 +443,7 @@ TEST_CASE("a simultaneous match shows the round's status under the board, alike 
     for (const bool recording : {false, true}) {
         CAPTURE(recording);
         if (recording) {
-            REQUIRE(match.start_recording_stage().has_value());
+            REQUIRE(MatchAccess::rounds(match).start_recording_stage().has_value());
             rig.advance_all(now_ms);
         }
 
@@ -468,8 +471,8 @@ TEST_CASE("late peer omitted from host close list plays empty input while stayin
 
     const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 5);
     const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 5);
-    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
-    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).submit_online_round(peer2_input, nonce_for(3)));
 
     // Pump commits to host, then host closes before peer 1 commits.
     for (int tick = 0; tick < 6; ++tick) {
@@ -477,18 +480,19 @@ TEST_CASE("late peer omitted from host close list plays empty input while stayin
     }
     rig.close_without_the_others(now_ms);
 
-    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0 ||
-                                      rig.matches[2]->round_number() == 0);
+    for (int tick = 0; tick < 400 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[1]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[2]).round_number() == 0);
          ++tick) {
         rig.advance_all(now_ms);
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
-    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
-    CHECK(rig.matches[0]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
 }
 
 TEST_CASE("peer disconnecting after close list leaves consistently on surviving machines",
@@ -501,9 +505,9 @@ TEST_CASE("peer disconnecting after close list leaves consistently on surviving 
     const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
     const RoundInput peer1_input = rig.record(1, Key::LEFT, now_ms, 4);
     const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 4);
-    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
-    REQUIRE(rig.matches[1]->submit_online_round(peer1_input, nonce_for(2)));
-    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(peer1_input, nonce_for(2)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).submit_online_round(peer2_input, nonce_for(3)));
 
     // record() ran online->service() up to 4 * FRAME_MS; step past it so the
     // host polls both client commits without letting peer 1's reveal arrive.
@@ -514,13 +518,14 @@ TEST_CASE("peer disconnecting after close list leaves consistently on surviving 
     rig.wires[0].pump();
     rig.wires[1].pump();
     MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
-    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     rig.wires[0].host_end.lost();
     rig.wires[0].client_end.lost();
     now_ms += FRAME_MS;
 
     // Pump host and peer 2 until both finish round 0 with peer 1 dropped.
-    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0);
+    for (int tick = 0; tick < 300 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[2]).round_number() == 0);
          ++tick) {
         rig.wires[1].pump();
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
@@ -529,12 +534,13 @@ TEST_CASE("peer disconnecting after close list leaves consistently on surviving 
         now_ms += FRAME_MS;
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
-    CHECK(rig.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
-    CHECK(rig.matches[2]->last_round_faults() == rig.matches[0]->last_round_faults());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).last_round_faults() ==
+          MatchAccess::rounds(*rig.matches[0]).last_round_faults());
 }
 
 TEST_CASE("online simultaneous match fades to ROUND_ENDED when last opponent disconnects",
@@ -546,15 +552,15 @@ TEST_CASE("online simultaneous match fades to ROUND_ENDED when last opponent dis
 
     const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
     const RoundInput peer1_input = rig.record(1, Key::RIGHT, now_ms, 4);
-    REQUIRE(rig.matches[0]->submit_online_round(host_input));
-    REQUIRE(rig.matches[1]->submit_online_round(peer1_input));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(peer1_input));
 
     now_ms = 5 * FRAME_MS;
     Devices idle;
     MatchAccess::advance_frame(*rig.matches[1], now_ms, idle);
     rig.wires[0].pump();
     MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
-    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     rig.wires[0].host_end.lost();
     rig.wires[0].client_end.lost();
     now_ms += FRAME_MS;
@@ -566,7 +572,7 @@ TEST_CASE("online simultaneous match fades to ROUND_ENDED when last opponent dis
 
     REQUIRE(rig.matches[0]->end().has_value());
     CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
-    CHECK(rig.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
 }
 
@@ -579,8 +585,8 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
 
     const RoundInput host_input = rig.record(0, Key::LEFT, now_ms, 4);
     const RoundInput peer2_input = rig.record(2, Key::RIGHT, now_ms, 4);
-    REQUIRE(rig.matches[0]->submit_online_round(host_input, nonce_for(1)));
-    REQUIRE(rig.matches[2]->submit_online_round(peer2_input, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).submit_online_round(peer2_input, nonce_for(3)));
 
     // Drop peer 1 before it commits; surviving peers wait in COMMITTING while
     // Escape remains responsive, then finish round 0 with peer 1 surrendered.
@@ -599,7 +605,8 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
     now_ms += 3 * FRAME_MS;
 
     Devices idle;
-    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0);
+    for (int tick = 0; tick < 300 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[2]).round_number() == 0);
          ++tick) {
         rig.wires[1].pump();
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
@@ -608,19 +615,21 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
         now_ms += FRAME_MS;
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
-    CHECK(rig.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::DISCONNECTED}});
-    CHECK(rig.matches[2]->last_round_faults() == rig.matches[0]->last_round_faults());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).last_round_faults() ==
+          MatchAccess::rounds(*rig.matches[0]).last_round_faults());
 
     // Round 1 must not re-announce peer 1.
     const RoundInput host_input2 = rig.record(0, Key::RIGHT, now_ms, 4);
     const RoundInput peer2_input2 = rig.record(2, Key::LEFT, now_ms, 4);
-    REQUIRE(rig.matches[0]->submit_online_round(host_input2, nonce_for(11)));
-    REQUIRE(rig.matches[2]->submit_online_round(peer2_input2, nonce_for(13)));
-    for (int tick = 0; tick < 300 && (rig.matches[0]->round_number() == 1 || rig.matches[2]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(host_input2, nonce_for(11)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).submit_online_round(peer2_input2, nonce_for(13)));
+    for (int tick = 0; tick < 300 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 1 ||
+                                      MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
          ++tick) {
         rig.wires[1].pump();
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
@@ -629,11 +638,11 @@ TEST_CASE("peer disconnecting during COMMITTING surrenders once on surviving mac
         now_ms += FRAME_MS;
     }
 
-    CHECK(rig.matches[0]->round_number() == 2);
-    CHECK(rig.matches[2]->round_number() == 2);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 2);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 2);
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
-    CHECK(rig.matches[0]->last_round_faults().empty());
-    CHECK(rig.matches[2]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).last_round_faults().empty());
 }
 
 TEST_CASE("two allies and their opponent agree at every Immediate round opening", "[game][online][simultaneous]") {
@@ -643,19 +652,22 @@ TEST_CASE("two allies and their opponent agree at every Immediate round opening"
         CAPTURE(round);
         for (std::size_t peer = 0; peer < rig.matches.size(); ++peer) {
             const auto input = rig.record(peer, peer == 1 ? Key::LEFT : Key::RIGHT, now_ms, 10);
-            REQUIRE(rig.matches.at(peer)->submit_online_round(
-                input, nonce_for(static_cast<std::uint8_t>(std::size_t{3} * round + peer))));
+            REQUIRE(
+                MatchAccess::rounds(*rig.matches.at(peer))
+                    .submit_online_round(input, nonce_for(static_cast<std::uint8_t>(std::size_t{3} * round + peer))));
         }
         now_ms += 10 * FRAME_MS;
-        for (int tick = 0;
-             tick < 500 && std::ranges::any_of(
-                               rig.matches, [round](const auto& match) { return match->round_number() == round; });
+        for (int tick = 0; tick < 500 && std::ranges::any_of(
+                                             rig.matches,
+                                             [round](const auto& match) {
+                                                 return MatchAccess::rounds(*match).round_number() == round;
+                                             });
              ++tick) {
             rig.advance_all(now_ms);
         }
         for (const auto& match : rig.matches) {
-            REQUIRE(match->round_number() == round + 1);
-            CHECK(match->last_round_faults().empty());
+            REQUIRE(MatchAccess::rounds(*match).round_number() == round + 1);
+            CHECK(MatchAccess::rounds(*match).last_round_faults().empty());
             CHECK(match->checksum() == rig.matches.front()->checksum());
         }
     }
@@ -665,19 +677,19 @@ TEST_CASE("a Settle surrender finishes recording as soon as the private match st
     constexpr std::uint8_t TURN_SECONDS = 20;
     SimultaneousRig rig(2, TURN_SECONDS);
     Match& host = *rig.matches[0];
-    REQUIRE(host.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(host).start_recording_stage());
     Devices keys;
     constexpr std::uint64_t TURN_MS = std::uint64_t{TURN_SECONDS} * 1000;
-    for (std::uint64_t now = 0; now < TURN_MS && !host.recording_done(); now += FRAME_MS) {
+    for (std::uint64_t now = 0; now < TURN_MS && !MatchAccess::rounds(host).recording_done(); now += FRAME_MS) {
         // Select Surrender after Skip Go, then use it.
         keys.apply(KeyEvent{.key = Key::F12, .down = now == 6000 || now == 6100});
         keys.apply(KeyEvent{.key = Key::SPACE, .down = now == 6200});
         MatchAccess::advance_frame(host, now, keys);
     }
-    REQUIRE(host.recording_done());
-    CHECK_FALSE(host.recording_closed_early());
-    CHECK(host.recording_stage_frames() < host.max_round_frames());
-    CHECK(host.finish_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(host).recording_done());
+    CHECK_FALSE(MatchAccess::rounds(host).recording_closed_early());
+    CHECK(MatchAccess::rounds(host).recording_stage_frames() < MatchAccess::rounds(host).max_round_frames());
+    CHECK(MatchAccess::rounds(host).finish_recording_stage().has_value());
 }
 
 TEST_CASE("offline matches reject online simultaneous round exchange operations", "[game][online][simultaneous]") {
@@ -695,13 +707,13 @@ TEST_CASE("offline matches reject online simultaneous round exchange operations"
                               wh::controls::default_bindings());
     REQUIRE(match.has_value());
     CHECK_FALSE(match->simultaneous());
-    CHECK(match->round_number() == 0);
-    CHECK(match->online_round_phase() == session::RoundPhase::IDLE);
-    CHECK_FALSE(match->submit_online_round(RoundInput{}).has_value());
+    CHECK(MatchAccess::rounds(*match).round_number() == 0);
+    CHECK(MatchAccess::rounds(*match).online_round_phase() == session::RoundPhase::IDLE);
+    CHECK_FALSE(MatchAccess::rounds(*match).submit_online_round(RoundInput{}).has_value());
     CHECK_FALSE(match->recording_left_ms().has_value());
-    CHECK_FALSE(match->recording_done());
-    CHECK(match->parted_peers().empty());
-    CHECK(match->last_round_faults().empty());
+    CHECK_FALSE(MatchAccess::rounds(*match).recording_done());
+    CHECK(MatchAccess::rounds(*match).parted_peers().empty());
+    CHECK(MatchAccess::rounds(*match).last_round_faults().empty());
 }
 
 TEST_CASE("RecordingStage keeps surviving online peers present across active turns", "[game][online][simultaneous]") {
@@ -1067,9 +1079,9 @@ TEST_CASE("Escape menu during simultaneous wait offers only Quit, closes on tran
 
     // Starting RecordingStage closes an open Escape menu automatically.
     REQUIRE(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::MENU);
-    REQUIRE(rig.matches[0]->start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).start_recording_stage().has_value());
     CHECK(rig.matches[0]->escape_menu() == wh::game::EscapeMenuShown::NONE);
-    auto host_input = rig.matches[0]->finish_recording_stage();
+    auto host_input = MatchAccess::rounds(*rig.matches[0]).finish_recording_stage();
     REQUIRE(host_input.has_value());
 
     // Starting play-out closes an open Escape menu on the client automatically.
@@ -1078,13 +1090,14 @@ TEST_CASE("Escape menu during simultaneous wait offers only Quit, closes on tran
     Devices guest_devices;
     press_escape(*rig.matches[1], guest_devices);
     REQUIRE(rig.matches[1]->escape_menu() == wh::game::EscapeMenuShown::MENU);
-    REQUIRE(rig.matches[0]->submit_online_round(*host_input));
-    REQUIRE(rig.matches[1]->submit_online_round(guest_input));
-    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(*host_input));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(guest_input));
+    for (int tick = 0; tick < 400 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
          ++tick) {
         rig.advance_all(now_ms);
     }
-    REQUIRE(rig.matches[1]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK(rig.matches[1]->escape_menu() == wh::game::EscapeMenuShown::NONE);
 
     // Confirming Quit during simultaneous wait fades cleanly to ROUND_ENDED.
@@ -1114,16 +1127,17 @@ TEST_CASE("online simultaneous play-out checksums stay independent of display ca
     wh::controls::ActionLog idle_log;
     idle_log.frames.resize(520);
     for (std::size_t slot = 0; slot < 3; ++slot) {
-        REQUIRE(
-            rig.matches[slot]->submit_online_round({.team = static_cast<std::int32_t>(slot + 1), .frames = idle_log},
-                                                   nonce_for(static_cast<std::uint8_t>(10 + slot))));
+        REQUIRE(MatchAccess::rounds(*rig.matches[slot])
+                    .submit_online_round({.team = static_cast<std::int32_t>(slot + 1), .frames = idle_log},
+                                         nonce_for(static_cast<std::uint8_t>(10 + slot))));
     }
 
     Devices idle;
     std::array<std::uint64_t, 3> clock_ms{0, 0, 0};
     // Pump commit-reveal at 50 Hz until all peers start play-out.
-    for (int tick = 0; tick < 60 && (!rig.matches[0]->playing_out() || !rig.matches[1]->playing_out() ||
-                                     !rig.matches[2]->playing_out());
+    for (int tick = 0; tick < 60 && (!MatchAccess::rounds(*rig.matches[0]).playing_out() ||
+                                     !MatchAccess::rounds(*rig.matches[1]).playing_out() ||
+                                     !MatchAccess::rounds(*rig.matches[2]).playing_out());
          ++tick) {
         for (StreamWire& wire : rig.wires) {
             wire.pump();
@@ -1133,32 +1147,32 @@ TEST_CASE("online simultaneous play-out checksums stay independent of display ca
             clock_ms[slot] += FRAME_MS;
         }
     }
-    REQUIRE(rig.matches[0]->playing_out());
-    REQUIRE(rig.matches[1]->playing_out());
-    REQUIRE(rig.matches[2]->playing_out());
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).playing_out());
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).playing_out());
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).playing_out());
 
     // Advance peer 0 at 50 Hz, peer 1 at ~144 Hz (7 ms), and peer 2 after a
     // 600 ms stall in 80 ms catch-up bursts.
     std::uint64_t peer2_delay = 600;
-    for (int step = 0; step < 3000 && rig.matches[0]->round_number() == 0; ++step) {
+    for (int step = 0; step < 3000 && MatchAccess::rounds(*rig.matches[0]).round_number() == 0; ++step) {
         MatchAccess::advance_frame(*rig.matches[0], clock_ms[0], idle);
         clock_ms[0] += FRAME_MS;
     }
-    for (int step = 0; step < 6000 && rig.matches[1]->round_number() == 0; ++step) {
+    for (int step = 0; step < 6000 && MatchAccess::rounds(*rig.matches[1]).round_number() == 0; ++step) {
         MatchAccess::advance_frame(*rig.matches[1], clock_ms[1], idle);
         clock_ms[1] += 7;
     }
     // Wait with unchanged/advancing display ticks before peer 2 bursts through play-out.
     MatchAccess::advance_frame(*rig.matches[2], clock_ms[2] + peer2_delay, idle);
     clock_ms[2] += peer2_delay;
-    for (int step = 0; step < 1000 && rig.matches[2]->round_number() == 0; ++step) {
+    for (int step = 0; step < 1000 && MatchAccess::rounds(*rig.matches[2]).round_number() == 0; ++step) {
         clock_ms[2] += 80;
         MatchAccess::advance_frame(*rig.matches[2], clock_ms[2], idle);
     }
 
-    REQUIRE(rig.matches[0]->round_number() == 1);
-    REQUIRE(rig.matches[1]->round_number() == 1);
-    REQUIRE(rig.matches[2]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->steps() == rig.matches[1]->steps());
     CHECK(rig.matches[0]->steps() == rig.matches[2]->steps());
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
@@ -1171,20 +1185,20 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
     std::uint64_t now_ms = 0;
     const RoundInput empty_host{.team = 1, .frames = {}};
     const RoundInput empty_peer{.team = 2, .frames = {}};
-    REQUIRE(rig.matches[0]->submit_online_round(empty_host, nonce_for(1)));
-    REQUIRE(rig.matches[1]->submit_online_round(empty_peer, nonce_for(2)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(empty_host, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(empty_peer, nonce_for(2)));
 
     Devices idle;
     MatchAccess::advance_frame(*rig.matches[1], now_ms, idle);
     rig.wires[0].pump();
     MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
-    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
 
     // 600 calls at unchanged timestamp do not advance the reveal deadline.
     for (int call = 0; call < 600; ++call) {
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
     }
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
 
     // ~144 Hz calls (7 ms steps) for 29 s exceed 1500 calls without timing out.
     const std::uint64_t start_ms = now_ms;
@@ -1192,36 +1206,37 @@ TEST_CASE("online simultaneous reveal deadline follows 50 Hz time rather than di
         now_ms += 7;
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
     }
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
 
     // Crossing 30 s (1500 ticks at 50 Hz) times out peer 1 cleanly.
-    while (now_ms - start_ms < REVEAL_WAIT_MS + 500 && rig.matches[0]->last_round_faults().empty()) {
+    while (now_ms - start_ms < REVEAL_WAIT_MS + 500 &&
+           MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty()) {
         now_ms += 7;
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
     }
     CHECK(now_ms - start_ms >= REVEAL_WAIT_MS - 100);
     CHECK(now_ms - start_ms < REVEAL_WAIT_MS + 500);
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
     // Also verify 30 Hz cadence (33 ms steps) fires near 30 s rather than 49.5 s.
     SimultaneousRig rig30(2);
     std::uint64_t now30 = 0;
-    REQUIRE(rig30.matches[0]->submit_online_round(empty_host, nonce_for(3)));
-    REQUIRE(rig30.matches[1]->submit_online_round(empty_peer, nonce_for(4)));
+    REQUIRE(MatchAccess::rounds(*rig30.matches[0]).submit_online_round(empty_host, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig30.matches[1]).submit_online_round(empty_peer, nonce_for(4)));
     MatchAccess::advance_frame(*rig30.matches[1], now30, idle);
     rig30.wires[0].pump();
     MatchAccess::advance_frame(*rig30.matches[0], now30, idle);
-    REQUIRE(rig30.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    while (now30 < REVEAL_WAIT_MS + 1000 && rig30.matches[0]->last_round_faults().empty()) {
+    REQUIRE(MatchAccess::rounds(*rig30.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
+    while (now30 < REVEAL_WAIT_MS + 1000 && MatchAccess::rounds(*rig30.matches[0]).last_round_faults().empty()) {
         now30 += 33;
         MatchAccess::advance_frame(*rig30.matches[0], now30, idle);
     }
-    CHECK(rig30.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig30.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
     CHECK(now30 >= REVEAL_WAIT_MS - 100);
     CHECK(now30 < REVEAL_WAIT_MS + 1000);
-    CHECK(rig30.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig30.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
@@ -1254,17 +1269,17 @@ TEST_CASE("a host gives up on a peer that shows progress but keeps its recording
     };
     Devices idle;
     std::uint64_t now_ms = 0;
-    REQUIRE(host.submit_online_round(RoundInput{.team = 1, .frames = {}}, nonce_for(9)));
+    REQUIRE(MatchAccess::rounds(host).submit_online_round(RoundInput{.team = 1, .frames = {}}, nonce_for(9)));
     from_peer(session::encode_commit({.round = 0, .hash = session::round_commit_hash(0, 1, nonce, bytes)}));
     MatchAccess::advance_frame(host, now_ms, idle);
-    REQUIRE(host.online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(host).online_round_phase() == session::RoundPhase::REVEALING);
 
     constexpr std::uint64_t SECOND_MS = 1000;
     constexpr std::uint64_t STEP_MS = 200;
     std::uint64_t given_up_ms = 0;
     SECTION("only its progress comes, each second") {
         given_up_ms = REVEAL_WAIT_MS;
-        while (now_ms < given_up_ms + SECOND_MS && host.last_round_faults().empty()) {
+        while (now_ms < given_up_ms + SECOND_MS && MatchAccess::rounds(host).last_round_faults().empty()) {
             if (now_ms % SECOND_MS == 0) {
                 from_peer(session::encode_progress({.round = 0}));
             }
@@ -1277,7 +1292,7 @@ TEST_CASE("a host gives up on a peer that shows progress but keeps its recording
         constexpr std::uint64_t CHUNK_EVERY_MS = 20'000;
         std::size_t sent = 0;
         given_up_ms = 2 * REVEAL_WAIT_MS;
-        while (now_ms < given_up_ms + SECOND_MS && host.last_round_faults().empty()) {
+        while (now_ms < given_up_ms + SECOND_MS && MatchAccess::rounds(host).last_round_faults().empty()) {
             if (now_ms % CHUNK_EVERY_MS == 0) {
                 from_peer(chunks.at(sent));
                 ++sent;
@@ -1289,8 +1304,8 @@ TEST_CASE("a host gives up on a peer that shows progress but keeps its recording
     }
     CHECK(now_ms >= given_up_ms);
     CHECK(now_ms < given_up_ms + SECOND_MS);
-    CHECK(host.online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(host.last_round_faults() ==
+    CHECK(MatchAccess::rounds(host).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(host).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
@@ -1332,8 +1347,8 @@ TEST_CASE("host loss ends online simultaneous clients as HOST_LOST without count
 
     // Client 2 loses host while REVEALING (withhold client 2's reveal so
     // neither host nor client can finalize round 0 before disconnect).
-    REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
-    REQUIRE(rig.matches[2]->submit_online_round({.team = 3, .frames = {}}, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).submit_online_round({.team = 3, .frames = {}}, nonce_for(3)));
     MatchAccess::advance_frame(*rig.matches[2], now_ms, idle);
     rig.wires[1].pump();
     MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
@@ -1344,7 +1359,7 @@ TEST_CASE("host loss ends online simultaneous clients as HOST_LOST without count
     }
     now_ms += FRAME_MS;
     MatchAccess::advance_frame(*rig.matches[2], now_ms, idle);
-    REQUIRE(rig.matches[2]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[2]).online_round_phase() == session::RoundPhase::REVEALING);
     rig.wires[1].host_end.lost();
     rig.wires[1].client_end.lost();
     for (int tick = 0; tick < 60 && !rig.matches[2]->end(); ++tick) {
@@ -1365,39 +1380,39 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     std::uint64_t now_ms = 0;
     const RoundInput empty_host{.team = 1, .frames = {}};
     const RoundInput empty_peer{.team = 2, .frames = {}};
-    REQUIRE(rig5.matches[0]->submit_online_round(empty_host, nonce_for(1)));
-    REQUIRE(rig5.matches[1]->submit_online_round(empty_peer, nonce_for(2)));
+    REQUIRE(MatchAccess::rounds(*rig5.matches[0]).submit_online_round(empty_host, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig5.matches[1]).submit_online_round(empty_peer, nonce_for(2)));
     Devices idle;
     MatchAccess::advance_frame(*rig5.matches[1], now_ms, idle);
     rig5.wires[0].pump();
     MatchAccess::advance_frame(*rig5.matches[0], now_ms, idle);
-    REQUIRE(rig5.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig5.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
 
     // At 5 FPS (200 ms steps), the 30-second deadline fires near 30 s, not 60 s.
     while (now_ms < REVEAL_WAIT_MS - 200) {
         now_ms += 200;
         MatchAccess::advance_frame(*rig5.matches[0], now_ms, idle);
     }
-    CHECK(rig5.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig5.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     now_ms += 400;
     MatchAccess::advance_frame(*rig5.matches[0], now_ms, idle);
-    CHECK(rig5.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig5.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig5.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig5.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
     // After a single 32-second stall, the deadline fires immediately.
     SimultaneousRig rig_stall(2);
     now_ms = 0;
-    REQUIRE(rig_stall.matches[0]->submit_online_round(empty_host, nonce_for(3)));
-    REQUIRE(rig_stall.matches[1]->submit_online_round(empty_peer, nonce_for(4)));
+    REQUIRE(MatchAccess::rounds(*rig_stall.matches[0]).submit_online_round(empty_host, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig_stall.matches[1]).submit_online_round(empty_peer, nonce_for(4)));
     MatchAccess::advance_frame(*rig_stall.matches[1], now_ms, idle);
     rig_stall.wires[0].pump();
     MatchAccess::advance_frame(*rig_stall.matches[0], now_ms, idle);
-    REQUIRE(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_stall.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     now_ms += LONG_STALL_MS;
     MatchAccess::advance_frame(*rig_stall.matches[0], now_ms, idle);
-    CHECK(rig_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig_stall.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig_stall.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_stall.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
     // A 32-second stall while COMMITTING with the last commit ready to read
@@ -1405,23 +1420,23 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     // the stall to the new deadline, and still times out ~30 s later.
     SimultaneousRig rig_commit_stall(2);
     now_ms = 0;
-    REQUIRE(rig_commit_stall.matches[0]->submit_online_round(empty_host, nonce_for(5)));
-    REQUIRE(rig_commit_stall.matches[1]->submit_online_round(empty_peer, nonce_for(6)));
+    REQUIRE(MatchAccess::rounds(*rig_commit_stall.matches[0]).submit_online_round(empty_host, nonce_for(5)));
+    REQUIRE(MatchAccess::rounds(*rig_commit_stall.matches[1]).submit_online_round(empty_peer, nonce_for(6)));
     MatchAccess::advance_frame(*rig_commit_stall.matches[0], now_ms, idle);
     MatchAccess::advance_frame(*rig_commit_stall.matches[1], now_ms, idle);
     rig_commit_stall.wires[0].pump();
-    REQUIRE(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    REQUIRE(MatchAccess::rounds(*rig_commit_stall.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING);
     now_ms = LONG_STALL_MS;
     MatchAccess::advance_frame(*rig_commit_stall.matches[0], now_ms, idle);
-    CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    CHECK(rig_commit_stall.matches[0]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_commit_stall.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig_commit_stall.matches[0]).last_round_faults().empty());
     now_ms = LONG_STALL_MS + REVEAL_WAIT_MS - 200;
     MatchAccess::advance_frame(*rig_commit_stall.matches[0], now_ms, idle);
-    CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig_commit_stall.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     now_ms = LONG_STALL_MS + REVEAL_WAIT_MS + 200;
     MatchAccess::advance_frame(*rig_commit_stall.matches[0], now_ms, idle);
-    CHECK(rig_commit_stall.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig_commit_stall.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig_commit_stall.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_commit_stall.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 
     // A full many-chunk reveal already buffered in the link before a 32-second
@@ -1451,13 +1466,13 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     // Far more messages than the session reads in one go.
     REQUIRE(large_chunks.size() > 40);
 
-    REQUIRE(rig_buffered.matches[0]->submit_online_round(empty_host, nonce_for(9)));
+    REQUIRE(MatchAccess::rounds(*rig_buffered.matches[0]).submit_online_round(empty_host, nonce_for(9)));
     rig_buffered.wires[0].host_end.push(
         wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
                                      session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     MatchAccess::advance_frame(*rig_buffered.matches[0], now_ms, idle);
-    REQUIRE(rig_buffered.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_buffered.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     for (const auto& chunk : large_chunks) {
         rig_buffered.wires[0].host_end.push(wh::protocol::framing::frame(
             wh::protocol::framing::Channel::GAME,
@@ -1465,23 +1480,23 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     }
     now_ms = LONG_STALL_MS;
     MatchAccess::advance_frame(*rig_buffered.matches[0], now_ms, idle);
-    CHECK(rig_buffered.matches[0]->last_round_faults().empty());
-    CHECK(rig_buffered.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_buffered.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_buffered.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
 
     // On an ordinary 20 ms service tick with one reveal tick remaining, all
     // the already-buffered chunks are still drained before the tick expires.
     SimultaneousRig rig_last_tick(2, 30);
     now_ms = 0;
-    REQUIRE(rig_last_tick.matches[0]->submit_online_round(empty_host, nonce_for(10)));
+    REQUIRE(MatchAccess::rounds(*rig_last_tick.matches[0]).submit_online_round(empty_host, nonce_for(10)));
     rig_last_tick.wires[0].host_end.push(
         wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
                                      session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     MatchAccess::advance_frame(*rig_last_tick.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     now_ms = REVEAL_WAIT_MS - 20;
     MatchAccess::advance_frame(*rig_last_tick.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     for (const auto& chunk : large_chunks) {
         rig_last_tick.wires[0].host_end.push(wh::protocol::framing::frame(
             wh::protocol::framing::Channel::GAME,
@@ -1489,23 +1504,23 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     }
     now_ms = REVEAL_WAIT_MS;
     MatchAccess::advance_frame(*rig_last_tick.matches[0], now_ms, idle);
-    CHECK(rig_last_tick.matches[0]->last_round_faults().empty());
-    CHECK(rig_last_tick.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_last_tick.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_last_tick.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
 
     // Control packets queued ahead of the many-chunk reveal on the last tick
     // still count as poll progress so the buffered reveal is not expired.
     SimultaneousRig rig_last_tick_ctrl(2, 30);
     now_ms = 0;
-    REQUIRE(rig_last_tick_ctrl.matches[0]->submit_online_round(empty_host, nonce_for(11)));
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl.matches[0]).submit_online_round(empty_host, nonce_for(11)));
     rig_last_tick_ctrl.wires[0].host_end.push(
         wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
                                      session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     MatchAccess::advance_frame(*rig_last_tick_ctrl.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     now_ms = REVEAL_WAIT_MS - 20;
     MatchAccess::advance_frame(*rig_last_tick_ctrl.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     rig_last_tick_ctrl.wires[0].host_end.push(wh::protocol::framing::frame(
         wh::protocol::framing::Channel::GAME,
         session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = 0}, {})));
@@ -1519,23 +1534,25 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     }
     now_ms = REVEAL_WAIT_MS;
     MatchAccess::advance_frame(*rig_last_tick_ctrl.matches[0], now_ms, idle);
-    CHECK(rig_last_tick_ctrl.matches[0]->last_round_faults().empty());
-    CHECK(rig_last_tick_ctrl.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_last_tick_ctrl.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_last_tick_ctrl.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
 
     // More than 16 control packets ahead of a many-chunk reveal defer the final
     // deadline tick until the buffered input finishes draining.
     SimultaneousRig rig_last_tick_ctrl24(2, 30);
     now_ms = 0;
-    REQUIRE(rig_last_tick_ctrl24.matches[0]->submit_online_round(empty_host, nonce_for(12)));
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).submit_online_round(empty_host, nonce_for(12)));
     rig_last_tick_ctrl24.wires[0].host_end.push(
         wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
                                      session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     MatchAccess::advance_frame(*rig_last_tick_ctrl24.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).online_round_phase() ==
+            session::RoundPhase::REVEALING);
     now_ms = REVEAL_WAIT_MS - 20;
     MatchAccess::advance_frame(*rig_last_tick_ctrl24.matches[0], now_ms, idle);
-    REQUIRE(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).online_round_phase() ==
+            session::RoundPhase::REVEALING);
     for (std::uint32_t count = 0; count < 24; ++count) {
         rig_last_tick_ctrl24.wires[0].host_end.push(wh::protocol::framing::frame(
             wh::protocol::framing::Channel::GAME,
@@ -1548,16 +1565,16 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
     }
     now_ms = REVEAL_WAIT_MS;
     MatchAccess::advance_frame(*rig_last_tick_ctrl24.matches[0], now_ms, idle);
-    CHECK(rig_last_tick_ctrl24.matches[0]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).last_round_faults().empty());
     MatchAccess::advance_frame(*rig_last_tick_ctrl24.matches[0], now_ms, idle);
-    CHECK(rig_last_tick_ctrl24.matches[0]->last_round_faults().empty());
-    CHECK(rig_last_tick_ctrl24.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig_last_tick_ctrl24.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
 
     // Sustained BARRIER_ACK spam across frames cannot keep a round open or
     // prevent REVEAL_TIMEOUT from firing.
     SimultaneousRig rig_spam(2, 30);
     now_ms = 0;
-    REQUIRE(rig_spam.matches[0]->submit_online_round(empty_host, nonce_for(16)));
+    REQUIRE(MatchAccess::rounds(*rig_spam.matches[0]).submit_online_round(empty_host, nonce_for(16)));
     MatchAccess::advance_frame(*rig_spam.matches[0], now_ms, idle);
     const auto spam_control = [&](std::uint32_t count) {
         for (std::uint32_t index = 0; index < count; ++index) {
@@ -1566,24 +1583,26 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
                 session::packet({.slot = 1, .type = session::PacketType::BARRIER_ACK, .value = index}, {})));
         }
     };
-    for (int second = 0; second < 90 && rig_spam.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING;
+    for (int second = 0; second < 90 && MatchAccess::rounds(*rig_spam.matches[0]).online_round_phase() ==
+                                            session::RoundPhase::COMMITTING;
          ++second) {
         spam_control(200);
         now_ms += 1000;
         MatchAccess::advance_frame(*rig_spam.matches[0], now_ms, idle);
     }
-    CHECK(rig_spam.matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(*rig_spam.matches[0]).online_round_phase() != session::RoundPhase::COMMITTING);
 
     SimultaneousRig rig_reveal_spam(2, 30);
     now_ms = 0;
-    REQUIRE(rig_reveal_spam.matches[0]->submit_online_round(empty_host, nonce_for(17)));
+    REQUIRE(MatchAccess::rounds(*rig_reveal_spam.matches[0]).submit_online_round(empty_host, nonce_for(17)));
     rig_reveal_spam.wires[0].host_end.push(
         wh::protocol::framing::frame(wh::protocol::framing::Channel::GAME,
                                      session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0},
                                                      session::encode_commit({.round = 0, .hash = large_hash}))));
     MatchAccess::advance_frame(*rig_reveal_spam.matches[0], now_ms, idle);
-    REQUIRE(rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
-    for (int step = 0; step < 40 && rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::REVEALING;
+    REQUIRE(MatchAccess::rounds(*rig_reveal_spam.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
+    for (int step = 0; step < 40 && MatchAccess::rounds(*rig_reveal_spam.matches[0]).online_round_phase() ==
+                                        session::RoundPhase::REVEALING;
          ++step) {
         for (std::uint32_t index = 0; index < 2000; ++index) {
             rig_reveal_spam.wires[0].host_end.push(wh::protocol::framing::frame(
@@ -1593,8 +1612,8 @@ TEST_CASE("online simultaneous reveal deadline follows true elapsed time at 5 FP
         now_ms += 1000;
         MatchAccess::advance_frame(*rig_reveal_spam.matches[0], now_ms, idle);
     }
-    CHECK(rig_reveal_spam.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig_reveal_spam.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig_reveal_spam.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig_reveal_spam.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::REVEAL_TIMEOUT}});
 }
 
@@ -1602,8 +1621,8 @@ TEST_CASE("a recording too large for the wire is sent as far as it fits", "[game
     constexpr std::uint8_t TURN_SECONDS = 60;
     SimultaneousRig rig(2, TURN_SECONDS, wh::assets::WormheadTurnEndPolicy::IMMEDIATE);
     // Every frame differs from the last in all a frame holds, by as much as it can.
-    RoundInput busy{.team = rig.matches[0]->online_local_team(), .frames = {}};
-    for (std::size_t index = 0; index < rig.matches[0]->max_round_frames(); ++index) {
+    RoundInput busy{.team = MatchAccess::rounds(*rig.matches[0]).online_local_team(), .frames = {}};
+    for (std::size_t index = 0; index < MatchAccess::rounds(*rig.matches[0]).max_round_frames(); ++index) {
         constexpr std::int32_t FAR = 0x7FFF;
         const bool odd = index % 2 != 0;
         wh::controls::ActionFrame frame;
@@ -1622,20 +1641,21 @@ TEST_CASE("a recording too large for the wire is sent as far as it fits", "[game
     }
 
     // More than halving it until it fits would leave.
-    const std::size_t sent = rig.matches[0]->submit_online_round(busy).value();
+    const std::size_t sent = MatchAccess::rounds(*rig.matches[0]).submit_online_round(busy).value();
     CHECK(sent > busy.frames.size() / 2);
     CHECK(sent < busy.frames.size());
-    REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).value() == 0);
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round({.team = 2, .frames = {}}).value() == 0);
     std::uint64_t now_ms = 0;
     constexpr int MOST_TICKS = 20'000;
-    for (int tick = 0;
-         tick < MOST_TICKS && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0); ++tick) {
+    for (int tick = 0; tick < MOST_TICKS && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                             MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
+         ++tick) {
         rig.advance_all(now_ms);
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
-    CHECK(rig.matches[1]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
@@ -1644,19 +1664,20 @@ TEST_CASE("omitted client exits RecordingStage automatically when the online rou
     SimultaneousRig rig(2);
     std::uint64_t now_ms = 0;
 
-    REQUIRE(rig.matches[1]->start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).start_recording_stage().has_value());
     REQUIRE(rig.matches[1]->recording_stage());
-    REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
     rig.close_without_the_others(now_ms);
 
-    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+    for (int tick = 0; tick < 400 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
          ++tick) {
         rig.advance_all(now_ms);
     }
 
     CHECK_FALSE(rig.matches[1]->recording_stage());
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
@@ -1695,15 +1716,15 @@ TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled
     // takes no more once the client's reveal has come.
     const auto block_final = [](SimultaneousRig& blocked, std::uint64_t& now_ms) {
         Devices idle;
-        REQUIRE(blocked.matches[0]->submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
-        REQUIRE(blocked.matches[1]->submit_online_round({.team = 2, .frames = {}}, nonce_for(2)));
+        REQUIRE(MatchAccess::rounds(*blocked.matches[0]).submit_online_round({.team = 1, .frames = {}}, nonce_for(1)));
+        REQUIRE(MatchAccess::rounds(*blocked.matches[1]).submit_online_round({.team = 2, .frames = {}}, nonce_for(2)));
         for (std::size_t slot : {std::size_t{1}, std::size_t{0}, std::size_t{1}}) {
             MatchAccess::advance_frame(*blocked.matches.at(slot), now_ms, idle);
             blocked.wires[0].pump();
             now_ms += FRAME_MS;
         }
 
-        REQUIRE(blocked.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+        REQUIRE(MatchAccess::rounds(*blocked.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
         blocked.wires[0].host_end.set_unsent(4096);
     };
 
@@ -1712,11 +1733,11 @@ TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled
     std::uint64_t now_ms = 0;
     Devices host_devices;
     block_final(rig, now_ms);
-    for (int tick = 0; tick < 400 && rig.matches[0]->round_number() == 0; ++tick) {
+    for (int tick = 0; tick < 400 && MatchAccess::rounds(*rig.matches[0]).round_number() == 0; ++tick) {
         now_ms += FRAME_MS;
         MatchAccess::advance_frame(*rig.matches[0], now_ms, host_devices);
     }
-    REQUIRE(rig.matches[0]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
     confirm_quit(*rig.matches[0], host_devices, now_ms);
     for (int tick = 0; tick < 80; ++tick) {
         now_ms += FRAME_MS;
@@ -1739,11 +1760,11 @@ TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled
     std::uint64_t now2 = 0;
     Devices host_devices2;
     block_final(stalled, now2);
-    for (int tick = 0; tick < 400 && stalled.matches[0]->round_number() == 0; ++tick) {
+    for (int tick = 0; tick < 400 && MatchAccess::rounds(*stalled.matches[0]).round_number() == 0; ++tick) {
         now2 += FRAME_MS;
         MatchAccess::advance_frame(*stalled.matches[0], now2, host_devices2);
     }
-    REQUIRE(stalled.matches[0]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*stalled.matches[0]).round_number() == 1);
     confirm_quit(*stalled.matches[0], host_devices2, now2);
     for (int tick = 0; tick < 80; ++tick) {
         now2 += FRAME_MS;
@@ -1760,14 +1781,15 @@ TEST_CASE("host drains final round messages before ROUND_ENDED and drops stalled
 TEST_CASE("online simultaneous rounds enforce the scheme's turn duration symmetrically",
           "[game][online][simultaneous]") {
     SimultaneousRig rig(2, 10);
-    CHECK(rig.matches[0]->max_round_frames() == 500);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).max_round_frames() == 500);
 
     wh::controls::ActionLog at_limit;
     at_limit.frames.resize(500);
     wh::controls::ActionLog over_limit;
     over_limit.frames.resize(501);
-    CHECK_FALSE(rig.matches[0]->submit_online_round({.team = 1, .frames = over_limit}).has_value());
-    REQUIRE(rig.matches[0]->submit_online_round({.team = 1, .frames = at_limit}).has_value());
+    CHECK_FALSE(
+        MatchAccess::rounds(*rig.matches[0]).submit_online_round({.team = 1, .frames = over_limit}).has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round({.team = 1, .frames = at_limit}).has_value());
 
     // Remote peer sends a 501-frame reveal bypassing local validation; host rejects it.
     session::RoundValidation wire_rules;
@@ -1787,19 +1809,19 @@ TEST_CASE("online simultaneous rounds enforce the scheme's turn duration symmetr
     Devices idle;
     std::uint64_t now_ms = 0;
     MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
-    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
 
     for (const auto& chunk : bad_chunks) {
         rig.wires[0].host_end.push(wh::protocol::framing::frame(
             wh::protocol::framing::Channel::GAME,
             session::packet({.slot = 1, .type = session::PacketType::ROUND, .value = 0}, chunk)));
     }
-    for (int tick = 0; tick < 60 && rig.matches[0]->last_round_faults().empty(); ++tick) {
+    for (int tick = 0; tick < 60 && MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty(); ++tick) {
         now_ms += FRAME_MS;
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
     }
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMPLETE);
-    CHECK(rig.matches[0]->last_round_faults() ==
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() ==
           std::vector<session::RoundFault>{{.peer = 1, .fault = session::RoundPeerFault::INVALID_REVEAL}});
 }
 
@@ -1807,7 +1829,7 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
           "[game][online][simultaneous]") {
     const auto record_bazooka = [](SimultaneousRig& rig, std::size_t slot, std::uint64_t start_ms) {
         Match& match = *rig.matches.at(slot);
-        REQUIRE(match.start_recording_stage().has_value());
+        REQUIRE(MatchAccess::rounds(match).start_recording_stage().has_value());
         Devices devices;
         std::uint64_t now = start_ms;
         // Select Bazooka (F1), hold Space briefly, then release so the shot is
@@ -1828,7 +1850,7 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
             MatchAccess::advance_frame(match, now, devices);
             now += FRAME_MS;
         }
-        auto recorded = match.finish_recording_stage();
+        auto recorded = MatchAccess::rounds(match).finish_recording_stage();
         REQUIRE(recorded.has_value());
         return std::move(*recorded);
     };
@@ -1845,14 +1867,14 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
 
     const auto run_round = [](SimultaneousRig& rig, std::uint64_t& now_ms, std::uint32_t expected_round,
                               const RoundInput& host_input, const RoundInput& guest_input) {
-        REQUIRE(
-            rig.matches[0]->submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + expected_round))));
-        REQUIRE(rig.matches[1]->submit_online_round(guest_input,
-                                                    nonce_for(static_cast<std::uint8_t>(30 + expected_round))));
+        REQUIRE(MatchAccess::rounds(*rig.matches[0])
+                    .submit_online_round(host_input, nonce_for(static_cast<std::uint8_t>(10 + expected_round))));
+        REQUIRE(MatchAccess::rounds(*rig.matches[1])
+                    .submit_online_round(guest_input, nonce_for(static_cast<std::uint8_t>(30 + expected_round))));
         CAPTURE(expected_round, rig.matches[0]->backend());
         std::array<bool, 2> saw_blast{};
-        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == expected_round ||
-                                          rig.matches[1]->round_number() == expected_round);
+        for (int tick = 0; tick < 600 && (MatchAccess::rounds(*rig.matches[0]).round_number() == expected_round ||
+                                          MatchAccess::rounds(*rig.matches[1]).round_number() == expected_round);
              ++tick) {
             rig.advance_all(now_ms);
             for (std::size_t peer = 0; peer < saw_blast.size(); ++peer) {
@@ -1861,10 +1883,10 @@ TEST_CASE("online simultaneous Immediate stays in sync across rounds with a shot
                 }
             }
         }
-        REQUIRE(rig.matches[0]->round_number() == expected_round + 1);
-        REQUIRE(rig.matches[1]->round_number() == expected_round + 1);
-        CHECK(rig.matches[0]->last_round_faults().empty());
-        CHECK(rig.matches[1]->last_round_faults().empty());
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == expected_round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == expected_round + 1);
+        CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
         return saw_blast;
     };
@@ -1909,20 +1931,23 @@ TEST_CASE("online Immediate records each manual placement before opening combat"
         CAPTURE(round);
         const auto before = rig.matches[0]->steps();
         for (std::size_t peer = 0; peer < inputs.size(); ++peer) {
-            REQUIRE(rig.matches.at(peer)->submit_online_round(
-                inputs.at(peer), nonce_for(static_cast<std::uint8_t>(std::size_t{2} * round + peer))));
+            REQUIRE(MatchAccess::rounds(*rig.matches.at(peer))
+                        .submit_online_round(inputs.at(peer),
+                                             nonce_for(static_cast<std::uint8_t>(std::size_t{2} * round + peer))));
         }
 
-        for (std::size_t tick = 0; tick < 2 * PLACEMENT_FRAMES &&
-                                   (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+        for (std::size_t tick = 0;
+             tick < 2 * PLACEMENT_FRAMES && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                             MatchAccess::rounds(*rig.matches[1]).round_number() == round);
              ++tick) {
             rig.advance_all(now_ms);
         }
 
         for (const auto& peer : rig.matches) {
-            CAPTURE(peer->steps(), peer->online_round_phase(), peer->playing_out(), peer->end());
-            REQUIRE(peer->round_number() == round + 1);
-            CHECK(peer->last_round_faults().empty());
+            CAPTURE(peer->steps(), MatchAccess::rounds(*peer).online_round_phase(),
+                    MatchAccess::rounds(*peer).playing_out(), peer->end());
+            REQUIRE(MatchAccess::rounds(*peer).round_number() == round + 1);
+            CHECK(MatchAccess::rounds(*peer).last_round_faults().empty());
             CHECK(peer->checksum() == rig.matches[0]->checksum());
             CHECK(peer->steps() == rig.matches[0]->steps());
         }
@@ -1931,18 +1956,20 @@ TEST_CASE("online Immediate records each manual placement before opening combat"
 
     for (std::uint32_t round = 0; round < 4; ++round) {
         CAPTURE(round);
-        const std::array teams{rig.matches[0]->online_local_team(), rig.matches[1]->online_local_team()};
+        const std::array teams{MatchAccess::rounds(*rig.matches[0]).online_local_team(),
+                               MatchAccess::rounds(*rig.matches[1]).online_local_team()};
         REQUIRE((teams == std::array{1, 0} || teams == std::array{0, 2}));
         const std::size_t owner = teams[0] == 1 ? 0 : 1;
         const std::size_t other = 1 - owner;
         ++placements.at(owner);
-        CHECK_FALSE(rig.matches.at(other)->start_recording_stage());
-        CHECK(rig.matches[0]->max_round_frames() > PLACEMENT_FRAMES);
-        CHECK(rig.matches[1]->max_round_frames() == rig.matches[0]->max_round_frames());
+        CHECK_FALSE(MatchAccess::rounds(*rig.matches.at(other)).start_recording_stage());
+        CHECK(MatchAccess::rounds(*rig.matches[0]).max_round_frames() > PLACEMENT_FRAMES);
+        CHECK(MatchAccess::rounds(*rig.matches[1]).max_round_frames() ==
+              MatchAccess::rounds(*rig.matches[0]).max_round_frames());
         std::array<RoundInput, 2> inputs{};
         if (round == 1) {
             Match& match = *rig.matches.at(owner);
-            REQUIRE(match.start_recording_stage());
+            REQUIRE(MatchAccess::rounds(match).start_recording_stage());
             Devices devices;
             MatchAccess::advance_frame(match, now_ms, devices);
             now_ms += FRAME_MS;
@@ -1953,12 +1980,12 @@ TEST_CASE("online Immediate records each manual placement before opening combat"
             MatchAccess::advance_frame(match, now_ms, devices);
             now_ms += FRAME_MS;
             devices.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
-            for (std::size_t tick = 0; tick < 100 && !match.recording_done(); ++tick) {
+            for (std::size_t tick = 0; tick < 100 && !MatchAccess::rounds(match).recording_done(); ++tick) {
                 MatchAccess::advance_frame(match, now_ms, devices);
                 now_ms += FRAME_MS;
             }
-            REQUIRE(match.recording_done());
-            auto recorded = match.finish_recording_stage();
+            REQUIRE(MatchAccess::rounds(match).recording_done());
+            auto recorded = MatchAccess::rounds(match).finish_recording_stage();
             REQUIRE(recorded);
             inputs.at(owner) = std::move(*recorded);
             inputs.at(other).team = static_cast<std::int32_t>(other + 1);
@@ -1972,8 +1999,8 @@ TEST_CASE("online Immediate records each manual placement before opening combat"
     }
 
     CHECK(placements == std::array<std::size_t, 2>{2, 2});
-    REQUIRE(rig.matches[0]->online_local_team() == 1);
-    REQUIRE(rig.matches[1]->online_local_team() == 2);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_local_team() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).online_local_team() == 2);
     constexpr std::size_t TURN_FRAMES = 100;
     const auto host = rig.record(0, Key::LEFT, now_ms, 2 * TURN_FRAMES);
     const auto guest = rig.record(1, Key::RIGHT, now_ms, 17);
@@ -1994,17 +2021,18 @@ TEST_CASE("online Immediate opens the first combat after placement with its whol
         std::uint64_t now_ms = 0;
         const auto play = [&](std::uint32_t round, const RoundInput& host) {
             CAPTURE(round);
-            REQUIRE(rig.matches[0]->submit_online_round(host, nonce_for(static_cast<std::uint8_t>(2 * round))));
-            REQUIRE(
-                rig.matches[1]->submit_online_round(RoundInput{}, nonce_for(static_cast<std::uint8_t>(2 * round + 1))));
-            for (int tick = 0;
-                 tick < 1000 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+            REQUIRE(MatchAccess::rounds(*rig.matches[0])
+                        .submit_online_round(host, nonce_for(static_cast<std::uint8_t>(2 * round))));
+            REQUIRE(MatchAccess::rounds(*rig.matches[1])
+                        .submit_online_round(RoundInput{}, nonce_for(static_cast<std::uint8_t>(2 * round + 1))));
+            for (int tick = 0; tick < 1000 && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                               MatchAccess::rounds(*rig.matches[1]).round_number() == round);
                  ++tick) {
                 rig.advance_all(now_ms);
             }
 
-            REQUIRE(rig.matches[0]->round_number() == round + 1);
-            REQUIRE(rig.matches[1]->round_number() == round + 1);
+            REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == round + 1);
+            REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == round + 1);
             CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
         };
 
@@ -2052,8 +2080,9 @@ TEST_CASE("online Immediate goes on placing worms when a player leaves", "[game]
         now_ms += FRAME_MS;
     };
     const auto submit = [&](std::size_t slot) {
-        REQUIRE(rig.matches.at(slot)->submit_online_round(
-            RoundInput{}, nonce_for(static_cast<std::uint8_t>(std::size_t{3} * round + slot))));
+        REQUIRE(MatchAccess::rounds(*rig.matches.at(slot))
+                    .submit_online_round(RoundInput{},
+                                         nonce_for(static_cast<std::uint8_t>(std::size_t{3} * round + slot))));
     };
     const auto drop = [&] {
         rig.wires[0].host_end.lost();
@@ -2062,21 +2091,21 @@ TEST_CASE("online Immediate goes on placing worms when a player leaves", "[game]
     };
     const auto finish = [&] {
         CAPTURE(round);
-        for (int tick = 0;
-             tick < 1200 && (rig.matches[0]->round_number() == round || rig.matches[2]->round_number() == round);
+        for (int tick = 0; tick < 1200 && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                           MatchAccess::rounds(*rig.matches[2]).round_number() == round);
              ++tick) {
             advance();
         }
 
-        REQUIRE(rig.matches[0]->round_number() == round + 1);
-        REQUIRE(rig.matches[2]->round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[2]).round_number() == round + 1);
         CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
         CHECK(rig.matches[0]->steps() == rig.matches[2]->steps());
         ++round;
     };
 
     // Play empty placements up to the one the player leaves in.
-    while ((rig.matches[LEAVER]->online_local_team() != 0) != owner_leaves) {
+    while ((MatchAccess::rounds(*rig.matches[LEAVER]).online_local_team() != 0) != owner_leaves) {
         REQUIRE(round < 3);
         for (std::size_t slot = 0; slot < rig.matches.size(); ++slot) {
             submit(slot);
@@ -2095,29 +2124,30 @@ TEST_CASE("online Immediate goes on placing worms when a player leaves", "[game]
         rig.wires[0].pump();
         rig.wires[1].pump();
         MatchAccess::advance_frame(*rig.matches[0], now_ms, idle);
-        REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
         now_ms += FRAME_MS;
     }
 
     drop();
     finish();
     const std::vector<session::RoundFault> gone{{.peer = LEAVER, .fault = session::RoundPeerFault::DISCONNECTED}};
-    CHECK(rig.matches[0]->last_round_faults() == gone);
-    CHECK(rig.matches[2]->last_round_faults() == gone);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults() == gone);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).last_round_faults() == gone);
 
     // The two players who stayed place the rest of their worms, one at a time.
-    while ((rig.matches[0]->online_local_team() != 0) != (rig.matches[2]->online_local_team() != 0)) {
+    while ((MatchAccess::rounds(*rig.matches[0]).online_local_team() != 0) !=
+           (MatchAccess::rounds(*rig.matches[2]).online_local_team() != 0)) {
         CAPTURE(round);
         REQUIRE(round < 6);
         submit(0);
         submit(2);
         finish();
-        CHECK(rig.matches[0]->last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
     }
 
     // Combat opens for both at once.
-    CHECK(rig.matches[0]->online_local_team() == 1);
-    CHECK(rig.matches[2]->online_local_team() == 3);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_local_team() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).online_local_team() == 3);
     submit(0);
     submit(2);
     finish();
@@ -2130,17 +2160,17 @@ TEST_CASE("online Immediate ends the match when the last opponent leaves during 
     SimultaneousRig rig(2, 2, wh::assets::WormheadTurnEndPolicy::IMMEDIATE, true);
     std::uint64_t now_ms = 0;
     Devices idle;
-    if ((rig.matches[1]->online_local_team() != 0) != owner_leaves) {
-        REQUIRE(rig.matches[0]->submit_online_round(RoundInput{}, nonce_for(1)));
-        REQUIRE(rig.matches[1]->submit_online_round(RoundInput{}, nonce_for(2)));
-        for (int tick = 0; tick < 1200 && rig.matches[0]->round_number() == 0; ++tick) {
+    if ((MatchAccess::rounds(*rig.matches[1]).online_local_team() != 0) != owner_leaves) {
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(RoundInput{}, nonce_for(1)));
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(RoundInput{}, nonce_for(2)));
+        for (int tick = 0; tick < 1200 && MatchAccess::rounds(*rig.matches[0]).round_number() == 0; ++tick) {
             rig.advance_all(now_ms);
         }
 
-        REQUIRE((rig.matches[0]->online_local_team() == 0) == owner_leaves);
+        REQUIRE((MatchAccess::rounds(*rig.matches[0]).online_local_team() == 0) == owner_leaves);
     }
 
-    REQUIRE(rig.matches[0]->submit_online_round(RoundInput{}, nonce_for(3)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(RoundInput{}, nonce_for(3)));
     rig.wires[0].host_end.lost();
     rig.wires[0].client_end.lost();
     for (int tick = 0; tick < 1200 && !rig.matches[0]->end(); ++tick) {
@@ -2163,18 +2193,22 @@ TEST_CASE("online simultaneous Immediate gives each recording a fresh turn", "[g
         const std::size_t before = rig.matches[0]->steps();
         const std::size_t recorded = std::max(host.frames.size(), guest.frames.size());
         CAPTURE(round, recorded);
-        REQUIRE(rig.matches[0]->submit_online_round(host, nonce_for(static_cast<std::uint8_t>(2 * round))));
-        REQUIRE(rig.matches[1]->submit_online_round(guest, nonce_for(static_cast<std::uint8_t>(2 * round + 1))));
-        for (std::size_t tick = 0; tick < FULL_TURN + 100 &&
-                                   (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0])
+                    .submit_online_round(host, nonce_for(static_cast<std::uint8_t>(2 * round))));
+        REQUIRE(MatchAccess::rounds(*rig.matches[1])
+                    .submit_online_round(guest, nonce_for(static_cast<std::uint8_t>(2 * round + 1))));
+        for (std::size_t tick = 0;
+             tick < FULL_TURN + 100 && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                        MatchAccess::rounds(*rig.matches[1]).round_number() == round);
              ++tick) {
             rig.advance_all(now_ms);
         }
 
         for (const auto& peer : rig.matches) {
-            CAPTURE(peer->steps(), peer->online_round_phase(), peer->playing_out(), peer->end());
-            REQUIRE(peer->round_number() == round + 1);
-            CHECK(peer->last_round_faults().empty());
+            CAPTURE(peer->steps(), MatchAccess::rounds(*peer).online_round_phase(),
+                    MatchAccess::rounds(*peer).playing_out(), peer->end());
+            REQUIRE(MatchAccess::rounds(*peer).round_number() == round + 1);
+            CHECK(MatchAccess::rounds(*peer).last_round_faults().empty());
             CHECK(peer->steps() == rig.matches[0]->steps());
             CHECK(peer->checksum() == rig.matches[0]->checksum());
         }
@@ -2262,7 +2296,7 @@ TEST_CASE("a weapon panel opened in one online Settle round is open in the next 
     host.set_backend(wh::game::DrawBackend::SDL);
     std::uint64_t now_ms = 0;
 
-    REQUIRE(host.start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(host).start_recording_stage().has_value());
     Devices devices;
     PanelWatch watch;
     CHECK(watch.advance(host, now_ms, devices, OPENING) == 0);
@@ -2270,24 +2304,25 @@ TEST_CASE("a weapon panel opened in one online Settle round is open in the next 
     static_cast<void>(watch.advance(host, now_ms, devices, HELD));
     devices.apply(PointerButtonEvent{.button = MouseButton::RIGHT, .down = false});
     CHECK(watch.advance(host, now_ms, devices, SLIDES_IN) > 0);
-    const auto opened = host.finish_recording_stage();
+    const auto opened = MatchAccess::rounds(host).finish_recording_stage();
     REQUIRE(opened.has_value());
     const RoundInput guest = rig.record(1, Key::RIGHT, now_ms, 6);
 
-    REQUIRE(rig.matches[0]->submit_online_round(*opened));
-    REQUIRE(rig.matches[1]->submit_online_round(guest, nonce_for(1)));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(*opened));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(guest, nonce_for(1)));
     constexpr std::size_t MOST_TICKS = 1000;
-    for (std::size_t tick = 0;
-         tick < MOST_TICKS && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0); ++tick) {
+    for (std::size_t tick = 0; tick < MOST_TICKS && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                                     MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
+         ++tick) {
         rig.advance_all(now_ms);
     }
 
-    REQUIRE(rig.matches[0]->round_number() == 1);
-    REQUIRE(rig.matches[1]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 
     // The next recording goes on with the panel as the play-out left it.
-    REQUIRE(host.start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(host).start_recording_stage().has_value());
     Devices idle;
     constexpr std::size_t FRAMES = 5;
     CHECK(watch.advance(host, now_ms, idle, FRAMES) == FRAMES);

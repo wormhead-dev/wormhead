@@ -15,6 +15,7 @@
 #include <wh/sdl/window/window.hh>
 
 #include <support/gpu_support.hh>
+#include <support/match_access.hh>
 #include <support/rounds_rig.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -37,6 +38,7 @@ using wh::controls::Key;
 using wh::controls::KeyEvent;
 using wh::game::test::FRAME_MS;
 using wh::game::test::HEIGHT;
+using wh::game::test::MatchAccess;
 using wh::game::test::RoundsRig;
 using wh::game::test::WIDTH;
 
@@ -61,15 +63,17 @@ TEST_CASE("MatchScreen drives simultaneous rounds, Escape Quit and HOST_LOST", "
     Devices guest_devices;
     std::uint64_t now_ms = 0;
 
-    for (int tick = 0; tick < 500 && (host.match().round_number() == 0 || guest.match().round_number() == 0); ++tick) {
+    for (int tick = 0; tick < 500 && (MatchAccess::rounds(host.match()).round_number() == 0 ||
+                                      MatchAccess::rounds(guest.match()).round_number() == 0);
+         ++tick) {
         rig.pump();
         host.advance(now_ms, host_devices);
         guest.advance(now_ms, guest_devices);
         rig.pump();
         now_ms += FRAME_MS;
     }
-    REQUIRE(host.match().round_number() == 1);
-    REQUIRE(guest.match().round_number() == 1);
+    REQUIRE(MatchAccess::rounds(host.match()).round_number() == 1);
+    REQUIRE(MatchAccess::rounds(guest.match()).round_number() == 1);
     CHECK(host.match().checksum() == guest.match().checksum());
 
     // Losing the host while recording ends the client screen with HOST_LOST.

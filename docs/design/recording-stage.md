@@ -232,28 +232,30 @@ recording then ends with that turn.
 
 ## 4. From the stage to the play-out
 
-`Match::start_recording_stage` begins the stage, `Match::recording_done` says
-when it is complete, and `Match::finish_recording_stage` ends it and returns
-the local team's `RoundInput`. `RoundInputs` is the form a round exchange
-carries. An online match is handed its round by its session, and the play-out
-then runs on the real match from that same round-start state, with the round's
-number for its team order. `Match::play_out` starts the same play-out on a
-match that no session feeds. The app plays simultaneous turns online only, so
-it is private: the tests of a play-out that need no second machine reach it
-through `test::MatchAccess`.
-
 The stage, the submission, the play-out and the next round are one class,
 `RoundFlow` (`src/rounds/round_flow.hh` of `wh-app-game`), which the match as
-it plays holds (`MatchPlay`, `src/match/match_play.hh`). `Match`'s functions
-named here call it. In an online match `Match::advance` drives the round
-around each displayed frame. Before the frame, a round that newly takes
-commits gets its stage, or an empty commit at once for a player with nothing
-to play. After it, a recording that is done is finished and submitted, and one
-the round went on without is discarded. The screen only calls
-`Match::advance` and asks the match what to tell the player
-(`waiting_for_others`, `take_lost_turn`, `take_new_round_faults`,
-`take_parted_peers`). A test that starts, finishes and submits a recording
-itself advances its frames without that, through `test::MatchAccess`.
+it plays holds (`MatchPlay`, `src/match/match_play.hh`).
+`RoundFlow::start_recording_stage` begins the stage,
+`RoundFlow::recording_done` says when it is complete, and
+`RoundFlow::finish_recording_stage` ends it and returns the local team's
+`RoundInput`. `RoundInputs` is the form a round exchange carries. An online
+match is handed its round by its session, and the play-out then runs on the
+real match from that same round-start state, with the round's number for its
+team order. `RoundFlow::play_out` starts the same play-out on a match that no
+session feeds. The app plays simultaneous turns online only, so only the tests
+of a play-out that need no second machine call it.
+
+The class is private to the library, and the app reaches it only through
+`Match::advance`, which in an online match drives the round around each
+displayed frame. Before the frame, a round that newly takes commits gets its
+stage, or an empty commit at once for a player with nothing to play. After it,
+a recording that is done is finished and submitted, and one the round went on
+without is discarded. The screen only calls `Match::advance` and asks the
+match what to tell the player (`waiting_for_others`, `take_lost_turn`,
+`take_new_round_faults`, `take_parted_peers`). The tests reach a match's
+`RoundFlow` through `test::MatchAccess::rounds` (`tests/support/game`). A test
+that starts, finishes and submits a recording itself advances the match's
+frames without that driving, through `test::MatchAccess::advance_frame`.
 
 The stage mirrors a live displayed frame: it samples the local input and
 pointer motion once, ticks the display, then runs the engine frames the stage

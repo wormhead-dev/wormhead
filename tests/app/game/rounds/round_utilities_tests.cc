@@ -2,6 +2,7 @@
 // A team's utilities in a round of an online match with Immediate turn end:
 // Low Gravity and Damage x2 are the team's own, so another player's turn goes
 // in the play-out as it did on their recording stage.
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <rounds/stage_rig.hh>
 

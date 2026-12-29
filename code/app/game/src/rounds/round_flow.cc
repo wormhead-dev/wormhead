@@ -12,6 +12,7 @@
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_codec.hh>
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
 

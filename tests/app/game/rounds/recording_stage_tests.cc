@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <resources/match_resources.hh>
 #include <rounds/recording_stage.hh>
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
 #include <world_ops.hh>
@@ -135,9 +136,9 @@ TEST_CASE("the recording stage runs a private copy and leaves the real match, pi
     const std::shared_ptr<wh::sound::MatchSound> real_sound = match.sound();
     REQUIRE(real_sound != nullptr);
 
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     CHECK(match.recording_stage());
-    CHECK_FALSE(match.start_recording_stage().has_value());
+    CHECK_FALSE(MatchAccess::rounds(match).start_recording_stage().has_value());
     CHECK(match.sound() != real_sound);
 
     Devices devices;
@@ -151,7 +152,7 @@ TEST_CASE("the recording stage runs a private copy and leaves the real match, pi
     }
     devices.apply(KeyEvent{.key = Key::LEFT, .down = false});
 
-    auto recorded = match.finish_recording_stage();
+    auto recorded = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(recorded.has_value());
     CHECK(recorded->team == 1);
     CHECK_FALSE(recorded->frames.empty());
@@ -160,21 +161,21 @@ TEST_CASE("the recording stage runs a private copy and leaves the real match, pi
     CHECK(match.checksum() == start_checksum);
     CHECK(match.sound() == real_sound);
     CHECK(frame_pixels(match) == before);
-    CHECK_FALSE(match.finish_recording_stage().has_value());
+    CHECK_FALSE(MatchAccess::rounds(match).finish_recording_stage().has_value());
 
     const RoundInputs bad{RoundInput{.team = 7, .frames = {}}};
-    CHECK_FALSE(MatchAccess::play_out(match, bad).has_value());
-    REQUIRE(MatchAccess::play_out(match, RoundInputs{*recorded}).has_value());
-    CHECK(match.playing_out());
-    CHECK_FALSE(MatchAccess::play_out(match, {}).has_value());
-    CHECK_FALSE(match.start_recording_stage().has_value());
+    CHECK_FALSE(MatchAccess::rounds(match).play_out(bad, 0).has_value());
+    REQUIRE(MatchAccess::rounds(match).play_out(RoundInputs{*recorded}, 0).has_value());
+    CHECK(MatchAccess::rounds(match).playing_out());
+    CHECK_FALSE(MatchAccess::rounds(match).play_out({}, 0).has_value());
+    CHECK_FALSE(MatchAccess::rounds(match).start_recording_stage().has_value());
 
     Devices none;
-    for (std::uint64_t now = 0; now < 3000 && match.playing_out(); now += FRAME_MS) {
+    for (std::uint64_t now = 0; now < 3000 && MatchAccess::rounds(match).playing_out(); now += FRAME_MS) {
         match.advance(now, none);
     }
-    CHECK(MatchAccess::play_out_done(match));
-    CHECK_FALSE(match.playing_out());
+    CHECK(MatchAccess::rounds(match).play_out_done());
+    CHECK_FALSE(MatchAccess::rounds(match).playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
     CHECK(match.steps() >= recorded->frames.size());
@@ -188,12 +189,12 @@ TEST_CASE("a match not shown cannot start or play out a recording stage", "[game
         Match::start(choices(2), game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
                      wh::controls::default_bindings());
     REQUIRE(match.has_value());
-    CHECK_FALSE(match->start_recording_stage().has_value());
-    CHECK_FALSE(MatchAccess::play_out(*match, RoundInputs{}).has_value());
-    CHECK_FALSE(match->finish_recording_stage().has_value());
+    CHECK_FALSE(MatchAccess::rounds(*match).start_recording_stage().has_value());
+    CHECK_FALSE(MatchAccess::rounds(*match).play_out(RoundInputs{}, 0).has_value());
+    CHECK_FALSE(MatchAccess::rounds(*match).finish_recording_stage().has_value());
     CHECK_FALSE(match->recording_stage());
-    CHECK_FALSE(match->playing_out());
-    CHECK_FALSE(MatchAccess::play_out_done(*match));
+    CHECK_FALSE(MatchAccess::rounds(*match).playing_out());
+    CHECK_FALSE(MatchAccess::rounds(*match).play_out_done());
 }
 
 TEST_CASE("RoundPlayback merges teams in one order per round and the local team's cursor", "[game]") {
@@ -305,17 +306,17 @@ TEST_CASE("the recording stage copies a lit picture's sky shadows", "[game]") {
                      wh::controls::default_bindings());
     REQUIRE(match.has_value());
     REQUIRE(match->show(WIDTH, HEIGHT, {.lighting = wh::game::LightingLevel::HIGH}));
-    REQUIRE(match->start_recording_stage());
+    REQUIRE(MatchAccess::rounds(*match).start_recording_stage());
     Devices devices;
     match->advance(0, devices);
-    auto nothing = match->finish_recording_stage();
+    auto nothing = MatchAccess::rounds(*match).finish_recording_stage();
     REQUIRE(nothing.has_value());
     CHECK(nothing->frames.empty());
-    REQUIRE(match->start_recording_stage());
+    REQUIRE(MatchAccess::rounds(*match).start_recording_stage());
     match->advance(0, devices);
     match->advance(FRAME_MS, devices);
     static_cast<void>(match->frame());
-    auto recorded = match->finish_recording_stage();
+    auto recorded = MatchAccess::rounds(*match).finish_recording_stage();
     REQUIRE(recorded.has_value());
     CHECK(recorded->frames.size() == 1);
     static_cast<void>(match->frame());
@@ -325,7 +326,7 @@ TEST_CASE("the stage runs its due engine steps and logs one frame for each", "[g
     SyntheticGame game;
     wh::testing::install_match_files(game);
     Match match = started(game);
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     Devices devices;
     devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
     // The same instant makes no frame due, and takes no stage step.
@@ -334,7 +335,7 @@ TEST_CASE("the stage runs its due engine steps and logs one frame for each", "[g
     // Three due engine frames (60 ms), all from one displayed frame.
     match.advance(3 * FRAME_MS, devices);
     devices.apply(KeyEvent{.key = Key::LEFT, .down = false});
-    const auto recorded = match.finish_recording_stage();
+    const auto recorded = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(recorded.has_value());
     REQUIRE(recorded->frames.size() == 3);
     for (const wh::controls::ActionFrame& frame : recorded->frames.frames) {
@@ -350,13 +351,13 @@ TEST_CASE("an idle play-out ends once its inputs are done and the round is settl
     SyntheticGame game;
     wh::testing::install_match_files(game);
     Match match = started(game);
-    REQUIRE(MatchAccess::play_out(match, {}).has_value());
+    REQUIRE(MatchAccess::rounds(match).play_out({}, 0).has_value());
     Devices devices;
-    for (std::uint64_t now = 0; now < 10 * FRAME_MS && match.playing_out(); now += FRAME_MS) {
+    for (std::uint64_t now = 0; now < 10 * FRAME_MS && MatchAccess::rounds(match).playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(MatchAccess::play_out_done(match));
-    CHECK_FALSE(match.playing_out());
+    CHECK(MatchAccess::rounds(match).play_out_done());
+    CHECK_FALSE(MatchAccess::rounds(match).playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() != nullptr);
     CHECK(match.steps() <= 1);
@@ -384,29 +385,29 @@ TEST_CASE("a simultaneous play-out waits for physics and effects to settle after
     held.held.set(Action::FIRE);
     ActionLog log{.frames = {held, held, held}};
     const RoundInputs inputs{RoundInput{.team = 1, .frames = log}};
-    REQUIRE(MatchAccess::play_out(*match, inputs).has_value());
+    REQUIRE(MatchAccess::rounds(*match).play_out(inputs, 0).has_value());
     Devices devices;
     bool saw_unsettled_after_inputs = false;
-    for (std::uint64_t now = 0; now < 5000 && match->playing_out(); now += FRAME_MS) {
+    for (std::uint64_t now = 0; now < 5000 && MatchAccess::rounds(*match).playing_out(); now += FRAME_MS) {
         match->advance(now, devices);
-        if (MatchAccess::play_out_done(*match) && match->playing_out()) {
+        if (MatchAccess::rounds(*match).play_out_done() && MatchAccess::rounds(*match).playing_out()) {
             saw_unsettled_after_inputs = true;
         }
     }
-    CHECK(MatchAccess::play_out_done(*match));
+    CHECK(MatchAccess::rounds(*match).play_out_done());
     CHECK(saw_unsettled_after_inputs);
-    CHECK_FALSE(match->playing_out());
+    CHECK_FALSE(MatchAccess::rounds(*match).playing_out());
     CHECK_FALSE(match->end().has_value());
     CHECK(match->sound() != nullptr);
 
     // A clock jump after the stage does not make the real match replay a
     // huge backlog: FrameClock caps the gap.
     Match resumed = started(game);
-    REQUIRE(resumed.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(resumed).start_recording_stage());
     Devices idle;
     resumed.advance(0, idle);
     resumed.advance(5 * FRAME_MS, idle);
-    REQUIRE(resumed.finish_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(resumed).finish_recording_stage().has_value());
     resumed.advance(5000, idle);
     CHECK(resumed.steps() <= 12);
 }
@@ -470,7 +471,7 @@ TEST_CASE("a Match destroyed with an active recording stage releases stage resou
     SyntheticGame game;
     wh::testing::install_match_files(game);
     Match match = started(game);
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     Devices devices;
     match.advance(0, devices);
     match.advance(FRAME_MS, devices);
@@ -500,7 +501,7 @@ TEST_CASE("SDL TextureIds stay held across pre-stage, stage and post-stage frame
     render_and_check();
     match->resize({.world = {.width = 800, .height = 600}, .hud = std::nullopt});
 
-    REQUIRE(match->start_recording_stage());
+    REQUIRE(MatchAccess::rounds(*match).start_recording_stage());
     match->skip_fade_in();
     match->pan_camera(10, -5);
     match->resize({.world = {.width = 640, .height = 480}, .hud = std::nullopt});
@@ -516,7 +517,7 @@ TEST_CASE("SDL TextureIds stay held across pre-stage, stage and post-stage frame
     held.clear();
     render_and_check();
 
-    REQUIRE(match->finish_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(*match).finish_recording_stage().has_value());
     render_and_check();
     match->advance(FRAME_MS, devices);
     render_and_check();
@@ -527,7 +528,7 @@ TEST_CASE("the stage preserves motion, repeats and elapsed across due==0 frames 
     SyntheticGame game;
     wh::testing::install_match_files(game);
     Match match = started(game);
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
 
     Devices devices;
     devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
@@ -546,7 +547,7 @@ TEST_CASE("the stage preserves motion, repeats and elapsed across due==0 frames 
     match.advance(4 * FRAME_MS, devices);
     devices.apply(KeyEvent{.key = Key::LEFT, .down = false});
 
-    const auto recorded = match.finish_recording_stage();
+    const auto recorded = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(recorded.has_value());
     REQUIRE(recorded->frames.size() == 4);
     CHECK(recorded->frames.frames[0].motion == wh::controls::PointerMotion{.dx = 10, .dy = 2});
@@ -566,17 +567,17 @@ TEST_CASE("a second recording stage resets its clock and runs zero frames on its
     Match match = started(game);
     Devices devices;
 
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     match.advance(0, devices);
     match.advance(5 * FRAME_MS, devices);
-    const auto first = match.finish_recording_stage();
+    const auto first = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(first.has_value());
     CHECK(first->frames.size() == 5);
 
     match.advance(100 * FRAME_MS, devices);
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     match.advance(100 * FRAME_MS, devices);
-    const auto second = match.finish_recording_stage();
+    const auto second = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(second.has_value());
     CHECK(second->frames.empty());
 }
@@ -591,21 +592,21 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     Devices devices;
 
     // Round 0.
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     devices.apply(KeyEvent{.key = Key::LEFT, .down = true});
     match.advance(0, devices);
     match.advance(3 * FRAME_MS, devices);
     devices.apply(KeyEvent{.key = Key::LEFT, .down = false});
-    const auto round0 = match.finish_recording_stage();
+    const auto round0 = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(round0.has_value());
     REQUIRE(round0->frames.size() == 3);
 
-    REQUIRE(MatchAccess::play_out(match, RoundInputs{*round0}, 0).has_value());
-    for (std::uint64_t now = 0; now < 1000 && match.playing_out(); now += FRAME_MS) {
+    REQUIRE(MatchAccess::rounds(match).play_out(RoundInputs{*round0}, 0).has_value());
+    for (std::uint64_t now = 0; now < 1000 && MatchAccess::rounds(match).playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(MatchAccess::play_out_done(match));
-    CHECK_FALSE(match.playing_out());
+    CHECK(MatchAccess::rounds(match).play_out_done());
+    CHECK_FALSE(MatchAccess::rounds(match).playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
     const std::size_t after_round0 = match.steps();
@@ -613,21 +614,21 @@ TEST_CASE("play-out keeps the match and sound alive so a second round records an
     CHECK(after_round0 >= 3);
 
     // Round 1 from the settled state left by round 0.
-    REQUIRE(match.start_recording_stage());
+    REQUIRE(MatchAccess::rounds(match).start_recording_stage());
     devices.apply(KeyEvent{.key = Key::RIGHT, .down = true});
     match.advance(200, devices);
     match.advance(200 + 3 * FRAME_MS, devices);
     devices.apply(KeyEvent{.key = Key::RIGHT, .down = false});
-    const auto round1 = match.finish_recording_stage();
+    const auto round1 = MatchAccess::rounds(match).finish_recording_stage();
     REQUIRE(round1.has_value());
     REQUIRE(round1->frames.size() == 3);
 
-    REQUIRE(MatchAccess::play_out(match, RoundInputs{*round1}, 1).has_value());
-    for (std::uint64_t now = 200; now < 1200 && match.playing_out(); now += FRAME_MS) {
+    REQUIRE(MatchAccess::rounds(match).play_out(RoundInputs{*round1}, 1).has_value());
+    for (std::uint64_t now = 200; now < 1200 && MatchAccess::rounds(match).playing_out(); now += FRAME_MS) {
         match.advance(now, devices);
     }
-    CHECK(MatchAccess::play_out_done(match));
-    CHECK_FALSE(match.playing_out());
+    CHECK(MatchAccess::rounds(match).play_out_done());
+    CHECK_FALSE(MatchAccess::rounds(match).playing_out());
     CHECK_FALSE(match.end().has_value());
     CHECK(match.sound() == real_sound);
     CHECK(match.steps() >= after_round0 + 3);
@@ -730,7 +731,7 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
 
     for (std::uint64_t round = 0; round < 2; ++round) {
         const std::uint64_t base_ms = round * 1000;
-        REQUIRE(match->start_recording_stage());
+        REQUIRE(MatchAccess::rounds(*match).start_recording_stage());
         std::set<wh::renderer::gpu::TextureId> stage_uploaded;
         for (std::uint64_t offset = 0; offset < 4 * FRAME_MS; offset += FRAME_MS) {
             match->advance(base_ms + offset, devices);
@@ -741,7 +742,7 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
         }
         REQUIRE_FALSE(stage_uploaded.empty());
 
-        const auto recorded = match->finish_recording_stage();
+        const auto recorded = MatchAccess::rounds(*match).finish_recording_stage();
         REQUIRE(recorded.has_value());
 
         const wh::renderer::gpu::FrameOps post_ops = render();
@@ -754,17 +755,19 @@ TEST_CASE("post-stage SDL frames retire every stage texture id across rounds", "
             CHECK_FALSE(held.contains(id));
         }
 
-        REQUIRE(MatchAccess::play_out(*match, RoundInputs{*recorded}, static_cast<std::size_t>(round)).has_value());
+        REQUIRE(
+            MatchAccess::rounds(*match).play_out(RoundInputs{*recorded}, static_cast<std::size_t>(round)).has_value());
         // A multi-second gap before play-out's first advance runs zero catch-up
         // frames because play_out() resets the clock and timing carry.
         const std::size_t steps_before = match->steps();
         match->advance(base_ms + 5000, devices);
         CHECK(match->steps() == steps_before);
-        for (std::uint64_t offset = FRAME_MS; offset < 500 && match->playing_out(); offset += FRAME_MS) {
+        for (std::uint64_t offset = FRAME_MS; offset < 500 && MatchAccess::rounds(*match).playing_out();
+             offset += FRAME_MS) {
             match->advance(base_ms + 5000 + offset, devices);
         }
-        CHECK(MatchAccess::play_out_done(*match));
-        CHECK_FALSE(match->playing_out());
+        CHECK(MatchAccess::rounds(*match).play_out_done());
+        CHECK_FALSE(MatchAccess::rounds(*match).playing_out());
     }
 }
 

@@ -9160,8 +9160,8 @@ struct RoundOfThree {
 
         ewa_match.emplace(round_match(*garden.hosted.round(), game));
         bob_match.emplace(round_match(*bob.value().round(), game));
-        REQUIRE(ewa_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
-        REQUIRE(bob_match.value().submit_online_round({.team = 0, .frames = {}}).has_value());
+        REQUIRE(MatchAccess::rounds(ewa_match.value()).submit_online_round({.team = 0, .frames = {}}).has_value());
+        REQUIRE(MatchAccess::rounds(bob_match.value()).submit_online_round({.team = 0, .frames = {}}).has_value());
     }
 
     // The others' matches go on to the app's time. Once `bob_leaves`, his link
@@ -9173,7 +9173,8 @@ struct RoundOfThree {
         }
 
         if (bob_leaves && bob_match &&
-            ewa_match.value().online_round_phase() == wh::protocol::session::RoundPhase::REVEALING) {
+            MatchAccess::rounds(ewa_match.value()).online_round_phase() ==
+                wh::protocol::session::RoundPhase::REVEALING) {
             bob_match.reset();
             hosting.joined.clear();
             bob.reset();
@@ -9316,11 +9317,11 @@ TEST_CASE("notices of an online round that come together show one after another"
     // who left.
     constexpr std::uint64_t LONGEST_MS = 60'000;
     const std::uint64_t stops_at_ms = hosting.now_ms;
-    while (!round.ewa_match.value().playing_out() && hosting.now_ms < stops_at_ms + LONGEST_MS) {
+    while (!MatchAccess::rounds(round.ewa_match.value()).playing_out() && hosting.now_ms < stops_at_ms + LONGEST_MS) {
         round.frame_without_app(true);
     }
 
-    REQUIRE(round.ewa_match.value().playing_out());
+    REQUIRE(MatchAccess::rounds(round.ewa_match.value()).playing_out());
     REQUIRE_FALSE(round.bob_match);
     const auto said = round.read_toasts();
     REQUIRE(said.size() == 2);
@@ -9353,7 +9354,8 @@ TEST_CASE("a player back at a window minimised for too long is told that the tur
     }
 
     // The others' play-out has begun.
-    CHECK(round.ewa_match.value().online_round_phase() != wh::protocol::session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(round.ewa_match.value()).online_round_phase() !=
+          wh::protocol::session::RoundPhase::COMMITTING);
     restore_windows();
     const auto said = round.read_toasts();
     REQUIRE(said.size() == 1);

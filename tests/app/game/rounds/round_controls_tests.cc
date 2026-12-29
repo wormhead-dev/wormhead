@@ -4,6 +4,7 @@
 // team's controls carry from one round to the next. The play-out shows what
 // the player saw in the recording, also when the weapon was picked or the
 // panel opened in a round before, and after a shot has hit.
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <rounds/stage_rig.hh>
 #include <rounds/team_controls.hh>

@@ -11,6 +11,7 @@
 #include <wh/game/world/draw_backend.hh>
 #include <wh/sim/match/round_results.hh>
 
+#include <support/match_access.hh>
 #include <support/rounds_rig.hh>
 
 #include <catch2/catch_test_macros.hpp>
@@ -33,6 +34,7 @@ using wh::controls::KeyEvent;
 using wh::game::LostTurn;
 using wh::game::TurnLoss;
 using wh::game::test::FRAME_MS;
+using wh::game::test::MatchAccess;
 using wh::game::test::RoundsRig;
 
 constexpr std::size_t FRAMES_A_SECOND = 50;
@@ -60,18 +62,19 @@ Seen play_round(RoundsRig& rig, std::uint64_t& now_ms, const std::vector<Player>
                 const std::function<bool(std::size_t slot, std::uint64_t into_ms)>& runs = {}) {
     constexpr std::uint64_t LONGEST_MS = 400'000;
     const std::size_t peers = rig.matches.size();
-    const std::uint32_t round = rig.matches[0]->round_number();
+    const std::uint32_t round = MatchAccess::rounds(*rig.matches[0]).round_number();
     std::vector<Devices> devices(peers);
     std::vector<std::size_t> frames(peers, 0);
     Seen seen{.recorded = std::vector<std::size_t>(peers, 0), .blast = std::vector<bool>(peers, false)};
     const std::uint64_t start_ms = now_ms;
     for (auto& match : rig.matches) {
-        REQUIRE(match->round_number() == round);
+        REQUIRE(MatchAccess::rounds(*match).round_number() == round);
         match->set_backend(wh::game::DrawBackend::SDL);
     }
 
     const auto open = [&] {
-        return std::ranges::any_of(rig.matches, [&](const auto& match) { return match->round_number() == round; });
+        return std::ranges::any_of(
+            rig.matches, [&](const auto& match) { return MatchAccess::rounds(*match).round_number() == round; });
     };
     while (open() && now_ms - start_ms < LONGEST_MS) {
         rig.pump(now_ms);
@@ -81,13 +84,15 @@ Seen play_round(RoundsRig& rig, std::uint64_t& now_ms, const std::vector<Player>
             }
 
             wh::game::Match& match = *rig.matches.at(slot);
-            if (match.round_number() == round && !match.playing_out() && slot < players.size() && players.at(slot)) {
+            if (MatchAccess::rounds(match).round_number() == round && !MatchAccess::rounds(match).playing_out() &&
+                slot < players.size() && players.at(slot)) {
                 players.at(slot)(frames.at(slot)++, devices.at(slot));
             }
 
             rig.step(slot, now_ms, devices.at(slot));
-            seen.recorded.at(slot) = std::max(seen.recorded.at(slot), match.recording_stage_frames());
-            if (match.playing_out() && !match.frame().effects.lights.empty()) {
+            seen.recorded.at(slot) =
+                std::max(seen.recorded.at(slot), MatchAccess::rounds(match).recording_stage_frames());
+            if (MatchAccess::rounds(match).playing_out() && !match.frame().effects.lights.empty()) {
                 seen.blast.at(slot) = true;
             }
         }
@@ -97,8 +102,8 @@ Seen play_round(RoundsRig& rig, std::uint64_t& now_ms, const std::vector<Player>
     }
 
     for (const auto& match : rig.matches) {
-        REQUIRE(match->round_number() == round + 1);
-        CHECK(match->last_round_faults().empty());
+        REQUIRE(MatchAccess::rounds(*match).round_number() == round + 1);
+        CHECK(MatchAccess::rounds(*match).last_round_faults().empty());
         CHECK(match->steps() == rig.matches[0]->steps());
         CHECK(match->checksum() == rig.matches[0]->checksum());
     }
@@ -251,16 +256,18 @@ TEST_CASE("a machine that stops while a round plays out has the whole of its nex
         std::vector<Devices> devices(2);
         std::optional<std::uint64_t> stopped_at;
         std::size_t frame = 0;
-        while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() < 2 || rig.matches[1]->round_number() < 2)) {
+        while (now_ms < LONGEST_MS && (MatchAccess::rounds(*rig.matches[0]).round_number() < 2 ||
+                                       MatchAccess::rounds(*rig.matches[1]).round_number() < 2)) {
             const wh::game::Match& late = *rig.matches[1];
-            if (!stopped_at && late.playing_out()) {
+            if (!stopped_at && MatchAccess::rounds(late).playing_out()) {
                 stopped_at = now_ms;
             }
 
             rig.pump(now_ms);
             rig.step(0, now_ms, devices[0]);
             if (!stopped_at || now_ms >= *stopped_at + STOPPED_MS) {
-                if (moves && late.round_number() == 1 && !late.playing_out()) {
+                if (moves && MatchAccess::rounds(late).round_number() == 1 &&
+                    !MatchAccess::rounds(late).playing_out()) {
                     holds(Key::LEFT, 150, 190)(frame++, devices[1]);
                 }
 
@@ -271,8 +278,8 @@ TEST_CASE("a machine that stops while a round plays out has the whole of its nex
             now_ms += FRAME_MS;
         }
 
-        REQUIRE(rig.matches[0]->round_number() == 2);
-        REQUIRE(rig.matches[1]->round_number() == 2);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 2);
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 2);
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
         return rig.matches[0]->checksum();
     };
@@ -285,7 +292,7 @@ TEST_CASE("a player whose machine stopped for too long is told that the turn was
     static_cast<void>(play_round(rig, now_ms, {}, [](std::size_t slot, std::uint64_t into_ms) {
         return slot == 0 || into_ms < 2000 || into_ms >= 35'000;
     }));
-    CHECK(rig.matches[1]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
     CHECK_FALSE(rig.matches[0]->take_lost_turn());
     CHECK(rig.matches[1]->take_lost_turn() == LostTurn{.loss = TurnLoss::LEFT_OUT});
     CHECK_FALSE(rig.matches[1]->take_lost_turn());
@@ -305,9 +312,9 @@ TEST_CASE("a player whose recording could not be sent is told, and nobody waits 
 
     // The round has the player's turn already, so the recording is refused.
     REQUIRE(rig.matches[1]->recording_stage());
-    REQUIRE(rig.matches[1]->submit_online_round({.team = 2, .frames = {}}).has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round({.team = 2, .frames = {}}).has_value());
     static_cast<void>(play_round(rig, now_ms, {}));
-    CHECK(rig.matches[0]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
     CHECK_FALSE(rig.matches[0]->take_lost_turn());
     CHECK(rig.matches[1]->take_lost_turn() == LostTurn{.loss = TurnLoss::NOT_SENT});
     CHECK_FALSE(rig.matches[1]->take_lost_turn());
@@ -411,7 +418,8 @@ TEST_CASE("a machine that stops for good in an Immediate turn does not hold up t
     constexpr std::uint64_t STOPS_AT_MS = 2000;
     // Its turn, the time it is waited for, and the play-out.
     constexpr std::uint64_t LONGEST_MS = 60'000;
-    while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() == 0 || rig.matches[2]->round_number() == 0)) {
+    while (now_ms < LONGEST_MS && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                   MatchAccess::rounds(*rig.matches[2]).round_number() == 0)) {
         rig.pump(now_ms);
         rig.step(0, now_ms, devices[0]);
         if (now_ms < STOPS_AT_MS) {
@@ -422,8 +430,8 @@ TEST_CASE("a machine that stops for good in an Immediate turn does not hold up t
         now_ms += FRAME_MS;
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
 }
 
@@ -447,13 +455,13 @@ TEST_CASE("a machine that stays stopped is waited for once, and plays again as i
     std::vector<std::uint64_t> took_ms;
     for (std::uint32_t round = 0; round < STOPPED_ROUNDS; ++round) {
         const std::uint64_t start_ms = now_ms;
-        while (now_ms < LONGEST_MS &&
-               (rig.matches[0]->round_number() == round || rig.matches[2]->round_number() == round)) {
+        while (now_ms < LONGEST_MS && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                       MatchAccess::rounds(*rig.matches[2]).round_number() == round)) {
             step(now_ms >= STOPS_AT_MS);
         }
 
-        REQUIRE(rig.matches[0]->round_number() == round + 1);
-        REQUIRE(rig.matches[2]->round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[2]).round_number() == round + 1);
         took_ms.push_back(now_ms - start_ms);
     }
 
@@ -465,17 +473,18 @@ TEST_CASE("a machine that stays stopped is waited for once, and plays again as i
 
     // Back again, it sees what it missed, and its next turn counts.
     const auto behind = [&] {
-        return std::ranges::any_of(rig.matches,
-                                   [](const auto& match) { return match->round_number() <= STOPPED_ROUNDS; });
+        return std::ranges::any_of(rig.matches, [](const auto& match) {
+            return MatchAccess::rounds(*match).round_number() <= STOPPED_ROUNDS;
+        });
     };
     while (now_ms < LONGEST_MS && behind()) {
         step(false);
     }
 
     for (const auto& match : rig.matches) {
-        CHECK(match->round_number() == STOPPED_ROUNDS + 1);
-        CHECK(match->last_round_faults().empty());
-        CHECK_FALSE(match->last_round_left_out());
+        CHECK(MatchAccess::rounds(*match).round_number() == STOPPED_ROUNDS + 1);
+        CHECK(MatchAccess::rounds(*match).last_round_faults().empty());
+        CHECK_FALSE(MatchAccess::rounds(*match).last_round_left_out());
         CHECK(match->checksum() == rig.matches[0]->checksum());
     }
 }
@@ -505,7 +514,8 @@ TEST_CASE("a minimised machine keeps to the Immediate rounds of the others", "[a
     std::vector<Devices> devices(2);
     const auto play_until = [&](std::uint32_t round, std::uint64_t within_ms) {
         const std::uint64_t until = now_ms + within_ms;
-        while (now_ms < until && (rig.matches[0]->round_number() < round || rig.matches[1]->round_number() < round)) {
+        while (now_ms < until && (MatchAccess::rounds(*rig.matches[0]).round_number() < round ||
+                                  MatchAccess::rounds(*rig.matches[1]).round_number() < round)) {
             rig.step_all(now_ms, devices);
         }
     };
@@ -515,14 +525,14 @@ TEST_CASE("a minimised machine keeps to the Immediate rounds of the others", "[a
     rig.matches[1]->set_minimized(true, devices[1]);
     constexpr std::uint64_t WAITED_MS = 60 * SECOND_MS;
     play_until(1, WAITED_MS);
-    REQUIRE(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 
     rig.matches[1]->set_minimized(false, devices[1]);
     play_until(2, WAITED_MS);
-    CHECK(rig.matches[0]->round_number() == 2);
-    CHECK(rig.matches[1]->round_number() == 2);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 2);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 2);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
@@ -580,14 +590,15 @@ TEST_CASE("machines whose Immediate matches differ are told so once", "[app]") {
     std::vector<Devices> devices(2);
     std::vector<std::vector<std::uint8_t>> told(2);
     constexpr std::uint64_t LONGEST_MS = 60'000;
-    while (now_ms < LONGEST_MS && (rig.matches[0]->round_number() < 2 || rig.matches[1]->round_number() < 2)) {
+    while (now_ms < LONGEST_MS && (MatchAccess::rounds(*rig.matches[0]).round_number() < 2 ||
+                                   MatchAccess::rounds(*rig.matches[1]).round_number() < 2)) {
         rig.step_all(now_ms, devices);
         for (std::size_t slot = 0; slot < told.size(); ++slot) {
             std::ranges::copy(rig.matches[slot]->take_parted_peers(), std::back_inserter(told[slot]));
         }
     }
 
-    REQUIRE(rig.matches[0]->round_number() == 2);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 2);
     CHECK(told[0] == std::vector<std::uint8_t>{1});
     CHECK(told[1] == std::vector<std::uint8_t>{0});
 }

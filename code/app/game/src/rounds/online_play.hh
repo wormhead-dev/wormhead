@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <rounds/round_input.hh>
+
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/filesystem/game_folder.hh>
-#include <wh/game/match/match.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/match_setup/match_setup.hh>
 #include <wh/match_setup/online_request.hh>
 #include <wh/protocol/session/round_exchange.hh>
+#include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/session/session.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/setup/match_request.hh>

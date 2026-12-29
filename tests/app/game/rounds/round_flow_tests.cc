@@ -40,9 +40,9 @@ TEST_CASE("a simultaneous online match drives two rounds, each as long as the sc
     RoundsRig rig(2, 1);
     REQUIRE(rig.matches[0]->online_host());
     CHECK_FALSE(rig.matches[1]->online_host());
-    CHECK(rig.matches[0]->online_local_team() == 1);
-    CHECK(rig.matches[1]->online_local_team() == 2);
-    CHECK(rig.matches[0]->max_round_frames() == 50);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_local_team() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).online_local_team() == 2);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).max_round_frames() == 50);
 
     const std::uint32_t start_checksum = rig.matches[0]->checksum();
     std::vector<Devices> devices(2);
@@ -59,10 +59,11 @@ TEST_CASE("a simultaneous online match drives two rounds, each as long as the sc
         // The clock is the recording's own: a frame recorded is a frame gone.
         const auto remaining = rig.matches[0]->recording_left_ms();
         REQUIRE(remaining.has_value());
-        CHECK(remaining.value() + (rig.matches[0]->recording_stage_frames() * FRAME_MS) == std::uint64_t{1000});
+        CHECK(remaining.value() + (MatchAccess::rounds(*rig.matches[0]).recording_stage_frames() * FRAME_MS) ==
+              std::uint64_t{1000});
 
-        for (int tick = 0;
-             tick < 500 && (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+        for (int tick = 0; tick < 500 && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                          MatchAccess::rounds(*rig.matches[1]).round_number() == round);
              ++tick) {
             if (tick == 20) {
                 devices[0].apply(KeyEvent{.key = round == 0 ? Key::LEFT : Key::RIGHT, .down = false});
@@ -71,11 +72,11 @@ TEST_CASE("a simultaneous online match drives two rounds, each as long as the sc
             rig.step_all(now_ms, devices);
         }
 
-        REQUIRE(rig.matches[0]->round_number() == round + 1);
-        REQUIRE(rig.matches[1]->round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == round + 1);
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
-        CHECK(rig.matches[0]->last_round_faults().empty());
-        CHECK(rig.matches[1]->last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
         CHECK_FALSE(rig.matches[0]->waiting_for_others());
         CHECK_FALSE(rig.matches[1]->waiting_for_others());
     }
@@ -90,16 +91,16 @@ TEST_CASE("a simultaneous online match drives two rounds, each as long as the sc
     for (std::uint32_t round = 0; round < 2; ++round) {
         host_only_devices[0].apply(KeyEvent{.key = round == 0 ? Key::LEFT : Key::RIGHT, .down = true});
         host_only.step_all(baseline_ms, host_only_devices);
-        for (int tick = 0; tick < 500 && (host_only.matches[0]->round_number() == round ||
-                                          host_only.matches[1]->round_number() == round);
+        for (int tick = 0; tick < 500 && (MatchAccess::rounds(*host_only.matches[0]).round_number() == round ||
+                                          MatchAccess::rounds(*host_only.matches[1]).round_number() == round);
              ++tick) {
             if (tick == 20) {
                 host_only_devices[0].apply(KeyEvent{.key = round == 0 ? Key::LEFT : Key::RIGHT, .down = false});
             }
             host_only.step_all(baseline_ms, host_only_devices);
         }
-        REQUIRE(host_only.matches[0]->round_number() == round + 1);
-        REQUIRE(host_only.matches[1]->round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*host_only.matches[0]).round_number() == round + 1);
+        REQUIRE(MatchAccess::rounds(*host_only.matches[1]).round_number() == round + 1);
     }
     CHECK(rig.matches[0]->checksum() != host_only.matches[0]->checksum());
 }
@@ -115,12 +116,13 @@ TEST_CASE("a simultaneous online match waits for a client that starts late so it
 
         // Play round 0 first so the opening settle finishes and both teams
         // hold active turns going into round 1.
-        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+        for (int tick = 0; tick < 600 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                          MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
              ++tick) {
             rig.step_all(now_ms, devices);
         }
-        REQUIRE(rig.matches[0]->round_number() == 1);
-        REQUIRE(rig.matches[1]->round_number() == 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
 
         // Enable network latency and start the client late for round 1.
         rig.wires[0].delay_ms = ONE_WAY_DELAY_MS;
@@ -131,7 +133,8 @@ TEST_CASE("a simultaneous online match waits for a client that starts late so it
 
         bool saw_open_past_host_turn = false;
         bool saw_revealing = false;
-        for (int tick = 0; tick < 600 && (rig.matches[0]->round_number() == 1 || rig.matches[1]->round_number() == 1);
+        for (int tick = 0; tick < 600 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 1 ||
+                                          MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
              ++tick) {
             rig.pump(now_ms);
             rig.step(0, now_ms, devices[0]);
@@ -140,10 +143,10 @@ TEST_CASE("a simultaneous online match waits for a client that starts late so it
             }
             rig.pump(now_ms);
             if (now_ms >= round1_host_start_ms + 1000 &&
-                rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING) {
+                MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING) {
                 saw_open_past_host_turn = true;
             }
-            if (rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING) {
+            if (MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING) {
                 saw_revealing = true;
             }
             now_ms += FRAME_MS;
@@ -151,10 +154,10 @@ TEST_CASE("a simultaneous online match waits for a client that starts late so it
 
         REQUIRE(saw_open_past_host_turn);
         REQUIRE(saw_revealing);
-        REQUIRE(rig.matches[0]->round_number() == 2);
-        REQUIRE(rig.matches[1]->round_number() == 2);
-        CHECK(rig.matches[0]->last_round_faults().empty());
-        CHECK(rig.matches[1]->last_round_faults().empty());
+        REQUIRE(MatchAccess::rounds(*rig.matches[0]).round_number() == 2);
+        REQUIRE(MatchAccess::rounds(*rig.matches[1]).round_number() == 2);
+        CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+        CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
         CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
         return rig.matches[0]->checksum();
     };
@@ -179,27 +182,28 @@ TEST_CASE("a simultaneous online match goes on without a client that has stopped
     while (now_ms < WAITED_MS + GRACE_MS) {
         rig.step(0, now_ms, devices[0]);
         rig.pump();
-        CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+        CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING);
         now_ms += FRAME_MS;
     }
 
     while (now_ms < STOPS_MS + WAITED_MS + GRACE_MS + 1000 &&
-           rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING) {
+           MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING) {
         rig.step(0, now_ms, devices[0]);
         rig.pump();
         now_ms += FRAME_MS;
     }
 
-    CHECK(rig.matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() != session::RoundPhase::COMMITTING);
     // Client resumes and receives the completed round while still recording.
-    for (int tick = 0; tick < 1000 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0);
+    for (int tick = 0; tick < 1000 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                       MatchAccess::rounds(*rig.matches[1]).round_number() == 0);
          ++tick) {
         rig.step_all(now_ms, devices);
     }
 
     CHECK_FALSE(rig.matches[1]->recording_stage());
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
@@ -217,7 +221,7 @@ TEST_CASE("a simultaneous online match sends a Settle surrender's recording earl
         devices[0].apply(KeyEvent{.key = Key::F12, .down = now_ms == 6000 || now_ms == 6100});
         devices[0].apply(KeyEvent{.key = Key::SPACE, .down = now_ms == SURRENDERS_MS});
         rig.step_all(now_ms, devices);
-        if (!sent_ms && rig.matches[0]->online_round_submitted()) {
+        if (!sent_ms && MatchAccess::rounds(*rig.matches[0]).online_round_submitted()) {
             sent_ms = now_ms;
         }
     }
@@ -231,8 +235,8 @@ TEST_CASE("a simultaneous online match sends a Settle surrender's recording earl
     // The surrender ended the match on both machines alike.
     CHECK(rig.matches[0]->end() == wh::game::MatchEnd::ROUND_ENDED);
     CHECK(rig.matches[1]->end() == wh::game::MatchEnd::ROUND_ENDED);
-    CHECK(rig.matches[0]->last_round_faults().empty());
-    CHECK(rig.matches[1]->last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).last_round_faults().empty());
+    CHECK(MatchAccess::rounds(*rig.matches[1]).last_round_faults().empty());
     CHECK(rig.matches[0]->checksum() == rig.matches[1]->checksum());
 }
 
@@ -249,15 +253,16 @@ TEST_CASE("a simultaneous online match gives each placement ten seconds and comb
     std::uint64_t now_ms = 0;
 
     const auto finish_round = [&](std::uint32_t round) {
-        for (std::size_t tick = 0; tick < 3 * PLACEMENT_FRAMES &&
-                                   (rig.matches[0]->round_number() == round || rig.matches[1]->round_number() == round);
+        for (std::size_t tick = 0;
+             tick < 3 * PLACEMENT_FRAMES && (MatchAccess::rounds(*rig.matches[0]).round_number() == round ||
+                                             MatchAccess::rounds(*rig.matches[1]).round_number() == round);
              ++tick) {
             rig.step_all(now_ms, devices);
         }
 
         for (const auto& match : rig.matches) {
-            REQUIRE(match->round_number() == round + 1);
-            CHECK(match->last_round_faults().empty());
+            REQUIRE(MatchAccess::rounds(*match).round_number() == round + 1);
+            CHECK(MatchAccess::rounds(*match).last_round_faults().empty());
             CHECK(match->steps() == rig.matches[0]->steps());
             CHECK(match->checksum() == rig.matches[0]->checksum());
         }
@@ -275,17 +280,18 @@ TEST_CASE("a simultaneous online match gives each placement ten seconds and comb
 
     for (std::uint32_t round = 0; round < PLACEMENTS; ++round) {
         CAPTURE(round);
-        const std::size_t owner = rig.matches[0]->online_local_team() != 0 ? 0 : 1;
+        const std::size_t owner = MatchAccess::rounds(*rig.matches[0]).online_local_team() != 0 ? 0 : 1;
         const std::size_t other = 1 - owner;
         const std::size_t before = rig.matches[0]->steps();
         const std::uint64_t start_ms = now_ms;
         rig.step_all(now_ms, devices);
         REQUIRE(rig.matches.at(owner)->recording_stage());
         CHECK_FALSE(rig.matches.at(other)->recording_stage());
-        CHECK(rig.matches.at(other)->online_round_submitted());
+        CHECK(MatchAccess::rounds(*rig.matches.at(other)).online_round_submitted());
         CHECK(rig.matches.at(other)->waiting_for_others());
-        CHECK(rig.matches[0]->max_round_frames() > PLACEMENT_FRAMES);
-        CHECK(rig.matches[1]->max_round_frames() == rig.matches[0]->max_round_frames());
+        CHECK(MatchAccess::rounds(*rig.matches[0]).max_round_frames() > PLACEMENT_FRAMES);
+        CHECK(MatchAccess::rounds(*rig.matches[1]).max_round_frames() ==
+              MatchAccess::rounds(*rig.matches[0]).max_round_frames());
         check_clock(owner, PLACEMENT_MS);
 
         // The first worm of each team is placed by hand after a whole combat
@@ -301,8 +307,8 @@ TEST_CASE("a simultaneous online match gives each placement ten seconds and comb
         }
 
         REQUIRE(rig.matches.at(owner)->recording_stage());
-        CHECK(rig.matches.at(owner)->recording_stage_frames() > COMBAT_FRAMES);
-        CHECK_FALSE(rig.matches.at(owner)->online_round_submitted());
+        CHECK(MatchAccess::rounds(*rig.matches.at(owner)).recording_stage_frames() > COMBAT_FRAMES);
+        CHECK_FALSE(MatchAccess::rounds(*rig.matches.at(owner)).online_round_submitted());
         if (by_hand) {
             devices.at(owner).apply(
                 wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
@@ -312,7 +318,7 @@ TEST_CASE("a simultaneous online match gives each placement ten seconds and comb
         }
 
         while (rig.matches.at(owner)->recording_stage()) {
-            recorded = std::max(recorded, rig.matches.at(owner)->recording_stage_frames());
+            recorded = std::max(recorded, MatchAccess::rounds(*rig.matches.at(owner)).recording_stage_frames());
             rig.step_all(now_ms, devices);
         }
 
@@ -354,14 +360,15 @@ TEST_CASE("a simultaneous online match discards recording stage when omitted cli
     }
 
     REQUIRE(rig.matches[1]->recording_stage());
-    while (now_ms < LONGEST_MS && rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING) {
+    while (now_ms < LONGEST_MS &&
+           MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING) {
         rig.wires[1].pump();
         rig.step(0, now_ms, devices[0]);
         rig.step(2, now_ms, devices[2]);
         now_ms += FRAME_MS;
     }
 
-    REQUIRE(rig.matches[0]->online_round_phase() == session::RoundPhase::REVEALING);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::REVEALING);
     // Advance one service tick to flush CLOSE_LIST onto peer 1's wire without
     // pumping peer 2's reveal into the host.
     rig.matches[0]->advance(now_ms, devices[0]);
@@ -371,7 +378,7 @@ TEST_CASE("a simultaneous online match discards recording stage when omitted cli
     now_ms += FRAME_MS;
     rig.step(1, now_ms, devices[1]);
 
-    CHECK(rig.matches[1]->online_round_phase() == session::RoundPhase::REVEALING);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).online_round_phase() == session::RoundPhase::REVEALING);
     CHECK_FALSE(rig.matches[1]->recording_stage());
     CHECK(rig.matches[1]->waiting_for_others());
     CHECK_FALSE(rig.matches[1]->recording_left_ms().has_value());
@@ -379,40 +386,41 @@ TEST_CASE("a simultaneous online match discards recording stage when omitted cli
 
 TEST_CASE("a simultaneous online match submits empty spectator commit without starting RecordingStage", "[app]") {
     RoundsRig rig(3, 5, std::size_t{2});
-    CHECK(rig.matches[2]->online_local_team() == 0);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).online_local_team() == 0);
     std::vector<Devices> devices(3);
     std::uint64_t now_ms = 0;
 
     rig.step_all(now_ms, devices);
     CHECK_FALSE(rig.matches[2]->recording_stage());
-    CHECK(rig.matches[2]->online_round_submitted());
+    CHECK(MatchAccess::rounds(*rig.matches[2]).online_round_submitted());
     CHECK(rig.matches[2]->waiting_for_others());
     CHECK_FALSE(rig.matches[2]->recording_left_ms().has_value());
 
     // Peers 0 and 1 submit early; with spectator already committed, round auto-closes immediately.
-    auto host_input = rig.matches[0]->finish_recording_stage();
-    auto peer1_input = rig.matches[1]->finish_recording_stage();
+    auto host_input = MatchAccess::rounds(*rig.matches[0]).finish_recording_stage();
+    auto peer1_input = MatchAccess::rounds(*rig.matches[1]).finish_recording_stage();
     REQUIRE(host_input.has_value());
     REQUIRE(peer1_input.has_value());
-    REQUIRE(rig.matches[0]->submit_online_round(*host_input));
-    REQUIRE(rig.matches[1]->submit_online_round(*peer1_input));
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).submit_online_round(*host_input));
+    REQUIRE(MatchAccess::rounds(*rig.matches[1]).submit_online_round(*peer1_input));
 
-    for (int tick = 0; tick < 400 && (rig.matches[0]->round_number() == 0 || rig.matches[1]->round_number() == 0 ||
-                                      rig.matches[2]->round_number() == 0);
+    for (int tick = 0; tick < 400 && (MatchAccess::rounds(*rig.matches[0]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[1]).round_number() == 0 ||
+                                      MatchAccess::rounds(*rig.matches[2]).round_number() == 0);
          ++tick) {
         rig.step_all(now_ms, devices);
     }
 
-    CHECK(rig.matches[0]->round_number() == 1);
-    CHECK(rig.matches[1]->round_number() == 1);
-    CHECK(rig.matches[2]->round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[1]).round_number() == 1);
+    CHECK(MatchAccess::rounds(*rig.matches[2]).round_number() == 1);
     CHECK(rig.matches[0]->checksum() == rig.matches[2]->checksum());
 }
 
 TEST_CASE("a simultaneous online match clamps a full recording stage and waits for the other player", "[app]") {
     RoundsRig rig(2, 1);
     Devices devices;
-    REQUIRE(rig.matches[0]->start_recording_stage().has_value());
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).start_recording_stage().has_value());
 
     // 51 frames recorded on a 50-frame round before the match drives the
     // round: each frame here is advanced without it.
@@ -422,14 +430,14 @@ TEST_CASE("a simultaneous online match clamps a full recording stage and waits f
         now_ms += FRAME_MS;
         MatchAccess::advance_frame(*rig.matches[0], now_ms, devices);
     }
-    REQUIRE(rig.matches[0]->recording_stage_frames() == 51);
+    REQUIRE(MatchAccess::rounds(*rig.matches[0]).recording_stage_frames() == 51);
 
     // No time has passed, so this frame steps nothing: the round is driven
     // around it.
     rig.matches[0]->advance(now_ms, devices);
     CHECK_FALSE(rig.matches[0]->recording_stage());
-    CHECK(rig.matches[0]->online_round_submitted());
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_submitted());
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING);
     CHECK(rig.matches[0]->waiting_for_others());
 
     // The other player's machine has never been heard: it may still be loading.
@@ -441,11 +449,11 @@ TEST_CASE("a simultaneous online match clamps a full recording stage and waits f
         rig.step(0, now_ms, devices);
     }
 
-    CHECK(rig.matches[0]->online_round_phase() == session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() == session::RoundPhase::COMMITTING);
     while (now_ms < committed_ms + LOADING_MS + GRACE_MS + 1000) {
         now_ms += FRAME_MS;
         rig.step(0, now_ms, devices);
     }
 
-    CHECK(rig.matches[0]->online_round_phase() != session::RoundPhase::COMMITTING);
+    CHECK(MatchAccess::rounds(*rig.matches[0]).online_round_phase() != session::RoundPhase::COMMITTING);
 }

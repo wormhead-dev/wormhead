@@ -7,7 +7,6 @@
 #include <match/live_keys.hh>
 #include <match/match_play.hh>
 #include <match/match_sound_load.hh>
-#include <match/sound_hooks.hh>
 #include <resources/match_resources.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
@@ -45,7 +44,6 @@
 #include <wh/match_setup/replay_map.hh>
 #include <wh/match_setup/replay_request.hh>
 #include <wh/protocol/session/round_exchange.hh>
-#include <wh/protocol/session/round_messages.hh>
 #include <wh/protocol/wagame.hh>
 #include <wh/protocol/wagame_header.hh>
 #include <wh/renderer/match_view/hud/pause_menu.hh>
@@ -792,8 +790,6 @@ void Match::set_minimized(bool minimized, controls::Devices& devices) {
     }
 }
 
-bool Match::minimized() const { return playing_->minimized; }
-
 void Match::show_wormhead_phase(std::string&& text) {
     playing_->wormhead_phase = simultaneous() ? std::move(text) : std::string();
 }
@@ -826,21 +822,7 @@ MatchFrame Match::frame() {
 
 std::optional<MatchEnd> Match::end() const { return playing_->end; }
 
-std::expected<void, std::string> Match::start_recording_stage() { return playing_->rounds.start_recording_stage(); }
-
 bool Match::recording_stage() const { return playing_->rounds.recording_stage(); }
-
-std::expected<RoundInput, std::string> Match::finish_recording_stage() {
-    return playing_->rounds.finish_recording_stage();
-}
-
-std::expected<void, std::string> Match::play_out(const RoundInputs& inputs, std::size_t round) {
-    return playing_->rounds.play_out(inputs, round);
-}
-
-bool Match::playing_out() const { return playing_->rounds.playing_out(); }
-
-bool Match::play_out_done() const { return playing_->rounds.play_out_done(); }
 
 bool Match::live() const { return playing_->keys != nullptr; }
 
@@ -848,46 +830,9 @@ bool Match::online() const { return playing_->online != nullptr; }
 
 bool Match::online_host() const { return playing_->online != nullptr && playing_->online->session().host(); }
 
-std::int32_t Match::online_local_team() const { return playing_->rounds.online_local_team(); }
-
-std::size_t Match::recording_stage_frames() const { return playing_->rounds.recording_stage_frames(); }
-
-bool Match::recording_done() const { return playing_->rounds.recording_done(); }
-
-bool Match::recording_closed_early() const { return playing_->rounds.recording_closed_early(); }
-
 std::optional<std::uint64_t> Match::recording_left_ms() const { return playing_->rounds.recording_left_ms(); }
 
 bool Match::simultaneous() const { return playing_->rounds.simultaneous(); }
-
-std::uint32_t Match::round_number() const { return playing_->rounds.round_number(); }
-
-std::uint16_t Match::max_round_frames() const { return playing_->rounds.max_round_frames(); }
-
-bool Match::online_round_submitted() const { return playing_->rounds.online_round_submitted(); }
-
-protocol::session::RoundPhase Match::online_round_phase() const { return playing_->rounds.online_round_phase(); }
-
-std::expected<std::size_t, std::string> Match::submit_online_round(const RoundInput& input) {
-    return playing_->rounds.submit_online_round(input);
-}
-
-std::expected<std::size_t, std::string> Match::submit_online_round(const RoundInput& input,
-                                                                   const protocol::session::RoundNonce& nonce) {
-    return playing_->rounds.submit_online_round(input, nonce);
-}
-
-const std::vector<protocol::session::RoundFault>& Match::last_round_faults() const {
-    return playing_->rounds.last_round_faults();
-}
-
-std::optional<std::uint32_t> Match::last_round_faults_round() const {
-    return playing_->rounds.last_round_faults_round();
-}
-
-bool Match::last_round_left_out() const { return playing_->rounds.last_round_left_out(); }
-
-const std::vector<std::uint8_t>& Match::parted_peers() const { return playing_->rounds.parted_peers(); }
 
 bool Match::waiting_for_others() const { return playing_->rounds.waiting_for_others(); }
 

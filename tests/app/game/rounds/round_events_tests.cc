@@ -2,6 +2,7 @@
 // What happens to more than one team in a round of an online match with
 // Immediate turn end, once the turns recorded apart are played together: the
 // teams shoot each other, go for the same crate, and come to sudden death.
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <rounds/stage_rig.hh>
 
