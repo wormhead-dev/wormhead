@@ -4,11 +4,11 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/load_step.hh>
 #include <wh/controls/actions/binding_set.hh>
-#include <wh/controls/commands/recorded_input.hh>
 #include <wh/controls/devices/devices.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/match/match_look.hh>
 #include <wh/game/match/match_teams.hh>
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/game/rounds/offline_round.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/game/rounds/played_round.hh>
@@ -17,7 +17,6 @@
 #include <wh/game/world/draw_backend.hh>
 #include <wh/game/world/picture_sizes.hh>
 #include <wh/protocol/session/round_exchange.hh>
-#include <wh/protocol/session/round_messages.hh>
 #include <wh/renderer/gpu/effects.hh>
 #include <wh/renderer/gpu/layers.hh>
 #include <wh/renderer/palette/palette.hh>
@@ -41,6 +40,8 @@ namespace wh::game {
 namespace test {
 struct MatchAccess;
 }  // namespace test
+
+struct MatchPlay;
 
 // The Escape menu's picture that takes the pointer: none while it is closed,
 // the menu, or the confirmation of a choice in it.
@@ -81,15 +82,6 @@ struct LocalChoices {
 // and as a library map's own seed, which WA's offline screen picks anew after
 // each round.
 [[nodiscard]] LocalChoices next_round_choices(const LocalChoices& played, std::uint32_t rolling_seed);
-
-// One team's round input for a recording stage's play-out: the team's number
-// (1-based) and its held-action frames.
-struct RoundInput {
-    std::int32_t team = 0;
-    controls::ActionLog frames{};
-};
-
-using RoundInputs = std::vector<RoundInput>;
 
 // What a match's loading tells as it goes, on the thread that loads it: the
 // steps WA.exe's loading screen counts (match_engine::LoadProgress), as its
@@ -241,7 +233,11 @@ public:
     // The engine frames due by `now_ms`, in the app's milliseconds; none
     // once the match has ended. The display's ticks go on. A match this
     // machine plays reads `devices` first, as a frame shown reads them: the
-    // keys pressed since the last frame, and the pointer's moves.
+    // keys pressed since the last frame, and the pointer's moves. A
+    // simultaneous online match drives its rounds around the frame: it starts
+    // the recording stage as a round takes commits, submits the recording
+    // once it is done, and plays the round out when its exchange has closed
+    // it.
     void advance(std::uint64_t now_ms, controls::Devices& devices);
 
     // The window is minimized, or shown again. A match this machine plays
@@ -251,7 +247,6 @@ public:
     // the keyboard back, and the clock goes on with no catching up. A
     // recording plays on.
     void set_minimized(bool minimized, controls::Devices& devices);
-    [[nodiscard]] bool minimized() const;
 
     // A shown match's camera moves by `dx` and `dy` of its pixels, as the
     // pointer moves WA.exe's: it stays there two seconds after the last
@@ -271,24 +266,10 @@ public:
     // Empty while the match plays.
     [[nodiscard]] std::optional<MatchEnd> end() const;
 
-    // Starts the private recording stage from the match as it is now (the
-    // round's start): the real match, its land, view and sound stay as they
-    // are while the private copy runs. Fails for a recording, a non-simultaneous
-    // online round, a simultaneous round not accepting a commit, or once
-    // play-out or the stage is active.
-    [[nodiscard]] std::expected<void, std::string> start_recording_stage();
-    // Whether the private recording stage is active.
+    // Whether the private recording stage is active: a simultaneous online
+    // match records this machine's turn on a private copy of the match, whose
+    // world and sound are the ones shown and heard then.
     [[nodiscard]] bool recording_stage() const;
-    // Ends the recording stage and returns this machine's team input; the
-    // real match, land, view and sound are still at the round's start.
-    [[nodiscard]] std::expected<RoundInput, std::string> finish_recording_stage();
-
-    // Whether a round's play-out runs: every team's recorded frames played
-    // on the real match, which its world and sound follow. advance() drives
-    // it. Once the frames run out (and physics settles under Settle) it turns
-    // false while the match stays alive for another round. A round with a
-    // decided outcome plays through its ending.
-    [[nodiscard]] bool playing_out() const;
 
     // Whether this machine plays the match, rather than a recording.
     [[nodiscard]] bool live() const;
@@ -296,44 +277,26 @@ public:
     [[nodiscard]] bool online() const;
     // Whether this machine hosts the online match (start_online).
     [[nodiscard]] bool online_host() const;
-    // The team this machine records (sim::round_team, 1..6): its player's
-    // first team in play. 0 for a spectator, a player with no team in play, and
-    // in an Immediate round that places another player's worm.
-    [[nodiscard]] std::int32_t online_local_team() const;
-    // Number of held-action frames recorded in the active recording stage.
-    [[nodiscard]] std::size_t recording_stage_frames() const;
-    // Whether the recording is to be committed as it is: the team's turn is
-    // over (Immediate), its longest length is reached, or the host closes the
-    // round.
-    [[nodiscard]] bool recording_done() const;
-    // Whether only the host's closing of the round ends the recording, with the
-    // turn not over yet.
-    [[nodiscard]] bool recording_closed_early() const;
     // What the recording has left, in ms: of the team's turn or retreat under
     // Immediate, whose clock is the private match's, and of its frames under
     // Settle. None without a recording, and before its turn has started.
     [[nodiscard]] std::optional<std::uint64_t> recording_left_ms() const;
     // Whether the match uses WORMHEAD's online simultaneous commit-reveal rounds.
     [[nodiscard]] bool simultaneous() const;
-    [[nodiscard]] std::uint32_t round_number() const;
-    [[nodiscard]] std::uint16_t max_round_frames() const;
-    [[nodiscard]] bool online_round_submitted() const;
-    [[nodiscard]] protocol::session::RoundPhase online_round_phase() const;
-    // Commits `input` as this machine's part in the round, and tells how many of
-    // its frames the others get: all, unless they are too many bytes to send.
-    [[nodiscard]] std::expected<std::size_t, std::string> submit_online_round(const RoundInput& input);
-    [[nodiscard]] std::expected<std::size_t, std::string> submit_online_round(
-        const RoundInput& input, const protocol::session::RoundNonce& nonce);
-    [[nodiscard]] const std::vector<protocol::session::RoundFault>& last_round_faults() const;
-    // The round number that last_round_faults() belongs to, or none before
-    // the first simultaneous play-out starts.
-    [[nodiscard]] std::optional<std::uint32_t> last_round_faults_round() const;
-    // Whether that round went on without the turn of this machine's player, who
-    // had one: it was not sent in time.
-    [[nodiscard]] bool last_round_left_out() const;
+    // True while a simultaneous online match waits on other peers' commits or
+    // reveals before the play-out.
+    [[nodiscard]] bool waiting_for_others() const;
+    // The peer faults reported for the most recently started play-out round,
+    // at most once per round; empty before the first play-out, when a round
+    // has no faults, or on repeated calls for the same round.
+    [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults();
+    // What became of the player's turn when the others don't see all of it or
+    // it ended before its time, once for each such turn.
+    [[nodiscard]] std::optional<LostTurn> take_lost_turn();
     // The peers whose match was not this machine's as they recorded the last
-    // round played out: the two have parted, and play on differently.
-    [[nodiscard]] const std::vector<std::uint8_t>& parted_peers() const;
+    // round played out: the two have parted, and play on differently. Once in
+    // a match: from then on it differs in every round.
+    [[nodiscard]] std::vector<std::uint8_t> take_parted_peers();
     // The UTF-8 display name of online participant `peer`, or empty if absent.
     [[nodiscard]] std::string online_peer_name(std::uint8_t peer) const;
     // Whether this machine's chat line is open: the text typed goes into it.
@@ -387,27 +350,18 @@ public:
     [[nodiscard]] std::shared_ptr<sound::MatchSound> sound() const;
 
 private:
+    // The tests' way to the match as it plays and to its rounds of
+    // simultaneous turns, which the app reaches only through advance().
     friend struct test::MatchAccess;
 
     // WORMHEAD's line as the frames show it.
     [[nodiscard]] const std::string& wormhead_phase() const;
 
-    // The engine and the recording it plays, which are large: on the heap.
-    struct Playing;
+    explicit Match(std::unique_ptr<MatchPlay> playing);
 
-    explicit Match(std::unique_ptr<Playing> playing);
-
-    // Plays `inputs` on a match that no session feeds, from its round-start
-    // state, merging every team's held actions frame by frame. `round` picks
-    // which team starts each frame's order, rotating from one round to the
-    // next. An online match is handed its round by its session instead, and
-    // starts the same play-out with it. The app plays simultaneous turns
-    // online only, so this is for the tests of a play-out that need no
-    // second machine.
-    [[nodiscard]] std::expected<void, std::string> play_out(const RoundInputs& inputs, std::size_t round = 0);
-    // Every listed team's recorded frames have been supplied to its controls,
-    // including after the round's play-out finishes.
-    [[nodiscard]] bool play_out_done() const;
+    // advance() without the rounds driven around the frame: for the tests that
+    // start, finish and submit a round's recording themselves.
+    void advance_frame(std::uint64_t now_ms, controls::Devices& devices);
 
     // R while a recording plays alone: it plays again from its start, loaded
     // again, at the speed set, drawn as it was.
@@ -420,7 +374,9 @@ private:
         const std::filesystem::path& game_folder, const assets::BuiltinSchemes& builtins,
         const controls::BindingSet& bindings, const MatchLoadSteps& steps);
 
-    std::unique_ptr<Playing> playing_;
+    // The match as it plays, with its engine and the recording it plays, which
+    // are large: on the heap.
+    std::unique_ptr<MatchPlay> playing_;
     bool keeps_colour_ = false;
 };
 

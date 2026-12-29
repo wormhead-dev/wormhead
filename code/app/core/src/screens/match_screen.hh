@@ -3,7 +3,6 @@
 
 #include <screens/match_zoom.hh>
 #include <screens/screen_request.hh>
-#include <screens/simultaneous_round_loop.hh>
 #include <screens/wheel_notches.hh>
 #include <screens/world_picture.hh>
 
@@ -12,6 +11,7 @@
 #include <wh/controls/devices/stick_pointer.hh>
 #include <wh/game/match/match.hh>
 #include <wh/game/match/match_look.hh>
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/game/rounds/recording_name.hh>
 #include <wh/game/world/draw_backend.hh>
@@ -126,20 +126,20 @@ public:
 
     // Whether this machine is waiting on other peers' commits or reveals in a
     // simultaneous online round.
-    [[nodiscard]] bool waiting_for_others() const { return round_loop_.waiting_for_others(); }
+    [[nodiscard]] bool waiting_for_others() const { return match_.waiting_for_others(); }
 
     // Newly reported peer faults for the most recently started simultaneous
     // play-out round, returned once per round.
     [[nodiscard]] std::vector<protocol::session::RoundFault> take_new_round_faults() {
-        return round_loop_.take_new_round_faults(match_);
+        return match_.take_new_round_faults();
     }
 
     // What became of the player's turn when the others don't see all of it, once
     // for each such turn.
-    [[nodiscard]] std::optional<LostTurn> take_lost_turn() { return round_loop_.take_lost_turn(match_); }
+    [[nodiscard]] std::optional<game::LostTurn> take_lost_turn() { return match_.take_lost_turn(); }
 
     // The peers whose match has parted from this machine's, once in a match.
-    [[nodiscard]] std::vector<std::uint8_t> take_parted_peers() { return round_loop_.take_parted_peers(match_); }
+    [[nodiscard]] std::vector<std::uint8_t> take_parted_peers() { return match_.take_parted_peers(); }
 
     // An online round's end, its session gone (game::Match::finish_online).
     [[nodiscard]] std::optional<game::OnlineRoundEnd> finish_online(std::uint32_t random) {
@@ -203,7 +203,6 @@ private:
                                                                const game::MatchFrame& frame);
 
     game::Match match_;
-    SimultaneousRoundLoop round_loop_;
     WorldPicture picture_;
     // WA's HUD while the match is zoomed in: at the screen's own pixels, over
     // the world's picture.

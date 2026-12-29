@@ -3,6 +3,7 @@
 
 #include <overlays/toast.hh>
 
+#include <wh/game/rounds/lost_turn.hh>
 #include <wh/protocol/session/round_messages.hh>
 
 #include <cstdint>
@@ -119,26 +120,26 @@ Toast::Words parted_toast(std::span<const std::string> names) {
     return {.heading = "Out of sync", .name = std::move(all), .reason = "Their match is no longer the same as yours."};
 }
 
-Toast::Words lost_turn_toast(const LostTurn& lost) {
+Toast::Words lost_turn_toast(const game::LostTurn& lost) {
     switch (lost.loss) {
-    case TurnLoss::LEFT_OUT:
+    case game::TurnLoss::LEFT_OUT:
         return {.heading = "Your turn was left out",
                 .name = {},
                 .reason = "This machine stood still for too long, and the others went on without it."};
-    case TurnLoss::CUT_SHORT:
+    case game::TurnLoss::CUT_SHORT:
         return {.heading = "Your turn was cut short",
                 .name = {},
                 .reason = std::format("There was too much of it to send. Only its first {} seconds count.",
                                       lost.seconds_sent)};
-    case TurnLoss::MINIMISED:
+    case game::TurnLoss::MINIMISED:
         return {.heading = "Your turn ended early",
                 .name = {},
                 .reason = "The window was minimised for too long. What you had played until then counts."};
-    case TurnLoss::TIME_OVER:
+    case game::TurnLoss::TIME_OVER:
         return {.heading = "Your turn ended early",
                 .name = {},
                 .reason = "The round's time was up. What you had played until then counts."};
-    case TurnLoss::NOT_SENT:
+    case game::TurnLoss::NOT_SENT:
         break;
     }
 

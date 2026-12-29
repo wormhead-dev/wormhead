@@ -19,6 +19,7 @@ add_library(wh-app-game STATIC
     include/wh/game/replays/replay_facts.hh
     include/wh/game/replays/replay_list.hh
     include/wh/game/replays/replay_map.hh
+    include/wh/game/rounds/lost_turn.hh
     include/wh/game/rounds/offline_round.hh
     include/wh/game/rounds/online_round.hh
     include/wh/game/rounds/played_round.hh
@@ -63,9 +64,12 @@ add_library(wh-app-game STATIC
     src/match/frame_slew.cc
     src/match/frame_slew.hh
     src/match/game_input.cc
+    src/match/live_keys.hh
     src/match/loading_scene.cc
     src/match/match.cc
     src/match/match_loading.cc
+    src/match/match_play.cc
+    src/match/match_play.hh
     src/match/match_sound_load.cc
     src/match/match_sound_load.hh
     src/match/match_statistics.cc
@@ -103,6 +107,9 @@ add_library(wh-app-game STATIC
     src/rounds/round_codec.hh
     src/rounds/round_controls.cc
     src/rounds/round_controls.hh
+    src/rounds/round_flow.cc
+    src/rounds/round_flow.hh
+    src/rounds/round_input.hh
     src/rounds/round_playback.cc
     src/rounds/round_playback.hh
     src/rounds/team_controls.cc

@@ -86,9 +86,11 @@ build/linux/tests/sim/Release/wh-sim-tests "[rules]"
   folder, test matches and more. Those that need an app library have their own
   folder and target: `tests/support/wormnet` (`wh-app-wormnet-test-support`:
   the fake servers and the loopback ports), `tests/support/rmlui`
-  (`wh-app-rmlui-test-support`: the words a page shows) and `tests/support/gpu`
+  (`wh-app-rmlui-test-support`: the words a page shows), `tests/support/gpu`
   (`wh-app-gpu-test-support`: a GPU device and a frame drawn offscreen and read
-  back).
+  back) and `tests/support/game` (`wh-app-game-test-support`: a simultaneous
+  online match of several machines in one process, and the tests' way into a
+  match).
 - **Each case stands alone.** ctest runs cases in parallel as separate
   processes, so two cases must never share a file or a port.
   - Files go in a `wh::testing::TempFolder`, which has a unique name and
@@ -112,12 +114,12 @@ build/linux/tests/sim/Release/wh-sim-tests "[rules]"
   `<support/waiting.hh>`.
 - **Keep it quick.** As a guideline, a case that takes more than about 5
   seconds in an MSVC Debug build should be trimmed or split. App tests that
-  wait on a window, a GPU or a socket (`core`, `gpu`, `network`, `rmlui`,
-  `sdl`, `update` and `wormnet`) have a 60-second timeout, and 30 minutes
-  under the sanitizers, where a match steps many times slower
-  (`WH_APP_TEST_TIMEOUT` in `cmake/Settings.cmake`). The app's other tests
-  have no timeout. Two things that are slow on real hardware and easy to
-  avoid:
+  wait on a window, a GPU, a socket or another machine's turn (`core`,
+  `game`, `gpu`, `network`, `rmlui`, `sdl`, `update` and `wormnet`) have a
+  60-second timeout, and 30 minutes under the sanitizers, where a match steps
+  many times slower (`WH_APP_TEST_TIMEOUT` in `cmake/Settings.cmake`). The
+  app's other tests have no timeout. Two things that are slow on real
+  hardware and easy to avoid:
   - `GENERATE` runs the whole case again for each value, so a case that
     creates a GPU device or a page pays for it each time. Loop inside the case
     instead.

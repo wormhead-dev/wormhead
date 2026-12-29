@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <match_access.hh>
 #include <overlays/round_words.hh>
 #include <overlays/toast.hh>
 #include <screens/match_screen.hh>
@@ -28,6 +27,7 @@
 #include <support/builtin_schemes_program.hh>
 #include <support/gpu_support.hh>
 #include <support/installed_schemes.hh>
+#include <support/match_access.hh>
 #include <support/shown_words.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
@@ -59,13 +59,13 @@ using wh::app::lost_turn_toast;
 using wh::app::MatchScreen;
 using wh::app::RoundFaultNotice;
 using wh::app::Toast;
-using wh::app::TurnLoss;
 using wh::app::wormhead_phase;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
 using wh::game::Match;
 using wh::game::OnlineRound;
+using wh::game::TurnLoss;
 using wh::game::test::MatchAccess;
 using wh::match_setup::OnlineChoices;
 using wh::match_setup::OnlineTeam;
@@ -243,7 +243,9 @@ struct SimultaneousRig {
     std::vector<std::unique_ptr<Match>> matches;
 };
 
-void commit_empty(Match& match) { REQUIRE(match.submit_online_round({.team = 0, .frames = {}}).has_value()); }
+void commit_empty(Match& match) {
+    REQUIRE(MatchAccess::rounds(match).submit_online_round({.team = 0, .frames = {}}).has_value());
+}
 
 void drop_wire(StreamWire& wire) {
     wire.host_end.lost();
@@ -384,8 +386,9 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
     // Deliver peer 1 and peer 2 commits, then drop peer 1 during REVEALING.
     bool dropped_peer1 = false;
     bool saw_round0_fault = false;
-    for (int tick = 0; tick < 500 && host.match().round_number() == 0; ++tick) {
-        if (!dropped_peer1 && host.match().online_round_phase() == session::RoundPhase::REVEALING) {
+    for (int tick = 0; tick < 500 && MatchAccess::rounds(host.match()).round_number() == 0; ++tick) {
+        if (!dropped_peer1 &&
+            MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::REVEALING) {
             drop_wire(rig.wires[0]);
             dropped_peer1 = true;
         }
@@ -396,7 +399,7 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
         }
         peer2->advance(now_ms, peer2_devices);
         rig.pump();
-        if (host.match().playing_out()) {
+        if (MatchAccess::rounds(host.match()).playing_out()) {
             CHECK(MatchAccess::wormhead_phase(host.match()).empty());
             if (!toast.shown()) {
                 CHECK_FALSE(shown.ui.shows(PageLayer::OVERLAY));
@@ -426,20 +429,22 @@ TEST_CASE("simultaneous MatchScreen transitions countdown, waiting and hidden st
 
     REQUIRE(dropped_peer1);
     REQUIRE(saw_round0_fault);
-    REQUIRE(host.match().round_number() == 1);
+    REQUIRE(MatchAccess::rounds(host.match()).round_number() == 1);
     // Round 0's fault must not fire again after round_number() advances to 1.
-    CHECK_FALSE(host.match().last_round_faults().empty());
+    CHECK_FALSE(MatchAccess::rounds(host.match()).last_round_faults().empty());
     CHECK(host.take_new_round_faults().empty());
 
     // Round 1: drop peer 2 during REVEALING; verify round 1 announces its fault once.
     bool dropped_peer2 = false;
     bool saw_round1_fault = false;
-    for (int tick = 0; tick < 500 && host.match().round_number() == 1; ++tick) {
-        if (!dropped_peer2 && host.match().online_round_phase() == session::RoundPhase::COMMITTING &&
-            !peer2->online_round_submitted()) {
+    for (int tick = 0; tick < 500 && MatchAccess::rounds(host.match()).round_number() == 1; ++tick) {
+        if (!dropped_peer2 &&
+            MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::COMMITTING &&
+            !MatchAccess::rounds(*peer2).online_round_submitted()) {
             commit_empty(*peer2);
         }
-        if (!dropped_peer2 && host.match().online_round_phase() == session::RoundPhase::REVEALING) {
+        if (!dropped_peer2 &&
+            MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::REVEALING) {
             drop_wire(rig.wires[1]);
             dropped_peer2 = true;
         }
@@ -513,16 +518,18 @@ TEST_CASE("a clean simultaneous round after a faulted round does not repeat the 
 
     bool dropped_peer1 = false;
     std::size_t round0_announcements = 0;
-    for (int tick = 0; tick < 500 && host.match().round_number() == 0; ++tick) {
-        if (!dropped_peer1 && host.match().online_round_phase() == session::RoundPhase::COMMITTING) {
-            if (!peer1->online_round_submitted()) {
+    for (int tick = 0; tick < 500 && MatchAccess::rounds(host.match()).round_number() == 0; ++tick) {
+        if (!dropped_peer1 &&
+            MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::COMMITTING) {
+            if (!MatchAccess::rounds(*peer1).online_round_submitted()) {
                 commit_empty(*peer1);
             }
-            if (!peer2->online_round_submitted()) {
+            if (!MatchAccess::rounds(*peer2).online_round_submitted()) {
                 commit_empty(*peer2);
             }
         }
-        if (!dropped_peer1 && host.match().online_round_phase() == session::RoundPhase::REVEALING) {
+        if (!dropped_peer1 &&
+            MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::REVEALING) {
             drop_wire(rig.wires[0]);
             dropped_peer1 = true;
         }
@@ -537,13 +544,14 @@ TEST_CASE("a clean simultaneous round after a faulted round does not repeat the 
         now_ms += FRAME_MS;
     }
 
-    REQUIRE(host.match().round_number() == 1);
+    REQUIRE(MatchAccess::rounds(host.match()).round_number() == 1);
     CHECK(round0_announcements == 1);
 
     // Round 1 completes cleanly with peer 2 still connected.
     std::size_t round1_announcements = 0;
-    for (int tick = 0; tick < 500 && host.match().round_number() == 1; ++tick) {
-        if (host.match().online_round_phase() == session::RoundPhase::COMMITTING && !peer2->online_round_submitted()) {
+    for (int tick = 0; tick < 500 && MatchAccess::rounds(host.match()).round_number() == 1; ++tick) {
+        if (MatchAccess::rounds(host.match()).online_round_phase() == session::RoundPhase::COMMITTING &&
+            !MatchAccess::rounds(*peer2).online_round_submitted()) {
             commit_empty(*peer2);
         }
         rig.pump();
@@ -556,8 +564,8 @@ TEST_CASE("a clean simultaneous round after a faulted round does not repeat the 
         now_ms += FRAME_MS;
     }
 
-    CHECK(host.match().round_number() == 2);
-    CHECK(host.match().last_round_faults().empty());
+    CHECK(MatchAccess::rounds(host.match()).round_number() == 2);
+    CHECK(MatchAccess::rounds(host.match()).last_round_faults().empty());
     CHECK(round1_announcements == 0);
 }
 
@@ -575,7 +583,7 @@ TEST_CASE("standard WA 3.8.1 online, offline and replay matches show no round st
         CHECK_FALSE(screen.simultaneous_round_remaining_ms().has_value());
         CHECK_FALSE(screen.waiting_for_others());
         CHECK(screen.take_new_round_faults().empty());
-        CHECK_FALSE(screen.match().last_round_faults_round().has_value());
+        CHECK_FALSE(MatchAccess::rounds(screen.match()).last_round_faults_round().has_value());
         CHECK(MatchAccess::wormhead_phase(screen.match()).empty());
     };
 

@@ -2,6 +2,7 @@
 // What chance decides in a round of an online match with Immediate turn end:
 // the shots a player saw on the recording stage hit as hard in the play-out,
 // whatever the other players' worms do meanwhile.
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <rounds/stage_rig.hh>
 

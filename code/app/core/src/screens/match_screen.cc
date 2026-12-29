@@ -115,16 +115,9 @@ std::expected<MatchScreen, std::string> MatchScreen::create(game::Match&& match,
 
 void MatchScreen::advance(std::uint64_t now_ms, controls::Devices& devices) {
     zoom_.advance(now_ms);
-    if (!match_.simultaneous()) {
-        match_.advance(now_ms, devices);
-        return;
-    }
-
-    round_loop_.before_advance(match_);
     match_.advance(now_ms, devices);
-    round_loop_.after_advance(match_);
     // Empty once the match has ended: its end discards the recording, and the
-    // loop waits for nobody.
+    // match waits for nobody.
     match_.show_wormhead_phase(wormhead_phase({.remaining_ms = simultaneous_round_remaining_ms(),
                                                .waiting = waiting_for_others(),
                                                .recording = recording_round()}));

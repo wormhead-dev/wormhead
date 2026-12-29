@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A simultaneous online match of several machines in one process, each with
-// its own SimultaneousRoundLoop, joined by in-memory wires that can hold their
+// A simultaneous online match of several machines in one process, each a match
+// that drives its own rounds, joined by in-memory wires that can hold their
 // bytes back: no socket and no server.
 #pragma once
-
-#include <screens/simultaneous_round_loop.hh>
 
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
@@ -39,12 +37,11 @@
 #include <utility>
 #include <vector>
 
-namespace wh::app::test {
+namespace wh::game::test {
 
 namespace lobby = wh::protocol::lobby;
 namespace session = wh::protocol::session;
 
-using wh::app::SimultaneousRoundLoop;
 using wh::assets::SchemeOption;
 using wh::controls::Devices;
 using wh::game::FrameClock;
@@ -78,7 +75,7 @@ inline OnlineTeam human_team(std::uint8_t player, std::uint8_t colour, std::stri
     return selector;
 }
 
-struct LoopRules {
+struct RoundsRules {
     wh::assets::WormheadTurnEndPolicy turn_end = wh::assets::WormheadTurnEndPolicy::SETTLE;
     bool place_by_hand = false;
     std::uint8_t hot_seat_seconds = 0;
@@ -100,6 +97,13 @@ struct LoopRules {
     bool worms_animated = false;
     // The machine that starts from another seed than the rest.
     std::optional<std::uint8_t> other_seed_slot{};
+    // The seed the others start from.
+    std::uint32_t seed = SEED;
+    // The size of the picture a shown match is drawn at.
+    std::int32_t width = WIDTH;
+    std::int32_t height = HEIGHT;
+    // The second team is the first one's ally.
+    bool allies = false;
 };
 
 inline void make_eventful(OnlineChoices& choices) {
@@ -127,7 +131,7 @@ inline void make_eventful(OnlineChoices& choices) {
 }
 
 inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t local_slot, std::uint8_t turn_seconds,
-                                          std::size_t team_count, const LoopRules& rules) {
+                                          std::size_t team_count, const RoundsRules& rules) {
     constexpr std::int32_t INTERMEDIATE = 2;
 
     OnlineChoices choices;
@@ -162,12 +166,13 @@ inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t l
 
     for (std::size_t team = 0; team < team_count; ++team) {
         const std::uint8_t owner = team < rules.owners.size() ? rules.owners[team] : static_cast<std::uint8_t>(team);
-        choices.teams.at(team) = human_team(owner, static_cast<std::uint8_t>(team), std::format("Team{}", team));
+        const std::size_t colour = rules.allies && team == 1 ? std::size_t{0} : team;
+        choices.teams.at(team) = human_team(owner, static_cast<std::uint8_t>(colour), std::format("Team{}", team));
     }
 
     choices.map_name = LIBRARY_MAP;
     choices.map_flag = wh::assets::named_map_cavern(LIBRARY_MAP);
-    choices.seed = rules.other_seed_slot == local_slot ? SEED + 1 : SEED;
+    choices.seed = rules.other_seed_slot == local_slot ? rules.seed + 1 : rules.seed;
     choices.logic_version = LOGIC_VERSION;
     choices.from_wormnet = true;
     choices.local_slot = local_slot;
@@ -215,12 +220,11 @@ struct StreamWire {
     }
 };
 
-struct LoopRig {
-    explicit LoopRig(std::size_t peer_count, std::uint8_t turn_seconds = 1,
-                     std::optional<std::size_t> team_count = std::nullopt, bool show = true,
-                     const LoopRules& rules = {})
-        : wires(peer_count - 1)
-        , loops(peer_count) {
+struct RoundsRig {
+    explicit RoundsRig(std::size_t peer_count, std::uint8_t turn_seconds = 1,
+                       std::optional<std::size_t> team_count = std::nullopt, bool show = true,
+                       const RoundsRules& rules = {})
+        : wires(peer_count - 1) {
         constexpr std::size_t TABLE_SIZE = 1840;
         constexpr std::uint8_t TABLE_BYTE = 18;
         std::vector<wh::match_setup::test::ArchiveRecord> sprites;
@@ -257,7 +261,7 @@ struct LoopRig {
             REQUIRE(match.has_value());
             match->set_backend(wh::game::DrawBackend::CPU);
             if (show) {
-                REQUIRE(match->show(WIDTH, HEIGHT, {}));
+                REQUIRE(match->show(rules.width, rules.height, {}));
             }
             matches.push_back(std::make_unique<Match>(std::move(*match)));
         }
@@ -269,11 +273,7 @@ struct LoopRig {
         }
     }
 
-    void step(std::size_t slot, std::uint64_t now_ms, Devices& devices) {
-        loops.at(slot).before_advance(*matches.at(slot));
-        matches.at(slot)->advance(now_ms, devices);
-        loops.at(slot).after_advance(*matches.at(slot));
-    }
+    void step(std::size_t slot, std::uint64_t now_ms, Devices& devices) { matches.at(slot)->advance(now_ms, devices); }
 
     void step_all(std::uint64_t& now_ms, std::vector<Devices>& devices) {
         pump(now_ms);
@@ -286,8 +286,7 @@ struct LoopRig {
 
     SyntheticGame game;
     std::vector<StreamWire> wires;
-    std::vector<SimultaneousRoundLoop> loops;
     std::vector<std::unique_ptr<Match>> matches;
 };
 
-}  // namespace wh::app::test
+}  // namespace wh::game::test

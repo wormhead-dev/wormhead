@@ -10,6 +10,7 @@
 #include <resources/match_resources.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
+#include <rounds/round_input.hh>
 #include <rounds/round_playback.hh>
 #include <rounds/team_controls.hh>
 #include <world/match_world.hh>
@@ -21,7 +22,6 @@
 #include <wh/controls/events/key.hh>
 #include <wh/controls/events/key_event.hh>
 #include <wh/controls/profile/default_bindings.hh>
-#include <wh/game/match/match.hh>
 #include <wh/game/rounds/online_round.hh>
 #include <wh/match_engine/engine.hh>
 #include <wh/match_setup/online_request.hh>

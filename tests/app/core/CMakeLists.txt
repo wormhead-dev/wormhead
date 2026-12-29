@@ -50,16 +50,13 @@ add_executable(wh-app-core-tests
     pages/team_texts_tests.cc
     pages/weapon_names_tests.cc
     pages/welcome_page_tests.cc
-    screens/immediate_matches_tests.cc
-    screens/immediate_rounds_tests.cc
-    screens/loop_rig.hh
     screens/match_exit_tests.cc
+    screens/match_screen_rounds_tests.cc
     screens/match_screen_tests.cc
     screens/match_zoom_tests.cc
     screens/menu_screen_tests.cc
     screens/menu_world_tests.cc
     screens/porthole_tests.cc
-    screens/simultaneous_round_loop_tests.cc
     screens/stage_place_tests.cc
     screens/stage_view_tests.cc
     screens/wheel_notches_tests.cc
@@ -72,9 +69,9 @@ target_include_directories(wh-app-core-tests
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_PROPERTY:wh-app-core,SOURCE_DIR>/src
             $<TARGET_PROPERTY:wh-app-gpu,SOURCE_DIR>/src)
 target_link_libraries(wh-app-core-tests
-    PRIVATE wh-app-core wh-app-gpu-test-support wh-app-menu wh-app-gpu wh-app-rmlui wh-app-ui wh-app-update wh-app-utils
-            wh-app-rmlui-test-support wh-app-wormnet-test-support wh-assets wh-audio wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu
-            wh-test-support spdlog::spdlog)
+    PRIVATE wh-app-core wh-app-game-test-support wh-app-gpu-test-support wh-app-menu wh-app-gpu wh-app-rmlui
+            wh-app-ui wh-app-update wh-app-utils wh-app-rmlui-test-support wh-app-wormnet-test-support wh-assets
+            wh-audio wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-test-support spdlog::spdlog)
 # The recordings the repository holds, which play on a game folder the tests
 # write, and the version the configure step read, which build_version() names.
 target_compile_definitions(wh-app-core-tests

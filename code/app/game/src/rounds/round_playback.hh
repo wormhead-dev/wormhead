@@ -14,11 +14,13 @@
 #pragma once
 
 #include <rounds/round_controls.hh>
+#include <rounds/round_input.hh>
 #include <rounds/team_controls.hh>
 
+#include <wh/controls/commands/match_input.hh>
 #include <wh/controls/commands/recorded_input.hh>
-#include <wh/game/match/match.hh>
 #include <wh/match_engine/engine.hh>
+#include <wh/sim/command.hh>
 #include <wh/sim/events/match_event.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match_observer.hh>
@@ -27,6 +29,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace wh::game {

@@ -4,13 +4,16 @@
 // RoundExchange).
 #pragma once
 
-#include <wh/controls/commands/recorded_input.hh>
-#include <wh/game/match/match.hh>
+#include <rounds/round_input.hh>
+
+#include <wh/protocol/session/round_exchange.hh>
 #include <wh/protocol/session/round_messages.hh>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <vector>
 
 namespace wh::game {
 
