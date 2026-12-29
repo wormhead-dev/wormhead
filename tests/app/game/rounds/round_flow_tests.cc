@@ -598,6 +598,36 @@ TEST_CASE("a finished simultaneous online match answers every question about its
     CHECK_FALSE(rig.matches[0]->loading_peers());
 }
 
+TEST_CASE("a match not shown yet plays the round the others closed without it once it is shown", "[app]") {
+    RoundsRig rig(3, 1, std::nullopt, false);
+    std::vector<Devices> devices(3);
+    std::uint64_t now_ms = 0;
+    for (const std::size_t slot : {std::size_t{0}, std::size_t{1}}) {
+        REQUIRE(rig.matches[slot]->show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    }
+
+    // The others wait for the third player, then play the round without them.
+    const auto opened = [](const auto& match) { return MatchAccess::rounds(*match).round_number() == 1; };
+    while (now_ms < 2 * MINUTE_MS && !opened(rig.matches[0])) {
+        rig.step_all(now_ms, devices);
+    }
+
+    REQUIRE(opened(rig.matches[0]));
+    wh::game::Match& late = *rig.matches[2];
+    CHECK(MatchAccess::rounds(late).online_round_phase() == session::RoundPhase::COMPLETE);
+    CHECK_FALSE(MatchAccess::rounds(late).playing_out());
+    CHECK(late.steps() == 0);
+    REQUIRE(late.show(wh::game::test::WIDTH, wh::game::test::HEIGHT, {}));
+    for (const std::uint64_t until = now_ms + MINUTE_MS; now_ms < until && !opened(rig.matches[2]);) {
+        rig.step_all(now_ms, devices);
+    }
+
+    CHECK(opened(rig.matches[2]));
+    CHECK(MatchAccess::rounds(late).last_round_left_out());
+    CHECK(late.take_parted_peers().empty());
+    CHECK_FALSE(late.end());
+}
+
 TEST_CASE("a simultaneous online match records nothing before it is shown, and still answers the others", "[app]") {
     // Two teams and somebody who watches.
     RoundsRig rig(3, 1, std::size_t{2}, false);

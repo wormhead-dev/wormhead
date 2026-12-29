@@ -9188,6 +9188,14 @@ struct RoundOfThree {
 
         ewa_match.emplace(round_match(*garden.hosted.round(), game));
         bob_match.emplace(round_match(*bob.value().round(), game));
+        // On their machines the matches are shown too, which their rounds wait for.
+        constexpr std::int32_t OTHERS_WIDTH = 320;
+        constexpr std::int32_t OTHERS_HEIGHT = 240;
+        for (wh::game::Match* const match : {&ewa_match.value(), &bob_match.value()}) {
+            match->set_backend(wh::game::DrawBackend::CPU);
+            REQUIRE(match->show(OTHERS_WIDTH, OTHERS_HEIGHT, {}));
+        }
+
         REQUIRE(MatchAccess::rounds(ewa_match.value()).submit_online_round({.team = 0, .frames = {}}).has_value());
         REQUIRE(MatchAccess::rounds(bob_match.value()).submit_online_round({.team = 0, .frames = {}}).has_value());
     }
