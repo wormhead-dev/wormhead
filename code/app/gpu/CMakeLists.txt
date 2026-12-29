@@ -6,16 +6,40 @@
 # shaders/compile_shaders.py, so the build needs no shader tools.
 add_library(wh-app-gpu STATIC
     include/wh/gpu/cpu_picture.hh
+    include/wh/gpu/frame_effects.hh
     include/wh/gpu/gpu_renderer.hh
     include/wh/gpu/lens.hh
     include/wh/gpu/presenter.hh
     include/wh/gpu/screen_picture.hh
     include/wh/gpu/zoom_canvas.hh
+    src/colour/bloom_pass.cc
+    src/colour/bloom_pass.hh
+    src/colour/colour_pass.cc
+    src/colour/colour_pass.hh
+    src/colour/colour_picture.cc
+    src/colour/colour_picture.hh
+    src/colour/effect_words.cc
+    src/colour/effect_words.hh
+    src/colour/light_words.cc
+    src/colour/light_words.hh
+    src/colour/particle_words.cc
+    src/colour/particle_words.hh
+    src/colour/radiance_cascades.cc
+    src/colour/radiance_cascades.hh
+    src/colour/sky_grid.cc
+    src/colour/sky_grid.hh
+    src/colour/terrain_mask.cc
+    src/colour/terrain_mask.hh
+    src/colour/tile_list.cc
+    src/colour/tile_list.hh
     src/cpu_picture.cc
     src/gpu_renderer.cc
     src/index_texture.cc
     src/index_texture.hh
     src/lens.cc
+    src/packing.hh
+    src/palette_rows.cc
+    src/palette_rows.hh
     src/pipelines.cc
     src/pipelines.hh
     src/presenter.cc
