@@ -73,32 +73,11 @@ rules, at WORMHEAD's logic version when any of them changes how the match
 plays. A block that holds only fog of war, worked out in the view, leaves the
 match at the original's logic version.
 
-Such a match is saved in a `.WAgame` file of a container format of its own, 21.
-The original game reads formats 1 to 20 and refuses any other before it reads
-on, so it never plays the match by the wrong rules. The file holds, in this
-order, the numbers little-endian:
-
-| Part | Bytes |
-|---|---|
-| The letters `WA` | 2 |
-| The container format, 21 | 2 |
-| The map, as in format 20 | its size (4), then its bytes |
-| The header chunk, as in format 20 | its size (4), then its bytes |
-| The rules block | its size (4), then its bytes |
-| The commands | the rest of the file |
-
-The commands are those of format 20 and two more, which no other format and
-no network game carries:
-
-| Command | Its byte | Then |
-|---|---|---|
-| A round of simultaneous turns opens | 240 | the teams that play it, team 1 as bit 0 (1 byte) |
-| A team's time in the round is up | 241 | the team (1 byte) |
-
-A file of format 21 whose rules are missing, don't read or can't be played by
-this version of WORMHEAD is refused, and the player is told why. Every match
-without WORMHEAD rules is still saved in format 20, as the original game saves
-it.
+Such a match is saved in a `.WAgame` file of WORMHEAD's own container format,
+which the original game refuses to open, so it never plays the match by the
+wrong rules. The match and its rules are in the one file
+([wormhead_replay.md](../formats/protocol/wormhead_replay.md)). Every match
+without WORMHEAD rules is still saved as the original game saves it.
 
 ### In the match's state
 

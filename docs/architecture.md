@@ -58,6 +58,7 @@ internals and the libraries' designs, section by section:
 | [formats/assets/sounds.md](formats/assets/sounds.md) | the WAV readers, the effect table and the speech banks |
 | [formats/assets/frontend_graphics.md](formats/assets/frontend_graphics.md) | the front end's pictures, palettes and fonts |
 | [formats/protocol/session.md](formats/protocol/session.md) | the session that carries an online match's commands |
+| [formats/protocol/wormhead_replay.md](formats/protocol/wormhead_replay.md) | the replay file of a match with WORMHEAD rules |
 
 Every section has a number and a title, and a comment cites it by either,
 so keep both when you edit one of these. Change the document when the code

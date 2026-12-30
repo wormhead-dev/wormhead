@@ -92,13 +92,12 @@ right.
      cannot play the rules.
 
 5. **Recordings.**
-   - Put the rules block in WORMHEAD's own container format, 21, which
-     WA.exe refuses to open because it reads 1 to 20.
+   - Put the rules block in a `.WAgame` container format of WORMHEAD's own,
+     which WA.exe refuses to open because it reads 1 to 20.
    - `wh-protocol` owns the block bytes and the format; `wh-match-setup`
      applies them when opening a recording; `match_engine::play_back` replays
      with the same rules. Matches without WORMHEAD rules keep format 20.
-   - The file is described in `docs/roadmap/wormhead-rules.md`, "In a
-     recording".
+   - The file is described in `docs/formats/protocol/wormhead_replay.md`.
 
 ## Phase 1: simulation
 

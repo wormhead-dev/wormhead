@@ -403,9 +403,9 @@ names, once in a match.
 Every machine saves the match to its `User\Games`, as it saves any other. The
 file holds the match, not the stages: the commands of each play-out, as the
 engine took them on the real match, and the rules the match was played by
-([wormhead-rules.md](../roadmap/wormhead-rules.md), "In a recording"). It
-plays back like any replay, step for step, and needs no session, no stage and
-no round exchange:
+([wormhead_replay.md](../formats/protocol/wormhead_replay.md)). It plays back
+like any replay, step for step, and needs no session, no stage and no round
+exchange:
 
 - **Rounds open** where they did. Under Immediate the match waits at its gate
   in the playback too (`sim::rounds_gated`), and the file's own `OPEN_ROUND`
