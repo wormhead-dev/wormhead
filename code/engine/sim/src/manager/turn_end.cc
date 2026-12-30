@@ -345,7 +345,10 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
 
     const PlayerPresence& presence = match.transient.presence;
     // Over a network the session says who is still there, else the
-    // engine's flags.
+    // engine's flags. The two part on a client that lost its host, as they do in
+    // the original game: its session is over for every player, itself included,
+    // so its own team surrenders here too. That is not recorded, and the flags
+    // keep the player whose recording it is, so in playback the team stands.
     const auto absent = [&](std::size_t slot) {
         if (match.setup.network) {
             return !match.local_input.peers.present[slot];
