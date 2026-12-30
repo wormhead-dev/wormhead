@@ -99,7 +99,7 @@ std::string parting(const match_engine::Divergence& parted) {
         break;
     }
 
-    return "the recording checks a point the match didn't reach";
+    return "the recording has a checksum for a frame that was no sync point in the match";
 }
 
 // The match's chat set-up for a screen `screen_height` rows tall: the

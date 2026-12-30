@@ -504,7 +504,7 @@ TEST_CASE("a match that sets up as its recording did plays to its end with nothi
     CHECK(logs.warnings().empty());
 }
 
-TEST_CASE("a recording that checks a point the match didn't reach parts there, once", "[game]") {
+TEST_CASE("a recording with a checksum for a frame that was no sync point parts there, once", "[game]") {
     // Past the command 8.
     constexpr std::uint64_t PLAYED_MS = 100 * FrameClock::FRAME_MS;
 
@@ -520,8 +520,8 @@ TEST_CASE("a recording that checks a point the match didn't reach parts there, o
     CHECK(match.steps() > LONG_RECORDING_FIRST_SYNC);
     const auto warnings = logs.warnings();
     REQUIRE(warnings.size() == 1);
-    CHECK(warnings.front().text == std::format("the match parts from its recording at step {}: the recording checks a "
-                                               "point the match didn't reach{}",
+    CHECK(warnings.front().text == std::format("the match parts from its recording at step {}: the recording has a "
+                                               "checksum for a frame that was no sync point in the match{}",
                                                LONG_RECORDING_FIRST_SYNC, FROM_HERE_ON));
 }
 
