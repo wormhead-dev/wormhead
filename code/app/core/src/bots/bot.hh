@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <bots/bot_chance.hh>
 #include <bots/bot_hands.hh>
 #include <online/game_schemes.hh>
 #include <online/online_match.hh>
@@ -8,7 +9,6 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/controls/devices/devices.hh>
 #include <wh/game/match/match.hh>
-#include <wh/math/random.hh>
 #include <wh/utils/background.hh>
 #include <wh/wormnet/lobby/joined_lobby.hh>
 #include <wh/wormnet/lobby/lobby_round.hh>
@@ -94,7 +94,7 @@ private:
     std::string nick_;
     std::string team_;
     std::shared_ptr<const BotFiles> files_;
-    math::Lcg chance_;
+    BotChance chance_;
     BotHands hands_;
     controls::Devices devices_;
     // The connection outlives the match, whose session plays over it.

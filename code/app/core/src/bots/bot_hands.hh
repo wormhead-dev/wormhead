@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <bots/bot_chance.hh>
+
 #include <wh/controls/devices/devices.hh>
 #include <wh/controls/events/key.hh>
 #include <wh/controls/events/pointer_motion.hh>
-#include <wh/math/random.hh>
 
 #include <cstdint>
 #include <deque>
@@ -40,11 +41,8 @@ private:
     void press(controls::Key key, std::uint32_t held_ms);
     void begin(const Move& move, controls::Devices& devices);
     void let_go(controls::Devices& devices);
-    // A number from `least` to `most`, and true `percent` times in a hundred.
-    [[nodiscard]] std::uint32_t pick(std::uint32_t least, std::uint32_t most);
-    [[nodiscard]] bool likely(std::uint32_t percent);
 
-    math::Lcg chance_;
+    BotChance chance_;
     // What is still to do, the first under way while `holding_`.
     std::deque<Move> moves_;
     bool holding_ = false;

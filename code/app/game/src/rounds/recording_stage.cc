@@ -106,11 +106,6 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
     const controls::MatchInput& live_input, MatchResources& resources, const MatchWorld& world,
     const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width, std::int32_t height,
     sim::SessionPeers peers, const TeamControls* kept) {
-    const auto team = static_cast<std::int32_t>(sim::round_team(real_match, real_match.settings.local_player));
-    if (team == 0) {
-        return std::unexpected("the recording stage has no local team");
-    }
-
     // Value-copy directly so ObjectIds stay aligned with MatchTransient,
     // MatchView and ClassicDirector rather than being renumbered by read_state.
     auto copy = std::make_unique<sim::MatchState>(real_match);
@@ -126,31 +121,31 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
         sound_copy = sound->copy();
     }
 
-    auto input = std::make_unique<Input>(live_input, real_match, team, peers, (*resources_copy)->panel_line_height(),
-                                         kept != nullptr ? kept->of(team) : nullptr);
+    const std::int32_t panel_line_height = (*resources_copy)->panel_line_height();
     return play(
         std::move(copy),
         {.resources = std::move(*resources_copy), .world = std::move(world_copy), .sound = std::move(sound_copy)},
-        std::move(input), team, start_checksum, std::move(clock));
+        start_checksum, live_input, panel_line_height, std::move(clock), peers, kept);
 }
 
 std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::start_unseen(
     const sim::MatchState& real_match, std::uint32_t start_checksum, const controls::MatchInput& live_input,
     std::int32_t panel_line_height, match_engine::Clock clock, sim::SessionPeers peers, const TeamControls* kept) {
-    const auto team = static_cast<std::int32_t>(sim::round_team(real_match, real_match.settings.local_player));
+    return play(std::make_unique<sim::MatchState>(real_match), {}, start_checksum, live_input, panel_line_height,
+                std::move(clock), peers, kept);
+}
+
+std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::play(
+    std::unique_ptr<sim::MatchState> copy, Picture picture, std::uint32_t start_checksum,
+    const controls::MatchInput& live_input, std::int32_t panel_line_height, match_engine::Clock clock,
+    sim::SessionPeers peers, const TeamControls* kept) {
+    const auto team = static_cast<std::int32_t>(sim::round_team(*copy, copy->settings.local_player));
     if (team == 0) {
         return std::unexpected("the recording stage has no local team");
     }
 
-    auto input = std::make_unique<Input>(live_input, real_match, team, peers, panel_line_height,
+    auto input = std::make_unique<Input>(live_input, *copy, team, peers, panel_line_height,
                                          kept != nullptr ? kept->of(team) : nullptr);
-    return play(std::make_unique<sim::MatchState>(real_match), {}, std::move(input), team, start_checksum,
-                std::move(clock));
-}
-
-std::unique_ptr<RecordingStage> RecordingStage::play(std::unique_ptr<sim::MatchState> copy, Picture picture,
-                                                     std::unique_ptr<Input> input, std::int32_t team,
-                                                     std::uint32_t start_checksum, match_engine::Clock clock) {
     auto stage =
         std::unique_ptr<RecordingStage>(new RecordingStage(std::move(picture), std::move(input), team, start_checksum));
 

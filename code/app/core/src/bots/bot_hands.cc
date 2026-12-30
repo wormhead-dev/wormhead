@@ -23,8 +23,6 @@ constexpr std::uint32_t SHORTEST_WAIT_MS = 80;
 constexpr std::uint32_t LONGEST_WAIT_MS = 260;
 // How far the mouse goes for a weapon that wants a place.
 constexpr std::uint32_t REACH = 250;
-// A generator's low bits repeat soonest, so a draw takes the high ones.
-constexpr std::uint32_t LOW_BITS = 16;
 
 // The weapons' keys, a row of the weapon panel each. The first rows hold what
 // flies and what is thrown, so they come up more often.
@@ -47,7 +45,7 @@ void BotHands::play(std::uint64_t now_ms, bool turn, controls::Devices& devices)
 
     if (!in_turn_) {
         in_turn_ = true;
-        next_ms_ = now_ms + pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS);
+        next_ms_ = now_ms + chance_.pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS);
     }
 
     if (now_ms < next_ms_) {
@@ -79,32 +77,32 @@ void BotHands::think_of_a_shot() {
     constexpr std::uint32_t LEAST_POWER_MS = 250;
     constexpr std::uint32_t MOST_POWER_MS = 1200;
 
-    if (likely(WALKS_FIRST)) {
+    if (chance_.likely(WALKS_FIRST)) {
         walk();
     }
 
-    if (likely(OTHER_WEAPON)) {
-        const Key row = WEAPON_KEYS.at(pick(0, LAST_WEAPON_KEY));
-        for (std::uint32_t taps = pick(1, MOST_WEAPON_TAPS); taps > 0; --taps) {
+    if (chance_.likely(OTHER_WEAPON)) {
+        const Key row = WEAPON_KEYS.at(chance_.pick(0, LAST_WEAPON_KEY));
+        for (std::uint32_t taps = chance_.pick(1, MOST_WEAPON_TAPS); taps > 0; --taps) {
             press(row, TAP_MS);
         }
     }
 
-    const Key aim = likely(EVENLY) ? Key::UP : Key::DOWN;
-    press(aim, pick(LEAST_AIM_MS, MOST_AIM_MS));
-    if (likely(SETS_FUSE)) {
-        press(FUSE_KEYS.at(pick(0, LAST_FUSE_KEY)), TAP_MS);
+    const Key aim = chance_.likely(EVENLY) ? Key::UP : Key::DOWN;
+    press(aim, chance_.pick(LEAST_AIM_MS, MOST_AIM_MS));
+    if (chance_.likely(SETS_FUSE)) {
+        press(FUSE_KEYS.at(chance_.pick(0, LAST_FUSE_KEY)), TAP_MS);
     }
 
     // A weapon that wants a place gets one; the others don't mind.
     const auto reach = [this] {
-        return static_cast<std::int32_t>(pick(0, 2 * REACH)) - static_cast<std::int32_t>(REACH);
+        return static_cast<std::int32_t>(chance_.pick(0, 2 * REACH)) - static_cast<std::int32_t>(REACH);
     };
     moves_.push_back({.key = Key::NONE,
                       .motion = {.dx = reach(), .dy = reach()},
                       .held_ms = TAP_MS,
-                      .wait_ms = pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS)});
-    press(Key::SPACE, pick(LEAST_POWER_MS, MOST_POWER_MS));
+                      .wait_ms = chance_.pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS)});
+    press(Key::SPACE, chance_.pick(LEAST_POWER_MS, MOST_POWER_MS));
     // Away from what was just fired.
     walk();
 }
@@ -115,16 +113,16 @@ void BotHands::walk() {
     constexpr std::uint32_t JUMPS = 40;
     constexpr std::uint32_t FLIPS_BACK = 30;
 
-    const Key way = likely(EVENLY) ? Key::LEFT : Key::RIGHT;
-    press(way, pick(LEAST_WALK_MS, MOST_WALK_MS));
-    if (likely(JUMPS)) {
-        press(likely(FLIPS_BACK) ? Key::BACKSPACE : Key::RETURN, TAP_MS);
+    const Key way = chance_.likely(EVENLY) ? Key::LEFT : Key::RIGHT;
+    press(way, chance_.pick(LEAST_WALK_MS, MOST_WALK_MS));
+    if (chance_.likely(JUMPS)) {
+        press(chance_.likely(FLIPS_BACK) ? Key::BACKSPACE : Key::RETURN, TAP_MS);
     }
 }
 
 void BotHands::press(Key key, std::uint32_t held_ms) {
     moves_.push_back(
-        {.key = key, .motion = {}, .held_ms = held_ms, .wait_ms = pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS)});
+        {.key = key, .motion = {}, .held_ms = held_ms, .wait_ms = chance_.pick(SHORTEST_WAIT_MS, LONGEST_WAIT_MS)});
 }
 
 void BotHands::begin(const Move& move, controls::Devices& devices) {
@@ -151,15 +149,6 @@ void BotHands::let_go(controls::Devices& devices) {
     }
 
     devices.apply(controls::PointerButtonEvent{.button = controls::MouseButton::LEFT, .down = false});
-}
-
-std::uint32_t BotHands::pick(std::uint32_t least, std::uint32_t most) {
-    return least + ((chance_.next() >> LOW_BITS) % (most - least + 1));
-}
-
-bool BotHands::likely(std::uint32_t percent) {
-    constexpr std::uint32_t HUNDRED = 100;
-    return pick(1, HUNDRED) <= percent;
 }
 
 }  // namespace wh::app

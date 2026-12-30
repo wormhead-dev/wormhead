@@ -156,10 +156,12 @@ private:
 
     RecordingStage(Picture picture, std::unique_ptr<Input> input, std::int32_t team, std::uint32_t start_checksum);
 
-    // The stage that plays `copy`, the private copy of the match.
-    [[nodiscard]] static std::unique_ptr<RecordingStage> play(std::unique_ptr<sim::MatchState> copy, Picture picture,
-                                                              std::unique_ptr<Input> input, std::int32_t team,
-                                                              std::uint32_t start_checksum, match_engine::Clock clock);
+    // The stage that plays `copy`, the private copy of the match, with the
+    // local team's controls; the rest is as start() takes it.
+    [[nodiscard]] static std::expected<std::unique_ptr<RecordingStage>, std::string> play(
+        std::unique_ptr<sim::MatchState> copy, Picture picture, std::uint32_t start_checksum,
+        const controls::MatchInput& live_input, std::int32_t panel_line_height, match_engine::Clock clock,
+        sim::SessionPeers peers, const TeamControls* kept);
 
     std::uint32_t start_checksum_ = 0;
     std::int32_t team_ = 0;

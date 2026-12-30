@@ -12,6 +12,7 @@ add_library(wh-app-core STATIC
     src/app_sound.hh
     src/bots/bot.cc
     src/bots/bot.hh
+    src/bots/bot_chance.hh
     src/bots/bot_hands.cc
     src/bots/bot_hands.hh
     src/bots/bot_place.hh

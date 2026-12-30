@@ -35,8 +35,6 @@ using protocol::lobby::Step;
 
 // A bot has no team file: its one team is the first of none.
 constexpr std::size_t TEAM_PLACE = 0;
-// A generator's low bits repeat soonest, so a draw takes the high ones.
-constexpr std::uint32_t LOW_BITS = 16;
 
 wormnet::JoinedLobbyOptions join_of(const BotOptions& options) {
     return {.address = network::address_text(network::LOOPBACK),
@@ -51,15 +49,15 @@ wormnet::JoinedLobbyOptions join_of(const BotOptions& options) {
 }
 
 // The bot's team: a new one of the Team editor's, with worms named by it.
-assets::Team made_team(std::string_view name, const BotFiles& files, math::Lcg& chance) {
-    constexpr std::uint32_t GRAVES = 6;
+assets::Team made_team(std::string_view name, const BotFiles& files, BotChance& chance) {
+    constexpr std::uint32_t LAST_GRAVE = 5;
     assets::Team team = game::new_team(filesystem::GameFolder(files.game_folder));
     team.name = assets::make_team_name(name);
     for (assets::TeamName& worm : team.worm_names) {
-        worm = assets::make_team_name(game::random_name(chance.next() >> LOW_BITS));
+        worm = assets::make_team_name(game::random_name(chance.draw()));
     }
 
-    team.grave = static_cast<std::int8_t>((chance.next() >> LOW_BITS) % GRAVES);
+    team.grave = static_cast<std::int8_t>(chance.pick(0, LAST_GRAVE));
     return team;
 }
 
@@ -70,7 +68,7 @@ Bot::Bot(const BotOptions& options, std::shared_ptr<const BotFiles> files, std::
     , team_(options.team)
     , files_(std::move(files))
     , chance_(options.seed)
-    , hands_(options.seed)
+    , hands_(chance_.seed())
     , lobby_(join_of(options), files_->schemes, static_cast<std::int64_t>(now_ms)) {}
 
 Bot::~Bot() = default;
@@ -161,7 +159,7 @@ void Bot::play(game::Match& match, std::uint64_t now_ms) {
     }
 
     hands_.play(now_ms, false, devices_);
-    game::OnlineRoundEnd end = match.finish_online(chance_.next()).value_or(game::OnlineRoundEnd{});
+    game::OnlineRoundEnd end = match.finish_online(chance_.seed()).value_or(game::OnlineRoundEnd{});
     match_.reset();
     // The next round goes on from this one. A bot keeps no statistics.
     static_cast<void>(online_.count(end.over, std::move(end.played)));
