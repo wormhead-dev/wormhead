@@ -15,6 +15,7 @@
 #include <wh/protocol/commands.hh>
 #include <wh/protocol/wagame.hh>
 #include <wh/sim/command.hh>
+#include <wh/sim/state/rules.hh>
 
 #include <support/builtin_schemes_program.hh>
 #include <support/installed_schemes.hh>
@@ -123,9 +124,9 @@ public:
 constexpr std::uint64_t LONGEST_MS = std::uint64_t{15} * 60 * 1000;
 
 std::vector<wagame::RecordedCommand> commands_of(const wagame::File& file) {
-    const auto summary = wagame::summarize(file.header, file.container_format);
+    const auto summary = wagame::summarize(file);
     REQUIRE(summary.has_value());
-    auto body = wagame::decode_body(file.body, wagame::replay_stream(file.container_format, *summary));
+    auto body = wagame::decode_body(file.body, wagame::replay_stream(file, *summary));
     REQUIRE(body.has_value());
     return std::move(*body);
 }
@@ -146,6 +147,13 @@ std::vector<wh::sim::Command> match_commands(const std::vector<wagame::RecordedC
     }
 
     return taken;
+}
+
+// What the recording of a match by `rules` says of it.
+wagame::WormheadPart part_of(const wh::assets::WormheadRules& rules, bool online) {
+    return {.logic_version = wh::sim::WORMHEAD_LOGIC_VERSION,
+            .online = online,
+            .rules = wh::assets::write_wormhead_rules(rules).value()};
 }
 
 // An offline match of two teams by `rules`, over soon.
@@ -209,8 +217,7 @@ TEST_CASE("every machine's recording of a match with simultaneous turns plays th
         const auto file = saved_recording(rig.game, match);
         const wagame::File recorded = recording_file(rig.game, file);
         CHECK(recorded.container_format == wagame::WORMHEAD_FORMAT);
-        CHECK(recorded.wormhead_rules ==
-              wh::assets::write_wormhead_rules({.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = turn_end}));
+        CHECK(recorded.wormhead == part_of({.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = turn_end}, true));
         const auto commands = commands_of(recorded);
         CHECK(count_of(commands, Id::PLAYER_LEFT) == 1);
         // Under Immediate alone a round opens, and a team's time is its own.
@@ -227,6 +234,22 @@ TEST_CASE("every machine's recording of a match with simultaneous turns plays th
     CHECK(check_plays_back(rig.game, file, played.traces[LEAVER]) == played.traces[LEAVER].last_frame());
 }
 
+TEST_CASE("a recording of a host who played alone plays the same match", "[game][online][simultaneous]") {
+    PlayedMatch played(1, busy_rules(WormheadTurnMode::SIMULTANEOUS, WormheadTurnEndPolicy::IMMEDIATE));
+    Match& match = *played.rig.matches[0];
+    while (played.now_ms < LONGEST_MS && !match.end()) {
+        played.frame();
+    }
+
+    REQUIRE(match.end() == MatchEnd::ROUND_ENDED);
+    const auto file = saved_recording(played.rig.game, match);
+    const wagame::File recorded = recording_file(played.rig.game, file);
+    REQUIRE(recorded.wormhead.has_value());
+    CHECK(recorded.wormhead.value().online);
+    CHECK(count_of(commands_of(recorded), Id::OPEN_ROUND) > 1);
+    CHECK(check_plays_back(played.rig.game, file, played.traces[0]) == played.traces[0].last_frame());
+}
+
 TEST_CASE("a recording of an online match whose turns end at once plays the same match", "[game][online]") {
     constexpr std::size_t PEERS = 2;
     PlayedMatch played(PEERS, busy_rules(WormheadTurnMode::SEQUENTIAL, WormheadTurnEndPolicy::IMMEDIATE));
@@ -240,7 +263,8 @@ TEST_CASE("a recording of an online match whose turns end at once plays the same
         Match& match = *rig.matches[slot];
         REQUIRE(match.end() == MatchEnd::ROUND_ENDED);
         const auto file = saved_recording(rig.game, match);
-        CHECK(recording_file(rig.game, file).container_format == wagame::WORMHEAD_FORMAT);
+        CHECK(recording_file(rig.game, file).wormhead ==
+              part_of({.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}, true));
         // The match's end waits for the peers, which a playback has none of.
         constexpr std::uint32_t LONGEST_END = 200;
         CHECK(check_plays_back(rig.game, file, played.traces[slot]) + LONGEST_END > played.traces[slot].last_frame());
@@ -273,7 +297,7 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
 
     REQUIRE(match->end() == MatchEnd::ROUND_ENDED);
     const auto file = saved_recording(game, *match);
-    CHECK(recording_file(game, file).container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(recording_file(game, file).wormhead == part_of(rules, false));
     CHECK(check_plays_back(game, file, trace) == trace.last_frame());
 
     // The Replays page tells whose rules it was played by, and shows its map.
@@ -282,6 +306,7 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
     CHECK(facts.value().wormhead);
     CHECK(facts.value().teams.size() == 2);
     CHECK(facts.value().length_ms.has_value());
+    CHECK(wh::game::read_logic_version(file) == facts.value().logic_version);
     CHECK(
         wh::game::read_replay_map(file, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()))
             .has_value());
@@ -338,18 +363,16 @@ TEST_CASE("the recordings of machines whose matches differ say from which round 
     }
 }
 
-TEST_CASE("a recording whose WORMHEAD rules are missing or unplayable says so", "[game]") {
+TEST_CASE("a recording of WORMHEAD's own that can't be played says why", "[game]") {
     wh::match_setup::test::SyntheticGame game;
     wh::testing::install_match_files(game);
     auto match =
         Match::start(offline_choices({.turn_mode = WormheadTurnMode::SIMULTANEOUS}), game.folder().root(),
                      wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
     REQUIRE(match.has_value());
-    const auto saved = saved_recording(game, *match);
-    const auto refusal = [&](std::vector<std::uint8_t>&& rules) {
-        wagame::File file = recording_file(game, saved);
-        file.wormhead_rules = std::move(rules);
-        const std::vector<std::uint8_t> bytes = wagame::write(file);
+    const wagame::File saved = recording_file(game, saved_recording(game, *match));
+    REQUIRE(saved.wormhead.has_value());
+    const auto refusal = [&game](const std::vector<std::uint8_t>& bytes) {
         const auto changed = game.folder().root() / "changed.WAgame";
         std::ofstream(changed, std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -358,8 +381,43 @@ TEST_CASE("a recording whose WORMHEAD rules are missing or unplayable says so", 
                         wh::controls::default_bindings());
         return loaded.error_or("");
     };
-    CHECK(refusal({}) == "the WORMHEAD rules don't read");
-    CHECK(refusal({1, 1}) == "the WORMHEAD rules don't read");
-    CHECK(refusal(wh::assets::write_wormhead_rules({.ghost_worms = true}).value()) ==
-          "WORMHEAD doesn't play these rules yet");
+    const auto refusal_of = [&](const wagame::WormheadPart& part) {
+        wagame::File file = saved;
+        file.wormhead = part;
+        return refusal(wagame::write(file));
+    };
+    const wagame::WormheadPart part = saved.wormhead.value();
+    CHECK(refusal_of(part).empty());
+
+    // A friend's WORMHEAD may be newer than the player's.
+    constexpr const char* NEWER = "it needs a newer version of WORMHEAD";
+    wagame::WormheadPart changed = part;
+    ++changed.logic_version;
+    CHECK(refusal_of(changed) == NEWER);
+    changed = part;
+    ++changed.rules.at(0);
+    CHECK(refusal_of(changed) == NEWER);
+    changed.rules = wh::assets::write_wormhead_rules({.ghost_worms = true}).value();
+    CHECK(refusal_of(changed) == "WORMHEAD doesn't play these rules yet");
+    std::vector<std::uint8_t> bytes = wagame::write(saved);
+    constexpr std::size_t FORMAT_AT = 2;
+    bytes.at(FORMAT_AT) = std::uint8_t{21};
+    bytes.at(FORMAT_AT + 1) = std::uint8_t{0};
+    CHECK(refusal(bytes) == "this version of WORMHEAD doesn't know its file format, a newer one may");
+
+    // Rules that change nothing are no match of WORMHEAD's own.
+    changed.rules = wh::assets::write_wormhead_rules({}).value();
+    CHECK(refusal_of(changed) == "the WORMHEAD rules don't read");
+
+    // Cut off inside WORMHEAD's part.
+    constexpr const char* DAMAGED = "it's cut off or damaged";
+    bytes = wagame::write(saved);
+    bytes.resize(bytes.size() - saved.body.size() - 1);
+    CHECK(refusal(bytes) == DAMAGED);
+
+    // Marked as one of the original game's online recordings.
+    constexpr std::size_t ONLINE_BYTE = 2;
+    wagame::File online = saved;
+    online.header.at(ONLINE_BYTE) = std::uint8_t{1};
+    CHECK(refusal(wagame::write(online)) == DAMAGED);
 }

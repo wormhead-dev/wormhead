@@ -68,7 +68,7 @@ Result check(const std::vector<std::uint8_t>& bytes) {
         return result;
     }
 
-    const auto header = wagame::parse_header(file->header, file->container_format);
+    const auto header = wagame::parse_header(*file);
     if (!header) {
         result.failure = std::format("header error {} (WA.exe {})", static_cast<int>(header.error()),
                                      wagame::original_result(header.error()));
@@ -81,7 +81,7 @@ Result check(const std::vector<std::uint8_t>& bytes) {
         return result;
     }
 
-    const auto stream = wagame::replay_stream(file->container_format, header->prefix);
+    const auto stream = wagame::replay_stream(*file, header->prefix);
     result.mode = stream.mode;
     const std::span<const std::uint8_t> body(file->body);
     std::array<std::uint8_t, 0x1000> scratch{};
@@ -98,7 +98,7 @@ Result check(const std::vector<std::uint8_t>& bytes) {
         const auto encoded = commands::encode(decoded->command, stream, scratch);
         const auto original = body.subspan(offset, decoded->size);
 
-        if (file->container_format == wagame::NEWEST_FORMAT &&
+        if (wagame::chunk_format(file->container_format) == wagame::NEWEST_FORMAT &&
             (!encoded || !std::ranges::equal(std::span(scratch).first(*encoded), original))) {
             result.failure = std::format(
                 "command {} at byte {} encodes back differently: {::02x} became {::02x}",

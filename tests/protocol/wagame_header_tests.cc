@@ -977,21 +977,62 @@ TEST_CASE("container formats this reader never sees are refused", "[wagame_heade
     const Bytes chunk = vectors().at(0).chunk;
     CHECK(wagame::parse_header(chunk, 0).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 1).error() == HeaderError::CONTAINER_FORMAT_UNSUPPORTED);
-    CHECK(wagame::parse_header(chunk, 22).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
+    CHECK(wagame::parse_header(chunk, 21).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 0xFFFF).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 20).has_value());
 }
 
-TEST_CASE("the header chunk of WORMHEAD's own format is one of format 20", "[wagame_header]") {
+TEST_CASE("the header of a file of WORMHEAD's own holds WORMHEAD's part", "[wagame_header]") {
     const Bytes chunk = vectors().at(0).chunk;
-    auto original = wagame::parse_header(chunk, wagame::NEWEST_FORMAT);
-    const auto own = wagame::parse_header(chunk, wagame::WORMHEAD_FORMAT);
+    const auto original = wagame::parse_header(chunk, wagame::NEWEST_FORMAT);
     REQUIRE(original.has_value());
+    REQUIRE_FALSE(original.value().prefix.recorded_online);
+    CHECK_FALSE(original.value().wormhead.has_value());
+    const wagame::WormheadPart part{.logic_version = 0x10000, .online = true, .rules = {1, 2, 3}};
+    wagame::File file;
+    file.container_format = wagame::WORMHEAD_FORMAT;
+    file.header = chunk;
+    file.wormhead = part;
+
+    const auto own = wagame::parse_header(file);
     REQUIRE(own.has_value());
-    CHECK(own.value().container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(own.value().wormhead == part);
     CHECK(wagame::write_header(own.value()).value() == chunk);
-    original.value().container_format = wagame::WORMHEAD_FORMAT;
-    CHECK(own.value() == original.value());
+    wagame::Header expected = original.value();
+    expected.wormhead = part;
+    CHECK(own.value() == expected);
+
+    // The chunk alone is not read as an ordinary match's.
+    CHECK(wagame::parse_header(chunk, wagame::WORMHEAD_FORMAT).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
+
+    // A chunk that says less than its file does, or nothing.
+    file.header.resize(original.value().prefix.size);
+    CHECK(wagame::parse_header(file).error() == HeaderError::TRUNCATED);
+    file.header = Bytes{0};
+    CHECK(wagame::parse_header(file).error() == HeaderError::TRUNCATED);
+
+    // A file of WA.exe's reads as its chunk does.
+    wagame::File plain;
+    plain.header = chunk;
+    CHECK(wagame::parse_header(plain) == original);
+}
+
+TEST_CASE("a header no file of WORMHEAD's own can hold is refused", "[wagame_header]") {
+    wagame::Header header = wagame::parse_header(vectors().at(0).chunk, wagame::NEWEST_FORMAT).value();
+    header.wormhead = wagame::WormheadPart{.logic_version = 0x10000, .rules = {1}};
+    REQUIRE(wagame::write_header(header).has_value());
+
+    wagame::Header without_rules = header;
+    without_rules.wormhead = wagame::WormheadPart{.logic_version = 0x10000};
+    CHECK(wagame::write_header(without_rules).error() == HeaderWriteError::WORMHEAD_PART);
+
+    wagame::Header older = header;
+    older.container_format = 19;
+    CHECK(wagame::write_header(older).error() == HeaderWriteError::WORMHEAD_PART);
+
+    wagame::Header online = header;
+    online.prefix.recorded_online = true;
+    CHECK(wagame::write_header(online).error() == HeaderWriteError::WORMHEAD_PART);
 }
 
 TEST_CASE("the extended options' ranges, one option at a time", "[wagame_header]") {

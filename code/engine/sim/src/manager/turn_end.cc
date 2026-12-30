@@ -337,9 +337,7 @@ std::int32_t surrender_absent_teams(Manager&, MatchDelivery& delivery) {
     MatchState& match = delivery.context();
     const Settings& settings = match.settings;
 
-    // A recording of two players or more, or a match over a
-    // network.
-    if (settings.plays_recording ? settings.participant_count <= 1 : !match.setup.network) {
+    if (!over_network(match)) {
         return 0;
     }
 

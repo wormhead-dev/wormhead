@@ -182,12 +182,30 @@ std::string map_text(const sim::setup::MatchRequest::MapRequest& map) {
 // say more than a generic failure; the log keeps the stop's own detail.
 std::string setup_failure_text(const sim::setup::SetupStop& stop, std::string_view fallback) {
     switch (stop.blocker) {
+    case sim::setup::SetupBlocker::NEWER_RULES:
+        return "it needs a newer version of WORMHEAD";
     case sim::setup::SetupBlocker::UNREADABLE_RULES:
         return "the WORMHEAD rules don't read";
     case sim::setup::SetupBlocker::UNPLAYABLE_RULES:
         return "WORMHEAD doesn't play these rules yet";
     default:
         return std::string(fallback);
+    }
+}
+
+// The player's words for a file of WORMHEAD's own whose bytes don't read.
+constexpr std::string_view DAMAGED = "it's cut off or damaged";
+
+// The player's words for a file that isn't read. WA.exe's error stands where
+// WA.exe refuses the file for the same reason.
+std::string parse_failure_text(wagame::ParseError error) {
+    switch (error) {
+    case wagame::ParseError::BAD_FORMAT:
+        return "this version of WORMHEAD doesn't know its file format, a newer one may";
+    case wagame::ParseError::BAD_WORMHEAD_PART:
+        return std::string(DAMAGED);
+    default:
+        return std::format("not a .WAgame file (WA's error {})", wagame::original_result(error));
     }
 }
 
@@ -265,14 +283,14 @@ std::expected<Match, std::string> Match::load(const std::filesystem::path& file,
 
     const auto parsed = wagame::parse(*bytes);
     if (!parsed) {
-        return std::unexpected(
-            std::format("not a .WAgame file (WA's error {})", wagame::original_result(parsed.error())));
+        return std::unexpected(parse_failure_text(parsed.error()));
     }
 
-    const auto header = wagame::parse_header(parsed->header, parsed->container_format);
+    const auto header = wagame::parse_header(*parsed);
     if (!header) {
-        return std::unexpected(
-            std::format("its header doesn't read (WA's error {})", wagame::original_result(header.error())));
+        return std::unexpected(parsed->wormhead ? std::string(DAMAGED)
+                                                : std::format("its header doesn't read (WA's error {})",
+                                                              wagame::original_result(header.error())));
     }
 
     if (too_old(header->prefix.logic_version)) {
@@ -280,7 +298,7 @@ std::expected<Match, std::string> Match::load(const std::filesystem::path& file,
                                            header->prefix.logic_version));
     }
 
-    auto request = match_setup::request_from_header(*header, {}, builtins, parsed->wormhead_rules);
+    auto request = match_setup::request_from_header(*header, {}, builtins);
     if (!request) {
         return std::unexpected(
             setup_failure_text(request.error(), std::format("its match can't be played: {}", request.error().detail)));
@@ -303,7 +321,7 @@ std::expected<Match, std::string> Match::load(const std::filesystem::path& file,
         return std::unexpected(std::format("its match doesn't set up: {}", set_up.error().detail));
     }
 
-    auto commands = wagame::decode_body(parsed->body, wagame::replay_stream(parsed->container_format, header->prefix));
+    auto commands = wagame::decode_body(parsed->body, wagame::replay_stream(*parsed, header->prefix));
     if (!commands) {
         return std::unexpected(std::format("its commands don't decode from byte {}", commands.error().offset));
     }
@@ -389,7 +407,6 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
         sound_loaded(request->request, set_up->built->settings, filesystem::GameFolder(game_folder), steps);
     RoundLog log(RoundLog::Round{.request = request->request,
                                  .map_block = map_block(request->request.map, std::move(live.map_thm)),
-                                 .wormhead_rules = choices.wormhead_rules,
                                  .started = sdl::utc_seconds().value_or(0),
                                  .kind = RecordingKind::OFFLINE,
                                  .before = rounds_before});
@@ -447,7 +464,6 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
                  set_up->built->state.settings.participant_count);
     RoundLog log(RoundLog::Round{.request = launch->live.request,
                                  .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                                 .wormhead_rules = round.choices.wormhead_rules,
                                  .started = sdl::utc_seconds().value_or(0),
                                  .kind = RecordingKind::ONLINE,
                                  .before = round.rounds_before});

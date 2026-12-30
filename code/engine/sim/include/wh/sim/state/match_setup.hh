@@ -137,6 +137,8 @@ struct MatchSetup {
     bool has_display = false;
     // The match has the network's event sink (HostSwitches::network).
     bool network = false;
+    // HostSwitches::recorded_over_network.
+    std::optional<bool> recorded_over_network{};
     // The logic version the weapon rules follow.
     std::int32_t weapon_rules_version = 0;
     // The player this machine plays, for the engine's counts of the
@@ -215,6 +217,13 @@ struct MatchSetup {
 
 [[nodiscard]] inline WeaponDef& weapon_def(MatchSetup& setup, Weapon weapon) {
     return setup.weapons[static_cast<std::size_t>(weapon)];
+}
+
+// Whether the match is played over a network or, in playback, was. WA.exe's
+// recordings don't say so, and it takes one of two `players` or more for an
+// online match's.
+[[nodiscard]] constexpr bool over_network(const MatchSetup& setup, bool plays_recording, std::uint8_t players) {
+    return plays_recording ? setup.recorded_over_network.value_or(players > 1) : setup.network;
 }
 
 }  // namespace wh::sim

@@ -95,7 +95,7 @@ std::optional<std::uint64_t> length_ms_of(const wagame::File& file, const wagame
         return std::nullopt;
     }
 
-    const protocol::commands::Stream stream = wagame::replay_stream(file.container_format, prefix);
+    const protocol::commands::Stream stream = wagame::replay_stream(file, prefix);
     std::span<const std::uint8_t> rest = file.body;
     std::uint64_t frames = 0;
     while (!rest.empty()) {
@@ -129,7 +129,7 @@ std::optional<ReplayFacts> read_replay_facts(const std::filesystem::path& file) 
         return std::nullopt;
     }
 
-    const auto header = wagame::parse_header(parsed->header, parsed->container_format);
+    const auto header = wagame::parse_header(*parsed);
     if (!header) {
         return std::nullopt;
     }
@@ -137,7 +137,7 @@ std::optional<ReplayFacts> read_replay_facts(const std::filesystem::path& file) 
     return ReplayFacts{
         .logic_version = header->prefix.logic_version,
         .made_by_3_8_1 = header->build_stamp && header->build_stamp->build() == match_setup::BUILD_STAMP_3_8_1.build(),
-        .wormhead = parsed->container_format == wagame::WORMHEAD_FORMAT,
+        .wormhead = parsed->wormhead.has_value(),
         .teams = teams_of(*header),
         .length_ms = length_ms_of(*parsed, header->prefix),
     };
@@ -176,7 +176,7 @@ std::optional<std::int32_t> read_logic_version(const std::filesystem::path& file
         return std::nullopt;
     }
 
-    const auto prefix = wagame::summarize(*header, static_cast<std::uint16_t>(*format));
+    const auto prefix = wagame::summarize(*header, wagame::chunk_format(static_cast<std::uint16_t>(*format)));
     if (!prefix) {
         return std::nullopt;
     }

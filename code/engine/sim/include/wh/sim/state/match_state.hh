@@ -99,4 +99,8 @@ struct MatchState {
     ObjectId handled_object = NO_OBJECT;
 };
 
+[[nodiscard]] constexpr bool over_network(const MatchState& match) {
+    return over_network(match.setup, match.settings.plays_recording, match.settings.participant_count);
+}
+
 }  // namespace wh::sim

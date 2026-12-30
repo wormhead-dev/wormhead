@@ -452,7 +452,7 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
         return {"the file does not parse", "unreadable"};
     }
 
-    const auto header = wagame::parse_header(file->header, file->container_format);
+    const auto header = wagame::parse_header(*file);
     if (!header) {
         return {"the header does not parse", "unreadable"};
     }
@@ -465,7 +465,7 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
                 "no built-in schemes"};
     }
 
-    auto request = wh::match_setup::request_from_header(*header, {}, *builtins, file->wormhead_rules);
+    auto request = wh::match_setup::request_from_header(*header, {}, *builtins);
     if (!request) {
         return {std::format("setup stops: {}", request.error().detail), std::string(request.error().detail)};
     }
@@ -507,8 +507,8 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
         follower.emplace(art->art.land, art->art.panel, art->art.aim_arrows, set_up->built->state);
     }
 
-    const auto summary = wagame::summarize(file->header, file->container_format);
-    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(file->container_format, *summary));
+    const auto summary = wagame::summarize(*file);
+    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(*file, *summary));
     if (!commands) {
         return {"the body does not decode", "unreadable"};
     }
@@ -765,12 +765,12 @@ int list_steps(const fs::path& path, std::size_t from, std::size_t to) {
         return 1;
     }
 
-    const auto summary = wagame::summarize(file->header, file->container_format);
+    const auto summary = wagame::summarize(*file);
     if (!summary) {
         return 1;
     }
 
-    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(file->container_format, *summary));
+    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(*file, *summary));
     if (!commands) {
         return 1;
     }

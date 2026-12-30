@@ -14,20 +14,20 @@
 
 #include <cstdint>
 #include <expected>
-#include <span>
 
 namespace wh::match_setup {
 
 // Stops on a mission (header kinds 2 and 3) and below header format 3,
 // where the built-in scheme index is whatever the process held before.
 // A built-in scheme is read from `builtins`, the player's game's. The map
-// descriptor is the caller's to add. `wormhead_rules` is the file's rules
-// block, which only WORMHEAD_FORMAT has: one that is missing, that doesn't
-// read or that this build doesn't play stops too, rather than the match being
+// descriptor is the caller's to add. With WORMHEAD's part the match gets its
+// WORMHEAD rules and whether it was over a network from there. A part of a
+// later version of WORMHEAD stops, and so do rules that change nothing, that
+// don't read or that this build doesn't play, rather than the match being
 // played by other rules than its own.
 [[nodiscard]] std::expected<sim::setup::MatchRequest, sim::setup::SetupStop> request_from_header(
     const protocol::wagame::Header& header, const sim::setup::HostSwitches& host,
-    const assets::BuiltinSchemes& builtins, std::span<const std::uint8_t> wormhead_rules = {});
+    const assets::BuiltinSchemes& builtins);
 
 // The build stamp 3.8.1 writes: key 0xEF5B5835 and its own PE time stamp
 // rounded down to a multiple of 3, plus the edition byte (1), xor 0x2CA69815.
@@ -37,8 +37,8 @@ inline constexpr protocol::wagame::BuildStamp BUILD_STAMP_3_8_1{.key = 0xEF5B583
 // `request` starts recording, at `creation_time` (time_t, low 32 bits). It is
 // container and header format 20 with one time record, kind 1 and the scheme
 // cut as WA.exe cuts it for a replay; network peers mark it online. A match
-// with WORMHEAD rules has WORMHEAD's own container format, for which the rules
-// block itself is the caller's to write beside the header. Of the
+// with WORMHEAD rules has WORMHEAD's part: this build's logic version, whether
+// it is or was over a network, and the rules. Of the rest of the
 // request it reads only what WA.exe writes; the alliance order is written as
 // the request holds it (for mode 0xFFFF the draw WA.exe makes first is the
 // caller's), and a stocked alliance's marker is 1. Below logic version 10 the

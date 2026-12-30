@@ -1201,7 +1201,7 @@ TEST_CASE("a match played here is saved as WA saves its round's recording, which
     const auto bytes = game.folder().read(std::format("User\\Games\\{}", saved[0].file.filename().string()));
     REQUIRE(bytes.has_value());
     const auto file = wagame::parse(bytes.value()).value();
-    const auto header = wagame::parse_header(file.header, file.container_format).value();
+    const auto header = wagame::parse_header(file).value();
     REQUIRE(header.prefix.times.size() == 1);
     CHECK(header.prefix.times[0].time >= static_cast<std::uint32_t>(before));
     CHECK(header.prefix.times[0].time <= static_cast<std::uint32_t>(after));
@@ -1424,9 +1424,8 @@ TEST_CASE("the chat line sends what was typed in it with Return, and the round's
     const auto bytes = played.game.folder().read(std::format("User\\Games\\{}", saved[0].file.filename().string()));
     REQUIRE(bytes.has_value());
     const auto file = wagame::parse(bytes.value()).value();
-    const auto header = wagame::parse_header(file.header, file.container_format).value();
-    const auto commands =
-        wagame::decode_body(file.body, wagame::replay_stream(file.container_format, header.prefix)).value();
+    const auto header = wagame::parse_header(file).value();
+    const auto commands = wagame::decode_body(file.body, wagame::replay_stream(file, header.prefix)).value();
     // The line for everyone (target -1), its text after three words.
     constexpr std::int32_t HI = 0x6968;
     const auto line = std::ranges::find_if(commands, [](const wagame::RecordedCommand& recorded) {
@@ -2790,8 +2789,8 @@ TEST_CASE("a recording cut short plays on after it, then ends", "[game]") {
 
     const TempFolder temp("wh-app-game-match");
     const auto cut = changed(temp, bytes.value(), [](wagame::File& file) {
-        const auto header = wagame::parse_header(file.header, file.container_format).value();
-        const auto stream = wagame::replay_stream(file.container_format, header.prefix);
+        const auto header = wagame::parse_header(file).value();
+        const auto stream = wagame::replay_stream(file, header.prefix);
         auto commands = wagame::decode_body(file.body, stream).value();
         commands.resize(CUT_COMMANDS);
         file.body = wagame::encode_body(commands, stream).value();
@@ -2841,7 +2840,7 @@ TEST_CASE("a recording older than logic version 33 is no match", "[game]") {
     const TempFolder temp("wh-app-game-match");
     auto file =
         wagame::parse(wh::sim::testing::file_bytes(WH_PROTOCOL_DATASET_DIR "/offline-500-short.WAgame")).value();
-    auto header = wagame::parse_header(file.header, file.container_format).value();
+    auto header = wagame::parse_header(file).value();
     header.prefix.logic_version = OLD_LOGIC;
     file.header = wagame::write_header(header).value();
     const auto old = write(temp, "old.WAgame", wagame::write(file));

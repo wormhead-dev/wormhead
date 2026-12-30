@@ -47,6 +47,7 @@
 #include <wh/sdl/gpu/gpu.hh>
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
+#include <wh/sim/state/rules.hh>
 #include <wh/ui/input.hh>
 #include <wh/ui/sound.hh>
 #include <wh/wormnet/game_list.hh>
@@ -2897,8 +2898,9 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
                 REQUIRE(bytes.has_value());
                 const auto file = wh::protocol::wagame::parse(bytes.value());
                 REQUIRE(file.has_value());
-                CHECK(file->container_format == wh::protocol::wagame::WORMHEAD_FORMAT);
-                CHECK(file->wormhead_rules == *encoded);
+                CHECK(file->wormhead ==
+                      wh::protocol::wagame::WormheadPart{
+                          .logic_version = wh::sim::WORMHEAD_LOGIC_VERSION, .online = true, .rules = *encoded});
             }
         }
 

@@ -22,10 +22,8 @@
 
 namespace wh::match_engine {
 
-// The stream a match recorded at `logic_version` is written in, in a file of
-// `container_format`: WORMHEAD's own alone carries the commands of its rounds.
-[[nodiscard]] protocol::commands::Stream recording_stream(
-    std::int32_t logic_version, std::uint16_t container_format = protocol::wagame::NEWEST_FORMAT);
+// The stream a match recorded at `logic_version` is written in.
+[[nodiscard]] protocol::commands::Stream recording_stream(std::int32_t logic_version);
 
 // `command` as the protocol carries it: its opcode, its words and its size. A
 // command longer than the protocol's payload keeps the words that fit. One of
@@ -45,11 +43,12 @@ using RecordingError = std::variant<protocol::wagame::HeaderWriteError, protocol
 
 // The whole file: "WA", the header's container format, `map_descriptor` (for
 // a map the screen built, data\current.thm's bytes), the header chunk and the
-// body of `recorded` in the header's logic version. In WORMHEAD's own format
-// `wormhead_rules`, the match's rules block, goes before the body. A header
-// write_header refuses is refused, and so is a body encode_recording refuses.
+// body of `recorded` in the header's logic version. A header with WORMHEAD's
+// part makes a file of WORMHEAD's own, which holds the part and the commands of
+// its rounds too. A header write_header refuses is refused, and so is a body
+// encode_recording refuses.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RecordingError> write_recording(
     const protocol::wagame::Header& header, std::span<const std::uint8_t> map_descriptor,
-    std::span<const sim::Command> recorded, std::span<const std::uint8_t> wormhead_rules = {});
+    std::span<const sim::Command> recorded);
 
 }  // namespace wh::match_engine

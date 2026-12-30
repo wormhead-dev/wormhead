@@ -60,7 +60,9 @@ private:
 
 // Plays the recording in `file` until it ends or comes to the last frame of
 // `live`, the match it is of, sees that it goes through the same checksums, and
-// tells the last of the frames it came to.
+// tells the last of the frames it came to. A live match that waits at the gate
+// of its first round has run to it before a test can see it, so its trace has
+// no frame 0 to compare the start with: there the frames from the gate on tell.
 inline std::uint32_t check_plays_back(const match_setup::test::SyntheticGame& game, const std::filesystem::path& file,
                                       const MatchTrace& live) {
     constexpr std::uint64_t HOUR_MS = std::uint64_t{60} * 60 * 1000;

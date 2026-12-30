@@ -1218,7 +1218,25 @@ std::expected<Header, HeaderError> parse_header(std::span<const std::uint8_t> he
     return result;
 }
 
+std::expected<Header, HeaderError> parse_header(const File& file) {
+    if (const auto prefix = summarize(file); !prefix) {
+        return std::unexpected(prefix.error());
+    }
+
+    auto header = parse_header(file.header, chunk_format(file.container_format));
+    if (header) {
+        header->wormhead = file.wormhead;
+    }
+
+    return header;
+}
+
 std::expected<std::vector<std::uint8_t>, HeaderWriteError> write_header(const Header& header) {
+    if (header.wormhead &&
+        (header.wormhead->rules.empty() || header.container_format != NEWEST_FORMAT || header.prefix.recorded_online)) {
+        return std::unexpected(HeaderWriteError::WORMHEAD_PART);
+    }
+
     const auto prefix = write_prefix(header.prefix, header.container_format);
     if (!prefix) {
         return std::unexpected(prefix.error());

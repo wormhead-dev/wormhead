@@ -169,8 +169,8 @@ struct Recorded {
     [[nodiscard]] Match load_cut(std::size_t kept) const {
         auto file =
             wagame::parse(wh::sim::testing::file_bytes(WH_PROTOCOL_DATASET_DIR "/offline-500-short.WAgame")).value();
-        const auto header = wagame::parse_header(file.header, file.container_format).value();
-        const auto stream = wagame::replay_stream(file.container_format, header.prefix);
+        const auto header = wagame::parse_header(file).value();
+        const auto stream = wagame::replay_stream(file, header.prefix);
         auto commands = wagame::decode_body(file.body, stream).value();
         REQUIRE(commands.size() > kept);
         commands.resize(kept);

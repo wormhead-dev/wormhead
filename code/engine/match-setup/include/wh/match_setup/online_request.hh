@@ -94,8 +94,8 @@ struct OnlineRequest {
 // Stops on no team, a computer team (SetupBlocker::COMPUTER_TEAM), a named map
 // whose byte from the host is not what a replay of it would derive from its
 // name (named_map_cavern), a map file WA.exe's theme loader refuses and
-// WORMHEAD rules that do not read (UNREADABLE_RULES) or cannot be played
-// (UNPLAYABLE_RULES).
+// WORMHEAD rules that do not read (UNREADABLE_RULES), are of a later version
+// (NEWER_RULES) or cannot be played (UNPLAYABLE_RULES).
 [[nodiscard]] std::expected<OnlineRequest, sim::setup::SetupStop> online_request(
     const OnlineChoices& choices, const assets::BuiltinSchemes& builtins);
 

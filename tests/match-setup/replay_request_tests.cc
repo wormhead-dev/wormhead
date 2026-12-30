@@ -46,7 +46,7 @@ wagame::Header header_of(const std::string& name) {
     const auto bytes = file_bytes(std::filesystem::path(WH_PROTOCOL_DATASET_DIR) / name);
     const auto file = wagame::parse(bytes);
     REQUIRE(file.has_value());
-    auto header = wagame::parse_header(file.value().header, file.value().container_format);
+    auto header = wagame::parse_header(file.value());
     REQUIRE(header.has_value());
     return std::move(header).value();
 }
@@ -181,7 +181,7 @@ TEST_CASE("a mission and a header below format 3 stop the request", "[replay req
               .blocker == SetupBlocker::BUILTIN_BEFORE_FORMAT_3);
 }
 
-TEST_CASE("a recording of WORMHEAD's own format brings the match's rules with it", "[replay request]") {
+TEST_CASE("a recording of WORMHEAD's own brings the match's rules with it", "[replay request]") {
     const auto& builtins = wh::assets::test::made_builtin_schemes();
     const auto block_of = [](const wh::assets::WormheadRules& rules) {
         return wh::assets::write_wormhead_rules(rules).value();
@@ -189,32 +189,65 @@ TEST_CASE("a recording of WORMHEAD's own format brings the match's rules with it
     const std::vector<std::uint8_t> rules = block_of({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
                                                       .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
     wagame::Header header = small_header();
-    header.container_format = wagame::WORMHEAD_FORMAT;
-    const auto request = wh::match_setup::request_from_header(header, HostSwitches{}, builtins, rules);
-    REQUIRE(request.has_value());
-    CHECK(request->wormhead_rules == wh::match_setup::wormhead_rules_for_match(rules).value());
-    CHECK(request->container_format == wagame::WORMHEAD_FORMAT);
+    for (const bool online : {true, false}) {
+        CAPTURE(online);
+        const wagame::WormheadPart part{
+            .logic_version = wh::sim::WORMHEAD_LOGIC_VERSION, .online = online, .rules = rules};
+        header.wormhead = part;
+        const auto request = wh::match_setup::request_from_header(header, HostSwitches{}, builtins);
+        REQUIRE(request.has_value());
+        CHECK(request->wormhead_rules == wh::match_setup::wormhead_rules_for_match(rules).value());
+        CHECK(request->container_format == wagame::NEWEST_FORMAT);
+        CHECK(request->host.recorded_over_network == online);
+        CHECK_FALSE(request->host.network);
 
-    // Its header is written again in that format, one without rules in WA.exe's.
-    wh::sim::setup::MatchRequest written = request.value();
-    CHECK(wh::match_setup::header_from_request(written, 20).container_format == wagame::WORMHEAD_FORMAT);
-    written.wormhead_rules.reset();
-    CHECK(wh::match_setup::header_from_request(written, 20).container_format == wagame::NEWEST_FORMAT);
+        // Its header is written again with the same part.
+        CHECK(wh::match_setup::header_from_request(request.value(), 20).wormhead == part);
+    }
 
-    // Without its rules, or with ones this build doesn't read or play, it is
-    // no match to play.
-    const auto blocker = [&](const std::vector<std::uint8_t>& block) {
-        const auto refused = wh::match_setup::request_from_header(header, HostSwitches{}, builtins, block);
+    // The other files say neither.
+    header.wormhead.reset();
+    auto plain = wh::match_setup::request_from_header(header, HostSwitches{}, builtins);
+    REQUIRE(plain.has_value());
+    CHECK_FALSE(plain->wormhead_rules.has_value());
+    CHECK_FALSE(plain->host.recorded_over_network.has_value());
+    CHECK_FALSE(wh::match_setup::header_from_request(plain.value(), 20).wormhead.has_value());
+
+    // A match being played writes whether it is over a network.
+    plain->wormhead_rules = wh::match_setup::wormhead_rules_for_match(rules).value();
+    CHECK_FALSE(wh::match_setup::header_from_request(plain.value(), 20).wormhead.value().online);
+    plain->host.network = true;
+    CHECK(wh::match_setup::header_from_request(plain.value(), 20).wormhead.value().online);
+}
+
+TEST_CASE("a recording of WORMHEAD's own that this build can't play as it was is refused", "[replay request]") {
+    const auto block_of = [](const wh::assets::WormheadRules& rules) {
+        return wh::assets::write_wormhead_rules(rules).value();
+    };
+    const auto blocker = [](std::int32_t logic_version, const std::vector<std::uint8_t>& rules) {
+        wagame::Header header = small_header();
+        header.wormhead = wagame::WormheadPart{.logic_version = logic_version, .online = true, .rules = rules};
+        const auto refused =
+            wh::match_setup::request_from_header(header, HostSwitches{}, wh::assets::test::made_builtin_schemes());
         REQUIRE_FALSE(refused.has_value());
         return refused.error().blocker;
     };
-    CHECK(blocker({}) == SetupBlocker::UNREADABLE_RULES);
-    CHECK(blocker({0xFF}) == SetupBlocker::UNREADABLE_RULES);
-    CHECK(blocker(block_of({.ghost_worms = true})) == SetupBlocker::UNPLAYABLE_RULES);
+    constexpr std::int32_t OWN = wh::sim::WORMHEAD_LOGIC_VERSION;
+    const std::vector<std::uint8_t> simultaneous = block_of({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS});
 
-    // The other formats have none.
-    header.container_format = wagame::NEWEST_FORMAT;
-    CHECK_FALSE(wh::match_setup::request_from_header(header, HostSwitches{}, builtins)->wormhead_rules.has_value());
+    // From a later version of WORMHEAD: its logic version, its rules block, or a
+    // rule in the block.
+    CHECK(blocker(OWN + 1, simultaneous) == SetupBlocker::NEWER_RULES);
+    CHECK(blocker(OWN, {static_cast<std::uint8_t>(wh::assets::WORMHEAD_RULES_VERSION + 1)}) ==
+          SetupBlocker::NEWER_RULES);
+    CHECK(blocker(OWN, {wh::assets::WORMHEAD_RULES_VERSION, 200, 0}) == SetupBlocker::NEWER_RULES);
+    CHECK(blocker(OWN, block_of({.ghost_worms = true})) == SetupBlocker::UNPLAYABLE_RULES);
+
+    // Damaged, or not what WORMHEAD writes: rules that change nothing are WA's.
+    CHECK(blocker(OWN - 1, simultaneous) == SetupBlocker::UNREADABLE_RULES);
+    CHECK(blocker(OWN, {wh::assets::WORMHEAD_RULES_VERSION, 1}) == SetupBlocker::UNREADABLE_RULES);
+    CHECK(blocker(OWN, block_of({})) == SetupBlocker::UNREADABLE_RULES);
+    CHECK(blocker(OWN, {}) == SetupBlocker::UNREADABLE_RULES);
 }
 
 TEST_CASE("a computer team stops the request", "[replay request]") {
@@ -252,7 +285,7 @@ Rewritten rewrite_headers(const std::filesystem::path& folder) {
             continue;
         }
 
-        const auto header = wagame::parse_header(file->header, file->container_format);
+        const auto header = wagame::parse_header(*file);
         if (!header || header->prefix.format_version != wagame::NEWEST_FORMAT || header->prefix.times.size() != 1 ||
             !header->build_stamp || header->build_stamp->key != wh::match_setup::BUILD_STAMP_3_8_1.key) {
             continue;

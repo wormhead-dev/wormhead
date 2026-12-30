@@ -4,12 +4,13 @@
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/match_setup/wormhead_rules.hh>
+#include <wh/sim/state/rules.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ranges>
-#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -182,12 +183,37 @@ wagame::AllianceSetup alliance_setup(const setup::AllianceChoice& choice, bool s
     return alliances;
 }
 
+// The rules WORMHEAD's part of a file gives the match.
+std::expected<sim::WormheadRules, setup::SetupStop> recorded_rules(const wagame::WormheadPart& part) {
+    if (part.logic_version > sim::WORMHEAD_LOGIC_VERSION) {
+        return std::unexpected(
+            setup::SetupStop{.blocker = setup::SetupBlocker::NEWER_RULES,
+                             .detail = "a recording at a later logic version of WORMHEAD's than this build's"});
+    }
+
+    if (part.logic_version < sim::WORMHEAD_LOGIC_VERSION) {
+        return std::unexpected(setup::SetupStop{.blocker = setup::SetupBlocker::UNREADABLE_RULES,
+                                                .detail = "a logic version WORMHEAD never had"});
+    }
+
+    const auto rules = wormhead_rules_for_match(part.rules);
+    if (!rules) {
+        return std::unexpected(rules.error());
+    }
+
+    if (!*rules) {
+        return std::unexpected(setup::SetupStop{.blocker = setup::SetupBlocker::UNREADABLE_RULES,
+                                                .detail = "a WORMHEAD recording whose rules change nothing"});
+    }
+
+    return **rules;
+}
+
 }  // namespace
 
 wagame::Header header_from_request(const setup::MatchRequest& request, std::uint32_t creation_time,
                                    const wagame::BuildStamp& build_stamp) {
     wagame::Header header;
-    header.container_format = request.wormhead_rules ? wagame::WORMHEAD_FORMAT : wagame::NEWEST_FORMAT;
     header.prefix = {
         .recorded_online = request.peers != 0,
         .peers = request.peers,
@@ -228,6 +254,15 @@ wagame::Header header_from_request(const setup::MatchRequest& request, std::uint
 
     header.build_stamp = build_stamp;
 
+    if (request.wormhead_rules) {
+        // Rules no block holds leave the part without any, which write_header
+        // refuses.
+        header.wormhead = wagame::WormheadPart{
+            .logic_version = sim::WORMHEAD_LOGIC_VERSION,
+            .online = request.host.recorded_over_network.value_or(request.host.network),
+            .rules = wormhead_rules_block(*request.wormhead_rules).value_or(std::vector<std::uint8_t>{})};
+    }
+
     for (std::size_t slot = 0; slot < request.teams.size(); ++slot) {
         if (const auto& team = request.teams[slot]) {
             header.teams[slot] = team_slot(*team);
@@ -239,8 +274,7 @@ wagame::Header header_from_request(const setup::MatchRequest& request, std::uint
 
 std::expected<setup::MatchRequest, setup::SetupStop> request_from_header(const wagame::Header& header,
                                                                          const setup::HostSwitches& host,
-                                                                         const assets::BuiltinSchemes& builtins,
-                                                                         std::span<const std::uint8_t> wormhead_rules) {
+                                                                         const assets::BuiltinSchemes& builtins) {
     const auto* match = std::get_if<wagame::MatchSetup>(&header.setup);
     if (match == nullptr) {
         return std::unexpected(setup::SetupStop{setup::SetupBlocker::MISSION, "header kinds 2 and 3"});
@@ -253,19 +287,16 @@ std::expected<setup::MatchRequest, setup::SetupStop> request_from_header(const w
     }
 
     setup::MatchRequest request;
+    request.host = host;
 
-    if (header.container_format == wagame::WORMHEAD_FORMAT) {
-        if (wormhead_rules.empty()) {
-            return std::unexpected(setup::SetupStop{.blocker = setup::SetupBlocker::UNREADABLE_RULES,
-                                                    .detail = "a WORMHEAD recording without its rules"});
-        }
-
-        auto rules = wormhead_rules_for_match(wormhead_rules);
+    if (header.wormhead) {
+        auto rules = recorded_rules(*header.wormhead);
         if (!rules) {
             return std::unexpected(rules.error());
         }
 
         request.wormhead_rules = *rules;
+        request.host.recorded_over_network = header.wormhead->online;
     }
 
     request.logic_version = prefix.logic_version;
@@ -322,7 +353,6 @@ std::expected<setup::MatchRequest, setup::SetupStop> request_from_header(const w
 
     request.alliances = alliances_of(match->alliances);
     request.rolling_seed = match->seed;
-    request.host = host;
     return request;
 }
 

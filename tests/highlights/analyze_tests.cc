@@ -147,9 +147,9 @@ highlights::Analysis replay_analysed(std::string_view name) {
     const auto bytes = wh::sim::testing::file_bytes(wh::testing::replays() / (std::string(name) + ".WAgame"));
     const auto file = wagame::parse(bytes);
     REQUIRE(file.has_value());
-    const auto summary = wagame::summarize(file->header, file->container_format);
+    const auto summary = wagame::summarize(*file);
     REQUIRE(summary.has_value());
-    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(file->container_format, *summary));
+    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(*file, *summary));
     REQUIRE(commands.has_value());
     const wh::match_engine::PlaybackOptions options{.engine_frames =
                                                         wagame::engine_runs_frames(file->container_format, *summary)};

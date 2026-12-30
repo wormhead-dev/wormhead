@@ -50,7 +50,7 @@ inline std::optional<RecordedMatch> recorded_match() {
     }
 
     const auto file = wagame::parse(*bytes).value();
-    const auto header = wagame::parse_header(file.header, file.container_format).value();
+    const auto header = wagame::parse_header(file).value();
     auto request = match_setup::request_from_header(header, {}, wh::testing::installed_builtin_schemes()).value();
     request.map = match_setup::map_request(file.map_descriptor).value();
     const auto source = match_setup::land_source(file.map_descriptor).value();

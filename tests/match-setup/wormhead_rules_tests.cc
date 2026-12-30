@@ -31,6 +31,7 @@ using wh::match_setup::playable_wormhead_rules;
 using wh::match_setup::plays_wormhead_rules;
 using wh::match_setup::supported_wormhead_rules;
 using wh::match_setup::unplayable_wormhead_rules;
+using wh::match_setup::wormhead_rules_block;
 using wh::match_setup::wormhead_rules_for_match;
 using wh::match_setup::wormhead_rules_of;
 using wh::sim::setup::SetupBlocker;
@@ -145,6 +146,40 @@ TEST_CASE("unreadable WORMHEAD rules stop as unreadable, and a rule no match pla
     CHECK(for_match.error().blocker == SetupBlocker::UNPLAYABLE_RULES);
     CHECK(for_match.error().detail == "WORMHEAD rules this version doesn't play yet");
     CHECK_FALSE(plays_wormhead_rules(ghost_block));
+}
+
+TEST_CASE("WORMHEAD rules of a later version stop as newer", "[wormhead rules]") {
+    for (const std::vector<std::uint8_t>& block :
+         {std::vector<std::uint8_t>{static_cast<std::uint8_t>(assets::WORMHEAD_RULES_VERSION + 1)},
+          std::vector<std::uint8_t>{assets::WORMHEAD_RULES_VERSION, 200, 0}}) {
+        const auto newer = parse_wormhead_rules(block);
+        REQUIRE_FALSE(newer.has_value());
+        CHECK(newer.error().blocker == SetupBlocker::NEWER_RULES);
+        CHECK_FALSE(plays_wormhead_rules(block));
+    }
+}
+
+TEST_CASE("the simulation's rules go back into the block they came from", "[wormhead rules]") {
+    for (const assets::WormheadRules& rules : {
+             assets::WormheadRules{},
+             assets::WormheadRules{.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+                                   .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE},
+             assets::WormheadRules{
+                 .game_mode = assets::WormheadGameMode::RACE,
+                 .ghost_worms = true,
+                 .community = {.crate_before_attack = assets::WormheadCrateBeforeAttack::WEAPON,
+                               .require_attack_from_rope = true,
+                               .attack_target = assets::WormheadAttackTargetRule::NOT_LAST},
+                 .map = {.spawn_zone = assets::WormheadMapRegion{.left = 1, .top = 2, .right = 3, .bottom = 4},
+                         .finish_zone = ASSETS_FINISH},
+                 .fog_of_war = assets::WormheadFogOfWarRule{.radius = 100, .cell_size = 4, .line_of_sight = false},
+                 .rising_water = assets::WormheadRisingWaterRule{.first_turn = 3, .interval = 2, .rise_pixels = 9}},
+         }) {
+        CHECK(wormhead_rules_block(wormhead_rules_of(rules)) == block_of(rules));
+    }
+
+    // Fog without a radius fits no block.
+    CHECK_FALSE(wormhead_rules_block({.fog_of_war = sim::WormheadFogOfWarRule{.radius = 0}}).has_value());
 }
 
 TEST_CASE("semantic combinations that cannot be played are refused", "[wormhead rules]") {

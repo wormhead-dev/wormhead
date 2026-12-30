@@ -79,8 +79,9 @@ struct LiveRequest {
 
 // Stops on no team or more than six, a computer team (SetupBlocker::
 // COMPUTER_TEAM), a map WA.exe's theme loader refuses and WORMHEAD rules that
-// do not read (UNREADABLE_RULES) or cannot be played (UNPLAYABLE_RULES). A
-// built-in scheme is read from `builtins`, the player's game's.
+// do not read (UNREADABLE_RULES), are of a later version (NEWER_RULES) or cannot
+// be played (UNPLAYABLE_RULES). A built-in scheme is read from `builtins`, the
+// player's game's.
 [[nodiscard]] std::expected<LiveRequest, sim::setup::SetupStop> live_request(const LiveChoices& choices,
                                                                              const assets::BuiltinSchemes& builtins);
 

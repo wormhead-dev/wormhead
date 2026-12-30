@@ -183,7 +183,7 @@ wh::match_engine::PlaybackResult play_file(const wh::filesystem::GameFolder& fol
                                            std::span<const std::uint8_t> bytes) {
     const auto file = wagame::parse(bytes);
     REQUIRE(file.has_value());
-    const auto header = wagame::parse_header(file->header, file->container_format);
+    const auto header = wagame::parse_header(*file);
     REQUIRE(header.has_value());
     auto request = wh::match_setup::request_from_header(header.value(), {}, wh::testing::installed_builtin_schemes());
     REQUIRE(request.has_value());
@@ -195,8 +195,7 @@ wh::match_engine::PlaybackResult play_file(const wh::filesystem::GameFolder& fol
     auto set_up =
         wh::match_setup::set_up_match(request.value(), source.value(), folder, wh::match_setup::GfxArchive::GFX);
     REQUIRE(set_up.has_value());
-    const auto commands =
-        wagame::decode_body(file->body, wagame::replay_stream(file->container_format, header->prefix));
+    const auto commands = wagame::decode_body(file->body, wagame::replay_stream(*file, header->prefix));
     REQUIRE(commands.has_value());
     return wh::match_engine::play_back(set_up->built->state, commands.value(), set_up->start_checksum);
 }
@@ -221,7 +220,7 @@ Outcome record(const wh::filesystem::GameFolder& folder, const std::vector<asset
     Outcome outcome;
     const auto file = wagame::parse(bytes);
     REQUIRE(file.has_value());
-    const auto header = wagame::parse_header(file.value().header, file.value().container_format);
+    const auto header = wagame::parse_header(file.value());
     REQUIRE(header.has_value());
     const auto& match = std::get<wagame::MatchSetup>(header.value().setup);
     auto expected = wh::match_setup::request_from_header(header.value(), {}, wh::testing::installed_builtin_schemes());
@@ -259,8 +258,7 @@ Outcome record(const wh::filesystem::GameFolder& folder, const std::vector<asset
                                                 wh::match_setup::GfxArchive::GFX);
     REQUIRE(set_up.has_value());
 
-    const wh::protocol::commands::Stream stream =
-        wagame::replay_stream(file.value().container_format, header.value().prefix);
+    const wh::protocol::commands::Stream stream = wagame::replay_stream(file.value(), header.value().prefix);
     const auto body = wagame::decode_body(file.value().body, stream);
     REQUIRE(body.has_value());
     std::vector<sim::Command> recorded;
@@ -443,7 +441,7 @@ TEST_CASE("a live match records the commands WA.exe recorded of its offline matc
         const auto bytes = sim::testing::file_bytes(path);
         const auto file = wagame::parse(bytes);
         REQUIRE(file.has_value());
-        const auto header = wagame::parse_header(file.value().header, file.value().container_format);
+        const auto header = wagame::parse_header(file.value());
         REQUIRE(header.has_value());
         REQUIRE(header.value().prefix.logic_version == wh::match_setup::LIVE_LOGIC_VERSION);
         REQUIRE_FALSE(file.value().body.empty());

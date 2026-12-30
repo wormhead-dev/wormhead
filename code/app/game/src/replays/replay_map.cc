@@ -34,12 +34,12 @@ std::optional<MapPicture> read_replay_map(const std::filesystem::path& file, con
         return std::nullopt;
     }
 
-    const auto header = wagame::parse_header(parsed->header, parsed->container_format);
+    const auto header = wagame::parse_header(*parsed);
     if (!header) {
         return std::nullopt;
     }
 
-    auto request = match_setup::request_from_header(*header, {}, builtins, parsed->wormhead_rules);
+    auto request = match_setup::request_from_header(*header, {}, builtins);
     const auto map = match_setup::map_request(parsed->map_descriptor);
     const auto source = match_setup::land_source(parsed->map_descriptor);
     if (!request || !map || !source) {

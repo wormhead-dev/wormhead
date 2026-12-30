@@ -13,10 +13,8 @@
 
 namespace wh::match_engine {
 
-protocol::commands::Stream recording_stream(std::int32_t logic_version, std::uint16_t container_format) {
-    return protocol::commands::Stream{.mode = protocol::commands::REPLAY_FILE_MODE,
-                                      .protocol_version = logic_version,
-                                      .format_version = container_format};
+protocol::commands::Stream recording_stream(std::int32_t logic_version) {
+    return protocol::commands::Stream{.mode = protocol::commands::REPLAY_FILE_MODE, .protocol_version = logic_version};
 }
 
 protocol::commands::Command wire_command(const sim::Command& command) {
@@ -53,23 +51,24 @@ std::expected<std::vector<std::uint8_t>, protocol::wagame::BodyEncodeError> enco
 
 std::expected<std::vector<std::uint8_t>, RecordingError> write_recording(const protocol::wagame::Header& header,
                                                                          std::span<const std::uint8_t> map_descriptor,
-                                                                         std::span<const sim::Command> recorded,
-                                                                         std::span<const std::uint8_t> wormhead_rules) {
+                                                                         std::span<const sim::Command> recorded) {
     auto chunk = protocol::wagame::write_header(header);
     if (!chunk) {
         return std::unexpected(chunk.error());
     }
 
-    auto body = encode_recording(recorded, recording_stream(header.prefix.logic_version, header.container_format));
+    protocol::commands::Stream stream = recording_stream(header.prefix.logic_version);
+    stream.wormhead_commands = header.wormhead.has_value();
+    auto body = encode_recording(recorded, stream);
     if (!body) {
         return std::unexpected(body.error());
     }
 
     return protocol::wagame::write({
-        .container_format = header.container_format,
+        .container_format = header.wormhead ? protocol::wagame::WORMHEAD_FORMAT : header.container_format,
         .map_descriptor = {map_descriptor.begin(), map_descriptor.end()},
         .header = std::move(chunk).value(),
-        .wormhead_rules = {wormhead_rules.begin(), wormhead_rules.end()},
+        .wormhead = header.wormhead,
         .body = std::move(body).value(),
     });
 }

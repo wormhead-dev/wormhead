@@ -48,7 +48,7 @@ std::filesystem::path write(const TempFolder& temp, std::string_view name, const
 // The short recording with its header changed.
 std::filesystem::path changed(const TempFolder& temp, void (*change)(wagame::Header&)) {
     auto file = wagame::parse(wh::sim::testing::file_bytes(SHORT_RECORDING)).value();
-    auto header = wagame::parse_header(file.header, file.container_format).value();
+    auto header = wagame::parse_header(file).value();
     change(header);
     file.header = wagame::write_header(header).value();
     return write(temp, "changed.WAgame", wagame::write(file));
