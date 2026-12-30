@@ -5,11 +5,14 @@
 // joined by sessions over an in-memory wire play the same match; a host
 // session the test drives gives one engine the commands WA.exe's host would
 // send.
+#include <wh/ids/weapon.hh>
 #include <wh/match_engine/engine.hh>
+#include <wh/match_engine/playback.hh>
 #include <wh/match_engine/recording.hh>
 #include <wh/protocol/lzss.hh>
 #include <wh/protocol/session/packet.hh>
 #include <wh/protocol/session/session.hh>
+#include <wh/protocol/wagame.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/messages/sync_command.hh>
 #include <wh/sim/state/manager.hh>
@@ -403,6 +406,34 @@ sim::Command chat_line(std::int32_t sender, std::int32_t target) {
 
 sim::Command frame_end() { return sim::Command{.id = sim::MessageId::FRAME}; }
 
+sim::Command timing_report() { return {.id = sim::TimingReport::ID, .payload = {0x02020202, 30}, .size = 8}; }
+
+sim::Command surrender(std::int32_t team) { return {.id = sim::MessageId::SURRENDER, .payload = {team}, .size = 4}; }
+
+using Checksums = std::map<std::uint32_t, std::uint32_t>;
+
+// `kept` played back as the recording `local`'s machine made of the match.
+struct Replayed {
+    Replayed(std::span<const sim::Command> kept, std::int8_t local) {
+        sim::MatchState state = online_start(local);
+        state.setup.network = false;
+        state.settings.plays_recording = true;
+        state.settings.container_format = protocol::wagame::NEWEST_FORMAT;
+        const std::uint32_t start = sim::match_checksum(state);
+        std::vector<protocol::wagame::RecordedCommand> body;
+        for (const sim::Command& command : kept) {
+            body.push_back({.command = wire_command(command)});
+        }
+
+        result = play_back(state, body, start, {.after_step = [this](const sim::MatchState& match) {
+                               checksums[match.data.frame.frame] = sim::match_checksum(match);
+                           }});
+    }
+
+    PlaybackResult result;
+    Checksums checksums;
+};
+
 }  // namespace
 
 TEST_CASE("two machines over a session play the same match, each its own player's turns", "[network]") {
@@ -741,8 +772,23 @@ TEST_CASE("the host's sync checksum must be the client's own", "[network]") {
         CHECK(scripted.client.frames() == at + 1);
         CHECK_FALSE(client.sync_pending());
         CHECK(scripted.client.session->playing(0));
-        // This machine's own is recorded.
-        CHECK(recorded(client.take_recorded(), sim::MessageId::SYNC_CHECKSUM).has_value());
+        // This machine's own is recorded, where the host's came.
+        CHECK(ids_of(client.take_recorded()) ==
+              std::vector{sim::TimingReport::ID, sim::MessageId::SYNC_CHECKSUM, sim::MessageId::FRAME});
+    }
+
+    SECTION("another, behind commands of the step: the recording has them first") {
+        const sim::Command own = sync_of(client);
+        scripted.send({timing_report(),
+                       {.id = sim::MessageId::SYNC_CHECKSUM, .payload = {own.payload[0], 77}, .size = 8},
+                       timing_report(),
+                       frame_end()});
+        scripted.client.frame();
+        const std::vector<sim::Command> kept = client.take_recorded();
+        REQUIRE(kept.size() == 3);
+        CHECK(kept[0] == timing_report());
+        CHECK(kept[1] == own);
+        CHECK(kept[2].id == sim::MessageId::BLOB);
     }
 
     SECTION("another: reported, the host dropped, the step cut") {
@@ -812,22 +858,32 @@ TEST_CASE("the host's step that lacks the sync checksum due is reported, and the
     const std::uint32_t at = scripted.client.frames();
     const sim::Command own = sync_of(client);
     const sim::Command report = missing_report(client, 1, 0);
-    const sim::Command timing{.id = sim::TimingReport::ID, .payload = {0x02020202, 30}, .size = 8};
-    const sim::Command face_left{.id = sim::MessageId{31}, .payload = {1}, .size = 4};
+    const sim::Command walk_right{.id = sim::MessageId::WALK_RIGHT, .payload = {1}, .size = 4};
 
     SECTION("at the first command that may not come before it: the rest is dropped, a late checksum too") {
-        const std::vector<sim::Command> step = GENERATE_COPY(
-            std::vector{frame_end()}, std::vector{timing, frame_end()},
-            std::vector{timing, face_left, own, frame_end()},
-            // Another team's surrender leaves the host's in play.
-            std::vector{sim::Command{.id = sim::MessageId::SURRENDER, .payload = {2}, .size = 4}, frame_end()});
+        // The commands that may come before it, and those from the first that
+        // may not.
+        const auto [before_it, from_it] =
+            GENERATE_COPY(std::pair{std::vector<sim::Command>{}, std::vector{frame_end()}},
+                          std::pair{std::vector{timing_report()}, std::vector{frame_end()}},
+                          std::pair{std::vector{timing_report()}, std::vector{walk_right, own, frame_end()}},
+                          // Another team's surrender leaves the host's in play.
+                          std::pair{std::vector{surrender(2)}, std::vector{frame_end()}},
+                          std::pair{std::vector{timing_report(), surrender(2), timing_report()},
+                                    std::vector{walk_right, frame_end()}});
+        std::vector<sim::Command> step = before_it;
+        step.insert(step.end(), from_it.begin(), from_it.end());
         scripted.send(step);
         scripted.client.frame();
         CHECK(scripted.client.frames() == at);
         CHECK_FALSE(client.sync_pending());
         CHECK_FALSE(scripted.client.session->playing(0));
-        // This machine's own checksum is recorded, then the report.
-        CHECK(client.take_recorded().front() == own);
+        // The step's commands up to there are recorded as they were taken,
+        // then this machine's own checksum and the report.
+        std::vector<sim::Command> expected = before_it;
+        expected.push_back(own);
+        expected.push_back(report);
+        CHECK(client.take_recorded() == expected);
         // The host's team quits next, as its leaving is recorded.
         const std::size_t before = scripted.client.steps.size();
         scripted.client.frame();
@@ -874,12 +930,22 @@ TEST_CASE("the host's step that lacks the sync checksum due is reported, and the
     }
 
     SECTION("not when the host's own team surrenders first: no turn of the host's is left") {
-        scripted.send({{.id = sim::MessageId::SURRENDER, .payload = {1}, .size = 4}, frame_end()});
+        // A checksum after it is recorded as it came, and compared with
+        // nothing.
+        const sim::Command other{.id = sim::MessageId::SYNC_CHECKSUM, .payload = {1, 2}, .size = 8};
+        const std::vector<sim::Command> step =
+            GENERATE_COPY(std::vector{surrender(1), frame_end()}, std::vector{surrender(1), own, frame_end()},
+                          std::vector{surrender(1), other, frame_end()});
+        scripted.send(step);
         scripted.client.frame();
         CHECK(scripted.client.frames() == at + 1);
         CHECK(client.match().transient.active_teams.remote == 0);
         CHECK(scripted.client.session->playing(0));
-        CHECK_FALSE(recorded(client.take_recorded(), sim::MessageId::BLOB).has_value());
+        CHECK(client.take_recorded() == step);
+        // This machine's own still goes out, with its next step.
+        CHECK(client.sync_pending());
+        scripted.client.frame();
+        CHECK(client.take_recorded().front() == own);
     }
 
     SECTION("not while the host's step has not come, however late its checksum is") {
@@ -966,6 +1032,85 @@ TEST_CASE("two machines at a sync point: a client's late checksum is waited for,
         CHECK_FALSE(pair.host.session->playing(1));
         CHECK_FALSE(pair.wire.host_end.connected());
         CHECK(recorded(pair.host.engine->take_recorded(), sim::MessageId::BLOB) == report);
+    }
+}
+
+TEST_CASE("a recording with a player's checksum missing, or their team's surrender, plays back as the match was played",
+          "[network]") {
+    const bool host_records = GENERATE(true, false);
+    CAPTURE(host_records);
+    Pair pair;
+    Machine& recorder = host_records ? pair.host : pair.client;
+    Machine& peer = host_records ? pair.client : pair.host;
+    const std::int8_t local = host_records ? 0 : 1;
+    const std::int8_t player = host_records ? 1 : 0;
+    const std::int32_t team = player + 1;
+    Checksums live;
+    const auto record_frame = [&] {
+        recorder.frame();
+        live[recorder.frames()] = sim::match_checksum(recorder.engine->match());
+        recorder.session->service();
+    };
+    const auto send = [&](const std::vector<sim::Command>& commands) {
+        std::deque<protocol::commands::Command> queue;
+        for (const sim::Command& command : commands) {
+            queue.push_back(wire_command(command));
+        }
+
+        REQUIRE(peer.session->flush(queue));
+        peer.session->drain_now();
+        recorder.session->service();
+    };
+    const auto in_play = [&] { return recorder.engine->match().transient.active_teams.remote > 0; };
+
+    for (int frame = 0; frame < 20000 && !in_play(); ++frame) {
+        peer.frame();
+        peer.session->service();
+        record_frame();
+    }
+
+    REQUIRE(in_play());
+    // From here the test sends the peer's steps. Its worm's shot takes a sync
+    // point.
+    for (int frame = 0; frame < 200 && in_play() && !recorder.engine->sync_pending(); ++frame) {
+        send({{.id = sim::MessageId::SELECT_WEAPON,
+               .payload = {team, 1, std::to_underlying(sim::Weapon::DYNAMITE), 1},
+               .size = 16},
+              {.id = sim::MessageId::FIRE, .payload = {team}, .size = 4},
+              frame_end()});
+        record_frame();
+    }
+
+    REQUIRE(in_play());
+    REQUIRE(recorder.engine->sync_pending());
+    const sim::Command own = sync_of(*recorder.engine);
+    const auto [step, dropped] = GENERATE_COPY(std::pair{std::vector{frame_end()}, true},
+                                               std::pair{std::vector{timing_report(), frame_end()}, true},
+                                               std::pair{std::vector{surrender(local + 1), frame_end()}, true},
+                                               std::pair{std::vector{surrender(team), own, frame_end()}, false});
+    send(step);
+    const std::uint32_t at = recorder.frames();
+    record_frame();
+    CHECK(recorder.session->playing(static_cast<std::size_t>(player)) != dropped);
+    CHECK(recorder.frames() == (dropped ? at : at + 1));
+
+    // After the host is dropped, a client's match and its recording part when
+    // the next turn starts, with any reason for the drop: compared up to there.
+    const int frames_after = dropped && !host_records ? 150 : 300;
+    for (int frame = 0; frame < frames_after; ++frame) {
+        record_frame();
+    }
+
+    const Replayed replayed(recorder.engine->take_recorded(), local);
+    CHECK_FALSE(replayed.result.divergence.has_value());
+    CHECK(replayed.result.sync_checks == 1);
+    CHECK(replayed.result.missing_checks == 0);
+
+    live.erase(0);  // the match as it was set up
+    for (const auto& [frame, checksum] : live) {
+        CAPTURE(frame);
+        const auto other = replayed.checksums.find(frame);
+        CHECK((other != replayed.checksums.end() && other->second == checksum));
     }
 }
 

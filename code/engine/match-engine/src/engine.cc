@@ -481,7 +481,8 @@ std::size_t Engine::replay_steps(LiveInput& input) {
     return steps;
 }
 
-std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay) {
+std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay,
+                              const sim::TakesCommand& takes) {
     if (options_.fixed_display_ticks) {
         ticks_ = 0;
         input.display_ticks = options_.tick_messages ? *options_.fixed_display_ticks : 0;
@@ -492,7 +493,7 @@ std::size_t Engine::take_step(std::span<const sim::Command> commands, sim::Local
     const bool recording = options_.records && match_.transient.sync.replaying == 0;
     StepListener listener(options_.observer, recording ? &recorded_ : nullptr, session());
     const std::uint32_t frame = match_.data.frame.frame;
-    const std::size_t taken = sim::step(match_, commands, input, &listener);
+    const std::size_t taken = sim::step(match_, commands, input, &listener, takes);
 
     // Over a network what the step leaves waits in its queue for the next.
     if (taken != commands.size() && session() == nullptr) {

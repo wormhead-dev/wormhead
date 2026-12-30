@@ -2,7 +2,7 @@
 // The commands WA.exe takes while a checksum is due (its checksum set):
 // checksums, reports, chat, a player's leaving and a team's surrender. Any
 // other command that comes first means the checksum is missing, in a replay
-// (ReplayChecks) and in another player's turn online (Engine::check_sync).
+// (ReplayChecks) and in another player's turn online (Engine::takes_peer_command).
 #pragma once
 
 #include <wh/protocol/commands.hh>

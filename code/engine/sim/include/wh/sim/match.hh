@@ -12,11 +12,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <vector>
 
 namespace wh::sim {
+
+// The engine's own look at a command, once the step has done everything the
+// commands before it ask: over a network it compares a peer's sync checksum
+// there. False ends the step at the command: the match doesn't hear it, and
+// the step returns after it with no frame.
+using TakesCommand = std::function<bool(const Command&)>;
 
 // Runs one engine step: the commands up to and including the first frame
 // command, each handed to the manager, then the frame itself when no frame
@@ -27,9 +34,10 @@ namespace wh::sim {
 // engine's next step. `input` is what
 // this machine's keys and queue say during the step, and the display's ticks
 // before it (message PRESENTATION, LocalInput::display_ticks). `observer`, if given,
-// hears every delivery of the step as it happens (match_observer.hh).
+// hears every delivery of the step as it happens (match_observer.hh). `takes`,
+// if given, is the engine's own look at each command as the step comes to it.
 std::size_t step(MatchState& state, std::span<const Command> commands, const LocalInput& input = {},
-                 MatchObserver* observer = nullptr);
+                 MatchObserver* observer = nullptr, const TakesCommand& takes = {});
 
 // The manager's part of message PRODUCE_INPUT, which the engine sends before each frame
 // of a live match and each frame it runs itself between a played recording's

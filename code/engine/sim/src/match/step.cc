@@ -460,8 +460,8 @@ void pop_replay_log(ReplayLog& log, const Command& command) {
 
 }  // namespace
 
-std::size_t step(MatchState& state, std::span<const Command> commands, const LocalInput& input,
-                 MatchObserver* observer) {
+std::size_t step(MatchState& state, std::span<const Command> commands, const LocalInput& input, MatchObserver* observer,
+                 const TakesCommand& takes) {
     state.local_input = input;
 
     if (input.cursor) {
@@ -532,6 +532,11 @@ std::size_t step(MatchState& state, std::span<const Command> commands, const Loc
             level_aim(state);
         }
 
+        if (takes && !takes(command)) {
+            state.local_input = {};
+            return std::min(index + 1, commands.size());
+        }
+
         const Route route = route_of(command, state, root);
         count_own_frames(state, command.id);
 
@@ -543,7 +548,7 @@ std::size_t step(MatchState& state, std::span<const Command> commands, const Loc
             round_end_message(stage, state, root);
         }
 
-        if (route == Route::ENDS_STEP || input.ends_after == index) {
+        if (route == Route::ENDS_STEP) {
             // The engine's step returns with no frame; the commands after it
             // wait for the engine's next step.
             state.local_input = {};
