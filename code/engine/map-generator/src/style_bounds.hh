@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Whether a map is within what real maps of its style are like.
+#pragma once
+
+#include <land_measures.hh>
+
+#include <wh/map_generator/shopper_map.hh>
+
+namespace wh::map_generator {
+
+// Also no when more than a few crates would land in shut-in places.
+[[nodiscard]] bool keeps_style_bounds(const LandMeasures& measures, ShopperStyle style);
+
+}  // namespace wh::map_generator

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Platforms style: long shelves on several levels, with a few big pieces
+// between them, after the maps that borrow from old platform games.
+#pragma once
+
+#include <mask.hh>
+#include <random_source.hh>
+
+namespace wh::map_generator {
+
+[[nodiscard]] Mask draw_platforms_map(RandomSource random);
+
+}  // namespace wh::map_generator
