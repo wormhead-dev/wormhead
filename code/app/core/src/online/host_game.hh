@@ -160,8 +160,10 @@ public:
     // a new random map leaves. The Map editor's map has none, and the lobby
     // keeps the seed it had, as WA.exe's editor leaves the rolling seed alone:
     // START gives that one, or the random bits START is given when there is
-    // none. Nothing outside the lobby.
-    void choose_own_map(const game::MapFile& map, std::optional<std::uint32_t> rolling_seed, rmlui::UI& ui);
+    // none. Nothing outside the lobby. A map the players' games would refuse
+    // isn't sent, and the lobby keeps the one it had: the notice says why.
+    [[nodiscard]] std::optional<Toast::Words> choose_own_map(const game::MapFile& map,
+                                                             std::optional<std::uint32_t> rolling_seed, rmlui::UI& ui);
     // The lobby's map: its name in the map library, empty for a map file or
     // with no game, and the seed picked for it as it was set, until the game
     // starts.

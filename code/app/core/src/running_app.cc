@@ -2433,8 +2433,10 @@ void RunningApp::carry_out(ScreenRequest request) {
             // Over the lobby, the map is the game hosted's, with the rolling
             // seed it leaves.
             const assets::RandomMap made = assets::random_map(sdl::random_bits(), christmas_today());
-            host_game_.choose_own_map(game::MapFile{.thm = assets::write_generated_thm(made.header)}, made.rolling_seed,
-                                      ui_);
+            if (const auto notice = host_game_.choose_own_map(
+                    game::MapFile{.thm = assets::write_generated_thm(made.header)}, made.rolling_seed, ui_)) {
+                toast_.show(ui_, *notice);
+            }
         } else if (menu != nullptr) {
             menu->new_map(sdl::random_bits(), ui_);
             follow_map_pages();
@@ -2443,7 +2445,9 @@ void RunningApp::carry_out(ScreenRequest request) {
         return;
     case ScreenRequest::USE_LOBBY_MAP:
         if (const auto* menu = std::get_if<MenuScreen>(&screen_); menu != nullptr && menu->used_map()) {
-            host_game_.choose_own_map(*menu->used_map(), std::nullopt, ui_);
+            if (const auto notice = host_game_.choose_own_map(*menu->used_map(), std::nullopt, ui_)) {
+                toast_.show(ui_, *notice);
+            }
         }
 
         return;

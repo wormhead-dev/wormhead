@@ -221,6 +221,20 @@ TEST_CASE("a drawn map saves as its header and land in a .BIT, and loads again",
     CHECK(loaded.value().warnings.empty());
 }
 
+TEST_CASE("a .BIT loads without the bytes after its picture's end", "[app]") {
+    const LevelsFolder game;
+    const std::vector<std::uint8_t> land = drawn_land(wh::assets::CLASSIC_MAP_WIDTH);
+    MapEdit drawn = edit_of(island());
+    drawn.load_drawn(island(), land);
+    std::vector<std::uint8_t> padded = drawn.saved_bit().value();
+    padded.resize(padded.size() + 5000, 0xA5);
+    game.put("Padded.BIT", padded);
+    const auto loaded = wh::game::load_saved_map(game.folder.root(), {}, "Padded.BIT", edit_of(island()));
+    REQUIRE(loaded.has_value());
+    CHECK(loaded.value().map.map_file().thm == drawn.map_file().thm);
+    CHECK(loaded.value().map.saved_bit() == drawn.saved_bit());
+}
+
 TEST_CASE("a .BIT no match could play doesn't load, and says why", "[app]") {
     const LevelsFolder game;
     const auto error = [&game](std::string_view name, std::span<const std::uint8_t> land) {

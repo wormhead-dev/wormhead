@@ -117,6 +117,9 @@ std::expected<LoadedMap, std::string> drawn_map(const filesystem::GameFolder& fi
         return std::unexpected(std::format("{} can't be loaded: it isn't a drawn map", shown_path(relative)));
     }
 
+    // Bytes after the picture's end draw nothing, and could make the file too
+    // large for the players of a hosted game.
+    thm->ltri_picture.resize(assets::ltri::HEADER_SIZE + land->stream_size);
     LoadedMap loaded{.map = editing, .warnings = {}};
     loaded.map.load_drawn(*header, std::move(thm->ltri_picture));
     return loaded;

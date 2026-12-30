@@ -23,6 +23,7 @@
 #include <wh/assets/game_files/team.hh>
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/controls/profile/default_bindings.hh>
 #include <wh/filesystem/game_folder.hh>
@@ -1440,7 +1441,7 @@ TEST_CASE(
     constexpr std::uint32_t ROLLING_SEED = 0x1357'9BDF;
     const wh::assets::RandomMap made = wh::assets::random_map(0x0007'3039, false);
     // With no game, a map made goes nowhere.
-    game.choose_own_map(own_file(made.header), ROLLING_SEED, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(own_file(made.header), ROLLING_SEED, hosting.ui).has_value());
     CHECK_FALSE(game.own_map().has_value());
     CHECK_FALSE(game.map_seed().has_value());
     game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
@@ -1462,7 +1463,7 @@ TEST_CASE(
     // Made, Ewa gets it as a map file of the generated type, with no name,
     // as WA.exe's host sends its preview's map; every ready flag goes back.
     // A random map's terrain has no version, so any logic version plays it.
-    game.choose_own_map(own_file(made.header), made.rolling_seed, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(own_file(made.header), made.rolling_seed, hosting.ui).has_value());
     CHECK(game.map_name().empty());
     CHECK(game.own_map() == own_file(made.header));
     CHECK(game.map_seed() == made.rolling_seed);
@@ -1480,7 +1481,7 @@ TEST_CASE(
     // one the random map left.
     wh::assets::MapHeader edited = made.header;
     edited.terrain_word = wh::assets::pack_terrain({.index = 26, .version = 1});
-    game.choose_own_map(own_file(edited), std::nullopt, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(own_file(edited), std::nullopt, hosting.ui).has_value());
     CHECK(game.own_map() == own_file(edited));
     CHECK(game.map_seed() == made.rolling_seed);
     REQUIRE(hosting.run(game, [&] { return ewa.client().map().file == wh::assets::write_generated_thm(edited); }));
@@ -1491,11 +1492,29 @@ TEST_CASE(
     // One the game's theme load would refuse isn't sent: the map stays.
     wh::assets::MapHeader refused = made.header;
     refused.reserved = 1;
-    game.choose_own_map(own_file(refused), ROLLING_SEED, hosting.ui);
+    const auto unread = game.choose_own_map(own_file(refused), ROLLING_SEED, hosting.ui);
+    CHECK(unread == wh::app::Toast::Words{.heading = "The game keeps its map",
+                                          .name = "Ola's game",
+                                          .reason = "Your map can't be read."});
     CHECK(game.own_map() == own_file(edited));
     CHECK(game.map_seed() == made.rolling_seed);
     CHECK(logged(hosting.logs, spdlog::level::warn,
                  "the game Ola's game keeps its map: the host's own doesn't read as a map file") == 1);
+    // Nor is one larger than the players keep.
+    std::vector<std::uint8_t> land = wh::assets::ltri::encode(
+        wh::assets::CLASSIC_MAP_WIDTH,
+        std::vector<std::uint8_t>(std::size_t{wh::assets::CLASSIC_MAP_WIDTH} * wh::assets::CLASSIC_MAP_HEIGHT, 1));
+    land.resize(lobby::MAX_MAP_FILE);
+    const wh::game::MapFile large{.thm = wh::assets::write_drawn_thm(made.header, land)};
+    const auto too_large = game.choose_own_map(large, ROLLING_SEED, hosting.ui);
+    CHECK(too_large == wh::app::Toast::Words{.heading = "The game keeps its map",
+                                             .name = "Ola's game",
+                                             .reason = "Your map's file is too large to send to the players."});
+    CHECK(game.own_map() == own_file(edited));
+    CHECK(game.map_seed() == made.rolling_seed);
+    CHECK(logged(hosting.logs, spdlog::level::warn,
+                 "the game Ola's game keeps its map: the host's own has 16777260 bytes, and players take up to "
+                 "16777216") == 1);
 
     // A map of the library keeps the edited map as the last map file the
     // host made, as WA.exe's named pick leaves data\current.thm alone, so
@@ -1513,7 +1532,7 @@ TEST_CASE(
     REQUIRE(picture.thm.size() > lobby::MAP_PIECE_SIZE);
     const auto picture_read = wh::assets::read_thm(picture.thm);
     REQUIRE(picture_read);
-    game.choose_own_map(picture, std::nullopt, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(picture, std::nullopt, hosting.ui).has_value());
     CHECK(game.own_map() == picture);
     REQUIRE(hosting.run(game, [&] { return ewa.client().map().file == picture.thm; }));
     CHECK(logged(hosting.logs,
@@ -1522,7 +1541,7 @@ TEST_CASE(
 
     // The random map again: START sends the rolling seed it left, whatever
     // the random bits.
-    game.choose_own_map(own_file(made.header), made.rolling_seed, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(own_file(made.header), made.rolling_seed, hosting.ui).has_value());
     CHECK(game.own_map() == own_file(made.header));
     REQUIRE(hosting.run(game, [&] { return ewa.client().map().file == file; }));
     game.press_ready(hosting.ui);
@@ -1536,7 +1555,7 @@ TEST_CASE(
     CHECK(static_cast<std::uint32_t>(ewa.client().start().value().seed) == made.rolling_seed);
 
     // Once it started, a map made changes nothing.
-    game.choose_own_map(own_file(edited), ROLLING_SEED, hosting.ui);
+    CHECK_FALSE(game.choose_own_map(own_file(edited), ROLLING_SEED, hosting.ui).has_value());
     CHECK(game.own_map() == own_file(made.header));
     CHECK_FALSE(game.map_seed().has_value());
 
