@@ -12,8 +12,9 @@
 // with no check due, is compared with nothing, as WA.exe only notes it; either
 // way the check is no longer due. The one exception is ours: the late checksum
 // of a check that was missing is compared with what wh-sim had at that check,
-// so a match that differs there is still caught. While one is missing, a
-// checksum for a frame that was no sync point fails too. Which checks WA.exe
+// so a match that differs there is still caught. While one is missing, and
+// no later sync point's checksum was equal, a checksum for a frame that was no
+// sync point fails too. Which checks WA.exe
 // makes follows the recording's container format (the settings'
 // container_format).
 #pragma once
@@ -39,7 +40,7 @@ struct Divergence {
         START_CHECKSUM,  // command 9's word 0
         SYNC_CHECKSUM,   // command 8's word 1 against its sync point's checksum
         NO_SYNC_POINT,   // a command 8 for a frame with no sync point of wh-sim's to check: the match's
-                         // frame, or any while a sync point's checksum is missing
+                         // frame, or any while a sync point's checksum is missing and no later one was equal
     };
     Kind kind = Kind::START_CHECKSUM;
     std::size_t step = 0;            // the step the command was taken in, from 0
@@ -87,7 +88,8 @@ public:
     [[nodiscard]] std::size_t spurious_checks() const { return spurious_checks_; }
 
     // Checks the recording skipped while they were due, as WA.exe says of
-    // them ("Checksum Missing in Frame N").
+    // them ("Checksum Missing in Frame N"). The start's counts once, and not
+    // when frame 0 is played again after its checksum was compared.
     [[nodiscard]] std::size_t missing_checks() const { return missing_checks_; }
 
     // Missing checks whose checksum came later and matched. The others never
@@ -115,6 +117,8 @@ private:
     // What WA.exe checks before any command while a check is due: whether the
     // command skips it.
     void before(const sim::MatchState& match, const protocol::commands::Command& command);
+    // The start's check is missing, said once.
+    void miss_start();
     void fail(Divergence::Kind kind, std::size_t offset, std::uint32_t recorded_word, std::uint32_t ours);
 
     [[nodiscard]] std::uint32_t art() const { return art_checksum_ ? art_checksum_() : 0; }
@@ -134,9 +138,13 @@ private:
     std::set<std::uint32_t> sync_frames_;
     // The start's check was missing, and its command 9 has not come since.
     bool start_missed_ = false;
+    // The start's checksum was compared, or its check was missing.
+    bool start_settled_ = false;
     // The sync points whose check was missing and has not come since: each
     // one's frame and wh-sim's checksum there.
     std::map<std::uint32_t, std::uint32_t> missed_syncs_;
+    // The frame of the last sync point whose checksum was equal, late or not.
+    std::optional<std::uint32_t> last_equal_;
     std::size_t steps_ = 0;
     std::size_t sync_checks_ = 0;
     std::size_t other_frame_checks_ = 0;

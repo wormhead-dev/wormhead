@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -138,8 +139,7 @@ void ReplayChecks::before(const sim::MatchState& match, const commands::Command&
     if (match.data.frame.frame == 0 && start_due(match)) {
         if (!may_precede_start(match, command)) {
             due_ = false;
-            start_missed_ = true;
-            ++missing_checks_;
+            miss_start();
         }
 
         return;
@@ -159,12 +159,22 @@ void ReplayChecks::before(const sim::MatchState& match, const commands::Command&
         return;
     }
 
-    ++missing_checks_;
     // With no sync point taken yet the check is still the start's.
     if (sync_frame_) {
+        ++missing_checks_;
         missed_syncs_.emplace(*sync_frame_, last_sync_);
     } else {
+        miss_start();
+    }
+}
+
+void ReplayChecks::miss_start() {
+    // WA.exe says it each time a step of frame 0 is played again. Here a start
+    // that was compared is not missing, and one that is missing is counted
+    // once.
+    if (!std::exchange(start_settled_, true)) {
         start_missed_ = true;
+        ++missing_checks_;
     }
 }
 
@@ -200,6 +210,7 @@ void ReplayChecks::take_start(const sim::MatchState& match, const FedCommand& fe
 
     // A late one leaves a sync point's check due, so that is still made.
     due_ = due_ && !on_time;
+    start_settled_ = true;
     if (recorded != start_checksum_) {
         fail(Divergence::Kind::START_CHECKSUM, fed.offset, recorded, start_checksum_);
         return;
@@ -227,16 +238,18 @@ bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed
         }
 
         ++late_checks_;
+        last_equal_ = std::max(last_equal_, std::optional(word(command, 0)));
         return true;
     }
 
-    // While a sync point's checksum is missing, one for a frame that was no
-    // sync point here may be that one, from a machine whose match had gone
-    // another way. WA.exe only notes it, but the missing checksum is then not
-    // shown to be harmless. With none missing it is noted here too: recordings
-    // that are in sync hold such checksums, from a machine whose frame counter
-    // ran ahead.
-    if (!missed_syncs_.empty() && !sync_frames_.contains(word(command, 0))) {
+    // While a sync point's checksum is missing and no later point's was equal,
+    // one for a frame that was no sync point here may be that one, from a
+    // machine whose match had gone another way. WA.exe only notes it, but the
+    // missing checksum is then not shown to be harmless. Otherwise it is noted
+    // here too: a recording can hold checksums that name other frames, and
+    // WA.exe notes them without comparing.
+    if (!missed_syncs_.empty() && last_equal_ < missed_syncs_.rbegin()->first &&
+        !sync_frames_.contains(word(command, 0))) {
         fail(Divergence::Kind::NO_SYNC_POINT, fed.offset, word(command, 1), 0);
         return false;
     }
@@ -251,7 +264,7 @@ bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed
 
     // WA.exe notes a check for another frame ("Checksum Mismatch in Frame
     // N / M"), and one with no check due ("Checksum Spurious in Frame N"),
-    // and compares nothing: in-sync recordings made online carry both.
+    // and compares nothing.
     if (word(command, 0) != frame) {
         ++(due ? other_frame_checks_ : spurious_checks_);
         return true;
@@ -278,6 +291,7 @@ bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed
     }
 
     ++sync_checks_;
+    last_equal_ = frame;
     return true;
 }
 

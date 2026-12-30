@@ -372,12 +372,38 @@ TEST_CASE("each step of frame 0 makes the start's check due again, unless an ins
         CHECK(checks.heard(
             *match, std::array{fed(commands::Id::START_CHECKSUM, {START}, true), fed(commands::Id::FRAME_END, {})}));
         // The next step of frame 0, after a played peer's report ended this
-        // one: the frame command handed again skips the start's check.
+        // one: the frame command handed again skips the start's check, which
+        // was made and is not missing.
         checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {}, true)}));
         CHECK(checks.missing_checks() == 0);
+        // One more has its checksum again, which is compared.
+        checks.stepped(*match, {});
+        CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::START_CHECKSUM, {OTHER})}));
+    }
+
+    SECTION("a start that is missing is counted once, and its late checksum settles it") {
+        ReplayChecks checks(START);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+        checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {}, true)}));
+        CHECK(checks.missing_checks() == 1);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::START_CHECKSUM, {START})}));
+        CHECK(checks.late_checks() == 1);
+        checks.stepped(*match, {});
         CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {}, true)}));
         CHECK(checks.missing_checks() == 1);
         CHECK_FALSE(checks.divergence());
+    }
+
+    SECTION("a start the match's machines disagreed on is not missing either") {
+        ReplayChecks checks(START);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::START_CHECKSUM, {OTHER}),
+                                              fed(commands::Id::CHECKSUM_DISAGREED, {START})}));
+        checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {}, true)}));
+        CHECK(checks.start_disputed());
+        CHECK(checks.missing_checks() == 0);
     }
 
     SECTION("an instant replay") {
@@ -563,14 +589,46 @@ TEST_CASE("a sync point's checksum missing when it is due is counted, and the re
         CHECK_FALSE(checks.divergence());
     }
 
-    SECTION("a second one for a point already checked is only noted while another's is missing") {
+    SECTION("one for a frame that was no sync point is only noted once a later point's was equal") {
         take_sync_point(*match, checks, 20);
         const std::uint32_t next = wh::sim::match_checksum(*match);
         CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {20, next}),
-                                              fed(commands::Id::SYNC_CHECKSUM, {20, OTHER})}));
+                                              fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
         CHECK(checks.sync_checks() == 1);
         CHECK(checks.spurious_checks() == 1);
         CHECK_FALSE(checks.divergence());
+
+        SECTION("until another point's is missing") {
+            take_sync_point(*match, checks, 30);
+            CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+            CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
+            CHECK(checks.divergence().transform([](const Divergence& parted) { return parted.kind; }) ==
+                  std::optional(Divergence::Kind::NO_SYNC_POINT));
+        }
+
+        SECTION("and the missing one is still compared when it comes") {
+            CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, sync + 1})}));
+            CHECK(checks.divergence().transform([](const Divergence& parted) { return parted.ours; }) ==
+                  std::optional(sync));
+        }
+    }
+
+    SECTION("of two missing, a late one that is equal vouches for the earlier point and not for the later") {
+        take_sync_point(*match, checks, 20);
+        const std::uint32_t next = wh::sim::match_checksum(*match);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+
+        SECTION("the later's came") {
+            CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {20, next}),
+                                                  fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
+            CHECK(checks.spurious_checks() == 1);
+        }
+
+        SECTION("the earlier's came") {
+            CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, sync}),
+                                                        fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
+            CHECK(checks.late_checks() == 1);
+        }
     }
 
     SECTION("two missing in a row are each compared with their own") {
@@ -583,6 +641,27 @@ TEST_CASE("a sync point's checksum missing when it is due is counted, and the re
         CHECK(checks.late_checks() == 2);
         CHECK_FALSE(checks.divergence());
     }
+}
+
+TEST_CASE("a second checksum for an older point already checked is only noted while a later one's is missing",
+          "[replay-checks]") {
+    const auto match = synced_match();
+    ReplayChecks checks(START);
+    for (const std::uint32_t frame : {7U, 20U}) {
+        take_sync_point(*match, checks, frame);
+        const std::uint32_t sync = wh::sim::match_checksum(*match);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {frame, sync})}));
+    }
+
+    take_sync_point(*match, checks, 30);
+    CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+    CHECK(checks.missing_checks() == 1);
+
+    // Not the last point, nor the one that is missing.
+    CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, OTHER})}));
+    CHECK(checks.spurious_checks() == 1);
+    CHECK_FALSE(checks.divergence());
+    CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
 }
 
 TEST_CASE("a step that ends with no frame takes no sync point again", "[replay-checks]") {

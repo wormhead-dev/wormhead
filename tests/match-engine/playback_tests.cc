@@ -490,8 +490,8 @@ TEST_CASE("a played peer's report ends its step there, and the rest is handed ov
     CHECK(result.finished);
 
     // In frame 0 the rest's step makes the start's check due again, and its
-    // frame command skips it ("Checksum Missing in Frame 0"). The match plays
-    // on to its end.
+    // frame command skips it. The start was checked, so it is not missing. The
+    // match plays on to its end.
     auto early = played_state(match);
     REQUIRE(early.has_value());
     early.value().settings.plays_recording = true;
@@ -500,8 +500,8 @@ TEST_CASE("a played peer's report ends its step there, and the rest is handed ov
     early_body.insert(early_body.begin() + 1, report);
     const auto skipped = wh::match_engine::play_back(early.value(), early_body, match.start_checksum.value());
     CHECK_FALSE(skipped.divergence.has_value());
-    CHECK(skipped.missing_checks == 1);
-    CHECK(skipped.late_checks == 0);
+    CHECK(skipped.start_checked);
+    CHECK(skipped.missing_checks == 0);
     CHECK(skipped.sync_checks == result.sync_checks);
     CHECK(skipped.steps == match.steps.size() + 1);
     CHECK(skipped.finished);
