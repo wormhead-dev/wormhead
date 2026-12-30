@@ -3,6 +3,7 @@
 // of the PNG map reader's modes (libpng's chunk walk, its errors and warnings,
 // zlib's stream ends, the editor's recolouring), .thm, .lev, .cus, the
 // image landscape table and ImgHoles.
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 
 #include <support/bytes_builder.hh>
@@ -1076,6 +1077,28 @@ TEST_CASE("thm: a generated map's file, as the preview writes it", "[map]") {
     REQUIRE(thm);
     CHECK(thm->type == ThmType::GENERATED);
     CHECK(thm->header == sample_header());
+}
+
+TEST_CASE("thm: a drawn map's file reads back as its header and picture", "[map]") {
+    constexpr std::size_t PIXELS = std::size_t{wh::assets::CLASSIC_MAP_WIDTH} * wh::assets::CLASSIC_MAP_HEIGHT;
+    constexpr std::size_t EARTH_FROM = PIXELS / 4 * 3;
+    MapHeader header = sample_header();
+    header.spawn_quota = 0;
+    Bytes pixels(PIXELS, 0);
+    std::fill(pixels.begin() + EARTH_FROM, pixels.end(), std::uint8_t{1});
+
+    const Bytes ltri_picture = wh::assets::ltri::encode(wh::assets::CLASSIC_MAP_WIDTH, pixels);
+    const Bytes file = wh::assets::write_drawn_thm(header, ltri_picture);
+    const auto thm = wh::assets::read_thm(file);
+    REQUIRE(thm);
+    CHECK(thm->type == ThmType::DRAWN);
+    CHECK(thm->header == sample_header());
+    CHECK(thm->ltri_picture == ltri_picture);
+    const auto picture = wh::assets::ltri::decode(thm->ltri_picture);
+    REQUIRE(picture);
+    CHECK(picture->width == wh::assets::CLASSIC_MAP_WIDTH);
+    CHECK(picture->height == wh::assets::CLASSIC_MAP_HEIGHT);
+    CHECK(picture->pixels == pixels);
 }
 
 TEST_CASE("thm: failures", "[map]") {
