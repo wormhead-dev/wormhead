@@ -312,7 +312,11 @@ private:
     void send_chat(protocol::session::Session& session);
     std::size_t quit_absent_team();
     std::size_t step_from_queue(protocol::session::Session& session, LiveInput& input);
-    void check_sync(protocol::session::Session& session, std::optional<std::size_t>& ends_after);
+    [[nodiscard]] bool takes_peer_command(protocol::session::Session& session, const sim::Command& command);
+    [[nodiscard]] bool sync_agrees(const sim::Command& command);
+    void sync_missing();
+    void record_sync();
+    void drop_for_sync(protocol::session::Session& session);
     void report(std::span<const std::uint8_t> bytes);
     void send_reports(protocol::session::Session& session);
     void begin_round_end_wait(protocol::session::Session& session);
@@ -335,7 +339,8 @@ private:
     [[nodiscard]] std::vector<sim::Command> commit_step(LiveInput& input, const sim::SessionPeers& peers);
     std::size_t replay_steps(LiveInput& input);
     // The commands it took.
-    std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay);
+    std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay,
+                          const sim::TakesCommand& takes = {});
     void after_sync_point();
     void timing_report(std::vector<sim::Command>& commands);
     void start_replay();

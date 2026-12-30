@@ -241,10 +241,14 @@ TEST_CASE("network, checksum and replay commands stay in the engine", "[step]") 
 TEST_CASE("a command the engine ends the step at leaves the rest with no frame", "[step]") {
     TestMatch match({1});
     const std::vector<Command> commands{
-        {.id = MessageId::SYNC_CHECKSUM, .payload = {0, 0}, .size = 8}, {.id = MessageId::CONTROL_SPACER}, frame()};
-    LocalInput input;
-    input.ends_after = std::size_t{0};
-    CHECK(step(match.state, commands, input) == 1);
+        {.id = MessageId::TEAM_CONTROL}, {.id = MessageId::SYNC_CHECKSUM, .payload = {0, 0}, .size = 8}, frame()};
+    std::vector<MessageId> asked;
+    const auto until_sync = [&asked](const Command& command) {
+        asked.push_back(command.id);
+        return command.id != MessageId::SYNC_CHECKSUM;
+    };
+    CHECK(step(match.state, commands, {}, nullptr, until_sync) == 2);
+    CHECK(asked == std::vector{MessageId::TEAM_CONTROL, MessageId::SYNC_CHECKSUM});
     CHECK(match.state.data.frame.frame == 0u);
     CHECK(step(match.state, commands) == 3);
     CHECK(match.state.data.frame.frame == 1u);

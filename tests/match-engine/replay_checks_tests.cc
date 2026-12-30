@@ -496,12 +496,91 @@ TEST_CASE("a command outside the checksum set before a sync point's command 8 sk
     }
 }
 
+TEST_CASE("with peers, the surrender of the team in play leaves nothing to compare in the rest of the step",
+          "[replay-checks]") {
+    constexpr auto SURRENDER = static_cast<commands::Id>(43);
+    constexpr auto WALK_RIGHT = static_cast<commands::Id>(31);
+    // Team 1 is in play, team 2 is not, and frame 7 is a sync point.
+    const auto match = synced_match();
+    match->settings.peers = true;
+    match->transient.active_teams.with_player = 1;
+    match->data.teams.teams[0].active_worm = 1;
+    ReplayChecks checks(START);
+    const FedCommand wrong = fed(commands::Id::SYNC_CHECKSUM, {7, OTHER});
+    const FedCommand frame_end = fed(commands::Id::FRAME_END, {});
+    const auto kind = [&checks] {
+        return checks.divergence().transform([](const Divergence& parted) { return parted.kind; });
+    };
+
+    SECTION("a checksum that differs") {
+        checks.stepped(*match, {});
+
+        SECTION("after its surrender") {
+            CHECK(checks.heard(*match, std::array{fed(SURRENDER, {1}), wrong, frame_end}));
+            CHECK_FALSE(checks.divergence());
+            CHECK(checks.sync_checks() == 0);
+            CHECK(checks.missing_checks() == 0);
+
+            // The next step is looked at as the match stands then.
+            take_sync_point(*match, checks, 8);
+            CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {8, OTHER})}));
+        }
+
+        SECTION("before it") {
+            CHECK_FALSE(checks.heard(*match, std::array{wrong, fed(SURRENDER, {1}), frame_end}));
+            CHECK(kind() == std::optional(Divergence::Kind::SYNC_CHECKSUM));
+        }
+
+        SECTION("after the surrender of a team not in play, or of none") {
+            for (const std::uint32_t team : {2U, 0U, 7U}) {
+                CAPTURE(team);
+                ReplayChecks others(START);
+                others.stepped(*match, {});
+                CHECK_FALSE(others.heard(*match, std::array{fed(SURRENDER, {team}), wrong, frame_end}));
+            }
+        }
+
+        SECTION("after the surrender of one of two teams in play") {
+            match->transient.active_teams.with_player = 2;
+            match->data.teams.teams[1].active_worm = 1;
+            CHECK_FALSE(checks.heard(*match, std::array{fed(SURRENDER, {1}), wrong, frame_end}));
+        }
+
+        SECTION("after its surrender, in a recording made without peers") {
+            match->settings.peers = false;
+            CHECK_FALSE(checks.heard(*match, std::array{fed(SURRENDER, {1}), wrong, frame_end}));
+            CHECK(kind() == std::optional(Divergence::Kind::SYNC_CHECKSUM));
+        }
+    }
+
+    SECTION("a checksum with no sync point due") {
+        CHECK(checks.heard(
+            *match, std::array{fed(SURRENDER, {1}),
+                               fed(commands::Id::SYNC_CHECKSUM, {7, wh::sim::match_checksum(*match)}), frame_end}));
+        CHECK_FALSE(checks.divergence());
+
+        ReplayChecks others(START);
+        CHECK_FALSE(others.heard(*match, std::array{fed(SURRENDER, {2}), wrong, frame_end}));
+    }
+
+    SECTION("a command that skips the check due, then the checksum") {
+        checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(SURRENDER, {1}), fed(WALK_RIGHT, {1}), wrong, frame_end}));
+        CHECK_FALSE(checks.divergence());
+        CHECK(checks.missing_checks() == 0);
+
+        ReplayChecks others(START);
+        others.stepped(*match, {});
+        CHECK(others.heard(*match, std::array{fed(SURRENDER, {2}), fed(WALK_RIGHT, {1}), frame_end}));
+        CHECK(others.missing_checks() == 1);
+    }
+}
+
 TEST_CASE("a sync point's checksum missing when it is due is counted, and the recording plays on", "[replay-checks]") {
     // A host that left just as the sync point of frame 7 fell due: the frame's
     // step has its reports, its leaving, its team's surrender and the frame's
     // end, and no checksum.
     const auto match = synced_match();
-    match->settings.peers = true;
     match->transient.active_teams.with_player = 1;
     const std::uint32_t sync = wh::sim::match_checksum(*match);
     ReplayChecks checks(START);

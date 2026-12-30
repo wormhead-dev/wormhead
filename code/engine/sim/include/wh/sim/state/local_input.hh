@@ -65,12 +65,6 @@ struct LocalInput {
     std::optional<MatchCursor> cursor{};
     // The session's view of the participants, in a match over a network.
     SessionPeers peers{};
-    // Over a network the engine's own dispatch of the step's command at this
-    // index ends the step: a peer's sync checksum that differs from this
-    // machine's (the network's forward, the match's command dispatch returning
-    // -1). The step returns after it with no frame, as the engine's step does, and
-    // the engine drops the commands after it.
-    std::optional<std::size_t> ends_after{};
 
     friend bool operator==(const LocalInput&, const LocalInput&) = default;
 };

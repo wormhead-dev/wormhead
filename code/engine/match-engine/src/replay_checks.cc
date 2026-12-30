@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/match_engine/replay_checks.hh>
 
+#include <checksum_set.hh>
+
 #include <wh/match_engine/engine_options.hh>
 #include <wh/match_engine/step_feed.hh>
 #include <wh/protocol/commands.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/match.hh>
+#include <wh/sim/messages/message.hh>
 #include <wh/sim/state/match_state.hh>
 
 #include <algorithm>
@@ -34,32 +37,6 @@ constexpr std::size_t BLOB_EARLY_BYTE = 8;
 
 std::uint32_t word(const commands::Command& command, std::size_t index) {
     return static_cast<std::uint32_t>(command.payload.word(index));
-}
-
-// Ids in WA.exe's checksum set that commands::Id doesn't name.
-constexpr std::array<std::int32_t, 6> UNNAMED_CHECKSUM_SET = {43, 96, 97, 99, 102, 119};
-
-// The commands WA.exe takes while a check is due (its checksum set).
-bool in_checksum_set(commands::Id id) {
-    switch (id) {
-    case commands::Id::TEAM_CONTROL:
-    case commands::Id::SYNC_CHECKSUM:
-    case commands::Id::START_CHECKSUM:
-    case commands::Id::LOADING_PERCENT:
-    case commands::Id::TIMING_REPORT:
-    case commands::Id::TEAM_STATUS:
-    case commands::Id::CHAT:
-    case commands::Id::PATCHED_EXE_REPORT:
-    case commands::Id::CHECKSUM_DISAGREED:
-    case commands::Id::PLAYER_LEFT:
-    case commands::Id::BAD_PACKET:
-    case commands::Id::BAD_COMMANDS:
-    case commands::Id::BLOB:
-    case commands::Id::PACKETS_SKIPPED:
-        return true;
-    default:
-        return std::ranges::contains(UNNAMED_CHECKSUM_SET, static_cast<std::int32_t>(id));
-    }
 }
 
 std::uint32_t format_of(const sim::MatchState& match) { return match.settings.container_format; }
@@ -91,6 +68,20 @@ bool may_precede_start(const sim::MatchState& match, const commands::Command& co
     return command.id == commands::Id::TEAM_STATUS && std::ranges::contains(EARLY_REPORTS, command.payload.word(1));
 }
 
+// Whether the command is the surrender of the one team of a player's in play,
+// which is out of play for the rest of the step.
+bool takes_last_out(const sim::MatchState& match, const commands::Command& command) {
+    if (static_cast<sim::MessageId>(command.id) != sim::MessageId::SURRENDER ||
+        match.transient.active_teams.with_player != 1) {
+        return false;
+    }
+
+    // Teams count from 1; one of none is past the teams.
+    const auto& teams = match.data.teams.teams;
+    const std::size_t team = word(command, 0) - 1U;
+    return team < teams.size() && teams.at(team).active_worm != 0;
+}
+
 }  // namespace
 
 ReplayChecks::ReplayChecks(std::uint32_t start_checksum, std::function<std::uint32_t()> art_checksum)
@@ -115,15 +106,22 @@ bool ReplayChecks::heard(const sim::MatchState& match, std::span<const FedComman
     // since (a step of frame 0 after a played peer's report) is skipped by it
     // as WA.exe dispatches it now. What it checks itself was checked the
     // first time.
+    surrendered_ = false;
     for (const FedCommand& command : fed) {
         before(match, command.command);
         if (!command.again && !take(match, command)) {
             return false;
         }
+
+        surrendered_ = surrendered_ || takes_last_out(match, command.command);
     }
 
     // A start checksum no machine shared.
     return !divergence_;
+}
+
+bool ReplayChecks::peers_out_of_play(const sim::MatchState& match) const {
+    return match.settings.peers && (match.transient.active_teams.with_player == 0 || surrendered_);
 }
 
 bool ReplayChecks::start_due(const sim::MatchState& match) const {
@@ -154,8 +152,7 @@ void ReplayChecks::before(const sim::MatchState& match, const commands::Command&
     // may say it too; that path isn't ported, and the replay datasets hold no
     // such recording (formats 12, 19 and 20), so it goes unsaid there.
     due_ = false;
-    if (format_of(match) < CHECKED_START_FORMAT ||
-        (match.settings.peers && match.transient.active_teams.with_player == 0)) {
+    if (format_of(match) < CHECKED_START_FORMAT || peers_out_of_play(match)) {
         return;
     }
 
@@ -258,7 +255,7 @@ bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed
     // the second of two late ones for the same point uses up a later point's.
     const bool due = std::exchange(due_, false);
     // With peers and no team of theirs in play it is compared with nothing.
-    if (match.settings.peers && match.transient.active_teams.with_player == 0) {
+    if (peers_out_of_play(match)) {
         return true;
     }
 
