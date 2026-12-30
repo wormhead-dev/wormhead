@@ -253,7 +253,8 @@ TEST_CASE("quirks", "[commands]") {
 TEST_CASE("only WORMHEAD's own replay files carry the commands of its rounds", "[commands]") {
     Stream own = REPLAY;
     own.format_version = wh::protocol::wagame::WORMHEAD_FORMAT;
-    for (const auto& [id, opcode] : {std::pair{Id::OPEN_ROUND, std::uint8_t{240}}, {Id::TURN_TIME_UP, 241}}) {
+    for (const auto& [id, opcode] :
+         {std::pair{Id::OPEN_ROUND, std::uint8_t{240}}, std::pair{Id::TURN_TIME_UP, std::uint8_t{241}}}) {
         CAPTURE(opcode);
         Command command = make(id);
         command.payload.set_word(0, 5);

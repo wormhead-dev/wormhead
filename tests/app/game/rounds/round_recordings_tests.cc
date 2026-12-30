@@ -309,7 +309,7 @@ TEST_CASE("a machine that loses its host saves the match up to there", "[game][o
 
 TEST_CASE("the recordings of machines whose matches differ say from which round on", "[game][online][simultaneous]") {
     RoundsRules rules = busy_rules(WormheadTurnMode::SIMULTANEOUS, WormheadTurnEndPolicy::IMMEDIATE);
-    rules.other_seed_slot = 1;
+    rules.other_seed_slot = std::uint8_t{1};
     PlayedMatch played(2, rules);
     RoundsRig& rig = played.rig;
     while (played.now_ms < LONGEST_MS && (played.round_of(0) < 2 || played.round_of(1) < 2)) {
