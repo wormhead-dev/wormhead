@@ -34,7 +34,10 @@ std::uint8_t next_placing_team(Manager& manager, MatchState& match) {
 }  // namespace
 
 bool rounds_gated(const MatchState& match) {
-    return match.setup.network && simultaneous_active(match) && immediate_turn_end(match);
+    // A recording of two players or more is of a match over a network, as in
+    // surrender_absent_teams.
+    const bool online = match.settings.plays_recording ? match.settings.participant_count > 1 : match.setup.network;
+    return online && simultaneous_active(match) && immediate_turn_end(match);
 }
 
 bool round_waiting(const MatchState& match) { return match.round_gate.phase == RoundGatePhase::WAITING; }

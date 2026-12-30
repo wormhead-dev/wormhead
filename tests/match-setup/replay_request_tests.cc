@@ -3,7 +3,9 @@
 // built here. What the setup builds from the request was checked against
 // WA.exe's own on every replay of both replay folders.
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/match_setup/replay_request.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 #include <wh/protocol/wagame.hh>
 
 #include <support/builtin_schemes_program.hh>
@@ -177,6 +179,42 @@ TEST_CASE("a mission and a header below format 3 stop the request", "[replay req
     CHECK(wh::match_setup::request_from_header(old, HostSwitches{}, wh::assets::test::made_builtin_schemes())
               .error()
               .blocker == SetupBlocker::BUILTIN_BEFORE_FORMAT_3);
+}
+
+TEST_CASE("a recording of WORMHEAD's own format brings the match's rules with it", "[replay request]") {
+    const auto& builtins = wh::assets::test::made_builtin_schemes();
+    const auto block_of = [](const wh::assets::WormheadRules& rules) {
+        return wh::assets::write_wormhead_rules(rules).value();
+    };
+    const std::vector<std::uint8_t> rules = block_of({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                                                      .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
+    wagame::Header header = small_header();
+    header.container_format = wagame::WORMHEAD_FORMAT;
+    const auto request = wh::match_setup::request_from_header(header, HostSwitches{}, builtins, rules);
+    REQUIRE(request.has_value());
+    CHECK(request->wormhead_rules == wh::match_setup::wormhead_rules_for_match(rules).value());
+    CHECK(request->container_format == wagame::WORMHEAD_FORMAT);
+
+    // Its header is written again in that format, one without rules in WA.exe's.
+    wh::sim::setup::MatchRequest written = request.value();
+    CHECK(wh::match_setup::header_from_request(written, 20).container_format == wagame::WORMHEAD_FORMAT);
+    written.wormhead_rules.reset();
+    CHECK(wh::match_setup::header_from_request(written, 20).container_format == wagame::NEWEST_FORMAT);
+
+    // Without its rules, or with ones this build doesn't read or play, it is
+    // no match to play.
+    const auto blocker = [&](const std::vector<std::uint8_t>& block) {
+        const auto refused = wh::match_setup::request_from_header(header, HostSwitches{}, builtins, block);
+        REQUIRE_FALSE(refused.has_value());
+        return refused.error().blocker;
+    };
+    CHECK(blocker({}) == SetupBlocker::UNREADABLE_RULES);
+    CHECK(blocker({0xFF}) == SetupBlocker::UNREADABLE_RULES);
+    CHECK(blocker(block_of({.ghost_worms = true})) == SetupBlocker::UNPLAYABLE_RULES);
+
+    // The other formats have none.
+    header.container_format = wagame::NEWEST_FORMAT;
+    CHECK_FALSE(wh::match_setup::request_from_header(header, HostSwitches{}, builtins)->wormhead_rules.has_value());
 }
 
 TEST_CASE("a computer team stops the request", "[replay request]") {

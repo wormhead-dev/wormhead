@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/match_engine/step_feed.hh>
 
+#include <wire_ids.hh>
+
 #include <wh/math/wrapping.hh>
 #include <wh/sim/command.hh>
 #include <wh/sim/match.hh>
@@ -59,7 +61,7 @@ bool round_over(const sim::MatchState& state) {
 
 sim::Command step_command(const commands::Command& command) {
     sim::Command converted;
-    converted.id = static_cast<sim::MessageId>(command.id);
+    converted.id = message_id(command.id);
     converted.size = static_cast<std::int32_t>(command.payload_size);
     converted.payload.resize((command.payload_size + 3) / 4);
 

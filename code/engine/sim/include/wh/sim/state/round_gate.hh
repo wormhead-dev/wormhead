@@ -4,7 +4,8 @@
 // all of the recordings played together, so a turn may not start by itself:
 // once the last turn is over the match waits here, just before the next turn's
 // start, until command OPEN_ROUND opens it. The gate is part of the match's
-// checksum and its saved state; no other match has one.
+// checksum and its saved state; no other match has one. A recording of such a
+// match has the gate too, and its own OPEN_ROUND commands open it.
 #pragma once
 
 #include <wh/ids/weapon.hh>

@@ -501,6 +501,27 @@ TEST_CASE("an online Immediate match waits for its round to open", "[simultaneou
     CHECK_FALSE(rounds_gated(sequential.state));
 }
 
+TEST_CASE("a recorded online Immediate match waits for its rounds as the match did",
+          "[simultaneous turns][round gate]") {
+    // Its playback has no network: the recording's players tell.
+    TestMatch recorded = immediate_match({1, 1});
+    recorded.state.settings.plays_recording = true;
+    recorded.state.settings.participant_count = 2;
+    CHECK(rounds_gated(recorded.state));
+    recorded.manager().turn.turn_end_phase = 1;
+    update(recorded);
+    CHECK(round_waiting(recorded.state));
+
+    // One player's match was played offline, and never waited.
+    recorded.state.settings.participant_count = 1;
+    CHECK_FALSE(rounds_gated(recorded.state));
+
+    // Over a network the players' count says nothing.
+    TestMatch online = online_match({1, 1});
+    online.state.settings.participant_count = 1;
+    CHECK(rounds_gated(online.state));
+}
+
 TEST_CASE("a round opened for some teams starts the same turn and quietly ends the others'",
           "[simultaneous turns][round gate]") {
     TestMatch whole = online_match({1, 1, 1});

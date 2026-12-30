@@ -33,6 +33,8 @@ add_library(wh-match-engine STATIC
     src/round_end.cc
     src/step_feed.cc
     src/tell_loading.cc
+    src/wire_ids.cc
+    src/wire_ids.hh
 )
 target_include_directories(wh-match-engine PUBLIC include PRIVATE src)
 target_compile_features(wh-match-engine PUBLIC cxx_std_23)

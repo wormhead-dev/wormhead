@@ -3,12 +3,17 @@
 // the map descriptor and the header WA.exe would write for its setup come
 // back byte for byte, and the body is the match's commands in the
 // recording's stream; a header write_header refuses is refused, and so is a
-// command the body cannot carry.
+// command the body cannot carry. A match with WORMHEAD rules is written in
+// WORMHEAD's own format, with the rules and the commands of its rounds.
 #include <wh/match_engine/recording.hh>
+#include <wh/match_engine/step_feed.hh>
 #include <wh/match_setup/replay_request.hh>
 #include <wh/protocol/commands.hh>
 #include <wh/protocol/wagame.hh>
 #include <wh/protocol/wagame_header.hh>
+#include <wh/sim/messages/round_messages.hh>
+#include <wh/sim/state/round_gate.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/own_recording.hh>
 #include <support/synthetic_match.hh>
@@ -76,6 +81,44 @@ TEST_CASE("a match's recording is written from its header and its commands", "[l
     const auto& body_error = std::get<wagame::BodyEncodeError>(unwritten.error());
     CHECK(body_error.error == wh::protocol::commands::EncodeError::INVALID_PAYLOAD);
     CHECK(body_error.index == recorded.size() - 1);
+}
+
+TEST_CASE("a match with WORMHEAD rules is recorded with its rules and its rounds' commands", "[live][recording]") {
+    auto request = wh::testing::offline_request().request;
+    request.wormhead_rules = sim::WormheadRules{};
+    const wagame::Header header = wh::match_setup::header_from_request(request, 0);
+    REQUIRE(header.container_format == wagame::WORMHEAD_FORMAT);
+    const std::vector<std::uint8_t> map_descriptor{2, 0, 0, 0};
+    const std::vector<std::uint8_t> rules{1, 2, 3};
+    const std::vector<sim::Command> recorded{sim::open_round(0x05), sim::turn_time_up(2),
+                                             sim::Command{.id = sim::MessageId::FRAME}};
+    const auto written = wh::match_engine::write_recording(header, map_descriptor, recorded, rules);
+    REQUIRE(written.has_value());
+    const auto file = wagame::parse(written.value());
+    REQUIRE(file.has_value());
+    CHECK(file.value().container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(file.value().map_descriptor == map_descriptor);
+    CHECK(file.value().wormhead_rules == rules);
+
+    // The commands come back as the match took them.
+    const auto summary = wagame::summarize(file.value().header, file.value().container_format);
+    REQUIRE(summary.has_value());
+    const auto body =
+        wagame::decode_body(file.value().body, wagame::replay_stream(file.value().container_format, summary.value()));
+    REQUIRE(body.has_value());
+    std::vector<sim::Command> again;
+    for (const wagame::RecordedCommand& command : body.value()) {
+        again.push_back(wh::match_engine::step_command(command.command));
+    }
+
+    CHECK(again == recorded);
+
+    // A file WA.exe opens has no place for them.
+    const wagame::Header original = wh::match_setup::header_from_request(wh::testing::offline_request().request, 0);
+    const auto plain = wh::match_engine::write_recording(original, map_descriptor, recorded, rules);
+    REQUIRE(plain.has_value());
+    CHECK(wagame::parse(plain.value()).value().wormhead_rules.empty());
+    CHECK(wagame::parse(plain.value()).value().body == std::vector<std::uint8_t>{2});
 }
 
 TEST_CASE("a command longer than the protocol's payload keeps the words that fit", "[live][recording]") {

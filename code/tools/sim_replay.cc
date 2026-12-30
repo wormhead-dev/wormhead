@@ -465,7 +465,7 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
                 "no built-in schemes"};
     }
 
-    auto request = wh::match_setup::request_from_header(*header, {}, *builtins);
+    auto request = wh::match_setup::request_from_header(*header, {}, *builtins, file->wormhead_rules);
     if (!request) {
         return {std::format("setup stops: {}", request.error().detail), std::string(request.error().detail)};
     }

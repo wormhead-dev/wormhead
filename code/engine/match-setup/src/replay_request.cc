@@ -3,6 +3,7 @@
 
 #include <wh/assets/game_files/builtin_schemes.hh>
 #include <wh/assets/game_files/scheme.hh>
+#include <wh/match_setup/wormhead_rules.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -186,7 +187,7 @@ wagame::AllianceSetup alliance_setup(const setup::AllianceChoice& choice, bool s
 wagame::Header header_from_request(const setup::MatchRequest& request, std::uint32_t creation_time,
                                    const wagame::BuildStamp& build_stamp) {
     wagame::Header header;
-    header.container_format = wagame::NEWEST_FORMAT;
+    header.container_format = request.wormhead_rules ? wagame::WORMHEAD_FORMAT : wagame::NEWEST_FORMAT;
     header.prefix = {
         .recorded_online = request.peers != 0,
         .peers = request.peers,
@@ -238,7 +239,8 @@ wagame::Header header_from_request(const setup::MatchRequest& request, std::uint
 
 std::expected<setup::MatchRequest, setup::SetupStop> request_from_header(const wagame::Header& header,
                                                                          const setup::HostSwitches& host,
-                                                                         const assets::BuiltinSchemes& builtins) {
+                                                                         const assets::BuiltinSchemes& builtins,
+                                                                         std::span<const std::uint8_t> wormhead_rules) {
     const auto* match = std::get_if<wagame::MatchSetup>(&header.setup);
     if (match == nullptr) {
         return std::unexpected(setup::SetupStop{setup::SetupBlocker::MISSION, "header kinds 2 and 3"});
@@ -251,6 +253,21 @@ std::expected<setup::MatchRequest, setup::SetupStop> request_from_header(const w
     }
 
     setup::MatchRequest request;
+
+    if (header.container_format == wagame::WORMHEAD_FORMAT) {
+        if (wormhead_rules.empty()) {
+            return std::unexpected(setup::SetupStop{.blocker = setup::SetupBlocker::UNREADABLE_RULES,
+                                                    .detail = "a WORMHEAD recording without its rules"});
+        }
+
+        auto rules = wormhead_rules_for_match(wormhead_rules);
+        if (!rules) {
+            return std::unexpected(rules.error());
+        }
+
+        request.wormhead_rules = *rules;
+    }
+
     request.logic_version = prefix.logic_version;
     request.container_format = header.container_format;
     request.header_format = prefix.format_version;

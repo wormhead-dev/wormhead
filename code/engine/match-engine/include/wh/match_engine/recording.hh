@@ -22,10 +22,12 @@
 
 namespace wh::match_engine {
 
-// The stream a match recorded at `logic_version` is written in.
-[[nodiscard]] protocol::commands::Stream recording_stream(std::int32_t logic_version);
+// The stream a match recorded at `logic_version` is written in, in a file of
+// `container_format`: WORMHEAD's own alone carries the commands of its rounds.
+[[nodiscard]] protocol::commands::Stream recording_stream(
+    std::int32_t logic_version, std::uint16_t container_format = protocol::wagame::NEWEST_FORMAT);
 
-// `command` as the protocol carries it: its id, its words and its size. A
+// `command` as the protocol carries it: its opcode, its words and its size. A
 // command longer than the protocol's payload keeps the words that fit.
 [[nodiscard]] protocol::commands::Command wire_command(const sim::Command& command);
 
@@ -38,12 +40,13 @@ namespace wh::match_engine {
 // Why write_recording refused the file: its header, or the body.
 using RecordingError = std::variant<protocol::wagame::HeaderWriteError, protocol::wagame::BodyEncodeError>;
 
-// The whole file: "WA", container format 20, `map_descriptor` (for a map
-// the screen built, data\current.thm's bytes), the header chunk and the
-// body of `recorded` in the header's logic version. A header write_header
-// refuses is refused, and so is a body encode_recording refuses.
+// The whole file: "WA", the header's container format, `map_descriptor` (for
+// a map the screen built, data\current.thm's bytes), the header chunk and the
+// body of `recorded` in the header's logic version. In WORMHEAD's own format
+// `wormhead_rules`, the match's rules block, goes before the body. A header
+// write_header refuses is refused, and so is a body encode_recording refuses.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, RecordingError> write_recording(
     const protocol::wagame::Header& header, std::span<const std::uint8_t> map_descriptor,
-    std::span<const sim::Command> recorded);
+    std::span<const sim::Command> recorded, std::span<const std::uint8_t> wormhead_rules = {});
 
 }  // namespace wh::match_engine
