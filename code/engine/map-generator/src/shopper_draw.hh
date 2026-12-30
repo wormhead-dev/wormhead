@@ -2,7 +2,7 @@
 // One attempt at a Shopper map, before it is measured.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <wh/map_generator/shopper_map.hh>
 

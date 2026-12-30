@@ -2,10 +2,10 @@
 // Draws a seed's maps one after another until one keeps its style's bounds.
 #include <wh/map_generator/shopper_map.hh>
 
-#include <land_measures.hh>
-#include <mask.hh>
+#include <drawing/mask.hh>
+#include <measures/land_measures.hh>
+#include <measures/style_bounds.hh>
 #include <shopper_draw.hh>
-#include <style_bounds.hh>
 
 #include <wh/math/random_source.hh>
 

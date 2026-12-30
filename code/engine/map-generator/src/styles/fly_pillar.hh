@@ -3,9 +3,9 @@
 // always has two equal sides.
 #pragma once
 
-#include <canvas.hh>
-#include <mask.hh>
-#include <openings.hh>
+#include <drawing/canvas.hh>
+#include <drawing/mask.hh>
+#include <drawing/openings.hh>
 
 #include <wh/math/random_source.hh>
 

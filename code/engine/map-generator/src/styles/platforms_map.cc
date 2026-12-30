@@ -4,12 +4,12 @@
 // then things are stood on every shelf and hung under it. The numbers in the
 // drawing functions are the pieces' own shapes and the spread of their
 // sizes, in pixels.
-#include <platforms_map.hh>
+#include <styles/platforms_map.hh>
 
-#include <canvas.hh>
-#include <land_regions.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
+#include <measures/land_regions.hh>
 
 #include <wh/math/random_source.hh>
 

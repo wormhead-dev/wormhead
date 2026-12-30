@@ -2,14 +2,14 @@
 // Draws one half of a Fly map round its pillar. The numbers in the drawing
 // functions are the pieces' own shapes and the spread of their sizes, in
 // pixels.
-#include <fly_half.hh>
+#include <styles/fly_half.hh>
 
-#include <canvas.hh>
-#include <city_pieces.hh>
-#include <fly_pillar.hh>
-#include <mask.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/mask.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
+#include <styles/city_pieces.hh>
+#include <styles/fly_pillar.hh>
 
 #include <wh/math/random_source.hh>
 

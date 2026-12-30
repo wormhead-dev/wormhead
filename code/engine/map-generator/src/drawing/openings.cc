@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draws the sizes and places of a frame's gaps.
-#include <openings.hh>
+#include <drawing/openings.hh>
 
 #include <wh/math/random_source.hh>
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gaps in a map's frame.
-#include <openings.hh>
+#include <drawing/openings.hh>
 
 #include <wh/math/random_source.hh>
 

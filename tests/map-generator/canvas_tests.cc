@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drawing on the land and asking what is there.
-#include <canvas.hh>
-#include <floor_divide.hh>
+#include <drawing/canvas.hh>
+#include <drawing/floor_divide.hh>
+#include <drawing/mask.hh>
 #include <land_drawing.hh>
-#include <mask.hh>
 
 #include <catch2/catch_test_macros.hpp>
 

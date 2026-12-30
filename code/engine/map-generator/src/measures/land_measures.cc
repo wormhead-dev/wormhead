@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Takes every measure of a land in whole numbers.
-#include <land_measures.hh>
+#include <measures/land_measures.hh>
 
-#include <canvas.hh>
-#include <crate_landings.hh>
-#include <land_regions.hh>
+#include <drawing/canvas.hh>
+#include <measures/crate_landings.hh>
+#include <measures/land_regions.hh>
 
 #include <algorithm>
 #include <array>

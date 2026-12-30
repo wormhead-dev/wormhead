@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draws the pillars. The numbers are their own shapes and the spread of
 // their sizes, in pixels.
-#include <fly_pillar.hh>
+#include <styles/fly_pillar.hh>
 
-#include <canvas.hh>
-#include <floor_divide.hh>
-#include <mask.hh>
-#include <openings.hh>
+#include <drawing/canvas.hh>
+#include <drawing/floor_divide.hh>
+#include <drawing/mask.hh>
+#include <drawing/openings.hh>
 
 #include <wh/math/random_source.hh>
 

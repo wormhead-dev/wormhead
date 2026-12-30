@@ -4,7 +4,7 @@
 // then falls. So a spot gets as many crates as there are free places above it.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <cstdint>
 #include <vector>

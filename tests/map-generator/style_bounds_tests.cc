@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Which lands keep a style's bounds.
-#include <canvas.hh>
-#include <land_measures.hh>
-#include <mask.hh>
+#include <drawing/canvas.hh>
+#include <drawing/mask.hh>
+#include <measures/land_measures.hh>
+#include <measures/style_bounds.hh>
 #include <shopper_draw.hh>
-#include <style_bounds.hh>
 
 #include <wh/map_generator/shopper_map.hh>
 #include <wh/math/random_source.hh>

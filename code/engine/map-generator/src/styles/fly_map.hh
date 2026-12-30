@@ -3,7 +3,7 @@
 // reaches in from the two corners.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <wh/math/random_source.hh>
 

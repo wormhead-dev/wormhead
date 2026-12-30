@@ -4,7 +4,7 @@
 // drawn. All coordinates are whole pixels.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <wh/map_generator/land_picture.hh>
 

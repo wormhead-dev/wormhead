@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Follows the free places of every column down to the land, and joins the
 // spots into ledges.
-#include <crate_landings.hh>
+#include <measures/crate_landings.hh>
 
-#include <land_regions.hh>
+#include <measures/land_regions.hh>
 
 #include <algorithm>
 #include <cstdint>

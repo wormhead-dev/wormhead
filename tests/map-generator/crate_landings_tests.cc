@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where crates land, and the ledges they land on.
-#include <canvas.hh>
-#include <crate_landings.hh>
+#include <drawing/canvas.hh>
+#include <measures/crate_landings.hh>
 
 #include <catch2/catch_test_macros.hpp>
 

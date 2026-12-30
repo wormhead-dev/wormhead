@@ -2,11 +2,11 @@
 // Draws a Rooms map: the frame, the walls, then what stands and hangs on
 // them. The numbers in the drawing functions are the pieces' own shapes and
 // the spread of their sizes, in pixels.
-#include <rooms_map.hh>
+#include <styles/rooms_map.hh>
 
-#include <canvas.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
 
 #include <wh/math/random_source.hh>
 

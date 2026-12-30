@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Closes narrow gaps, finds the places a box fits and numbers the pieces a
 // mask falls into.
-#include <land_regions.hh>
+#include <measures/land_regions.hh>
 
 #include <algorithm>
 #include <array>

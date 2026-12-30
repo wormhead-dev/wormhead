@@ -2,7 +2,7 @@
 // Whether a map is within what real maps of its style are like.
 #pragma once
 
-#include <land_measures.hh>
+#include <measures/land_measures.hh>
 
 #include <wh/map_generator/shopper_map.hh>
 

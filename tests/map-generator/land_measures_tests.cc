@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Each measure on lands simple enough to work it out by hand.
-#include <canvas.hh>
-#include <land_measures.hh>
+#include <drawing/canvas.hh>
+#include <measures/land_measures.hh>
 
 #include <catch2/catch_test_macros.hpp>
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Picking by weight, and changing the weights from map to map.
-#include <weighted.hh>
+#include <drawing/weighted.hh>
 
 #include <wh/math/random_source.hh>
 

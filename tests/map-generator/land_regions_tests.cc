@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where a worm fits on a land, and what hangs together.
-#include <canvas.hh>
+#include <drawing/canvas.hh>
+#include <drawing/mask.hh>
 #include <land_drawing.hh>
-#include <land_regions.hh>
-#include <mask.hh>
+#include <measures/land_regions.hh>
 
 #include <catch2/catch_test_macros.hpp>
 

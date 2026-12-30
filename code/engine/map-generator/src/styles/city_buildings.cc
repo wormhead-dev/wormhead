@@ -3,9 +3,9 @@
 // rooms and windows cut into them and the pieces that grow from them. The
 // numbers are the buildings' own shapes and the spread of their sizes, in
 // pixels.
-#include <canvas.hh>
-#include <city_pieces.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/weighted.hh>
+#include <styles/city_pieces.hh>
 
 #include <algorithm>
 #include <cstddef>

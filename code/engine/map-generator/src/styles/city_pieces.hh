@@ -6,10 +6,10 @@
 // each half of a Fly map uses them too.
 #pragma once
 
-#include <canvas.hh>
-#include <land_regions.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
+#include <measures/land_regions.hh>
 
 #include <wh/math/random_source.hh>
 

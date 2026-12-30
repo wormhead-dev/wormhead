@@ -2,7 +2,7 @@
 // Small lands written as text in the tests: # is land, anything else is air.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <cstddef>
 #include <cstdint>

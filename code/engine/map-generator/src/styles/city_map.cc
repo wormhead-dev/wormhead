@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draws a City map's frame, spreads its buildings over the ground and ties
 // them together with bridges, annexes and things in the air.
-#include <city_map.hh>
+#include <styles/city_map.hh>
 
-#include <canvas.hh>
-#include <city_pieces.hh>
-#include <land_regions.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
+#include <measures/land_regions.hh>
+#include <styles/city_pieces.hh>
 
 #include <wh/math/random_source.hh>
 

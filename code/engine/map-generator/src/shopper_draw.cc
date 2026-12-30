@@ -2,12 +2,12 @@
 // Draws a map in its style and fills what no worm could leave.
 #include <shopper_draw.hh>
 
-#include <city_map.hh>
-#include <fly_map.hh>
-#include <land_regions.hh>
-#include <mask.hh>
-#include <platforms_map.hh>
-#include <rooms_map.hh>
+#include <drawing/mask.hh>
+#include <measures/land_regions.hh>
+#include <styles/city_map.hh>
+#include <styles/fly_map.hh>
+#include <styles/platforms_map.hh>
+#include <styles/rooms_map.hh>
 
 #include <wh/math/random_source.hh>
 

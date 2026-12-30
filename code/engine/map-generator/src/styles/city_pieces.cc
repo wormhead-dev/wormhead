@@ -2,11 +2,11 @@
 // Draws a city's streets and what grows from its walls, its roofs and the
 // frame. The numbers in the drawing functions are the pieces' own shapes and
 // the spread of their sizes, in pixels.
-#include <city_pieces.hh>
+#include <styles/city_pieces.hh>
 
-#include <canvas.hh>
-#include <openings.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/openings.hh>
+#include <drawing/weighted.hh>
 
 #include <wh/math/random_source.hh>
 

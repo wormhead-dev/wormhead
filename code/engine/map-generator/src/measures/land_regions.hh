@@ -3,7 +3,7 @@
 // fits, and which of those places hang together.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <cstddef>
 #include <cstdint>

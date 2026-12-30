@@ -3,7 +3,7 @@
 // between them, after the maps that borrow from old platform games.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <wh/math/random_source.hh>
 

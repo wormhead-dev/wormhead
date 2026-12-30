@@ -2,9 +2,9 @@
 // The bounds of each style's measures. They come from real maps players made,
 // 171 Shopper maps sorted by style and 98 Fly maps: each bound is as wide as
 // it takes for six in seven maps to pass bounds set from the others.
-#include <style_bounds.hh>
+#include <measures/style_bounds.hh>
 
-#include <land_measures.hh>
+#include <measures/land_measures.hh>
 
 #include <wh/map_generator/shopper_map.hh>
 

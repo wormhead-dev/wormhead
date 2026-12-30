@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Whole Shopper maps: a seed gives the same map on every machine, and every
 // map can be played on.
-#include <land_regions.hh>
-#include <mask.hh>
+#include <drawing/mask.hh>
+#include <measures/land_regions.hh>
 #include <shopper_draw.hh>
 
 #include <wh/map_generator/land_picture.hh>

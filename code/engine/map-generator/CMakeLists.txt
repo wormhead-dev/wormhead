@@ -5,39 +5,39 @@
 add_library(wh-map-generator STATIC
     include/wh/map_generator/land_picture.hh
     include/wh/map_generator/shopper_map.hh
-    src/canvas.cc
-    src/canvas.hh
-    src/city_buildings.cc
-    src/city_map.cc
-    src/city_map.hh
-    src/city_pieces.cc
-    src/city_pieces.hh
-    src/crate_landings.cc
-    src/crate_landings.hh
-    src/floor_divide.hh
-    src/fly_half.cc
-    src/fly_half.hh
-    src/fly_map.cc
-    src/fly_map.hh
-    src/fly_pillar.cc
-    src/fly_pillar.hh
-    src/land_measures.cc
-    src/land_measures.hh
-    src/land_regions.cc
-    src/land_regions.hh
-    src/mask.hh
-    src/openings.cc
-    src/openings.hh
-    src/platforms_map.cc
-    src/platforms_map.hh
-    src/rooms_map.cc
-    src/rooms_map.hh
+    src/drawing/canvas.cc
+    src/drawing/canvas.hh
+    src/drawing/floor_divide.hh
+    src/drawing/mask.hh
+    src/drawing/openings.cc
+    src/drawing/openings.hh
+    src/drawing/weighted.hh
+    src/measures/crate_landings.cc
+    src/measures/crate_landings.hh
+    src/measures/land_measures.cc
+    src/measures/land_measures.hh
+    src/measures/land_regions.cc
+    src/measures/land_regions.hh
+    src/measures/style_bounds.cc
+    src/measures/style_bounds.hh
     src/shopper_draw.cc
     src/shopper_draw.hh
     src/shopper_map.cc
-    src/style_bounds.cc
-    src/style_bounds.hh
-    src/weighted.hh
+    src/styles/city_buildings.cc
+    src/styles/city_map.cc
+    src/styles/city_map.hh
+    src/styles/city_pieces.cc
+    src/styles/city_pieces.hh
+    src/styles/fly_half.cc
+    src/styles/fly_half.hh
+    src/styles/fly_map.cc
+    src/styles/fly_map.hh
+    src/styles/fly_pillar.cc
+    src/styles/fly_pillar.hh
+    src/styles/platforms_map.cc
+    src/styles/platforms_map.hh
+    src/styles/rooms_map.cc
+    src/styles/rooms_map.hh
 )
 target_include_directories(wh-map-generator PUBLIC include PRIVATE src)
 target_link_libraries(wh-map-generator PRIVATE wh-math)

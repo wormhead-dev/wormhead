@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Draws boxes, polygons and discs on the land, and asks what is there.
-#include <canvas.hh>
+#include <drawing/canvas.hh>
 
-#include <floor_divide.hh>
+#include <drawing/floor_divide.hh>
 
 #include <algorithm>
 #include <cstddef>

@@ -3,7 +3,7 @@
 // straight its edges are, where crates land and where a worm can hide.
 #pragma once
 
-#include <mask.hh>
+#include <drawing/mask.hh>
 
 #include <array>
 #include <cstddef>

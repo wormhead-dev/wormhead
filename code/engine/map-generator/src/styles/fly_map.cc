@@ -2,13 +2,13 @@
 // Puts a Fly map together from its pillar and two halves. Seven maps in ten
 // have two equal halves, as most real ones do; the others get a right half
 // of their own.
-#include <fly_map.hh>
+#include <styles/fly_map.hh>
 
-#include <canvas.hh>
-#include <fly_half.hh>
-#include <fly_pillar.hh>
-#include <mask.hh>
-#include <weighted.hh>
+#include <drawing/canvas.hh>
+#include <drawing/mask.hh>
+#include <drawing/weighted.hh>
+#include <styles/fly_half.hh>
+#include <styles/fly_pillar.hh>
 
 #include <wh/math/random_source.hh>
 
