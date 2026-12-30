@@ -68,11 +68,37 @@ This page is about those four, built once and shared.
 
 A recording of a match with WORMHEAD rules must carry them. A community rule
 ends a turn inside the simulation, so a recording without its rules would
-play back differently. The rules block goes into the recording where the
-original game will never read it. Opening such a recording sets the match
-up with those rules, at WORMHEAD's logic version when any of them changes
-how the match plays. A block that holds only fog of war, worked out in the
-view, leaves the match at the original's logic version.
+play back differently. Opening such a recording sets the match up with those
+rules, at WORMHEAD's logic version when any of them changes how the match
+plays. A block that holds only fog of war, worked out in the view, leaves the
+match at the original's logic version.
+
+Such a match is saved in a `.WAgame` file of a container format of its own, 21.
+The original game reads formats 1 to 20 and refuses any other before it reads
+on, so it never plays the match by the wrong rules. The file holds, in this
+order, the numbers little-endian:
+
+| Part | Bytes |
+|---|---|
+| The letters `WA` | 2 |
+| The container format, 21 | 2 |
+| The map, as in format 20 | its size (4), then its bytes |
+| The header chunk, as in format 20 | its size (4), then its bytes |
+| The rules block | its size (4), then its bytes |
+| The commands | the rest of the file |
+
+The commands are those of format 20 and two more, which no other format and
+no network game carries:
+
+| Command | Its byte | Then |
+|---|---|---|
+| A round of simultaneous turns opens | 240 | the teams that play it, team 1 as bit 0 (1 byte) |
+| A team's time in the round is up | 241 | the team (1 byte) |
+
+A file of format 21 whose rules are missing, don't read or can't be played by
+this version of WORMHEAD is refused, and the player is told why. Every match
+without WORMHEAD rules is still saved in format 20, as the original game saves
+it.
 
 ### In the match's state
 
@@ -138,5 +164,3 @@ Estimate, with tests:
 - **WormNET.** Should a game with WORMHEAD rules be listed there at all?
   Players of the original game would see it and fail to join. It could be
   listed with a mark in its name, or listed only to WORMHEAD players.
-- **Recordings.** Where exactly does the rules block go: a block of the
-  recording the original game skips, or a file of its own beside it?
