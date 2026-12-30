@@ -156,6 +156,9 @@ public:
     // played: the players in the game stay, and no more come through it.
     [[nodiscard]] bool proxy_lost() const;
 
+    // This machine's port where players connect, once it opened.
+    [[nodiscard]] std::uint16_t port() const { return port_; }
+
     // The port assigned by the WormNAT2 proxy, once it gave one.
     [[nodiscard]] std::optional<std::uint16_t> proxy_port() const;
 

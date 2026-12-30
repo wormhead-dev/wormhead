@@ -274,6 +274,7 @@ TEST_CASE("a player who connects to the game's port is handed over, and the byte
     Hosting hosting;
     HostedGame game(hosting.local_game(), hosting.now);
     CHECK_FALSE(game.take_player().has_value());
+    CHECK(game.port() == hosting.game_port);
 
     TcpStream player(std::string(THIS_MACHINE), hosting.game_port);
     TcpStream seat = next_player(hosting, game, player);

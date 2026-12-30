@@ -155,6 +155,25 @@ TEST_CASE("a player joins a game on the local network, and sees its lobby as the
     CHECK_FALSE(joined.gone());
 }
 
+TEST_CASE("the player has the host's WORMHEAD rules, and the new ones as the host changes them", "[wormnet]") {
+    Game game;
+    const std::vector<std::uint8_t> first{1};
+    const std::vector<std::uint8_t> second{1, 2, 3};
+    HostedLobbyOptions options = game.local_game();
+    options.lobby.wormhead_rules = first;
+    HostedLobby hosted(std::move(options), game.schemes, game.now);
+    JoinedLobbyOptions join = game.join("Ewa");
+    join.join.plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; };
+    JoinedLobby joined(std::move(join), game.schemes, game.now);
+    CHECK(joined.wormhead_rules().empty());
+    REQUIRE(game.settle(hosted, joined));
+    REQUIRE(joined.step() == lobby::Step::LOBBY);
+    CHECK(joined.wormhead_rules() == first);
+
+    REQUIRE(hosted.set_wormhead_rules(second));
+    REQUIRE(game.run(hosted, joined, [&] { return joined.wormhead_rules() == second; }));
+}
+
 TEST_CASE("the player sees the host's teams, its scheme and whether it changed, and its map's name in UTF-8",
           "[wormnet]") {
     Game game;
