@@ -282,11 +282,15 @@ TEST_CASE("the codes are counted for each row", "[lead]") {
     CHECK(ltri::decode(encoder.finish(64, HEIGHT)).has_value());
 }
 
-TEST_CASE("a run of more 64-pixel steps than a row may take codes is refused", "[lead]") {
+TEST_CASE("a run of more 64-pixel steps than a row may take codes is refused at the limit", "[lead]") {
+    // The code is cut in the middle of the run, far past the limit: a reader
+    // that looked for the run's end would find the code's end instead.
     constexpr std::int32_t LONGEST_STEP = 40 * 64;
     Encoder encoder;
-    encoder.white_row(65'536 * LONGEST_STEP);
-    CHECK(ltri::decode(encoder.finish(16, 1)).error() == ltri::DecodeFailure::TOO_MANY_CODES);
+    encoder.white_row(4 * 65'536 * LONGEST_STEP);
+    Bytes file = encoder.finish(16, 1);
+    file.resize(ltri::HEADER_SIZE + (file.size() - ltri::HEADER_SIZE) / 2);
+    CHECK(ltri::decode(file).error() == ltri::DecodeFailure::TOO_MANY_CODES);
 }
 
 TEST_CASE("one-pixel stripes on the widest row there is are read", "[lead]") {
