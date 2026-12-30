@@ -110,7 +110,9 @@ add_library(wh-assets STATIC
     src/landgen/theme_art.hh
     src/maps/land.cc
     src/maps/level_objects.cc
+    src/maps/ltri_model.hh
     src/maps/ltri_picture.cc
+    src/maps/ltri_writer.cc
     src/maps/map.cc
     src/maps/map_data.cc
     src/maps/map_png.cc

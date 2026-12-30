@@ -56,4 +56,8 @@ struct Picture {
 // Decodes a 1-bit LTRI file starting at its "LTRI" header.
 [[nodiscard]] std::expected<Picture, DecodeFailure> decode(std::span<const std::uint8_t> file);
 
+// The 1-bit LTRI file of a picture `width` pixels wide, as many rows high as
+// `pixels` holds, any pixel but 0 land: header and code.
+[[nodiscard]] std::vector<std::uint8_t> encode(std::uint16_t width, std::span<const std::uint8_t> pixels);
+
 }  // namespace wh::assets::ltri

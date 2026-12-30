@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -36,6 +37,23 @@ std::vector<std::uint8_t> pixels(std::initializer_list<Run> runs) {
     }
 
     return row;
+}
+
+// `rows`, one under another, as encode() writes them and decode() reads them
+// back.
+void read_back(std::initializer_list<std::vector<std::uint8_t>> rows) {
+    std::vector<std::uint8_t> drawn;
+
+    for (const std::vector<std::uint8_t>& row : rows) {
+        drawn.insert(drawn.end(), row.begin(), row.end());
+    }
+
+    const std::size_t width = rows.begin()->size();
+    const std::vector<std::uint8_t> file = ltri::encode(static_cast<std::uint16_t>(width), drawn);
+    const ltri::Picture picture = ltri::decode(file).value();
+    CHECK(picture.width == width);
+    CHECK(picture.height == rows.size());
+    CHECK(picture.pixels == drawn);
 }
 
 }  // namespace
@@ -320,4 +338,51 @@ TEST_CASE("a black span that ends before it starts is refused", "[lead]") {
     encoder.mode(7);
     encoder.white_row(16);
     CHECK(ltri::decode(encoder.finish(16, 2)).error() == ltri::DecodeFailure::BACKWARD_RUN);
+}
+
+TEST_CASE("a picture written reads back the same", "[lead]") {
+    SECTION("all white, and all black") {
+        read_back({pixels({{0, 40}}), pixels({{0, 40}})});
+        read_back({pixels({{1, 40}}), pixels({{1, 40}})});
+    }
+
+    SECTION("a black span that moves by up to three pixels, then by more") {
+        read_back({pixels({{0, 20}, {1, 20}, {0, 24}}), pixels({{0, 23}, {1, 14}, {0, 27}}),
+                   pixels({{0, 20}, {1, 20}, {0, 24}}), pixels({{0, 4}, {1, 50}, {0, 10}})});
+    }
+
+    SECTION("black spans that end, start and split") {
+        read_back({pixels({{0, 4}, {1, 4}, {0, 20}, {1, 8}, {0, 4}}), pixels({{0, 40}}), pixels({{1, 40}}),
+                   pixels({{1, 8}, {0, 20}, {1, 12}}), pixels({{0, 2}, {1, 1}, {0, 1}, {1, 1}, {0, 35}})});
+    }
+
+    SECTION("runs of a step of 64, of the most steps, and past them") {
+        read_back({pixels({{0, 64}, {1, 2560}, {0, 376}}), pixels({{0, 3}, {1, 2700}, {0, 297}}),
+                   pixels({{0, 2999}, {1, 1}}), pixels({{0, 3}, {1, 63}, {0, 2934}})});
+    }
+}
+
+TEST_CASE("a written picture's header is the Map editor's, and any pixel but 0 is black", "[lead]") {
+    const Bytes file = ltri::encode(16, pixels({{0, 3}, {7, 13}, {255, 16}}));
+    const Bytes header{'L', 'T', 'R', 'I', 1, 0, 0, 0, 1, 0, 16,  0,   2,   0,
+                       0,   0,   0,   0,   2, 0, 0, 0, 0, 0, 255, 255, 255, 0};
+    REQUIRE(file.size() > header.size());
+    CHECK(std::ranges::equal(header, Bytes(file.begin(), file.begin() + std::ssize(header))));
+    CHECK(ltri::decode(file).value().pixels == pixels({{0, 3}, {1, 29}}));
+}
+
+TEST_CASE("a long picture written fills its models and reads back", "[lead]") {
+    constexpr std::size_t WIDTH = 512;
+    constexpr std::size_t HEIGHT = 1024;
+    constexpr std::uint32_t MULTIPLIER = 1'103'515'245;
+    constexpr std::uint32_t STEP = 12'345;
+    Bytes drawn(WIDTH * HEIGHT);
+    std::uint32_t state = 1;
+
+    for (std::uint8_t& pixel : drawn) {
+        state = state * MULTIPLIER + STEP;
+        pixel = static_cast<std::uint8_t>((state >> 16) % 7 == 0);
+    }
+
+    CHECK(ltri::decode(ltri::encode(WIDTH, drawn)).value().pixels == drawn);
 }
