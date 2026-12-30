@@ -11,6 +11,18 @@
 // uses nothing up. Only in a round that places a worm does the placing team's
 // turn go on without one, until its time is cut and the game places the worm.
 //
+// A team whose player left while the others recorded was still in the match on
+// each of their stages, so the turn starts with it here too: the worms, the
+// wind and the weapons' delays its allies share are then as they were recorded.
+// Where the match waits between its rounds, the team surrenders right after the
+// turn's start, before the turn's first input. A round that places a worm loses
+// it as it opens, since its worm may be the one to place. Under Settle all teams
+// share one clock, and a team's Damage x2 holds for everybody, so there the team
+// stands still until every recording has been played. A match that is decided
+// without the leavers waits for nothing: they surrender in the first step, and
+// no recording is played. The worms of whoever stayed stand still while the
+// match ends, so nothing their players recorded can cost them the win.
+//
 // Each team's controls go on from what the last play-out left of them
 // (TeamControls), and a team that plays nothing this round still hears what
 // the match tells it, so its controls know the match when it next plays.
@@ -68,9 +80,8 @@ public:
     [[nodiscard]] sim::LocalInput keys(const sim::MatchState& match) override;
     [[nodiscard]] std::vector<sim::PlacementProbe> probes() override;
 
-    [[nodiscard]] sim::SessionPeers peers() const override {
-        return initial_commands_.empty() ? peers_ : initial_peers_;
-    }
+    // A leaver is gone from the start, but plays until its team surrenders.
+    [[nodiscard]] sim::SessionPeers peers() const override;
 
     // MatchObserver: every team's controls hear the step's events.
     void on_event(const sim::MatchEvent& event) noexcept override;
@@ -79,7 +90,7 @@ public:
 
     [[nodiscard]] std::size_t round() const { return round_; }
 
-    // Every recorded frame has been played.
+    // Every recorded frame has been played, and whoever left has surrendered.
     [[nodiscard]] bool done() const;
 
     // Whether the round is over in `match`: it waits for the next one, or, in a
@@ -92,16 +103,19 @@ public:
     // plays no more after it.
     void keep(TeamControls& kept);
 
-    void set_initial_commands(std::vector<sim::Command> commands) { initial_commands_ = std::move(commands); }
+    // The teams whose players left while the others recorded. `match` is as
+    // the play-out begins. If it is decided without them, no recording is
+    // played.
+    void set_leavers(const sim::MatchState& match, std::vector<std::int32_t> teams);
 
     void set_peers(sim::SessionPeers after_leave) {
         peers_ = after_leave;
-        initial_peers_ = after_leave;
+        playing_before_ = after_leave.playing;
     }
 
     void set_peers(sim::SessionPeers after_leave, sim::SessionPeers before_leave) {
         peers_ = after_leave;
-        initial_peers_ = before_leave;
+        playing_before_ = before_leave.playing;
     }
 
 private:
@@ -110,6 +124,13 @@ private:
         controls::RecordedInput input;
     };
 
+    // Whether every recorded frame has been played.
+    [[nodiscard]] bool recordings_over() const;
+
+    // Whether the coming step is the one in which the leavers surrender.
+    // `opens`: it is the step that opens the round.
+    [[nodiscard]] bool leavers_surrender(const sim::MatchState& match, bool opens) const;
+
     // Cuts the time of every team without a frame left to play.
     void end_time(const sim::MatchState& match, std::vector<sim::Command>& commands);
 
@@ -117,9 +138,12 @@ private:
     std::vector<Team> teams_;
     // The teams with controls that play no frames this round.
     std::vector<Team> listeners_;
-    std::vector<sim::Command> initial_commands_;
+    // The teams that have yet to surrender.
+    std::vector<std::int32_t> leavers_;
+    // Whether the match is decided without them.
+    bool decided_ = false;
     sim::SessionPeers peers_;
-    sim::SessionPeers initial_peers_;
+    decltype(sim::SessionPeers::playing) playing_before_{};
     std::int32_t local_team_ = 0;
     std::size_t round_ = 0;
     std::size_t frame_ = 0;

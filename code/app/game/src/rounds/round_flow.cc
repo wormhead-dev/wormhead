@@ -32,12 +32,10 @@
 #include <wh/sdl/clock.hh>
 #include <wh/sdl/random.hh>
 #include <wh/sim/checksum/match_checksum.hh>
-#include <wh/sim/command.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/frame_rate.hh>
 #include <wh/sim/match.hh>
 #include <wh/sim/match/round_results.hh>
-#include <wh/sim/messages/message.hh>
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
@@ -673,13 +671,12 @@ void RoundFlow::start_online_play_out(const protocol::session::RoundResult& resu
     check_peers_match(result);
     const RoundInputs inputs = decode_round_inputs(result.verified);
 
-    // Every surviving machine applies the exact same leave and surrender set
-    // before frame 0 of the play-out so failed or dropped peers leave instead
-    // of standing still. Keep the pre-leave playing mask on frame 0 until
-    // produce() flushes `initial`, preventing quit_gone_teams() from emitting
-    // a duplicate SURRENDER only on active local players.
+    // Every surviving machine applies the exact same leaves, and the play-out
+    // makes the leavers' teams surrender at the same step on all of them. Until
+    // then it has the leavers as still playing, so that no machine makes their
+    // teams surrender by itself, as a match does whose session lost a player.
     const sim::SessionPeers peers_before_leave = play_.online_peers;
-    std::vector<sim::Command> initial;
+    std::vector<std::int32_t> leavers;
     const sim::Settings& match_settings = play_.engine.match().settings;
     const std::size_t team_count = std::min<std::size_t>(match_settings.team_count, match_settings.roster.size());
     for (const protocol::session::RoundFault& fault : result.left_peers) {
@@ -692,14 +689,13 @@ void RoundFlow::start_online_play_out(const protocol::session::RoundResult& resu
         for (std::size_t team = 0; team < team_count; ++team) {
             if (match_settings.roster.at(team).player == static_cast<std::int8_t>(fault.peer) &&
                 play_.engine.match().data.teams.teams.at(team).eliminated == 0) {
-                initial.push_back(sim::Command{
-                    .id = sim::MessageId::SURRENDER, .payload = {static_cast<std::int32_t>(team + 1)}, .size = 4});
+                leavers.push_back(static_cast<std::int32_t>(team + 1));
             }
         }
     }
 
     begin_play_out(inputs, result.round);
-    playback_->set_initial_commands(std::move(initial));
+    playback_->set_leavers(play_.engine.match(), std::move(leavers));
     playback_->set_peers(play_.online_peers, peers_before_leave);
 }
 

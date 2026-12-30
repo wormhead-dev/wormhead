@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An online match of two or three players with simultaneous turns on a made
+// An online match of two to four players with simultaneous turns on a made
 // game folder: with Immediate turn end waiting at the gate before its first
 // round, with Settle at its first step. The tests record a player's turn on a
 // stage and play recordings out, both from that same match, and each team's
@@ -28,6 +28,7 @@
 #include <wh/protocol/lobby/messages.hh>
 #include <wh/protocol/lobby/version_info.hh>
 #include <wh/sim/match.hh>
+#include <wh/sim/match/round_results.hh>
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/state/round_gate.hh>
 #include <wh/sim/state/worm.hh>
@@ -44,7 +45,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -107,11 +107,16 @@ struct StageRules {
     std::uint8_t sudden_death = 0;
     bool hurt_keeps_turn = false;
     bool retreat_on_timeout = false;  // a worm whose time runs out still has its retreat
+    bool placed_by_hand = false;      // the players place their worms before the first turn
     bool utilities_stack = false;     // a turn uses one of each utility, one Double Time included
     bool allies = false;  // teams 1 and 2 play together against a third player
     // Teams 1 and 2 are the first player's, of one colour, and team 3 the
     // second player's.
     bool second_team = false;
+    // With `allies`, a fourth player's team plays together with the first two.
+    bool third_ally = false;
+    // Three players, each on their own side.
+    bool three_sides = false;
     assets::WormheadTurnEndPolicy turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE;
 };
 
@@ -170,12 +175,27 @@ public:
     // The match at the gate, for a test to arrange before anyone plays.
     [[nodiscard]] sim::MatchState& match() { return *match_; }
 
-    // Puts a worm on the flat land at `x`, in pixels.
-    void put_worm(std::uint32_t team, std::uint32_t slot, std::int32_t x) {
+    // Gives every worm of `team` this much health.
+    void set_health(std::uint32_t team, std::int32_t health) {
+        for (sim::WormRecord& worm : match_->data.teams.teams.at(team - 1).worms) {
+            worm.health = worm.health > 0 ? health : worm.health;
+        }
+    }
+
+    // How high a worm that stands on the flat land is, in pixels.
+    static constexpr std::int32_t STANDS_AT = 293;
+
+    // Puts a worm over the flat land at `x`, in pixels. It keeps its height, and
+    // falls from it, unless `y` is given.
+    void put_worm(std::uint32_t team, std::uint32_t slot, std::int32_t x,
+                  std::optional<std::int32_t> y = std::nullopt) {
         for (auto& node : match_->objects) {
             auto* const worm = std::get_if<sim::Worm>(&node.kind);
             if (worm != nullptr && worm->block.team == team && worm->block.slot == slot) {
                 worm->entity.block.x = math::Fixed::from_int(x);
+                if (y) {
+                    worm->entity.block.y = math::Fixed::from_int(*y);
+                }
             }
         }
     }
@@ -220,11 +240,20 @@ public:
         static_cast<void>(played_out(inputs, watch, kept));
     }
 
-    // The same, and the match goes on from there: the next recordings are of
+    // The same without the players of the teams in `left`, who went away while
+    // the others recorded. Returns the match as it is then.
+    template <typename Watch>
+    [[nodiscard]] std::unique_ptr<sim::MatchState> play_without(const std::vector<std::uint32_t>& left,
+                                                                const RoundInputs& inputs, const Watch& watch) {
+        TeamControls kept;
+        return played_out(inputs, watch, kept, left);
+    }
+
+    // The same as `play_out`, and the match goes on from there: the next recordings are of
     // the next round. The players of the teams in `left` went away while
     // the others recorded, and have no recording.
     template <typename Watch>
-    void play_on(const RoundInputs& inputs, const Watch& watch, std::initializer_list<std::uint32_t> left = {}) {
+    void play_on(const RoundInputs& inputs, const Watch& watch, const std::vector<std::uint32_t>& left = {}) {
         match_ = played_out(inputs, watch, kept_, left);
         REQUIRE(sim::round_waiting(*match_) == gated_);
         peers_ = without(left);
@@ -233,7 +262,7 @@ public:
 private:
     // The players still there once the players of the teams in `left` are
     // gone.
-    [[nodiscard]] sim::SessionPeers without(std::initializer_list<std::uint32_t> left) const {
+    [[nodiscard]] sim::SessionPeers without(const std::vector<std::uint32_t>& left) const {
         sim::SessionPeers peers = peers_;
         for (const std::uint32_t team : left) {
             const auto player = static_cast<std::size_t>(settings_.roster.at(team - 1).player);
@@ -247,17 +276,16 @@ private:
     // `kept` takes what the play-out leaves of each team's controls.
     template <typename Watch>
     std::unique_ptr<sim::MatchState> played_out(const RoundInputs& inputs, const Watch& watch, TeamControls& kept,
-                                                std::initializer_list<std::uint32_t> left = {}) {
+                                                const std::vector<std::uint32_t>& left = {}) {
         RoundPlayback playback(*match_, inputs, 1, {.panel_line_height = resources_->panel_line_height()}, &kept_);
         // As the app starts a play-out without the players who left: they
         // are gone from the match, and their teams surrender.
-        std::vector<sim::Command> surrenders;
+        std::vector<std::int32_t> leavers;
+        leavers.reserve(left.size());
         for (const std::uint32_t team : left) {
-            surrenders.push_back({.id = sim::MessageId::SURRENDER,
-                                  .payload = {static_cast<std::int32_t>(team)},
-                                  .size = sizeof(std::int32_t)});
+            leavers.push_back(static_cast<std::int32_t>(team));
         }
-        playback.set_initial_commands(std::move(surrenders));
+        playback.set_leavers(*match_, std::move(leavers));
         playback.set_peers(without(left), peers_);
 
         struct Listener final : sim::MatchObserver {
@@ -274,8 +302,11 @@ private:
         for (const std::uint32_t team : left) {
             sim::peer_left(engine.match(), settings_.roster.at(team - 1).player, sim::LeaveReason::LEFT);
         }
+        // A decided match is played to its end, as the app does.
         const auto over = [&] {
-            return playback.over(engine.match()) || engine.phase() != match_engine::EnginePhase::PLAYING;
+            const sim::RoundEndQuery end = sim::round_end_query(engine.match());
+            return engine.phase() != match_engine::EnginePhase::PLAYING ||
+                   (!end.decided && !end.seen_over && playback.over(engine.match()));
         };
         for (int step = 0; step < MOST_STEPS && !over(); ++step) {
             REQUIRE(engine.frame(playback) == 1);
@@ -340,6 +371,7 @@ private:
             option(SchemeOption::ROUND_TIME) = static_cast<std::uint8_t>(-*rules.round_seconds);
             option(SchemeOption::SUDDEN_DEATH) = rules.sudden_death;
         }
+        option(SchemeOption::MANUAL_WORM_PLACEMENT) = rules.placed_by_hand ? 1 : 0;
         using assets::ExtendedOption;
         const auto extended = [&made](ExtendedOption which) -> std::uint8_t& {
             return made.scheme.at(assets::SCHEME_EXTENDED_OFFSET + std::to_underlying(which));
@@ -362,7 +394,7 @@ private:
         made.builtin_scheme = -1;
 
         const lobby::VersionBlob blob = lobby::encode_version_info({});
-        for (std::size_t row = 0; row < (rules.allies ? 3U : PLAYERS); ++row) {
+        for (std::size_t row = 0; row < players_of(rules); ++row) {
             auto& player = made.players.at(row);
             const std::string nick = std::format("Player{}", row);
             std::ranges::transform(nick, std::next(player.begin(), lobby::row::NICK),
@@ -394,13 +426,32 @@ private:
         std::uint8_t alliance = 0;
     };
 
+    static std::size_t players_of(const StageRules& rules) {
+        constexpr std::size_t THREE = 3;
+        if (!rules.allies) {
+            return rules.three_sides ? THREE : PLAYERS;
+        }
+
+        return rules.third_ally ? THREE + 1 : THREE;
+    }
+
     // Each team's player and colour, in the teams' order.
     static std::vector<TeamOwner> team_owners(const StageRules& rules) {
         if (rules.second_team) {
             return {{.player = 0, .alliance = 0}, {.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};
         }
         if (rules.allies) {
-            return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 0}, {.player = 2, .alliance = 2}};
+            std::vector<TeamOwner> owners{
+                {.player = 0, .alliance = 0}, {.player = 1, .alliance = 0}, {.player = 2, .alliance = 2}};
+            if (rules.third_ally) {
+                owners.push_back({.player = 3, .alliance = 0});
+            }
+
+            return owners;
+        }
+
+        if (rules.three_sides) {
+            return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}, {.player = 2, .alliance = 2}};
         }
 
         return {{.player = 0, .alliance = 0}, {.player = 1, .alliance = 1}};
