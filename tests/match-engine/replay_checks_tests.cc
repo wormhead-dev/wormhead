@@ -270,7 +270,7 @@ TEST_CASE("a recording's start is checked from the format that checks it, and no
         ReplayChecks checks(START);
         // A frame command first is a start skipped where it is checked.
         CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
-        CHECK(checks.missing_checks() == (checked ? 1 : 0));
+        CHECK(checks.missing_checks() == (checked ? 1U : 0U));
         if (checked) {
             continue;
         }
