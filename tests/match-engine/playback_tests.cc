@@ -250,6 +250,7 @@ TEST_CASE("a recorded match's own checksums pass its playback; a changed one is 
         const auto body = body_of(match);
         const auto result = wh::match_engine::play_back(state.value(), body, start);
         CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 0);
         CHECK(result.start_checked);
         CHECK(result.sync_checks > 0);
         // The live machine's own command 8 follows the one written from its
@@ -291,6 +292,7 @@ TEST_CASE("a recorded match's own checksums pass its playback; a changed one is 
         CHECK(skipped.spurious_checks == result.spurious_checks);
         CHECK(result.other_frame_checks == 0);
         CHECK_FALSE(skipped.divergence.has_value());
+        CHECK(skipped.missing_checks == 0);
         CHECK(skipped.sync_checks + 1 == result.sync_checks);
 
         // A start checksum the recording machine did not share: a command
@@ -349,6 +351,7 @@ TEST_CASE("a match recorded without the frames between turns plays with the engi
         options.engine_frames = true;
         const auto result = wh::match_engine::play_back(again.value(), *paced, start, options);
         CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 0);
         CHECK(result.start_checked);
         CHECK(result.sync_checks == whole.sync_checks);
         // The frames after the last recorded one are the engine's own, up to
@@ -413,6 +416,7 @@ TEST_CASE("a command 107 when the start checksums agreed changes nothing", "[pla
     body.insert(body.begin() + 1, recorded(commands::Id::CHECKSUM_DISAGREED, {start, 0}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.start_checked);
     CHECK_FALSE(result.start_disputed);
     CHECK(result.finished);
@@ -428,6 +432,7 @@ TEST_CASE("playback stops at its step limit", "[playback]") {
     CHECK(result.steps == 3);
     CHECK_FALSE(result.finished);
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
 }
 
 TEST_CASE("wh-sim's note of unported work stops playback unless it is asked to go on", "[playback]") {
@@ -456,6 +461,7 @@ TEST_CASE("a stream that ends inside a step plays its last commands in a step of
     body.push_back(recorded(commands::Id{}, {}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.steps == match.steps.size() + 1);
     CHECK(result.finished);
 }
@@ -479,6 +485,7 @@ TEST_CASE("a played peer's report ends its step there, and the rest is handed ov
     body.insert(std::next(frame_end), report);
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.steps == match.steps.size() + 1);
     CHECK(result.finished);
 
@@ -570,6 +577,7 @@ TEST_CASE("a peer's end of the match stops the playback once the round's end fad
     body.insert(std::next(frame_end), recorded(commands::Id{22}, {1, 0}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.finished);
     CHECK(result.steps < match.steps.size());
 }

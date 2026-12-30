@@ -355,9 +355,11 @@ Outcome record(const wh::filesystem::GameFolder& folder, const std::vector<asset
         const wh::match_engine::PlaybackResult played = play_file(folder, written.value());
         const auto syncs =
             static_cast<std::size_t>(std::ranges::count(ours, sim::MessageId::SYNC_CHECKSUM, &sim::Command::id));
-        outcome.plays_back = played.start_checked && played.finished && played.sync_checks == syncs;
-        outcome.playback = std::format("; played back {} steps, {} of {} sync points, finished {}", played.steps,
-                                       played.sync_checks, syncs, played.finished);
+        // Each sync point the playback takes needs its checksum written.
+        outcome.plays_back =
+            played.start_checked && played.finished && played.sync_checks == syncs && played.missing_checks == 0;
+        outcome.playback = std::format("; played back {} steps, {} of {} sync points, {} missing, finished {}",
+                                       played.steps, played.sync_checks, syncs, played.missing_checks, played.finished);
     }
 
     if (encoded == file.value().body) {

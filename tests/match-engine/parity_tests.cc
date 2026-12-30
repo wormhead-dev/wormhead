@@ -722,11 +722,13 @@ Outcome play(std::string_view name, const std::filesystem::path& script, bool to
         const PlaybackResult result = play_back(state, body.value(), match.start_checksum.value());
         outcome.played_back = result.sync_checks;
         const bool whole = !outcome.syncs_before_takeover.has_value();
-        if (!result.start_checked || (whole && (!result.finished || result.sync_checks != outcome.syncs)) ||
+        if (!result.start_checked || result.missing_checks != 0 ||
+            (whole && (!result.finished || result.sync_checks != outcome.syncs)) ||
             (!whole && result.sync_checks < outcome.syncs_before_takeover.value())) {
-            fail(std::format("the recording plays back {} steps, {} sync points of {}, finished {}, diverging at {}",
-                             result.steps, result.sync_checks, outcome.syncs, result.finished,
-                             result.divergence ? static_cast<std::int64_t>(result.divergence->step) : -1));
+            fail(std::format(
+                "the recording plays back {} steps, {} sync points of {}, {} missing, finished {}, diverging at {}",
+                result.steps, result.sync_checks, outcome.syncs, result.missing_checks, result.finished,
+                result.divergence ? static_cast<std::int64_t>(result.divergence->step) : -1));
         }
     }
 
