@@ -30,7 +30,6 @@ add_library(wh-map-generator STATIC
     src/openings.hh
     src/platforms_map.cc
     src/platforms_map.hh
-    src/random_source.hh
     src/rooms_map.cc
     src/rooms_map.hh
     src/shopper_draw.cc
@@ -41,6 +40,7 @@ add_library(wh-map-generator STATIC
     src/weighted.hh
 )
 target_include_directories(wh-map-generator PUBLIC include PRIVATE src)
+target_link_libraries(wh-map-generator PRIVATE wh-math)
 target_compile_features(wh-map-generator PUBLIC cxx_std_23)
 wh_warnings(wh-map-generator)
 wh_source_groups(wh-map-generator)

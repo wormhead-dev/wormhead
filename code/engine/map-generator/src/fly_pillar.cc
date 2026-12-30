@@ -7,7 +7,8 @@
 #include <floor_divide.hh>
 #include <mask.hh>
 #include <openings.hh>
-#include <random_source.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <array>
@@ -24,7 +25,7 @@ constexpr std::int32_t THOUSAND = 1000;
 
 class PillarPainter {
 public:
-    PillarPainter(RandomSource& random, Stretch height)
+    PillarPainter(math::RandomSource& random, Stretch height)
         : random_(random)
         , top_(height.from)
         , floor_(height.to)
@@ -72,7 +73,7 @@ private:
     // the distance from the middle.
     void shape(const std::vector<Point>& side, Paint paint = Paint::LAND);
 
-    RandomSource& random_;
+    math::RandomSource& random_;
     Canvas canvas_;
     std::int32_t top_;
     std::int32_t floor_;
@@ -329,7 +330,7 @@ void PillarPainter::draw_robot() {
 
 }  // namespace
 
-Mask draw_fly_pillar(RandomSource& random, FlyPillar pillar, Stretch height) {
+Mask draw_fly_pillar(math::RandomSource& random, FlyPillar pillar, Stretch height) {
     PillarPainter painter(random, height);
 
     switch (pillar) {

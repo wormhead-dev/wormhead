@@ -7,8 +7,9 @@
 #include <city_pieces.hh>
 #include <land_regions.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -45,7 +46,7 @@ bool suits_low_building(BuildingPlan plan) {
 
 class CityMap {
 public:
-    explicit CityMap(RandomSource random) : random_(random), pieces_(random_, canvas_) {}
+    explicit CityMap(math::RandomSource random) : random_(random), pieces_(random_, canvas_) {}
 
     CityMap(const CityMap&) = delete;
     CityMap& operator=(const CityMap&) = delete;
@@ -82,7 +83,7 @@ private:
     void fill_sky();
     void draw_sky_piece(SkyPiece piece, std::int32_t x, std::int32_t y);
 
-    RandomSource random_;
+    math::RandomSource random_;
     Canvas canvas_;
     CityPieces pieces_;
     CityFrame frame_;
@@ -293,7 +294,8 @@ void CityMap::build_annexes() {
         }
 
         for (std::int32_t attempt = 0; attempt < TRIES; ++attempt) {
-            const Box& tier = building.tiers[static_cast<std::size_t>(random_.next() % building.tiers.size())];
+            const std::int32_t number = random_.between(0, static_cast<std::int32_t>(building.tiers.size()) - 1);
+            const Box& tier = building.tiers[static_cast<std::size_t>(number)];
             const std::int32_t wide = random_.between(60, 110);
             const std::int32_t tall = random_.between(60, 110);
             const bool on_left = random_.side() < 0;
@@ -405,6 +407,6 @@ void CityMap::draw_sky_piece(SkyPiece piece, std::int32_t x, std::int32_t y) {
 
 }  // namespace
 
-Mask draw_city_map(RandomSource random) { return CityMap(random).draw(); }
+Mask draw_city_map(math::RandomSource random) { return CityMap(random).draw(); }
 
 }  // namespace wh::map_generator

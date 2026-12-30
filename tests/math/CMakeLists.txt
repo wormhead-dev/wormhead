@@ -6,6 +6,7 @@ add_executable(wh-math-tests
     rand_generator_tests.cc
     distance_tests.cc
     fixed_tests.cc
+    random_source_tests.cc
     random_tests.cc
     wind_division_tests.cc
     wrapping_tests.cc

@@ -3,7 +3,7 @@
 // the floor.
 #pragma once
 
-#include <random_source.hh>
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 #include <vector>
@@ -25,9 +25,9 @@ struct GapSizes {
 };
 
 // Up to `count` gaps in a line, in order. There are fewer when they do not fit.
-[[nodiscard]] std::vector<Stretch> gaps_in(RandomSource& random, Stretch line, const GapSizes& sizes);
+[[nodiscard]] std::vector<Stretch> gaps_in(math::RandomSource& random, Stretch line, const GapSizes& sizes);
 
 // A floor hole's width. Most let a worm through but not a crate.
-[[nodiscard]] std::int32_t floor_hole_width(RandomSource& random);
+[[nodiscard]] std::int32_t floor_hole_width(math::RandomSource& random);
 
 }  // namespace wh::map_generator

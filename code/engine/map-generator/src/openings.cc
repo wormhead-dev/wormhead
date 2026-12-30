@@ -2,6 +2,8 @@
 // Draws the sizes and places of a frame's gaps.
 #include <openings.hh>
 
+#include <wh/math/random_source.hh>
+
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -18,7 +20,7 @@ bool apart(const Stretch& a, const Stretch& b, std::int32_t margin) {
 
 }  // namespace
 
-std::vector<Stretch> gaps_in(RandomSource& random, Stretch line, const GapSizes& sizes) {
+std::vector<Stretch> gaps_in(math::RandomSource& random, Stretch line, const GapSizes& sizes) {
     std::vector<Stretch> gaps;
     const std::int32_t first = line.from + sizes.margin;
     std::int32_t missing = sizes.count;
@@ -38,7 +40,7 @@ std::vector<Stretch> gaps_in(RandomSource& random, Stretch line, const GapSizes&
     return gaps;
 }
 
-std::int32_t floor_hole_width(RandomSource& random) {
+std::int32_t floor_hole_width(math::RandomSource& random) {
     // A crate is 24 pixels wide, a worm 9.
     return random.chance(65) ? random.between(16, 23) : random.between(26, 40);
 }

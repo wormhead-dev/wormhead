@@ -8,7 +8,8 @@
 #include <city_pieces.hh>
 #include <mask.hh>
 #include <openings.hh>
-#include <random_source.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 #include <optional>
@@ -38,7 +39,7 @@ struct FlyPlan {
 class FlyHalf {
 public:
     // The pillar is a map of its own and outlives the half.
-    FlyHalf(RandomSource& random, const FlyPlan& plan, const Mask& pillar);
+    FlyHalf(math::RandomSource& random, const FlyPlan& plan, const Mask& pillar);
 
     FlyHalf(const FlyHalf&) = delete;
     FlyHalf& operator=(const FlyHalf&) = delete;
@@ -84,7 +85,7 @@ private:
     // Where the pillar's left side is in a row.
     [[nodiscard]] std::int32_t pillar_edge(std::int32_t y) const;
 
-    RandomSource& random_;
+    math::RandomSource& random_;
     const Mask& pillar_;
     FlyPlan plan_;
     Canvas canvas_;

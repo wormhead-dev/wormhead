@@ -9,8 +9,9 @@
 #include <canvas.hh>
 #include <land_regions.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 #include <vector>
@@ -84,7 +85,7 @@ struct CityFrame {
 class CityPieces {
 public:
     // Draws the city's own taste: how its edges look and what it favours.
-    CityPieces(RandomSource& random, Canvas& canvas);
+    CityPieces(math::RandomSource& random, Canvas& canvas);
 
     void set_frame(const CityFrame& frame) { frame_ = frame; }
 
@@ -179,7 +180,7 @@ private:
 
     [[nodiscard]] bool has_roof_room(std::int32_t x, std::int32_t y, std::int32_t limit, BoxSize size) const;
 
-    RandomSource& random_;
+    math::RandomSource& random_;
     Canvas& canvas_;
     CityFrame frame_;
     Edge edge_;

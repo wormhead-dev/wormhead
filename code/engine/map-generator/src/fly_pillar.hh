@@ -6,7 +6,8 @@
 #include <canvas.hh>
 #include <mask.hh>
 #include <openings.hh>
-#include <random_source.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 
@@ -27,6 +28,6 @@ enum class FlyPillar : std::uint8_t {
 };
 
 // A map with nothing but the pillar on it, from its top down to the floor.
-[[nodiscard]] Mask draw_fly_pillar(RandomSource& random, FlyPillar pillar, Stretch height);
+[[nodiscard]] Mask draw_fly_pillar(math::RandomSource& random, FlyPillar pillar, Stretch height);
 
 }  // namespace wh::map_generator

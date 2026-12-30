@@ -3,11 +3,11 @@
 #include <canvas.hh>
 #include <land_measures.hh>
 #include <mask.hh>
-#include <random_source.hh>
 #include <shopper_draw.hh>
 #include <style_bounds.hh>
 
 #include <wh/map_generator/shopper_map.hh>
+#include <wh/math/random_source.hh>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -19,9 +19,9 @@ using wh::map_generator::LandMeasures;
 using wh::map_generator::Mask;
 using wh::map_generator::Measure;
 using wh::map_generator::Paint;
-using wh::map_generator::RandomSource;
 using wh::map_generator::Share;
 using wh::map_generator::ShopperStyle;
+using wh::math::RandomSource;
 
 TEST_CASE("an empty map keeps no style's bounds", "[style_bounds]") {
     const LandMeasures measures(Canvas().land());

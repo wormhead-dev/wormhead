@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The generator's random numbers: the published SplitMix64 sequence, and what
+// WORMHEAD's own random numbers: the published SplitMix64 sequence, and what
 // is drawn from it.
-#include <random_source.hh>
+#include <wh/math/random_source.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -10,7 +10,7 @@
 #include <set>
 #include <vector>
 
-using wh::map_generator::RandomSource;
+using wh::math::RandomSource;
 
 TEST_CASE("the numbers are SplitMix64's", "[random_source]") {
     // The first values its author's program gives for the seed 1234567.

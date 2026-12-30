@@ -111,7 +111,7 @@ hyphens, and public headers are included as `<wh/<name>/x.hh>`.
 
 | Target | Folder | Namespace | What it is | Links |
 |---|---|---|---|---|
-| `wh-math` | `math` | `wh::math` | 16.16 fixed point, wrapping integer arithmetic, the game's random generators and trigonometry | nothing |
+| `wh-math` | `math` | `wh::math` | 16.16 fixed point, wrapping integer arithmetic, the game's random generators and trigonometry, and the random numbers of what WORMHEAD makes itself | nothing |
 | `wh-ids` | `ids` | `wh::ids` | The game's ids as enums (weapons, sounds, speech, sprites). Header-only | nothing |
 | `wh-filesystem` | `filesystem` | `wh::filesystem` | `GameFolder`: the game's folder, by the game's relative paths in any case | `wh-ids` |
 | `wh-sim` | `sim` | `wh::sim` | The deterministic simulation: a match's state, its step, its checksum | `wh-math`, `wh-ids` |
@@ -126,13 +126,13 @@ hyphens, and public headers are included as `<wh/<name>/x.hh>`.
 | `wh-controls` | `controls` | `wh::controls` | Device-neutral input events, actions, bindings and contexts, turned into commands | `wh-sim`, `wh-assets`, `wh-ids`, `wh-math` |
 | `wh-match-engine` | `match-engine` | `wh::match_engine` | The engine around the simulation's step: command sources, sync, network frame, instant replay, playback and a `.WAgame`'s commands cut into steps | `wh-sim`, `wh-protocol`, `wh-math` |
 | `wh-highlights` | `highlights` | `wh::highlights` | The moments of a played match worth watching again | `wh-match-engine`, `wh-sim`, `wh-protocol`, `wh-ids`, `wh-math` |
-| `wh-map-generator` | `map-generator` | `wh::map_generator` | WORMHEAD's own random maps, drawn from a seed as land without colours: Shopper maps in four styles | nothing |
+| `wh-map-generator` | `map-generator` | `wh::map_generator` | WORMHEAD's own random maps, drawn from a seed as land without colours: Shopper maps in four styles | `wh-math` |
 
 The layers, lowest first. A library links only libraries from layers below it:
 
 ```
-1  wh-math   wh-ids   wh-map-generator
-2  wh-filesystem   wh-sim   wh-assets   wh-protocol
+1  wh-math   wh-ids
+2  wh-filesystem   wh-sim   wh-assets   wh-protocol   wh-map-generator
 3  wh-renderer   wh-audio   wh-match-setup   wh-controls   wh-match-engine
 4  wh-renderer-cpu   wh-renderer-gpu   wh-renderer-match-view   wh-highlights
 ```

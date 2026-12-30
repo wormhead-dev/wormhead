@@ -4,9 +4,10 @@
 
 #include <land_measures.hh>
 #include <mask.hh>
-#include <random_source.hh>
 #include <shopper_draw.hh>
 #include <style_bounds.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 #include <optional>
@@ -22,7 +23,8 @@ constexpr std::uint64_t ATTEMPT_PURPOSE = 4;
 
 std::optional<LandPicture> generate_shopper_map(const ShopperMapRequest& request) {
     for (std::uint32_t attempt = 0; attempt < request.attempts; ++attempt) {
-        const Mask land = draw_shopper_map(request.style, RandomSource::derive(request.seed, ATTEMPT_PURPOSE, attempt));
+        const Mask land =
+            draw_shopper_map(request.style, math::RandomSource::derive(request.seed, ATTEMPT_PURPOSE, attempt));
 
         if (keeps_style_bounds(LandMeasures(land), request.style)) {
             return LandPicture{.pixels = land.cells()};

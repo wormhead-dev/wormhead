@@ -4,10 +4,11 @@
 #pragma once
 
 #include <mask.hh>
-#include <random_source.hh>
+
+#include <wh/math/random_source.hh>
 
 namespace wh::map_generator {
 
-[[nodiscard]] Mask draw_city_map(RandomSource random);
+[[nodiscard]] Mask draw_city_map(math::RandomSource random);
 
 }  // namespace wh::map_generator

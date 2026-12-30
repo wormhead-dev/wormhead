@@ -5,7 +5,6 @@
 // pixels.
 #include <canvas.hh>
 #include <city_pieces.hh>
-#include <random_source.hh>
 #include <weighted.hh>
 
 #include <algorithm>
@@ -104,7 +103,8 @@ void CityPieces::draw_stepped(Building& building) {
         part = random_.between(700, 1400);
     }
 
-    const std::int32_t all = std::accumulate(parts.begin(), parts.end(), 0);
+    // Always far more than 1, which clang-tidy cannot tell.
+    const std::int32_t all = std::max(1, std::accumulate(parts.begin(), parts.end(), 0));
     Box tier{building.left, building.top, building.right, base()};
 
     for (std::int32_t step = 0; step < steps; ++step) {

@@ -6,11 +6,13 @@
 
 #include <canvas.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -33,7 +35,15 @@ struct Node {
     std::int32_t column = 0;
     std::int32_t row = 0;
 
-    friend auto operator<=>(const Node&, const Node&) = default;
+    friend bool operator==(const Node&, const Node&) = default;
+
+    friend auto operator<=>(const Node& a, const Node& b) {
+        if (const auto order = a.column <=> b.column; std::is_neq(order)) {
+            return order;
+        }
+
+        return a.row <=> b.row;
+    }
 };
 
 using WallPath = std::vector<Node>;
@@ -166,7 +176,7 @@ bool is_on_frame(Node node) { return node.column == 0 || node.column == COLUMNS 
 
 class RoomsMap {
 public:
-    explicit RoomsMap(RandomSource random);
+    explicit RoomsMap(math::RandomSource random);
 
     Mask draw() {
         draw_frame();
@@ -236,7 +246,7 @@ private:
         return random_.between(low, high) * THOUSAND / busy_;
     }
 
-    RandomSource random_;
+    math::RandomSource random_;
     Canvas canvas_;
     std::int32_t thick_;
     std::int32_t frame_thick_;
@@ -255,7 +265,7 @@ private:
     std::vector<Bar> bars_;
 };
 
-RoomsMap::RoomsMap(RandomSource random) : random_(random) {
+RoomsMap::RoomsMap(math::RandomSource random) : random_(random) {
     thick_ = random_.pick({12, 14, 16, 18, 20});
     frame_thick_ = thick_;
     look_ = pick_weighted<Look>(random_, {{Look::PLAIN, 4}, {Look::BEADS, 2}, {Look::ROUGH, 3}, {Look::MIXED, 3}});
@@ -1046,6 +1056,6 @@ void RoomsMap::furnish_wall(std::int32_t x, std::int32_t side, std::int32_t from
 
 }  // namespace
 
-Mask draw_rooms_map(RandomSource random) { return RoomsMap(random).draw(); }
+Mask draw_rooms_map(math::RandomSource random) { return RoomsMap(random).draw(); }
 
 }  // namespace wh::map_generator

@@ -6,8 +6,9 @@
 
 #include <canvas.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <cstdint>
@@ -16,7 +17,7 @@
 
 namespace wh::map_generator {
 
-CityPieces::CityPieces(RandomSource& random, Canvas& canvas) : random_(random), canvas_(canvas) {
+CityPieces::CityPieces(math::RandomSource& random, Canvas& canvas) : random_(random), canvas_(canvas) {
     edge_ = pick_weighted<Edge>(random_, {{Edge::PLAIN, 5}, {Edge::BRICK, 3}, {Edge::RIBS, 2}});
     corner_ = pick_weighted<Corner>(random_, {{Corner::SQUARE, 3}, {Corner::CUT, 3}, {Corner::MIXED, 2}});
     window_size_ = random_.pick({14, 18, 18, 20});

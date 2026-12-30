@@ -9,8 +9,9 @@
 #include <canvas.hh>
 #include <land_regions.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -214,7 +215,7 @@ struct Shelf {
 
 class PlatformsMap {
 public:
-    explicit PlatformsMap(RandomSource random);
+    explicit PlatformsMap(math::RandomSource random);
 
     Mask draw() {
         draw_walls();
@@ -286,7 +287,7 @@ private:
         undersides_.push_back({y, left, right});
     }
 
-    RandomSource random_;
+    math::RandomSource random_;
     Canvas canvas_;
     WeightedTable<BigPiece> big_pieces_;
     WeightedTable<ShelfKind> shelves_;
@@ -303,7 +304,7 @@ private:
     std::vector<Surface> undersides_;
 };
 
-PlatformsMap::PlatformsMap(RandomSource random) : random_(random) {
+PlatformsMap::PlatformsMap(math::RandomSource random) : random_(random) {
     const Taste taste =
         taste_of(random_.pick({Theme::ARCADE, Theme::CASTLE, Theme::FACTORY, Theme::FLEET, Theme::WAREHOUSE}));
     big_pieces_ = varied(random_, taste.big_pieces);
@@ -1562,6 +1563,6 @@ void PlatformsMap::add_tile_rows() {
 
 }  // namespace
 
-Mask draw_platforms_map(RandomSource random) { return PlatformsMap(random).draw(); }
+Mask draw_platforms_map(math::RandomSource random) { return PlatformsMap(random).draw(); }
 
 }  // namespace wh::map_generator

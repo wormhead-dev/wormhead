@@ -9,8 +9,9 @@
 #include <fly_pillar.hh>
 #include <mask.hh>
 #include <openings.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <cstdint>
@@ -26,7 +27,7 @@ constexpr std::int32_t NO_ROOF = 14;
 
 }  // namespace
 
-FlyHalf::FlyHalf(RandomSource& random, const FlyPlan& plan, const Mask& pillar)
+FlyHalf::FlyHalf(math::RandomSource& random, const FlyPlan& plan, const Mask& pillar)
     : random_(random)
     , pillar_(pillar)
     , plan_(plan)

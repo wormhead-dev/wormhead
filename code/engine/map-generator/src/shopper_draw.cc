@@ -7,8 +7,9 @@
 #include <land_regions.hh>
 #include <mask.hh>
 #include <platforms_map.hh>
-#include <random_source.hh>
 #include <rooms_map.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 
@@ -19,7 +20,7 @@ namespace {
 // The layout's own seed, of those derived from an attempt's.
 constexpr std::uint64_t LAYOUT_PURPOSE = 1;
 
-Mask draw_style(ShopperStyle style, RandomSource random) {
+Mask draw_style(ShopperStyle style, math::RandomSource random) {
     switch (style) {
     case ShopperStyle::CITY:
         return draw_city_map(random);
@@ -37,7 +38,7 @@ Mask draw_style(ShopperStyle style, RandomSource random) {
 }  // namespace
 
 Mask draw_shopper_map(ShopperStyle style, std::uint64_t seed) {
-    return fill_pockets(draw_style(style, RandomSource(RandomSource::derive(seed, LAYOUT_PURPOSE))));
+    return fill_pockets(draw_style(style, math::RandomSource(math::RandomSource::derive(seed, LAYOUT_PURPOSE))));
 }
 
 }  // namespace wh::map_generator

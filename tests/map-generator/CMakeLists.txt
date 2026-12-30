@@ -8,12 +8,11 @@ add_executable(wh-map-generator-tests
     land_measures_tests.cc
     land_regions_tests.cc
     openings_tests.cc
-    random_source_tests.cc
     shopper_map_tests.cc
     style_bounds_tests.cc
     weighted_tests.cc
 )
-target_link_libraries(wh-map-generator-tests PRIVATE wh-map-generator wh-assets wh-zlib wh-test-support)
+target_link_libraries(wh-map-generator-tests PRIVATE wh-map-generator wh-math wh-assets wh-zlib wh-test-support)
 target_include_directories(wh-map-generator-tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} $<TARGET_PROPERTY:wh-map-generator,SOURCE_DIR>/src)
 wh_warnings(wh-map-generator-tests)

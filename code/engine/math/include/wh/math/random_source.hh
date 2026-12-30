@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The generator's random numbers: SplitMix64, a value passed to whatever
-// draws from it. Only whole numbers come out, so that a seed gives the same
-// map with every compiler.
+// Random numbers for what WORMHEAD makes itself and the game never did, its
+// own maps so far: SplitMix64, a value passed to whatever draws from it. Only
+// whole numbers come out, so that a seed gives the same with every compiler.
 #pragma once
 
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace wh::map_generator {
+namespace wh::math {
 
 class RandomSource {
 public:
@@ -52,7 +52,8 @@ public:
     template <typename Value>
     void shuffle(std::vector<Value>& values) {
         for (std::size_t left = values.size(); left > 1; --left) {
-            std::swap(values[left - 1], values[static_cast<std::size_t>(next() % left)]);
+            const std::int32_t other = between(0, static_cast<std::int32_t>(left) - 1);
+            std::swap(values[left - 1], values[static_cast<std::size_t>(other)]);
         }
     }
 
@@ -70,4 +71,4 @@ private:
     std::uint64_t state_;
 };
 
-}  // namespace wh::map_generator
+}  // namespace wh::math

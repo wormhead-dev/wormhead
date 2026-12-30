@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gaps in a map's frame.
 #include <openings.hh>
-#include <random_source.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,8 +13,8 @@
 
 using wh::map_generator::floor_hole_width;
 using wh::map_generator::gaps_in;
-using wh::map_generator::RandomSource;
 using wh::map_generator::Stretch;
+using wh::math::RandomSource;
 
 TEST_CASE("a frame with no gaps draws nothing", "[openings]") {
     RandomSource random(1);

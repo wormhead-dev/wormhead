@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Picking by weight, and changing the weights from map to map.
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,10 +12,10 @@
 #include <cstdint>
 
 using wh::map_generator::pick_weighted;
-using wh::map_generator::RandomSource;
 using wh::map_generator::varied;
 using wh::map_generator::Weighted;
 using wh::map_generator::WeightedTable;
+using wh::math::RandomSource;
 
 TEST_CASE("a thing comes up as often as its weight says", "[weighted]") {
     RandomSource random(1);

@@ -8,15 +8,16 @@
 #include <fly_half.hh>
 #include <fly_pillar.hh>
 #include <mask.hh>
-#include <random_source.hh>
 #include <weighted.hh>
+
+#include <wh/math/random_source.hh>
 
 #include <cstdint>
 #include <optional>
 
 namespace wh::map_generator {
 
-Mask draw_fly_map(RandomSource random) {
+Mask draw_fly_map(math::RandomSource random) {
     const bool mirrored = random.chance(70);
     FlyPlan plan;
     plan.floor = MAP_HEIGHT - (random.chance(70) ? random.between(12, 24) : random.between(36, 72));

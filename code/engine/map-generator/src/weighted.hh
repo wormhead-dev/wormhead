@@ -2,7 +2,7 @@
 // Picks among things of which some come up more often than others.
 #pragma once
 
-#include <random_source.hh>
+#include <wh/math/random_source.hh>
 
 #include <algorithm>
 #include <cstddef>
@@ -23,7 +23,7 @@ using WeightedTable = std::vector<Weighted<Name>>;
 
 // A table's thing, each as often as its weight says. The weights are not all 0.
 template <typename Name>
-[[nodiscard]] Name pick_weighted(RandomSource& random, const WeightedTable<Name>& table) {
+[[nodiscard]] Name pick_weighted(math::RandomSource& random, const WeightedTable<Name>& table) {
     std::uint64_t total = 0;
 
     for (const Weighted<Name>& entry : table) {
@@ -44,7 +44,7 @@ template <typename Name>
 // The same table with other weights, so that every map favours other things.
 // It stays as it is when only `nothing` would be left in it.
 template <typename Name>
-[[nodiscard]] WeightedTable<Name> varied(RandomSource& random, const WeightedTable<Name>& table,
+[[nodiscard]] WeightedTable<Name> varied(math::RandomSource& random, const WeightedTable<Name>& table,
                                          std::optional<Name> nothing = std::nullopt) {
     WeightedTable<Name> changed = table;
     bool anything = false;
