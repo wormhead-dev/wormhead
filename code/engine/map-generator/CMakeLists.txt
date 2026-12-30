@@ -48,8 +48,18 @@ add_library(wh-map-generator STATIC
     src/styles/platforms_shelves.hh
     src/styles/platforms_taste.cc
     src/styles/platforms_taste.hh
+    src/styles/rooms_fittings.cc
+    src/styles/rooms_fittings.hh
+    src/styles/rooms_grid.cc
+    src/styles/rooms_grid.hh
+    src/styles/rooms_island.cc
+    src/styles/rooms_island.hh
     src/styles/rooms_map.cc
     src/styles/rooms_map.hh
+    src/styles/rooms_taste.cc
+    src/styles/rooms_taste.hh
+    src/styles/rooms_walls.cc
+    src/styles/rooms_walls.hh
 )
 target_include_directories(wh-map-generator PUBLIC include PRIVATE src)
 target_link_libraries(wh-map-generator PRIVATE wh-math)
