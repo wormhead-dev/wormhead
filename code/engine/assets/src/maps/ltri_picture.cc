@@ -341,7 +341,7 @@ private:
     }
 
     // The next symbol of model, one more of the row's codes.
-    std::uint32_t next_code(Model& model) {
+    [[nodiscard]] std::uint32_t next_code(Model& model) {
         ++row_codes_;
         return decoder_.symbol(model);
     }
