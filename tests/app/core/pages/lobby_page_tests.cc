@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <bots/bot_place.hh>
 #include <pages/lobby_page.hh>
 #include <pages/lobby_rounds.hh>
 
@@ -14,6 +15,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -29,6 +32,8 @@
 #include <variant>
 #include <vector>
 
+using Catch::Matchers::ContainsSubstring;
+using wh::app::BotPlace;
 using wh::app::CANCEL_JOIN_ACTION;
 using wh::app::hosted_error_text;
 using wh::app::line_sent;
@@ -598,6 +603,60 @@ TEST_CASE("the host's ready switch shows whether the host is ready, and takes a 
     CHECK_FALSE(flag(lobby_values(lobby), "ready_takes"));
 }
 
+TEST_CASE("Add a bot shows under the host's players in a lobby of WORMHEAD rules, and the keys reach it", "[app]") {
+    LobbyShown lobby = shown(HostedStatus::OPEN);
+    const PageValues without = lobby_values(lobby);
+    CHECK_FALSE(flag(without, "bot_shows"));
+    CHECK_FALSE(flag(without, "bot_on"));
+    CHECK(text(without, "bot_help").empty());
+    CHECK_FALSE(wh::app::shows_add_bot(without));
+    CHECK_FALSE(wh::app::shows_add_bot({}));
+
+    hosting(lobby).bot_place = BotPlace::FREE;
+    const PageValues with = lobby_values(lobby);
+    CHECK(flag(with, "bot_shows"));
+    CHECK(flag(with, "bot_on"));
+    CHECK(wh::app::shows_add_bot(with));
+    // Down from the last player goes there, and Up from there back; Up from
+    // the ready switch goes there too.
+    const PageRows& rows = std::get<PageRows>(with.at("rows"));
+    CHECK(std::get<std::string>(rows.front().at("down")) == "auto");
+    CHECK(std::get<std::string>(rows.back().at("down")) == "#lobby-add-bot");
+    CHECK(text(with, "bot_up") == "#player-1");
+    CHECK(text(with, "ready_up") == "#lobby-add-bot");
+
+    // A player who joined adds none.
+    lobby.side = joined_at(Step::LOBBY);
+    CHECK_FALSE(wh::app::shows_add_bot(lobby_values(lobby)));
+}
+
+TEST_CASE("Add a bot stays, off, while the lobby has no place for one, and the footer says why", "[app]") {
+    LobbyShown lobby = shown(HostedStatus::OPEN);
+    const auto [place, help] =
+        GENERATE(table<BotPlace, std::string_view>({{BotPlace::TURNS, "simultaneous turns only"},
+                                                    {BotPlace::FULL, "no place for one more team"},
+                                                    {BotPlace::CLOSED, "close the game and host it again"}}));
+    CAPTURE(help);
+    hosting(lobby).bot_place = place;
+    const PageValues values = lobby_values(lobby);
+    CHECK(flag(values, "bot_shows"));
+    CHECK_FALSE(flag(values, "bot_on"));
+    CHECK_THAT(text(values, "bot_help"), ContainsSubstring(std::string(help)));
+}
+
+TEST_CASE("with a bot in, START says that bots play simultaneous turns only while the scheme asks for others",
+          "[app]") {
+    LobbyShown lobby = shown(HostedStatus::OPEN);
+    hosting(lobby).start.teams = true;
+    hosting(lobby).bot_place = BotPlace::TURNS;
+    const auto line = [&lobby] { return text(lobby_values(lobby), "start_line"); };
+    CHECK(line() == "Waiting for Ewa");
+    hosting(lobby).bots = true;
+    CHECK(line() == "Bots play simultaneous turns only");
+    hosting(lobby).bot_place = BotPlace::FREE;
+    CHECK(line() == "Waiting for Ewa");
+}
+
 TEST_CASE("START says what it waits for: a team, the players not ready, or the players who can't play", "[app]") {
     LobbyShown lobby = shown(HostedStatus::OPEN);
     const std::vector<LobbyPlayer> three{{.nick = "Ola", .host = true, .ready = false},
@@ -613,6 +672,14 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
 
     hosting(lobby).start.teams = true;
     CHECK(line() == "Waiting for you, Zo\u00eb and Kuba");
+    // More than three are counted.
+    std::vector<LobbyPlayer> full = three;
+    full.push_back({.nick = "Iga", .host = false, .ready = false});
+    lobby.players = full;
+    CHECK(line() == "Waiting for you and 3 others");
+    full.push_back({.nick = "Jan", .host = false, .ready = false});
+    lobby.players = std::span(full).subspan(1);
+    CHECK(line() == "Waiting for 4 players");
     lobby.players = std::span(three).subspan(1, 2);
     CHECK(line() == "Waiting for Zo\u00eb");
     CHECK_FALSE(on());

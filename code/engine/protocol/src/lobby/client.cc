@@ -1219,6 +1219,13 @@ void Client::take_map_chunk(std::span<const std::uint8_t> message) {
         map_.oversized = download_oversized_;
         download_.clear();
         download_oversized_ = false;
+        // WORMHEAD's own: the host drops a ready that reaches it while it still
+        // sends the pieces, and never answers it. Now that they are all here
+        // the button takes a press again.
+        if (!wormhead_rules_.empty()) {
+            ready_sent_ = false;
+        }
+
         // The map loaded.
         ready_if_away();
     }

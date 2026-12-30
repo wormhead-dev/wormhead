@@ -463,8 +463,8 @@ TEST_CASE("RecordingStage preserves ObjectIds when removed objects precede live 
     Devices devices;
     stage->get()->begin_frame(devices, {});
     static_cast<void>(stage->get()->step());
-    stage->get()->world().display_tick(stage->get()->match());
-    static_cast<void>(stage->get()->world().frame(stage->get()->match(), {}));
+    stage->get()->world()->display_tick(stage->get()->match());
+    static_cast<void>(stage->get()->world()->frame(stage->get()->match(), {}));
 }
 
 TEST_CASE("a Match destroyed with an active recording stage releases stage resources cleanly", "[game]") {

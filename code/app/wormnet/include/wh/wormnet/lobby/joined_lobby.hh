@@ -148,6 +148,11 @@ public:
     // is the message that takes the join into the lobby (opcodes 13 and 31),
     // and WA.exe shows its join dialog until then, not the lobby.
     [[nodiscard]] std::optional<protocol::lobby::HostedScheme> scheme() const;
+
+    // The WORMHEAD rules block the host plays by, as it is now: empty in a
+    // game without them.
+    [[nodiscard]] const std::vector<std::uint8_t>& wormhead_rules() const { return client_.wormhead_rules(); }
+
     // The map's name, the map library's, in UTF-8: none for a map file, and
     // none until the host named one.
     [[nodiscard]] std::string map_name() const;

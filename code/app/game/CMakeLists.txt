@@ -97,6 +97,8 @@ add_library(wh-app-game STATIC
     src/resources/match_language.hh
     src/resources/match_resources.cc
     src/resources/match_resources.hh
+    src/resources/panel_font.cc
+    src/resources/panel_font.hh
     src/resources/panel_picture.cc
     src/resources/panel_picture.hh
     src/resources/team_pictures.cc

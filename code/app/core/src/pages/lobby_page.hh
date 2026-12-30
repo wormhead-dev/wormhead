@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <bots/bot_place.hh>
 #include <pages/match_setup_page.hh>
 #include <pages/team_steps.hh>
 
@@ -60,6 +61,9 @@ inline constexpr std::string_view REMOVE_PLAYER_ACTION = "lobby:remove-player";
 // opens lit on its first row, New random map.
 inline constexpr std::string_view MAP_WINDOW_ACTION = "lobby:map";
 inline constexpr std::string_view MAP_WINDOW_FIRST_ID = "lobby-new-map";
+// What Add a bot under the players asks for, and its id.
+inline constexpr std::string_view ADD_BOT_ACTION = "lobby:add-bot";
+inline constexpr std::string_view ADD_BOT_ID = "lobby-add-bot";
 // The Match panel's buttons that open the scheme's weapons and rules.
 inline constexpr std::string_view LOBBY_WEAPONS_ID = "match-weapons";
 inline constexpr std::string_view LOBBY_RULES_ID = "match-rules";
@@ -90,6 +94,10 @@ struct LobbyHosting {
     // The name of the scheme the host picked, including a user scheme file's
     // name; empty falls back to the wire scheme's name.
     std::string_view scheme_name = {};
+    // Whether the lobby has a place for one more bot, or why not, and
+    // whether a bot is in.
+    BotPlace bot_place = BotPlace::NONE;
+    bool bots = false;
 };
 
 // How the join of a game the player joined stands, the player's own nick,
@@ -194,6 +202,8 @@ struct LobbyShown {
 // ("Coming back", "Back", "Ready"), and `right` and `down`, where Right and
 // Down go from it: down from the last, the ready switch, none in a game
 // joined;
+// `bot_shows`, whether Add a bot shows under them, `bot_on` while it adds
+// one, and `bot_help`, what the footer tells of it, or why it adds none;
 // `count_note`, how many are in and how many the lobby takes ("2 here, up to
 // 7"), or in a game joined how many are in, empty once the game failed or
 // the join ended; `dot`, the status line's dot: "up", "down" or "waiting";
@@ -245,13 +255,13 @@ struct LobbyShown {
 // Under the players: the player's ready switch, `ready_on` while its row is
 // ready, `ready_takes` while a press turns it over, `ready_flash` while the
 // host started and waits for it, in a game joined, and `ready_up`, where Up
-// goes from it, the players' last row; `start_on` while the host's START
-// starts the game, and `start_line`, what START waits for, or that it can
-// start, and in a game joined, that the host started and waits; START's
-// `start_text`, `start_hint`, `start_help` and `start_up`, which between
-// rounds start the next round or go back to the lobby, `start_long` while
-// its words are BACK TO THE LOBBY, which take a smaller size, and the host's
-// Back to the lobby under it, `back_shows` until the match is over,
+// goes from it, Add a bot or the players' last row; `start_on` while the
+// host's START starts the game, and `start_line`, what START waits for, or
+// that it can start, and in a game joined, that the host started and waits;
+// START's `start_text`, `start_hint`, `start_help` and `start_up`, which
+// between rounds start the next round or go back to the lobby, `start_long`
+// while its words are BACK TO THE LOBBY, which take a smaller size, and the
+// host's Back to the lobby under it, `back_shows` until the match is over,
 // `back_on` while a press goes back, and `back_help`.
 // The password window's, in a game joined: `asks_password` while the host
 // asks for the game's password, the box's `password`, `password_time`, the
@@ -272,6 +282,9 @@ struct LobbyShown {
 // a game just opened, `about` is emptied too, so the footer tells about the
 // game until a row is lit.
 void show_lobby(rmlui::UI& ui, const LobbyShown& shown, rmlui::PageValues& values);
+
+// Whether the page shows Add a bot, by the `values` it showed last.
+[[nodiscard]] bool shows_add_bot(const rmlui::PageValues& values);
 
 // The window that asks before leaving the game between rounds shows, or
 // goes (`leave_asked`).

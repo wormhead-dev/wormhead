@@ -128,6 +128,25 @@ controls::BindingSet watching_bindings(const controls::BindingSet& player) {
     return bindings;
 }
 
+// The input of the steps nobody plays: who is there, and no commands.
+class NobodyPlays final : public match_engine::LiveInput {
+public:
+    explicit NobodyPlays(const sim::SessionPeers& peers) : peers_(peers) {}
+
+    std::vector<sim::Command> produce(const sim::MatchState& /*match*/) override { return {}; }
+
+    sim::LocalInput keys(const sim::MatchState& /*match*/) override {
+        sim::LocalInput input;
+        input.peers = peers_;
+        return input;
+    }
+
+    [[nodiscard]] sim::SessionPeers peers() const override { return peers_; }
+
+private:
+    sim::SessionPeers peers_;
+};
+
 }  // namespace
 
 MatchPlay::MatchPlay(std::vector<protocol::wagame::RecordedCommand>&& recorded, sim::MatchState&& state,
@@ -543,6 +562,25 @@ void MatchPlay::warn_of_unported(std::span<const std::string_view> unported) {
     }
 }
 
+void MatchPlay::reach_first_gate() {
+    const sim::MatchState& state = engine.match();
+    NobodyPlays nobody(online_peers);
+    while (!sim::round_waiting(state)) {
+        const sim::RoundEndQuery round_end = sim::round_end_query(state);
+        if (round_end.decided || round_end.seen_over || engine.phase() != match_engine::EnginePhase::PLAYING) {
+            break;
+        }
+
+        const std::size_t taken = engine.frame(nobody);
+        steps += taken;
+        if (stops_unported() || taken == 0) {
+            break;
+        }
+    }
+
+    engine.set_live_input(keys.get());
+}
+
 void MatchPlay::show_world(std::int32_t width, std::int32_t height, const MatchLook& look) {
     world = std::make_unique<MatchWorld>(*resources, settings, engine.match(), width, height, look, backend,
                                          look.global_illumination_on());
@@ -552,7 +590,8 @@ void MatchPlay::show_world(std::int32_t width, std::int32_t height, const MatchL
     // before the match's first step.
     if (keys) {
         controls::MatchInput& input = keys->input;
-        input.set_panel_line_height(resources->panel_line_height());
+        panel_line_height = resources->panel_line_height();
+        input.set_panel_line_height(panel_line_height);
         set_up_chat(input.chat(), settings, online != nullptr, height);
         chat_host = std::make_unique<ScreenChatHost>(width, height, resources->fonts());
         input.set_chat_host(chat_host.get());

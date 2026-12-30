@@ -33,6 +33,7 @@ namespace wh::game {
 
 struct FrameTimes;
 struct MatchPlay;
+class MatchWorld;
 class RecordingStage;
 class RoundPlayback;
 
@@ -48,7 +49,7 @@ public:
     // Before a displayed frame of a simultaneous online match: a round that
     // newly takes commits gets its recording stage, so that the first frame's
     // input is recorded, or an empty commit at once for a player with nothing
-    // to play. Neither before the match is shown.
+    // to play. Neither before somebody plays the match (MatchPlay::attended).
     void before_frame();
     // The displayed frame, when it is the rounds': of the recording stage, of
     // the play-out, or of a simultaneous online match that waits for the
@@ -155,11 +156,17 @@ public:
 
     [[nodiscard]] const RecordingStage* stage() const { return stage_.get(); }
 
+    // That stage's world; none without a stage, and in a match nobody sees.
+    [[nodiscard]] MatchWorld* stage_world();
+
     // The times of the frame shown: the recording stage's while it records,
     // else the match's own.
     [[nodiscard]] FrameTimes times() const;
 
 private:
+    // The recording stage of the match as it is now, with a picture and sound
+    // of its own when the match has them.
+    [[nodiscard]] std::expected<std::unique_ptr<RecordingStage>, std::string> make_stage();
     // The private recording stage's frame and the play-out's frame.
     void advance_stage(std::uint64_t now, controls::Devices& devices);
     void advance_play_out(std::uint64_t now, controls::Devices& devices);

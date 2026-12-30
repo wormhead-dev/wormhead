@@ -3906,6 +3906,35 @@ hint-glyph {
     white-space: normal;
 }
 
+/* Add a bot, under the host's players: RmlUi's own navigation doesn't enter
+   the scrolling list over it, so the row names where Up goes itself. */
+.bot-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10dp;
+    height: 40dp;
+    box-sizing: border-box;
+    padding: 0 12dp;
+    border-radius: 10dp;
+    border: 2dp #3E2E6E;
+    background-color: #1C1238;
+    font-size: 16dp;
+    color: #BDB0D6;
+    white-space: nowrap;
+    nav-down: #lobby-ready;
+}
+
+.bot-row:focus {
+    border-color: #FFC531;
+    background-color: #3D2A6B;
+    color: #FFF4DF;
+}
+
+.bot-row.off {
+    opacity: 0.45;
+}
+
 /* Under the players: the host's ready switch, a pill whose knob goes right
    and turns green once the host is ready, faint while it takes no press;
    the line on what START waits for; and START THE GAME, faint while it
@@ -4811,6 +4840,13 @@ hint-glyph {
         line-height: 20dp;
     }
 
+    .bot-row {
+        gap: 6dp;
+        height: 34dp;
+        padding: 0 8dp;
+        font-size: 14dp;
+    }
+
     /* The ready switch's name goes under its track. */
     .players-drop .ready-switch {
         flex-direction: column;
@@ -4860,6 +4896,11 @@ hint-glyph {
         padding: 3dp 6dp;
     }
 
+    .players-drop .bot-row {
+        height: 26dp;
+        border-radius: 8dp;
+    }
+
     .players-drop .ready-switch {
         gap: 2dp;
         min-height: 40dp;
@@ -4884,6 +4925,10 @@ hint-glyph {
 @media (max-height: 640dp) {
     .lobby-place {
         height: 40dp;
+    }
+
+    .bot-row {
+        height: 32dp;
     }
 
     .lobby-panels .window-face {

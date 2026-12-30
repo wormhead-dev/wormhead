@@ -3,6 +3,8 @@ add_executable(wh-app-core-tests
     app_access.hh
     app_sound_tests.cc
     app_tests.cc
+    bots/bot_hands_tests.cc
+    bots/bots_tests.cc
     command_line_tests.cc
     controls/control_question_tests.cc
     controls/control_rows_tests.cc

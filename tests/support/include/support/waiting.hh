@@ -29,4 +29,29 @@ namespace wh::test {
     return true;
 }
 
+// Keeps a test's clock, which goes a frame at a time, from outrunning real
+// connections. A small message may wait on the machine's network for up to a
+// fifth of a second, and frames that cost next to nothing would let minutes of
+// the test's time go by meanwhile, which a match takes for a lost player.
+class FramePace {
+public:
+    // A frame's least time: what a round is played at, or longer while others
+    // do what takes the machine's time, as setting a match up.
+    explicit FramePace(std::chrono::microseconds least_time = std::chrono::microseconds(200))
+        : least_time_(least_time) {}
+
+    // Once a frame: returns when the frame has taken its least time.
+    void frame() {
+        while (std::chrono::steady_clock::now() - last_ < least_time_) {
+            std::this_thread::yield();
+        }
+
+        last_ = std::chrono::steady_clock::now();
+    }
+
+private:
+    std::chrono::microseconds least_time_;
+    std::chrono::steady_clock::time_point last_;
+};
+
 }  // namespace wh::test

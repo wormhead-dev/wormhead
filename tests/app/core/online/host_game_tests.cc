@@ -2882,3 +2882,69 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
         CHECK(hosting.logs.warnings().empty());
     }
 }
+
+TEST_CASE("Add a bot brings a player the game plays itself into a WORMHEAD lobby, and goes as the game starts",
+          "[app]") {
+    if (!wh::sdl::gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    using wh::assets::WormheadTurnMode;
+    using wh::ui::Key;
+
+    Hosting hosting;
+    const wh::match_setup::test::SyntheticGame match_game;
+    wh::testing::install_match_files(match_game);
+    const wh::assets::BuiltinSchemes folder_builtins = wh::testing::folder_builtin_schemes(match_game.folder().root());
+    HostGame game(hosting.local_options(), THROUGH_WORMNAT2);
+    const wh::app::MenuScreen menu = hosting.lobby_page();
+    // No game takes a bot before it is hosted.
+    game.add_bot(ANY_RANDOM, hosting.ui);
+    CHECK_FALSE(game.opened());
+    game.choose_place(ON_LOCAL_NETWORK, "Ola", hosting.ui);
+    game.choose_rules(true, hosting.ui);
+    game.type_password("worms");
+    game.open("Ola", match_game.folder().root(), folder_builtins, ANY_RANDOM, hosting.ui);
+    REQUIRE(game.opened());
+    wh::testing::install_library_map(match_game, game.map_name());
+    REQUIRE(hosting.run(game, [&] {
+        hosting.ui.update({.width = WIDE, .height = TALL});
+        return hosting.shows("lobby-add-bot");
+    }));
+
+    // The turns are one after the other at first, which no bot plays.
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "lobby-add-bot"));
+    game.add_bot(ANY_RANDOM, hosting.ui);
+    hosting.run_on(game);
+    CHECK(game.removable_players().empty());
+    wh::game::MatchScheme scheme = game.scheme();
+    scheme.set_wormhead_rules({.turn_mode = WormheadTurnMode::SIMULTANEOUS});
+    game.set_scheme(scheme, hosting.ui);
+
+    // The bot comes in past the game's password, with its team, ready.
+    game.add_bot(ANY_RANDOM, hosting.ui);
+    REQUIRE(hosting.run(game, [&] { return game.teams().size() == 1 && game.removable_players().size() == 1; }));
+    CHECK(game.removable_players().front() == "Bot1");
+    CHECK(game.teams().front().name == "Bot 1");
+    CHECK(logged(hosting.logs, "the bot Bot1 joins the game Ola's game") == 1);
+
+    // The keys go from the players to Add a bot, to the ready switch, and
+    // back.
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    REQUIRE(wh::app::MenuScreen::focus(hosting.ui, "player-1"));
+    CHECK(hosting.pressed(Key::DOWN) == "lobby-add-bot");
+    CHECK(hosting.pressed(Key::DOWN) == "lobby-ready");
+    CHECK(hosting.pressed(Key::UP) == "lobby-add-bot");
+    CHECK(hosting.pressed(Key::UP) == "player-1");
+    CHECK(hosting.pressed(Key::DOWN) == "lobby-add-bot");
+
+    // The start takes Add a bot away, and its focus goes to the ready switch.
+    game.press_ready(hosting.ui);
+    REQUIRE(hosting.run(game, [&] {
+        game.start(match_game.folder().root(), ANY_RANDOM, hosting.ui);
+        return game.round() != nullptr;
+    }));
+    hosting.ui.update({.width = WIDE, .height = TALL});
+    CHECK_FALSE(hosting.shows("lobby-add-bot"));
+    CHECK(wh::app::MenuScreen::focused(hosting.ui) == "lobby-ready");
+}

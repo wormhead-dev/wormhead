@@ -3,6 +3,7 @@
 
 #include <resources/art_files.hh>
 #include <resources/art_pictures.hh>
+#include <resources/panel_font.hh>
 #include <resources/panel_picture.hh>
 #include <resources/team_pictures.hh>
 #include <world/chat_panel.hh>
@@ -56,8 +57,6 @@ namespace match_view = renderer::match_view;
 constexpr std::size_t FIRST_UTILITY = ids::weapon_index(ids::Weapon::LOWGRAVITY);
 // Every team's bar is as high as the first's.
 constexpr std::int32_t FIRST_TEAM = 1;
-// The weapon panel's font.
-constexpr std::int32_t PANEL_FONT = 15;
 // The UI palette's entries the Escape menu draws in.
 constexpr std::size_t MENU_BACKDROP = 8;
 constexpr std::size_t MENU_LINES = 7;

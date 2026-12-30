@@ -177,6 +177,14 @@ struct MatchPlay {
     // Whether the match waits between its rounds, each opened by a command.
     [[nodiscard]] bool gated() const { return sim::rounds_gated(engine.match()); }
 
+    // Whether somebody plays the match: it is shown, or played unseen
+    // (Match::play_unseen).
+    [[nodiscard]] bool attended() const { return shown.has_value() || unseen; }
+
+    // A match that waits between its rounds goes on to its first round's gate,
+    // before anybody records.
+    void reach_first_gate();
+
     // Whether the match ends where the sim did a step it doesn't do yet.
     [[nodiscard]] bool stops_unported();
     // Once a match, what wh-controls doesn't do yet.
@@ -230,6 +238,11 @@ struct MatchPlay {
     };
 
     std::optional<Shown> shown;
+    // Played without a picture and without sound.
+    bool unseen = false;
+    // The line height of the weapon panel's font, which its layout is measured
+    // by: the machines of a match need the same.
+    std::int32_t panel_line_height = 0;
     std::optional<PictureSizes> sizes;
     // The camera a restart puts back (the engine's saved copy), once a restart
     // was asked while this machine looked around freely; until then the
