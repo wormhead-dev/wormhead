@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/match_engine/replay_checks.hh>
 
+#include <checksum_set.hh>
+
 #include <wh/match_engine/engine_options.hh>
 #include <wh/match_engine/step_feed.hh>
 #include <wh/protocol/commands.hh>
@@ -34,32 +36,6 @@ constexpr std::size_t BLOB_EARLY_BYTE = 8;
 
 std::uint32_t word(const commands::Command& command, std::size_t index) {
     return static_cast<std::uint32_t>(command.payload.word(index));
-}
-
-// Ids in WA.exe's checksum set that commands::Id doesn't name.
-constexpr std::array<std::int32_t, 6> UNNAMED_CHECKSUM_SET = {43, 96, 97, 99, 102, 119};
-
-// The commands WA.exe takes while a check is due (its checksum set).
-bool in_checksum_set(commands::Id id) {
-    switch (id) {
-    case commands::Id::TEAM_CONTROL:
-    case commands::Id::SYNC_CHECKSUM:
-    case commands::Id::START_CHECKSUM:
-    case commands::Id::LOADING_PERCENT:
-    case commands::Id::TIMING_REPORT:
-    case commands::Id::TEAM_STATUS:
-    case commands::Id::CHAT:
-    case commands::Id::PATCHED_EXE_REPORT:
-    case commands::Id::CHECKSUM_DISAGREED:
-    case commands::Id::PLAYER_LEFT:
-    case commands::Id::BAD_PACKET:
-    case commands::Id::BAD_COMMANDS:
-    case commands::Id::BLOB:
-    case commands::Id::PACKETS_SKIPPED:
-        return true;
-    default:
-        return std::ranges::contains(UNNAMED_CHECKSUM_SET, static_cast<std::int32_t>(id));
-    }
 }
 
 std::uint32_t format_of(const sim::MatchState& match) { return match.settings.container_format; }
