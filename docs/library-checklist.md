@@ -174,10 +174,10 @@ are that library's own and are written only here.
 
 - [ ] It only watches a match being played and never changes it.
 
-### `wh-map-generator`
+### `wh-shopper-map-generator`
 
 - [ ] A seed gives the same map on every machine. A change that gives a seed
-      another map is meant, and `tests/map-generator/shopper_map_tests.cc`
+      another map is meant, and `tests/shopper-map-generator/shopper_map_tests.cc`
       is updated with it.
 - [ ] It draws land only: no themes, no files, no original data.
 

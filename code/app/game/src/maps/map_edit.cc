@@ -5,8 +5,8 @@
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/assets/pictures/paletted_picture.hh>
 #include <wh/game/maps/match_map.hh>
-#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <algorithm>
 #include <cstdint>
@@ -263,7 +263,7 @@ void MapEdit::roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_
         const Sliders sliders =
             making_ || drawn() ? Sliders{.objects_percent = objects_percent(), .bridges_percent = bridges_percent()}
                                : Sliders{};
-        making_ = Making{.style = static_cast<map_generator::ShopperStyle>(held - FIRST_SHOPPER_SHAPE),
+        making_ = Making{.style = static_cast<shopper_map_generator::ShopperStyle>(held - FIRST_SHOPPER_SHAPE),
                          .seed = seed,
                          .object_seed = object_seed,
                          .sliders = sliders};
@@ -279,9 +279,10 @@ void MapEdit::roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_
     changed();
 }
 
-std::optional<map_generator::ShopperMapRequest> MapEdit::making() const {
-    return making_.transform(
-        [](const Making& map) { return map_generator::ShopperMapRequest{.style = map.style, .seed = map.seed}; });
+std::optional<shopper_map_generator::ShopperMapRequest> MapEdit::making() const {
+    return making_.transform([](const Making& map) {
+        return shopper_map_generator::ShopperMapRequest{.style = map.style, .seed = map.seed};
+    });
 }
 
 void MapEdit::take_shopper_land(std::optional<std::vector<std::uint8_t>> land) {

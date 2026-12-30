@@ -5,7 +5,7 @@
 #include <wh/game/maps/map_edit.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/maps/shopper_map.hh>
-#include <wh/map_generator/shopper_map.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
@@ -19,7 +19,7 @@
 namespace {
 
 using wh::game::shopper_land;
-using wh::map_generator::ShopperStyle;
+using wh::shopper_map_generator::ShopperStyle;
 
 constexpr std::uint32_t SEED = 0x1234'5678;
 
@@ -33,7 +33,7 @@ TEST_CASE("a Shopper map's land is the generator's, as a drawn map's file holds 
     REQUIRE(picture);
     CHECK(picture->width == wh::assets::CLASSIC_MAP_WIDTH);
     CHECK(picture->height == wh::assets::CLASSIC_MAP_HEIGHT);
-    const auto drawn = wh::map_generator::generate_shopper_map({.style = style, .seed = SEED});
+    const auto drawn = wh::shopper_map_generator::generate_shopper_map({.style = style, .seed = SEED});
     REQUIRE(drawn.has_value());
     CHECK(picture->pixels == drawn.value().pixels);
 }

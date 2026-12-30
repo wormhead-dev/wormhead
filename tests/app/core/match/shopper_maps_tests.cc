@@ -2,7 +2,7 @@
 #include <match/shopper_maps.hh>
 
 #include <wh/game/maps/shopper_map.hh>
-#include <wh/map_generator/shopper_map.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,8 +17,8 @@
 namespace {
 
 using wh::app::ShopperMaps;
-using wh::map_generator::ShopperMapRequest;
-using wh::map_generator::ShopperStyle;
+using wh::shopper_map_generator::ShopperMapRequest;
+using wh::shopper_map_generator::ShopperStyle;
 
 constexpr std::uint32_t SEED = 7;
 

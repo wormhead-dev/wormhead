@@ -4,7 +4,7 @@
 #pragma once
 
 #include <wh/game/maps/shopper_map.hh>
-#include <wh/map_generator/shopper_map.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 #include <wh/utils/background.hh>
 
 #include <cstdint>
@@ -20,11 +20,12 @@ namespace wh::app {
 class ShopperMaps {
 public:
     // What draws a map's land, none when its seed gave none.
-    using Draw = std::function<std::optional<std::vector<std::uint8_t>>(const map_generator::ShopperMapRequest&)>;
+    using Draw =
+        std::function<std::optional<std::vector<std::uint8_t>>(const shopper_map_generator::ShopperMapRequest&)>;
 
     // What was made: the map's land, or why there is none.
     struct Made {
-        map_generator::ShopperMapRequest map;
+        shopper_map_generator::ShopperMapRequest map;
         std::expected<std::vector<std::uint8_t>, std::string> land;
     };
 
@@ -32,15 +33,15 @@ public:
 
     // The map to make next; one asked for before it and not made yet is
     // dropped.
-    void want(const map_generator::ShopperMapRequest& map);
+    void want(const shopper_map_generator::ShopperMapRequest& map);
     // The map wanted last, once it is made: given once.
     [[nodiscard]] std::optional<Made> follow();
 
 private:
-    void start(const map_generator::ShopperMapRequest& map);
+    void start(const shopper_map_generator::ShopperMapRequest& map);
 
     Draw draw_;
-    std::optional<map_generator::ShopperMapRequest> next_;  // after the one being made
+    std::optional<shopper_map_generator::ShopperMapRequest> next_;  // after the one being made
     std::optional<utils::Background<Made>> making_;
     // Made here when no thread started.
     std::optional<Made> made_;

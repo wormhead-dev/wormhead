@@ -45,7 +45,6 @@
 #include <wh/game/teams/team_sounds.hh>
 #include <wh/ids/weapon.hh>
 #include <wh/ids/weapon_icons.hh>
-#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/live_request.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
@@ -67,6 +66,7 @@
 #include <wh/sdl/gpu/gpu.hh>
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 #include <wh/ui/input.hh>
 #include <wh/ui/sound.hh>
 #include <wh/wormnet/hosted_game.hh>
@@ -3897,7 +3897,7 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
     REQUIRE(screen.choices().map.has_value());
     const auto* used = std::get_if<wh::game::MapFile>(&screen.choices().map.value());
     REQUIRE(used != nullptr);
-    CHECK(used->shopper == wh::map_generator::ShopperStyle::FLY);
+    CHECK(used->shopper == wh::shopper_map_generator::ShopperStyle::FLY);
     CHECK(wh::assets::read_thm(used->thm).value().header.objects_percent == 11);
 
     // Opened again, it is still that Shopper map. New map makes another of
@@ -3961,7 +3961,7 @@ TEST_CASE("the Map editor's longest shape keeps to one line, and USE THIS MAP to
     screen.new_map(7, ui);
     CHECK(screen.apply_action("match:map-editor", ui) == ScreenRequest::NONE);
     constexpr std::int32_t PLATFORMS =
-        wh::game::FIRST_SHOPPER_SHAPE + std::to_underlying(wh::map_generator::ShopperStyle::PLATFORMS);
+        wh::game::FIRST_SHOPPER_SHAPE + std::to_underlying(wh::shopper_map_generator::ShopperStyle::PLATFORMS);
     while (screen.map_edit().value().shape() != PLATFORMS) {
         CHECK(screen.apply_action("mapedit:shape:up", ui) == ScreenRequest::ROLL_MAP);
         screen.roll_map(1, 2, ui);
@@ -8972,7 +8972,7 @@ TEST_CASE(
     ui.update({.width = WIDE, .height = TALL});
     CHECK(screen.page() == MenuPage::LOBBY);
     REQUIRE(screen.used_map().has_value());
-    CHECK(screen.used_map().value().shopper == wh::map_generator::ShopperStyle::CITY);
+    CHECK(screen.used_map().value().shopper == wh::shopper_map_generator::ShopperStyle::CITY);
     CHECK(screen.choices().map == match_map);
 
     // On the host's own picture map, it opens in colour mode, and USE THIS

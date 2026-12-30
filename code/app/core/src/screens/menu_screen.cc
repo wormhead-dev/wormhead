@@ -2055,11 +2055,11 @@ void MenuScreen::roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::
     show_map_editor(ui, *map_edit_);
 }
 
-bool MenuScreen::awaits_shopper_map(const map_generator::ShopperMapRequest& map) const {
+bool MenuScreen::awaits_shopper_map(const shopper_map_generator::ShopperMapRequest& map) const {
     return map_edit_ && map_edit_->making() == map;
 }
 
-ScreenRequest MenuScreen::shopper_map_made(const map_generator::ShopperMapRequest& map,
+ScreenRequest MenuScreen::shopper_map_made(const shopper_map_generator::ShopperMapRequest& map,
                                            std::optional<std::vector<std::uint8_t>> land, rmlui::UI& ui) {
     if (!map_edit_ || !awaits_shopper_map(map)) {
         return ScreenRequest::NONE;

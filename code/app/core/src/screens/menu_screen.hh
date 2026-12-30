@@ -25,7 +25,6 @@
 #include <wh/game/teams/team_slots.hh>
 #include <wh/game/teams/team_sounds.hh>
 #include <wh/game/world/draw_backend.hh>
-#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
 #include <wh/match_setup/scheme_weapons.hh>
@@ -36,6 +35,7 @@
 #include <wh/rmlui/ui.hh>
 #include <wh/sdl/gpu/frame.hh>
 #include <wh/sdl/gpu/gpu.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 #include <wh/ui/input.hh>
 #include <wh/ui/sound.hh>
 #include <wh/wormnet/lobby/lobby_rows.hh>
@@ -391,12 +391,12 @@ public:
     void roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::UI& ui);
     // Whether the Map editor's map still waits for that Shopper map's land: not
     // once the editor is left or another map chosen.
-    [[nodiscard]] bool awaits_shopper_map(const map_generator::ShopperMapRequest& map) const;
+    [[nodiscard]] bool awaits_shopper_map(const shopper_map_generator::ShopperMapRequest& map) const;
     // The Shopper map `map` was made: its land, or none. The Map editor's map
     // becomes it, if it still awaits that one. What the app is to do then:
     // USE THIS MAP or Save this map, pressed while the land was being made,
     // waited for it.
-    [[nodiscard]] ScreenRequest shopper_map_made(const map_generator::ShopperMapRequest& map,
+    [[nodiscard]] ScreenRequest shopper_map_made(const shopper_map_generator::ShopperMapRequest& map,
                                                  std::optional<std::vector<std::uint8_t>> land, rmlui::UI& ui);
 
     // The team the Team editor shows, while it shows one.

@@ -151,8 +151,8 @@ add_library(wh-app-game STATIC
 target_include_directories(wh-app-game PUBLIC include PRIVATE src)
 target_compile_features(wh-app-game PUBLIC cxx_std_23)
 target_link_libraries(wh-app-game
-    PUBLIC wh-controls wh-app-sdl wh-assets wh-filesystem wh-map-generator wh-match-setup wh-protocol wh-renderer
-           wh-renderer-gpu wh-sim
+    PUBLIC wh-controls wh-app-sdl wh-assets wh-filesystem wh-match-setup wh-protocol wh-renderer
+           wh-renderer-gpu wh-shopper-map-generator wh-sim
     PRIVATE wh-app-sound wh-app-utils wh-audio wh-renderer-cpu wh-renderer-match-view wh-ids wh-match-engine wh-math
             spdlog::spdlog)
 wh_warnings(wh-app-game)

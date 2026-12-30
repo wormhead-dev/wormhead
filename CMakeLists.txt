@@ -29,7 +29,7 @@ add_subdirectory(code/engine/match-setup)
 add_subdirectory(code/engine/controls)
 add_subdirectory(code/engine/match-engine)
 add_subdirectory(code/engine/highlights)
-add_subdirectory(code/engine/map-generator)
+add_subdirectory(code/engine/shopper-map-generator)
 # RmlUi and FreeType, which the front end draws its interface with
 # (cmake/RmlUi.cmake), and their tests in tests/deps/rmlui. No fuzz target uses
 # them.

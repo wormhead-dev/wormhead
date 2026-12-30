@@ -62,7 +62,7 @@ jobs:
               code/app/sound/*|tests/app/sound/*)
                 echo audio ;;
               code/engine/assets/*|tests/assets/*|fuzz/assets/*|\
-              code/engine/map-generator/*|tests/map-generator/*|\
+              code/engine/shopper-map-generator/*|tests/shopper-map-generator/*|\
               code/engine/filesystem/*|tests/filesystem/*|fuzz/filesystem/*)
                 echo data ;;
               code/engine/sim/*|tests/sim/*|fuzz/sim/*|\

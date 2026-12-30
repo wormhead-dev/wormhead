@@ -15,7 +15,7 @@ namespace {
 
 // The map's land, or why not, whatever went wrong: drawing that throws gives
 // none.
-ShopperMaps::Made make(const ShopperMaps::Draw& draw, const map_generator::ShopperMapRequest& map) {
+ShopperMaps::Made make(const ShopperMaps::Draw& draw, const shopper_map_generator::ShopperMapRequest& map) {
     try {
         auto land = draw(map);
         if (!land) {
@@ -30,7 +30,7 @@ ShopperMaps::Made make(const ShopperMaps::Draw& draw, const map_generator::Shopp
 
 }  // namespace
 
-void ShopperMaps::want(const map_generator::ShopperMapRequest& map) {
+void ShopperMaps::want(const shopper_map_generator::ShopperMapRequest& map) {
     made_.reset();
     if (making_) {
         next_ = map;
@@ -53,7 +53,7 @@ std::optional<ShopperMaps::Made> ShopperMaps::follow() {
     return std::exchange(made_, std::nullopt);
 }
 
-void ShopperMaps::start(const map_generator::ShopperMapRequest& map) {
+void ShopperMaps::start(const shopper_map_generator::ShopperMapRequest& map) {
     try {
         making_.emplace([draw = draw_, map] { return make(draw, map); });
     } catch (const std::system_error& error) {

@@ -5,8 +5,8 @@
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/assets/pictures/paletted_picture.hh>
 #include <wh/game/maps/match_map.hh>
-#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +20,7 @@ namespace wh::game {
 // of the generator's styles, in their order.
 inline constexpr std::int32_t MAP_OUTLINES = 4;
 inline constexpr std::int32_t FIRST_SHOPPER_SHAPE = 2 * MAP_OUTLINES;
-inline constexpr std::int32_t SHOPPER_SHAPES = map_generator::SHOPPER_STYLE_COUNT;
+inline constexpr std::int32_t SHOPPER_SHAPES = shopper_map_generator::SHOPPER_STYLE_COUNT;
 inline constexpr std::int32_t MAP_SHAPES = FIRST_SHOPPER_SHAPE + SHOPPER_SHAPES;
 // The bridges' and the objects' pictures have ten frames each: frame f is
 // 100 * f / 9 percent.
@@ -122,7 +122,7 @@ public:
     void roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_seed);
     // The Shopper map whose land is being made, for the map to become; none
     // while none is.
-    [[nodiscard]] std::optional<map_generator::ShopperMapRequest> making() const;
+    [[nodiscard]] std::optional<shopper_map_generator::ShopperMapRequest> making() const;
     // The land making() asked for (shopper_land), or none when its seed gave
     // none, which leaves the map as it was. The map becomes it, under the same
     // theme and border. A generated map's own objects and bridges are back
@@ -168,7 +168,7 @@ private:
 
     // The Shopper map asked for, with what is stepped until its land is there.
     struct Making {
-        map_generator::ShopperStyle style = map_generator::ShopperStyle::CITY;
+        shopper_map_generator::ShopperStyle style = shopper_map_generator::ShopperStyle::CITY;
         std::uint32_t seed = 0;
         std::uint32_t object_seed = 0;
         Sliders sliders{};
@@ -180,7 +180,7 @@ private:
     // A drawn map's land; empty for any other map.
     std::vector<std::uint8_t> land_;
     // The style of the Shopper map it is, when it is one.
-    std::optional<map_generator::ShopperStyle> shopper_;
+    std::optional<shopper_map_generator::ShopperStyle> shopper_;
     std::optional<Making> making_;
     // While the map is a drawn one, the sliders of the generated map before.
     std::optional<Sliders> generated_sliders_;

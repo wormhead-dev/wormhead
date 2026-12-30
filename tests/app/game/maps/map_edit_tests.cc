@@ -6,8 +6,8 @@
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/game/maps/map_edit.hh>
 #include <wh/game/maps/match_map.hh>
-#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <support/png_builder.hh>
 
@@ -28,8 +28,8 @@ namespace {
 using wh::assets::MapHeader;
 using wh::assets::MapPicture;
 using wh::game::MapEdit;
-using wh::map_generator::ShopperStyle;
 using wh::match_setup::StepWay;
+using wh::shopper_map_generator::ShopperStyle;
 
 constexpr std::uint32_t SEED = 0x1234'5678;
 constexpr std::uint32_t OBJECT_SEED = 0x0BAD'CAFE;
@@ -503,7 +503,7 @@ TEST_CASE("a Shopper shape asks for its land, and the map stays as it was until 
     const MapEdit before = edit;
     CHECK_FALSE(edit.making().has_value());
     edit.roll(shape_of(ShopperStyle::ROOMS), 7, 8);
-    CHECK(edit.making() == wh::map_generator::ShopperMapRequest{.style = ShopperStyle::ROOMS, .seed = 7});
+    CHECK(edit.making() == wh::shopper_map_generator::ShopperMapRequest{.style = ShopperStyle::ROOMS, .seed = 7});
     CHECK(edit.shape() == shape_of(ShopperStyle::ROOMS));
     CHECK(edit.source() == before.source());
     CHECK_FALSE(edit.drawn());
