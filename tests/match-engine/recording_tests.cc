@@ -90,8 +90,8 @@ TEST_CASE("a match with WORMHEAD rules is recorded with its rules and its rounds
     REQUIRE(header.container_format == wagame::WORMHEAD_FORMAT);
     const std::vector<std::uint8_t> map_descriptor{2, 0, 0, 0};
     const std::vector<std::uint8_t> rules{1, 2, 3};
-    const std::vector<sim::Command> recorded{sim::open_round(0x05), sim::turn_time_up(2),
-                                             sim::Command{.id = sim::MessageId::FRAME}};
+    std::vector<sim::Command> recorded{sim::open_round(0x05), sim::turn_time_up(2),
+                                       sim::Command{.id = sim::MessageId::FRAME}};
     const auto written = wh::match_engine::write_recording(header, map_descriptor, recorded, rules);
     REQUIRE(written.has_value());
     const auto file = wagame::parse(written.value());
@@ -119,6 +119,15 @@ TEST_CASE("a match with WORMHEAD rules is recorded with its rules and its rounds
     REQUIRE(plain.has_value());
     CHECK(wagame::parse(plain.value()).value().wormhead_rules.empty());
     CHECK(wagame::parse(plain.value()).value().body == std::vector<std::uint8_t>{2});
+
+    // A command of WORMHEAD's own that has no opcode yet is not left out: the
+    // file would play another match.
+    recorded.insert(recorded.begin() + 1, sim::Command{.id = static_cast<sim::MessageId>(1099)});
+    const auto refused = wh::match_engine::write_recording(header, map_descriptor, recorded, rules);
+    REQUIRE_FALSE(refused.has_value());
+    const auto& body_error = std::get<wagame::BodyEncodeError>(refused.error());
+    CHECK(body_error.error == wh::protocol::commands::EncodeError::NOT_CARRIED);
+    CHECK(body_error.index == 1);
 }
 
 TEST_CASE("a command longer than the protocol's payload keeps the words that fit", "[live][recording]") {

@@ -22,8 +22,7 @@ std::uint32_t word(const commands::Command& command, std::size_t index) {
 
 // Command 108 ends a frame as command 2 does.
 bool ends_frame(const commands::Command& command) {
-    return command.id == commands::Id::FRAME_END ||
-           static_cast<sim::MessageId>(command.id) == sim::MessageId::END_OF_INPUT;
+    return command.id == commands::Id::FRAME_END || message_id(command.id) == sim::MessageId::END_OF_INPUT;
 }
 
 // The engine's commands the pump hands over while WA.exe runs a recording's
@@ -128,7 +127,7 @@ FedCommand StepFeed::pumped(sim::MatchState& state) const {
 
     const std::int32_t first = command.payload.word(0);
     if (const auto player = sim::pumped_quit(state, first, command.payload.word(1))) {
-        read.command.id = static_cast<commands::Id>(sim::MessageId::PLAYER_QUITS);
+        read.command.id = wire_id(sim::MessageId::PLAYER_QUITS);
         read.command.payload.set_word(0, *player);
         read.command.payload.set_word(1, static_cast<std::int32_t>(static_cast<std::uint32_t>(first) & 0xFFFFFFu));
     }
@@ -251,7 +250,7 @@ void StepFeed::pump(sim::MatchState& state, Pump mode, std::int32_t frame) {
             last_word_ = word(command, 0);
         }
 
-        const sim::MessageId id = ends_frame(command) ? sim::MessageId::FRAME : static_cast<sim::MessageId>(command.id);
+        const sim::MessageId id = ends_frame(command) ? sim::MessageId::FRAME : message_id(command.id);
 
         if (mode == Pump::TURN) {
             if (turn_ended) {
@@ -311,10 +310,9 @@ void StepFeed::pump(sim::MatchState& state, Pump mode, std::int32_t frame) {
 }
 
 void StepFeed::queue(sim::MessageId id) {
-    queue_.push_back(
-        {.offset = next_ < recorded_.size() ? recorded_[next_].offset : SIZE_MAX,
-         .command = commands::Command{.id = static_cast<commands::Id>(id), .payload = {}, .payload_size = 0},
-         .again = false});
+    queue_.push_back({.offset = next_ < recorded_.size() ? recorded_[next_].offset : SIZE_MAX,
+                      .command = commands::Command{.id = wire_id(id), .payload = {}, .payload_size = 0},
+                      .again = false});
 }
 
 }  // namespace wh::match_engine

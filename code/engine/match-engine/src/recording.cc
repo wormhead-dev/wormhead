@@ -40,6 +40,11 @@ std::expected<std::vector<std::uint8_t>, protocol::wagame::BodyEncodeError> enco
     wire.reserve(recorded.size());
 
     for (const sim::Command& command : recorded) {
+        if (!has_wire_id(command.id)) {
+            return std::unexpected(protocol::wagame::BodyEncodeError{
+                .error = protocol::commands::EncodeError::NOT_CARRIED, .index = wire.size()});
+        }
+
         wire.push_back({.command = wire_command(command)});
     }
 

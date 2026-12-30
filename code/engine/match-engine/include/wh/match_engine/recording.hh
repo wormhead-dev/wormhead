@@ -28,12 +28,15 @@ namespace wh::match_engine {
     std::int32_t logic_version, std::uint16_t container_format = protocol::wagame::NEWEST_FORMAT);
 
 // `command` as the protocol carries it: its opcode, its words and its size. A
-// command longer than the protocol's payload keeps the words that fit.
+// command longer than the protocol's payload keeps the words that fit. One of
+// WORMHEAD's own that has no opcode is not for a stream.
 [[nodiscard]] protocol::commands::Command wire_command(const sim::Command& command);
 
 // The body bytes of `recorded`, in order; a command the stream does not carry
 // is left out, as WA.exe leaves it out. A carried command whose payload cannot
-// be written (a text without its terminator) refuses the body, at its place.
+// be written (a text without its terminator) refuses the body, at its place,
+// and so does a command of WORMHEAD's own that has no opcode (NOT_CARRIED): the
+// match would play back without it as another one.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, protocol::wagame::BodyEncodeError> encode_recording(
     std::span<const sim::Command> recorded, const protocol::commands::Stream& stream);
 
