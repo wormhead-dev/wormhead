@@ -202,6 +202,12 @@ std::uint16_t read_u16(std::span<const std::uint8_t> bytes, std::size_t at) {
     return value;
 }
 
+// The most codes a row may take: WORMHEAD's own limit. Codes that draw nothing
+// can go on without end, and a few kilobytes hold millions of them. A row
+// whose every step moves on takes three codes a pixel at most, so under 6000
+// for a drawn map's 1920 pixels.
+constexpr std::uint32_t MAX_ROW_CODES = 0x10000;
+
 // The rows' state: the modes' and runs' models, the two modes before, the
 // row above's changes.
 class Rows {
@@ -221,6 +227,7 @@ public:
         std::int32_t a0 = -1;
         std::uint32_t colour = 0;
         std::size_t above = 1;
+        row_codes_ = 0;
         const auto store_black = [&](std::int32_t from, std::int32_t to) {
             if (changes.back() == from) {
                 changes.back() = to;
@@ -250,7 +257,7 @@ public:
                 return std::unexpected(DecodeFailure::ROW_OVERFLOW);
             }
 
-            const std::uint32_t mode = decoder_.symbol(modes_[before_ * MODE_SYMBOLS + last_]);
+            const std::uint32_t mode = next_code(modes_[before_ * MODE_SYMBOLS + last_]);
             before_ = last_;
             last_ = mode;
             std::int32_t next = 0;
@@ -299,6 +306,10 @@ public:
                 return std::unexpected(DecodeFailure::TRUNCATED);
             }
 
+            if (row_codes_ > MAX_ROW_CODES) {
+                return std::unexpected(DecodeFailure::TOO_MANY_CODES);
+            }
+
             a0 = next;
 
             if (a0 >= width_) {
@@ -317,15 +328,22 @@ private:
         std::int32_t total = 0;
 
         for (;;) {
-            const std::uint32_t code = decoder_.symbol(model);
+            const std::uint32_t code = next_code(model);
 
-            // Past the code's end the zeros could go on in steps for ever.
-            if (code <= LAST_TERMINATING_RUN || decoder_.exhausted()) {
+            // Past the code's end the zeros could go on in steps for ever, and
+            // before it the steps could go on past any number.
+            if (code <= LAST_TERMINATING_RUN || decoder_.exhausted() || row_codes_ > MAX_ROW_CODES) {
                 return total + static_cast<std::int32_t>(code);
             }
 
             total += (static_cast<std::int32_t>(code) - static_cast<std::int32_t>(LAST_TERMINATING_RUN)) * MAKEUP_STEP;
         }
+    }
+
+    // The next symbol of model, one more of the row's codes.
+    [[nodiscard]] std::uint32_t next_code(Model& model) {
+        ++row_codes_;
+        return decoder_.symbol(model);
     }
 
     Decoder& decoder_;
@@ -335,6 +353,7 @@ private:
     Model black_runs_;
     std::uint32_t last_ = FIRST_MODE;
     std::uint32_t before_ = FIRST_MODE;
+    std::uint32_t row_codes_ = 0;  // the codes read since the row's start
     std::vector<std::int32_t> above_;
 };
 

@@ -236,6 +236,80 @@ TEST_CASE("a row of more changes than the codec's buffer holds is refused", "[le
     CHECK(picture.error() == ltri::DecodeFailure::ROW_OVERFLOW);
 }
 
+TEST_CASE("a row of up to 65,536 codes is read, and one of more is refused", "[lead]") {
+    // Row 0: black at 5..6 of 16. Row 1: black at 3..4, then pairs of changes
+    // that draw nothing: black starts at 4 and ends there.
+    const auto start = [](int pairs) {
+        Encoder encoder;
+        encoder.runs(0, 5, 1);
+        encoder.mode(4);
+        encoder.runs(0, 3, 1);
+
+        for (int pair = 0; pair < pairs; ++pair) {
+            encoder.mode(5);
+            encoder.mode(6);
+        }
+
+        return encoder;
+    };
+
+    // Three codes before the pairs and three after: right below the 5, right
+    // below the 6, and the end.
+    Encoder most = start((65'536 - 6) / 2);
+    most.mode(4);
+    most.mode(4);
+    most.mode(4);
+    const auto picture = ltri::decode(most.finish(16, 2));
+    REQUIRE(picture.has_value());
+    CHECK(row_of(*picture, 1) == pixels({{0, 3}, {1, 1}, {0, 1}, {1, 1}, {0, 10}}));
+
+    // One pair more, and two codes after them: a pass, and the end.
+    Encoder one_more = start((65'536 - 4) / 2);
+    one_more.mode(8);
+    one_more.mode(4);
+    CHECK(ltri::decode(one_more.finish(16, 2)).error() == ltri::DecodeFailure::TOO_MANY_CODES);
+}
+
+TEST_CASE("the codes are counted for each row", "[lead]") {
+    // Four codes a row: the mode, the white run's two and the black run's one.
+    constexpr std::uint16_t HEIGHT = 20'000;
+    Encoder encoder;
+
+    for (int row = 0; row < HEIGHT; ++row) {
+        encoder.white_row(64);
+    }
+
+    CHECK(ltri::decode(encoder.finish(64, HEIGHT)).has_value());
+}
+
+TEST_CASE("a run of more 64-pixel steps than a row may take codes is refused at the limit", "[lead]") {
+    // The code is cut in the middle of the run, far past the limit: a reader
+    // that looked for the run's end would find the code's end instead.
+    constexpr std::int32_t LONGEST_STEP = 40 * 64;
+    Encoder encoder;
+    encoder.white_row(4 * 65'536 * LONGEST_STEP);
+    Bytes file = encoder.finish(16, 1);
+    file.resize(ltri::HEADER_SIZE + (file.size() - ltri::HEADER_SIZE) / 2);
+    CHECK(ltri::decode(file).error() == ltri::DecodeFailure::TOO_MANY_CODES);
+}
+
+TEST_CASE("one-pixel stripes on the widest row there is are read", "[lead]") {
+    // Three codes to every two pixels, 45,000 in all.
+    constexpr std::uint16_t WIDTH = 29'999;
+    Encoder encoder;
+    std::vector<std::uint8_t> stripes;
+
+    for (int pair = 0; pair < WIDTH / 2 + 1; ++pair) {
+        encoder.runs(0, 1, 1);
+        stripes.insert(stripes.end(), {0, 1});
+    }
+
+    stripes.resize(WIDTH);
+    const auto picture = ltri::decode(encoder.finish(WIDTH, 1));
+    REQUIRE(picture.has_value());
+    CHECK((picture->pixels == stripes));
+}
+
 TEST_CASE("a black span that ends before it starts is refused", "[lead]") {
     Encoder encoder;
     // Row 0: black at 0..1.

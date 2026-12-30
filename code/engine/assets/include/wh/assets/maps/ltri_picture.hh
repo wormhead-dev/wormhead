@@ -36,6 +36,10 @@ enum class DecodeFailure : std::uint8_t {
     BAD_SIZE,       // a width or height of 0, or one past the codec's 30000
     TRUNCATED,      // the code ends before the last row does (the codec's own error)
     ROW_OVERFLOW,   // a row's changes past what the codec takes (the game may crash)
+    // A row of more than 65,536 codes, where a drawn map's row needs under
+    // 6,000: codes that draw nothing let a small file keep the reader busy
+    // for minutes. The limit is WORMHEAD's own; the format has none.
+    TOO_MANY_CODES,
     // A run of fewer than no pixels (a change before the one before it, or
     // after a change past the row's end): the codec's row writer gets it as
     // it is; what it draws then is not known.
