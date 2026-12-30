@@ -1426,6 +1426,43 @@ TEST_CASE("a map file in pieces", "[lobby][client]") {
     CHECK_FALSE(session.client.map_ready());
 }
 
+TEST_CASE("a ready the host drops while it sends the map takes another press in a WORMHEAD lobby alone",
+          "[lobby][client]") {
+    const bool wormhead = GENERATE(true, false);
+    CAPTURE(wormhead);
+    Session session({.nick = "Me",
+                     .game_id = "42",
+                     .password = std::nullopt,
+                     .flag = 1,
+                     .version = {},
+                     .seed = SEED,
+                     .plays_wormhead_rules = [](std::span<const std::uint8_t>) { return true; }});
+    session.client.connected(0);
+    if (wormhead) {
+        session.host(lobby::wormhead_greeting(hex("01")).value());
+    }
+
+    session.host(lobby::accepted(500));
+    session.host(lobby::player_list(player_list()));
+    session.host(lobby::team_message({.slot = 0, .team = team_data("Host team", 0)}));
+    session.host(lobby::builtin_scheme(5));
+    REQUIRE(session.client.step() == Step::LOBBY);
+
+    // The first piece crosses the ready on its way, which the host drops.
+    REQUIRE(session.client.press_ready());
+    session.sent();
+    session.host(lobby::map_chunk(10, 0, Bytes(4)));
+    CHECK_FALSE(session.client.can_press_ready());
+
+    session.host(lobby::map_chunk(10, 4, Bytes(6)));
+    REQUIRE(session.client.map_ready());
+    CHECK_FALSE(session.client.own_ready());
+    CHECK(session.client.can_press_ready() == wormhead);
+    CHECK(session.client.press_ready() == wormhead);
+    const std::vector<Bytes> pressed{lobby::ready_flag({.ready = 1, .row = OWN_ROW})};
+    CHECK(session.sent() == (wormhead ? pressed : std::vector<Bytes>{}));
+}
+
 TEST_CASE("the host's map: a named map, a file, a file in pieces", "[lobby][client]") {
     Session session;
     session.join();
