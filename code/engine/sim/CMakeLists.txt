@@ -187,6 +187,8 @@ add_library(wh-sim STATIC
     src/manager/manager_update.hh
     src/manager/reaction_marks.cc
     src/manager/reaction_marks.hh
+    src/manager/rising_water.cc
+    src/manager/rising_water.hh
     src/manager/scales.cc
     src/manager/scales.hh
     src/manager/standings.cc

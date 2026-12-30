@@ -123,6 +123,22 @@ TEST_CASE("a reload keeps the WORMHEAD rules, logic version and checksum beside 
     CHECK(match_checksum(match.state) == without_rules);
 }
 
+TEST_CASE("a reload goes back to the rises of the scheme's water that the match had had", "[reload]") {
+    TestMatch match({1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules = WormheadRules{.rising_water = WormheadRisingWaterRule{}};
+    match.state.scheduled_rises = 2;
+    const StateImage snapshot = write_state(match.state);
+    const std::uint32_t checksum = match_checksum(match.state);
+    match.state.scheduled_rises = 5;
+    CHECK_FALSE(write_state(match.state) == snapshot);
+    CHECK(match_checksum(match.state) != checksum);
+
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    CHECK(match.state.scheduled_rises == 2);
+    CHECK(match_checksum(match.state) == checksum);
+}
+
 TEST_CASE("a reload forgets what pointed at the old entities", "[reload]") {
     TestMatch match({1});
     const StateImage snapshot = write_state(match.state);

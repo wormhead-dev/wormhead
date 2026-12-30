@@ -7,6 +7,7 @@
 #include <manager/manager_internal.hh>
 #include <manager/manager_sound.hh>
 #include <manager/manager_update.hh>
+#include <manager/rising_water.hh>
 #include <manager/scales.hh>
 #include <manager/turn.hh>
 #include <match/handlers.hh>
@@ -355,7 +356,7 @@ void receive_base(Manager& manager, const Message& message, MatchDelivery& deliv
         return;
     }
     case MessageId::WATER_RISE: {
-        const auto rise = decode<WaterRise>(message);
+        const WaterRise rise = rise_taken(match, frame, decode<WaterRise>(message));
         frame.water_rise_seconds = rise.seconds;
         frame.water_rise_from = math::Fixed::from_int(match.data.frame.water_level).raw();
         frame.water_rise_to = static_cast<std::int32_t>(

@@ -217,6 +217,7 @@ public:
                 .simultaneous_turns = state_.simultaneous_turns,
                 .immediate_shots = snapshot_immediate_shots(state_),
                 .round_gate = state_.round_gate,
+                .scheduled_rises = state_.scheduled_rises,
                 .object_random = snapshot_object_random(state_)};
     }
 
@@ -553,6 +554,7 @@ public:
         state_.settings = settings;
         state_.immediate_shots = image.immediate_shots;
         state_.round_gate = image.round_gate;
+        state_.scheduled_rises = image.scheduled_rises;
         object_random_ = image.object_random;
     }
 

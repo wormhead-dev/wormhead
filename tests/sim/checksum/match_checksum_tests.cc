@@ -294,9 +294,25 @@ TEST_CASE("every WORMHEAD rule field enters the checksum's rules part", "[match 
     put_word(expected, static_cast<std::uint32_t>(water.first_turn));
     put_word(expected, static_cast<std::uint32_t>(water.interval));
     put_word(expected, static_cast<std::uint32_t>(water.rise_pixels));
+    put_word(expected, match.state.scheduled_rises);
     const std::uint32_t contribution = all_checksum - rules_part;
     CHECK(contribution == hash_bytes(expected));
-    CHECK(contribution == 0x44CCBAC6u);
+    CHECK(contribution == 0xCBAC644Cu);
+}
+
+TEST_CASE("the rises a match has had are in its checksum with rising water alone", "[match checksum]") {
+    TestMatch match({2, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    const auto checksum_after = [&](std::uint32_t rises) {
+        match.state.scheduled_rises = rises;
+        return match_checksum(match.state);
+    };
+
+    match.state.wormhead_rules = WormheadRules{.rising_water = WormheadRisingWaterRule{}};
+    CHECK(checksum_after(0) != checksum_after(1));
+    CHECK(checksum_after(1) == checksum_after(1));
+    match.state.wormhead_rules = WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS};
+    CHECK(checksum_after(0) == checksum_after(1));
 }
 
 TEST_CASE("a step takes a sync point when the turn's worm has acted, and the next does not", "[match checksum]") {
