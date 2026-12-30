@@ -534,7 +534,7 @@ std::size_t Engine::step_from_queue(Session& session, LiveInput& input) {
 // may come before it. One that differs, that comes with none pending or that
 // is missing is reported, the player dropped, and the step ends there. Once
 // the team has surrendered in the step nothing is compared: a command 8 is
-// recorded as it came, and this machine's own goes out with its next step.
+// recorded as it came, and this machine's own is recorded with its next step.
 bool Engine::takes_peer_command(Session& session, const sim::Command& command) {
     const bool in_play = match_.transient.active_teams.remote != 0;
 

@@ -117,6 +117,9 @@ private:
     // What WA.exe checks before any command while a check is due: whether the
     // command skips it.
     void before(const sim::MatchState& match, const protocol::commands::Command& command);
+    // The recording was made with peers and no team of a player's is in play,
+    // as the match stands or since a surrender earlier in the step heard.
+    [[nodiscard]] bool peers_out_of_play(const sim::MatchState& match) const;
     // The start's check is missing, said once.
     void miss_start();
     void fail(Divergence::Kind kind, std::size_t offset, std::uint32_t recorded_word, std::uint32_t ours);
@@ -128,6 +131,8 @@ private:
     // The checksum of wh-sim's last sync point.
     std::uint32_t last_sync_ = 0;
     std::optional<Divergence> divergence_;
+    // The last team of a player's in play surrendered in the step heard.
+    bool surrendered_ = false;
     // A check is due.
     bool due_ = false;
     // The step the start's check was last made due in.

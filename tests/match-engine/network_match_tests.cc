@@ -922,7 +922,7 @@ TEST_CASE("the host's step that lacks the sync checksum due is reported, and the
         scripted.client.session->service();
         scripted.client.frame();
         CHECK(scripted.client.frames() > at);
-        // This machine's checksum goes with its own next step.
+        // This machine's checksum is recorded with its next step.
         scripted.client.frame();
         const std::vector<sim::Command> kept = client.take_recorded();
         CHECK(recorded(kept, sim::MessageId::SYNC_CHECKSUM) == own);
@@ -942,7 +942,7 @@ TEST_CASE("the host's step that lacks the sync checksum due is reported, and the
         CHECK(client.match().transient.active_teams.remote == 0);
         CHECK(scripted.client.session->playing(0));
         CHECK(client.take_recorded() == step);
-        // This machine's own still goes out, with its next step.
+        // This machine's own is recorded with its next step.
         CHECK(client.sync_pending());
         scripted.client.frame();
         CHECK(client.take_recorded().front() == own);
