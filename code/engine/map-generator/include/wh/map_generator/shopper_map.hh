@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace wh::map_generator {
 
@@ -18,6 +19,8 @@ enum class ShopperStyle : std::uint8_t {
     PLATFORMS,  // long shelves on several levels, with big pieces between them
     FLY,        // a tall thing in the middle under an open sky, to fly over
 };
+
+inline constexpr std::int32_t SHOPPER_STYLE_COUNT = std::to_underlying(ShopperStyle::FLY) + 1;
 
 struct ShopperMapRequest {
     ShopperStyle style = ShopperStyle::CITY;

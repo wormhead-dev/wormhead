@@ -235,6 +235,10 @@ bool MapEdit::unplayable_size() const {
 }
 
 std::int32_t MapEdit::shape() const {
+    if (shapeless()) {
+        return 0;
+    }
+
     if (const auto style = making_ ? std::optional(making_->style) : shopper_) {
         return FIRST_SHOPPER_SHAPE + std::to_underlying(*style);
     }

@@ -7,14 +7,15 @@
 
 #include <wh/game/maps/map_edit.hh>
 #include <wh/game/maps/match_map.hh>
+#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/rmlui/page_values.hh>
 #include <wh/rmlui/ui.hh>
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -44,8 +45,18 @@ constexpr auto STEPPERS = std::to_array<StepperName>({
     {.change = MapChange::BORDER, .name = "border:"},
 });
 
-// The Shopper maps' styles, from game::FIRST_SHOPPER_SHAPE on.
-constexpr std::array<std::string_view, game::SHOPPER_SHAPES> SHOPPER_NAMES{"City", "Rooms", "Platforms", "Fly"};
+struct StyleName {
+    map_generator::ShopperStyle style;
+    std::string_view name;
+};
+
+constexpr auto STYLE_NAMES = std::to_array<StyleName>({
+    {.style = map_generator::ShopperStyle::CITY, .name = "City"},
+    {.style = map_generator::ShopperStyle::ROOMS, .name = "Rooms"},
+    {.style = map_generator::ShopperStyle::PLATFORMS, .name = "Platforms"},
+    {.style = map_generator::ShopperStyle::FLY, .name = "Fly"},
+});
+static_assert(STYLE_NAMES.size() == map_generator::SHOPPER_STYLE_COUNT, "every Shopper style has a name");
 
 std::string shape_text(const game::MapEdit& edit) {
     if (edit.colour()) {
@@ -58,7 +69,8 @@ std::string shape_text(const game::MapEdit& edit) {
 
     const std::int32_t shape = edit.shape();
     if (shape >= game::FIRST_SHOPPER_SHAPE) {
-        return std::format("Shopper {}", SHOPPER_NAMES.at(static_cast<std::size_t>(shape - game::FIRST_SHOPPER_SHAPE)));
+        const auto style = static_cast<map_generator::ShopperStyle>(shape - game::FIRST_SHOPPER_SHAPE);
+        return std::format("Shopper {}", std::ranges::find(STYLE_NAMES, style, &StyleName::style)->name);
     }
 
     const bool cavern = shape >= game::MAP_OUTLINES;

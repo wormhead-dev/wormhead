@@ -20,7 +20,7 @@ namespace wh::game {
 // of the generator's styles, in their order.
 inline constexpr std::int32_t MAP_OUTLINES = 4;
 inline constexpr std::int32_t FIRST_SHOPPER_SHAPE = 2 * MAP_OUTLINES;
-inline constexpr std::int32_t SHOPPER_SHAPES = 4;
+inline constexpr std::int32_t SHOPPER_SHAPES = map_generator::SHOPPER_STYLE_COUNT;
 inline constexpr std::int32_t MAP_SHAPES = FIRST_SHOPPER_SHAPE + SHOPPER_SHAPES;
 // The bridges' and the objects' pictures have ten frames each: frame f is
 // 100 * f / 9 percent.

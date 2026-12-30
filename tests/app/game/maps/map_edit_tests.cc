@@ -608,6 +608,12 @@ TEST_CASE("a drawn map opens again as it was, a Shopper map in its style and ano
     CHECK(drawn.shapeless());
     CHECK(drawn.map() == edit.map());
     CHECK(drawn.shape() == 0);
+    // Nor has a cavern someone drew.
+    wh::assets::MapHeader cavern = edit.map();
+    cavern.cavern = 1;
+    drawn.load_drawn(cavern, drawn_land(400));
+    CHECK(drawn.shapeless());
+    CHECK(drawn.shape() == 0);
     // A shape rolled leaves it.
     drawn.roll(shape_of(ShopperStyle::CITY), 9, 10);
     CHECK_FALSE(drawn.shapeless());
