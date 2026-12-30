@@ -421,6 +421,9 @@ struct Header {
     std::optional<BuildStamp> build_stamp;         // from header format 16
     std::array<std::optional<TeamSlot>, 6> teams;  // at least one
     std::vector<std::uint8_t> trailing;            // after the last field; WA.exe never reads it
+    // What a file of WORMHEAD's own says of the match beside the chunk, whose
+    // container format is then 20.
+    std::optional<WormheadPart> wormhead{};
 
     friend bool operator==(const Header&, const Header&) = default;
 };
@@ -434,13 +437,18 @@ struct Header {
 [[nodiscard]] std::expected<Header, HeaderError> parse_header(std::span<const std::uint8_t> header,
                                                               std::uint16_t container_format);
 
+// The header of `file`: its chunk as above, refused where summarize refuses the
+// file, and WORMHEAD's part.
+[[nodiscard]] std::expected<Header, HeaderError> parse_header(const File& file);
+
 // The chunk parse_header read, byte for byte: write_header(*parse_header(h, f))
 // == h. A header built by hand is written when the chunk can hold it as it is
 // (each optional field exactly where the layout reads one, names in the form
 // the logic version reads, one alliance entry per alliance in use, the
 // prefix's size, ...), and refused with a HeaderWriteError otherwise, so
 // parse_header reads what it writes either as the same header or as one of
-// WA.exe's errors, never as another header.
+// WA.exe's errors, never as another header. WORMHEAD's part is not in the
+// chunk, but one that no file can hold beside it is refused too.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, HeaderWriteError> write_header(const Header& header);
 
 inline constexpr std::size_t EXTENDED_OPTIONS_SIZE = 0x6E;

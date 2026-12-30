@@ -398,6 +398,28 @@ list passes them on. Where one differs, both machines log an error with the
 round and the checksums, and show the notice "Out of sync" with the players'
 names, once in a match.
 
+### The replay file
+
+Every machine saves the match to its `User\Games`, as it saves any other. The
+file holds the match, not the stages: the commands of each play-out, as the
+engine took them on the real match, and the rules the match was played by
+([wormhead_replay.md](../formats/protocol/wormhead_replay.md)). It plays back
+like any replay, step for step, and needs no session, no stage and no round
+exchange:
+
+- **Rounds open** where they did. Under Immediate the match waits at its gate
+  in the playback too (`sim::rounds_gated`), and the file's own `OPEN_ROUND`
+  opens it.
+- **A player who left** is in the file as the command the original game records
+  for it, at the step where the match lost them (`Engine::player_left`), so the
+  teams surrender at the same step.
+- **A match that parted** says so. Each round that began with another checksum
+  on another machine has that machine's player and checksum before it
+  (`Engine::checksum_disagreed`), so two machines' files show the first round in
+  which they differed.
+
+A round that was still being recorded when the match ended is not in the file.
+
 ### The wire's version
 
 Every message and payload begins with the round exchange's version, now 3. A

@@ -2,6 +2,7 @@
 #include <wh/match_engine/replay_checks.hh>
 
 #include <checksum_set.hh>
+#include <wire_ids.hh>
 
 #include <wh/match_engine/engine_options.hh>
 #include <wh/match_engine/step_feed.hh>
@@ -71,8 +72,7 @@ bool may_precede_start(const sim::MatchState& match, const commands::Command& co
 // Whether the command is the surrender of the one team of a player's in play,
 // which is out of play for the rest of the step.
 bool takes_last_out(const sim::MatchState& match, const commands::Command& command) {
-    if (static_cast<sim::MessageId>(command.id) != sim::MessageId::SURRENDER ||
-        match.transient.active_teams.with_player != 1) {
+    if (message_id(command.id) != sim::MessageId::SURRENDER || match.transient.active_teams.with_player != 1) {
         return false;
     }
 

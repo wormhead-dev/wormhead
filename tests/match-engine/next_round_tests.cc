@@ -80,7 +80,7 @@ Replay replay(std::string_view name) {
     const auto bytes = sim::testing::file_bytes(path);
     auto file = wagame::parse(bytes);
     REQUIRE(file.has_value());
-    auto header = wagame::parse_header(file->header, file->container_format);
+    auto header = wagame::parse_header(*file);
     REQUIRE(header.has_value());
     auto request = wh::match_setup::request_from_header(header.value(), {}, wh::testing::installed_builtin_schemes());
     REQUIRE(request.has_value());
@@ -132,8 +132,8 @@ TEST_CASE("a played round's results give the next round's request WA.exe wrote",
         auto set_up = wh::match_setup::set_up_match(played.request, source.value(), folder,
                                                     wh::match_setup::GfxArchive::GFX, &trace);
         REQUIRE(set_up.has_value());
-        const auto commands = wagame::decode_body(
-            played.file.body, wagame::replay_stream(played.file.container_format, played.header.prefix));
+        const auto commands =
+            wagame::decode_body(played.file.body, wagame::replay_stream(played.file, played.header.prefix));
         REQUIRE(commands.has_value());
         sim::MatchState& state = set_up->built->state;
         const wh::match_engine::PlaybackResult result = wh::match_engine::play_back(

@@ -8,6 +8,12 @@
 // writes container format 20 and reads 1 to 20; the community's replays use
 // 12, 19 and 20.
 //
+// A match played by WORMHEAD rules is no match of WA.exe's, so its recording
+// has a container format of WORMHEAD's own, which WA.exe refuses to open. It
+// is a file of format 20 with one block more, WORMHEAD's part (WormheadPart),
+// between the header chunk and the command stream, and its stream can hold the
+// commands of WORMHEAD's rounds (docs/formats/protocol/wormhead_replay.md).
+//
 // The header chunk starts with a prefix whose shape depends on the container
 // format (see summarize) and continues with the match or mission setup and
 // the team slots, which wagame_header.hh reads. The command stream decodes
@@ -21,38 +27,71 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace wh::protocol::wagame {
 
-inline constexpr std::uint16_t MAGIC = 0x4157;        // the bytes "WA"
-inline constexpr std::uint16_t NEWEST_FORMAT = 20;    // what 3.8.1 writes
+inline constexpr std::uint16_t MAGIC = 0x4157;          // the bytes "WA"
+inline constexpr std::uint16_t NEWEST_FORMAT = 20;      // what 3.8.1 writes
 inline constexpr std::uint16_t STRUCT_DUMP_FORMAT = 1;  // read, not supported (see ParseError)
+// WORMHEAD's own, the bytes "WH": far from the numbers the original game counts
+// up to. It never changes; WormheadPart says which version made the file.
+inline constexpr std::uint16_t WORMHEAD_FORMAT = 0x4857;
+
+// What a file of WORMHEAD's own says of its match and WA.exe's formats have no
+// place for: a u32 size, then the fields in this order. A later version may
+// only add to its end.
+struct WormheadPart {
+    // The logic version of WORMHEAD's own the match was played at (s32).
+    std::int32_t logic_version = 0;
+    // The match was played over a network (u8, 0 or 1).
+    bool online = false;
+    // The match's rules block (u32 size, not 0, and the bytes;
+    // wh/assets/game_files/wormhead_rules.hh).
+    std::vector<std::uint8_t> rules{};
+    // What a later version added.
+    std::vector<std::uint8_t> trailing{};
+
+    friend bool operator==(const WormheadPart&, const WormheadPart&) = default;
+};
 
 struct File {
     std::uint16_t container_format = NEWEST_FORMAT;
     std::vector<std::uint8_t> map_descriptor;
     std::vector<std::uint8_t> header;  // the header chunk
-    std::vector<std::uint8_t> body;    // the recorded command stream
+    std::optional<WormheadPart> wormhead{};  // in a file of WORMHEAD_FORMAT, and only there
+    std::vector<std::uint8_t> body;  // the recorded command stream
 
     friend bool operator==(const File&, const File&) = default;
 };
 
 enum class ParseError : std::uint8_t {
     BAD_MAGIC,             // not "WA", or shorter than 4 bytes (WA.exe: -2)
-    BAD_FORMAT,            // a container format outside 1..20 (-3)
+    BAD_FORMAT,            // a container format outside 1..20 that isn't WORMHEAD's own (-3)
     TRUNCATED_DESCRIPTOR,  // the map descriptor runs past the file (-2)
     EMPTY_DESCRIPTOR,      // a map descriptor of size 0, which WA.exe cannot read (-1)
     UNSUPPORTED_FORMAT,    // format 1: an old build's own header layout; no known replay uses it
     TRUNCATED_HEADER,      // the header chunk runs past the file (-2)
     EMPTY_HEADER,          // a header chunk of size 0 (-1)
+    // A file of WORMHEAD's own whose map descriptor or header chunk is cut off or
+    // empty, or whose part runs past the file, ends inside a field, has no rules
+    // or a network mark other than 0 and 1 (-3, as for every file of its format).
+    DAMAGED_WORMHEAD_FILE,
 };
 
 [[nodiscard]] std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes);
 
-// The bytes of `file`, laid out as the game writes them.
+// The bytes of `file`, laid out as the game writes them, with WORMHEAD's part
+// where the file has one.
 [[nodiscard]] std::vector<std::uint8_t> write(const File& file);
+
+// The container format whose header chunk and commands a file of
+// `container_format` has: the same, and for WORMHEAD's own WA.exe's newest.
+[[nodiscard]] constexpr std::uint16_t chunk_format(std::uint16_t container_format) {
+    return container_format == WORMHEAD_FORMAT ? NEWEST_FORMAT : container_format;
+}
 
 // What a time record says happened to the recording (the /getlog writer
 // prints the language text LOG_TS_CREATION + kind).
@@ -82,8 +121,8 @@ enum class BodyKind : std::uint8_t {
 // The header chunk's prefix, up to the body kind. By container format:
 //   10 and up: u16 frame counter, always 0
 //   12 to 17:  u8 network peer count, 0 to 2
-//   18 to 20:  u8 v, 0 to 3: v != 0 marks an online recording, v - 1 peers when v is 2 or 3
-//   10 and up: u16 header format, 1 to the container format
+//   18 and up: u8 v, 0 to 3: v != 0 marks an online recording, v - 1 peers when v is 2 or 3
+//   10 and up: u16 header format, 1 to the container format and at most 20
 //   10 and up: time records (u32 time, u8 kind) up to and including the first CREATION
 //   all:       s32 logic version, -4 to 500; u8 body kind, 1 to 3
 //   7 to 9:    one u32 time after the body kind, a CREATION record
@@ -91,8 +130,8 @@ enum class BodyKind : std::uint8_t {
 // recording counts as online.
 struct HeaderSummary {
     bool recorded_online = false;
-    // Network peers (routed mode -2 when not 0). Only container formats 12 to
-    // 20 carry it: below 12 WA.exe keeps the peer count the previous load or
+    // Network peers (routed mode -2 when not 0). Only container formats from 12
+    // on carry it: below 12 WA.exe keeps the peer count the previous load or
     // match left and checks the players against it; 0 is what a fresh process
     // has.
     std::uint8_t peers = 0;
@@ -112,7 +151,7 @@ enum class HeaderError : std::uint8_t {
     TRUNCATED,                          // a field runs past the header chunk (WA.exe: -2)
     FRAME_COUNTER_NOT_ZERO,             // (-3)
     PEER_COUNT_OUT_OF_RANGE,            // (-2)
-    FORMAT_OUT_OF_RANGE,                // the header format is 0 or above the container format (-2)
+    FORMAT_OUT_OF_RANGE,                // the header format is 0, above the container format or above 20 (-2)
     TIMESTAMP_KIND_OUT_OF_RANGE,        // (-2)
     LOGIC_VERSION_OUT_OF_RANGE,         // (-3)
     BODY_KIND_OUT_OF_RANGE,             // (-2)
@@ -137,10 +176,10 @@ enum class HeaderError : std::uint8_t {
     MISSION_NAME_COUNT_OUT_OF_RANGE,    // a mission names more than 13 players (-2)
     MISSION_FIXED_WEAPON_OUT_OF_RANGE,  // a mission worm's fixed weapon above 70, the last weapon kind (-2)
     MISSION_EVENT_COUNT_OUT_OF_RANGE,  // a mission's event queue or sequence longer than 128 (-2)
-    // Container formats this reader never sees. WA.exe refuses 0 and 21 up
-    // before it reads the header (-3), and reads format 1's header in an old
-    // build's own layout, not with this code (-9 in
-    // /getscheme's mode, as ParseError::UNSUPPORTED_FORMAT).
+    // Container formats this reader never sees: 0, 21 up and 1. WA.exe refuses
+    // 0 and 21 up before it reads the header (-3), and reads format 1's header
+    // in an old build's own layout, not with this code (-9 in /getscheme's
+    // mode, as ParseError::UNSUPPORTED_FORMAT).
     CONTAINER_FORMAT_OUT_OF_RANGE,
     CONTAINER_FORMAT_UNSUPPORTED,
 };
@@ -160,6 +199,7 @@ enum class HeaderWriteError : std::uint8_t {
     PREFIX_SIZE,  // HeaderSummary::size is not the size of the prefix written
     SETUP_KIND,  // a MatchSetup for body kind 2 or 3, or a MissionSetup for kind 1
     FIELD_LAYOUT,  // an optional field holds a value the layout does not read, or none where it reads one
+    WORMHEAD_PART,  // WORMHEAD's part has no rules, or its chunk is not an offline one of format 20
     NAME_FORM,  // a team or worm name not 17 raw bytes below logic version 10, or not counted from 10
     SCHEME_SIZE,  // below header format 20, a version 1 or 2 scheme of other than 0xD8 or 0x124 bytes
     EMPTY_MARKER,  // a present player or team slot whose marker is 0, which reads as an empty slot
@@ -170,23 +210,32 @@ enum class HeaderWriteError : std::uint8_t {
 
 // The prefix of a header chunk of container format 2 to 20, or the first error
 // WA.exe throws on it. Other container formats are refused
-// (CONTAINER_FORMAT_OUT_OF_RANGE, _UNSUPPORTED).
+// (CONTAINER_FORMAT_OUT_OF_RANGE, _UNSUPPORTED), WORMHEAD's own too: its chunk
+// says only half of what its match is.
 [[nodiscard]] std::expected<HeaderSummary, HeaderError> summarize(std::span<const std::uint8_t> header,
                                                                   std::uint16_t container_format);
 
+// The prefix of `file`'s header chunk. In a file of WORMHEAD's own it is one of
+// format 20 without the online mark, which would have the original game's rules
+// for an online recording play it; a chunk with it gives
+// PEER_COUNT_OUT_OF_RANGE.
+[[nodiscard]] std::expected<HeaderSummary, HeaderError> summarize(const File& file);
+
 // The prefix bytes summarize read: write_prefix(*summarize(h, f), f) is the
 // first summary.size bytes of h. Written as WA.exe writes them: the frame
-// counter 0, the peer count (12 to 17) or the online byte (18 to 20: 0
+// counter 0, the peer count (12 to 17) or the online byte (18 and up: 0
 // offline, peers + 1 online), the time records in order, and for formats 7 to
 // 9 each record's time after the kind. A summary the container format cannot
 // hold as it is gives PREFIX_LAYOUT or PREFIX_SIZE.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, HeaderWriteError> write_prefix(const HeaderSummary& summary,
                                                                                       std::uint16_t container_format);
 
-// The stream WA.exe decodes a file's command stream in: mode -2 with network
-// peers, -3 for an online recording, -1 otherwise; the logic version; and the
-// container format, which is what the decoder gets, not the header format.
-[[nodiscard]] commands::Stream replay_stream(std::uint16_t container_format, const HeaderSummary& summary);
+// The stream WA.exe decodes a file's command stream in, `summary` being its
+// prefix: mode -2 with network peers, -3 for an online recording, -1 otherwise;
+// the logic version; and the container format, which is what the decoder gets,
+// not the header format. The stream of WORMHEAD's own file is one of format 20
+// that carries WORMHEAD's commands too.
+[[nodiscard]] commands::Stream replay_stream(const File& file, const HeaderSummary& summary);
 
 // Whether WA.exe runs the frames between turns itself when it plays the file:
 // a recording made online, unless its peers' streams are routed in it

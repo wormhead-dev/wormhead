@@ -389,13 +389,7 @@ std::size_t Engine::advance(LiveInput& input) {
     // it (command 9).
     if (match_.data.frame.frame == 0) {
         sync_checksum_ = start_checksum_;
-
-        if (options_.records) {
-            recorded_.push_back(sim::Command{.id = sim::MessageId::START_CHECKSUM,
-                                             .payload = {static_cast<std::int32_t>(start_checksum_)},
-                                             .size = 4});
-            record_module_report();
-        }
+        record_start();
     }
 
     return live_step(input);
@@ -738,6 +732,30 @@ bool Engine::quit_round() {
     sim::begin_round_end(match_, options_.observer);
     menu_ = EngineMenu::CLOSED;
     return true;
+}
+
+// Once: the start's checksum, then the module report.
+void Engine::record_start() {
+    if (!options_.records || std::exchange(start_recorded_, true)) {
+        return;
+    }
+
+    record({.id = sim::MessageId::START_CHECKSUM, .payload = {static_cast<std::int32_t>(start_checksum_)}, .size = 4});
+    record_module_report();
+}
+
+void Engine::player_left(std::int32_t player, sim::LeaveReason reason) {
+    // Before the first step too, the start's checksum comes first.
+    record_start();
+    record({.id = sim::MessageId::PLAYER_LEFT, .payload = {player, std::to_underlying(reason)}, .size = 8});
+    sim::peer_left(match_, player, reason);
+}
+
+void Engine::checksum_disagreed(std::int32_t player, std::uint32_t checksum) {
+    record_start();
+    record({.id = sim::MessageId::CHECKSUM_DISAGREED,
+            .payload = {static_cast<std::int32_t>(checksum), player},
+            .size = 8});
 }
 
 void Engine::record_module_report() {

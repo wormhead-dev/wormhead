@@ -67,7 +67,7 @@ struct MatchPlay {
     MatchPlay(sim::MatchState&& state, const sim::SettingsBlock& set_up_with, std::uint32_t first_checksum,
               const std::filesystem::path& game_folder, std::vector<std::uint8_t>&& land,
               std::shared_ptr<sound::MatchSound>&& heard_with, const controls::BindingSet& bindings,
-              std::optional<RoundLog>&& round_log, std::unique_ptr<OnlinePlay> round = nullptr);
+              RoundLog&& round_log, std::unique_ptr<OnlinePlay> round = nullptr);
 
     // The engine is made before the world: what it tells reaches the world
     // once the match is shown. This machine's input hears it first, as

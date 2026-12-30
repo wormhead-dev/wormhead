@@ -420,7 +420,7 @@ TEST_CASE("WA.exe's offline matches set up from the team file give their recorde
         const auto bytes = wh::sim::testing::file_bytes(entry.path());
         const auto file = wagame::parse(bytes);
         REQUIRE(file.has_value());
-        const auto header = wagame::parse_header(file.value().header, file.value().container_format);
+        const auto header = wagame::parse_header(file.value());
         REQUIRE(header.has_value());
 
         // Matches of logic version 500, from this install's team file.
@@ -478,8 +478,8 @@ TEST_CASE("WA.exe's offline matches set up from the team file give their recorde
         const auto set_up = wh::match_setup::set_up_match(live.value().request, live.value().land, folder,
                                                           wh::match_setup::GfxArchive::GFX);
         REQUIRE(set_up.has_value());
-        const auto body = wagame::decode_body(
-            file.value().body, wagame::replay_stream(file.value().container_format, header.value().prefix));
+        const auto body =
+            wagame::decode_body(file.value().body, wagame::replay_stream(file.value(), header.value().prefix));
         REQUIRE(body.has_value());
         const auto start = std::ranges::find_if(body.value(), [](const wagame::RecordedCommand& command) {
             return command.command.id == wh::protocol::commands::Id::START_CHECKSUM;

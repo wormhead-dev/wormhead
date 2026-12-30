@@ -34,7 +34,7 @@ std::uint8_t next_placing_team(Manager& manager, MatchState& match) {
 }  // namespace
 
 bool rounds_gated(const MatchState& match) {
-    return match.setup.network && simultaneous_active(match) && immediate_turn_end(match);
+    return over_network(match) && simultaneous_active(match) && immediate_turn_end(match);
 }
 
 bool round_waiting(const MatchState& match) { return match.round_gate.phase == RoundGatePhase::WAITING; }

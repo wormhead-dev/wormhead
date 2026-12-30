@@ -512,7 +512,7 @@ std::string play(const fs::path& path, const wh::filesystem::GameFolder& folder,
         return "the file does not parse";
     }
 
-    const auto header = wagame::parse_header(file->header, file->container_format);
+    const auto header = wagame::parse_header(*file);
     if (!header) {
         return "the header does not parse";
     }
@@ -545,8 +545,8 @@ std::string play(const fs::path& path, const wh::filesystem::GameFolder& folder,
         return std::format("setup stops: {}", set_up.error().detail);
     }
 
-    const auto summary = wagame::summarize(file->header, file->container_format);
-    const auto recorded = wagame::decode_body(file->body, wagame::replay_stream(file->container_format, *summary));
+    const auto summary = wagame::summarize(*file);
+    const auto recorded = wagame::decode_body(file->body, wagame::replay_stream(*file, *summary));
     if (!recorded) {
         return "the body does not decode";
     }

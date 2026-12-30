@@ -424,7 +424,7 @@ TEST_CASE("the dataset's online matches set up again from their lobby give their
             continue;
         }
 
-        const auto header = wagame::parse_header(file.value().header, file.value().container_format);
+        const auto header = wagame::parse_header(file.value());
         if (!header || !std::holds_alternative<wagame::MatchSetup>(header.value().setup)) {
             continue;
         }
@@ -551,8 +551,8 @@ TEST_CASE("the dataset's online matches set up again from their lobby give their
             continue;  // a setup the library stops on, as it does for the recording
         }
 
-        const auto body = wagame::decode_body(
-            file.value().body, wagame::replay_stream(file.value().container_format, header.value().prefix));
+        const auto body =
+            wagame::decode_body(file.value().body, wagame::replay_stream(file.value(), header.value().prefix));
         REQUIRE(body.has_value());
         const auto start = std::ranges::find_if(body.value(), [](const wagame::RecordedCommand& command) {
             return command.command.id == wh::protocol::commands::Id::START_CHECKSUM;

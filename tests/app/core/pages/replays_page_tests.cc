@@ -204,6 +204,11 @@ TEST_CASE("the Replays card's length and game are what the file tells", "[app]")
     CHECK(with(facts).at("card_length") == PageValue{std::string()});
     facts.made_by_3_8_1 = false;
     CHECK(with(facts).at("card_made") == PageValue{std::string("Another version")});
+    // A match with WORMHEAD rules is one that no version of WA plays.
+    facts.wormhead = true;
+    CHECK(with(facts).at("card_made") == PageValue{std::string("WORMHEAD")});
+    facts.made_by_3_8_1 = true;
+    CHECK(with(facts).at("card_made") == PageValue{std::string("WORMHEAD")});
     // With no team the title is the file's name's.
     CHECK(with(facts).at("card_title") == PageValue{std::string("a")});
     CHECK(with(facts).at("card_teams") == PageValue{PageRows{}});

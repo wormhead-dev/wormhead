@@ -268,12 +268,15 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
     }
 
     CHECK(rig.matches[0]->steps() > 0);
+    // Each machine saves the match, under a name of its own.
     const auto host_saved = rig.matches[0]->save_recording();
     const auto guest_saved = rig.matches[1]->save_recording();
     REQUIRE(host_saved.has_value());
     REQUIRE(guest_saved.has_value());
-    CHECK_FALSE(host_saved->has_value());
-    CHECK_FALSE(guest_saved->has_value());
+    REQUIRE(host_saved->has_value());
+    REQUIRE(guest_saved->has_value());
+    CHECK(host_saved->value().name.ends_with(" [Online] @Player0, Player1.WAgame"));
+    CHECK(guest_saved->value().name.ends_with(" [Online] Player0, @Player1.WAgame"));
     CHECK(rig.matches[0]->finish_online(1).has_value());
     CHECK(rig.matches[1]->finish_online(1).has_value());
     std::size_t replays = 0;
@@ -282,7 +285,7 @@ TEST_CASE("online simultaneous match stays in sync across two rounds over Stream
             ++replays;
         }
     }
-    CHECK(replays == 0);
+    CHECK(replays == 2);
 }
 
 TEST_CASE("a simultaneous match shows the round's status under the board, alike on either backend",

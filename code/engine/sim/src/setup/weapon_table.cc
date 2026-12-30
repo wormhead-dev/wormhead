@@ -164,14 +164,9 @@ bool double_time_withheld(const SettingsBlock& settings) {
            settings.turn_seconds >= ENDLESS_TURN_SECONDS;
 }
 
-// In playback, while one participant or none plays; live, without the
-// network's event sink.
+// Invisibility is for matches over a network.
 bool invisibility_withheld(const SettingsBlock& settings, const MatchSetup& setup) {
-    if (settings.plays_recording != 0) {
-        return settings.participant_count <= 1;
-    }
-
-    return !setup.network;
+    return !over_network(setup, settings.plays_recording != 0, settings.participant_count);
 }
 
 // The tests every kind takes.

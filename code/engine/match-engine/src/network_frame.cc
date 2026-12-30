@@ -2,6 +2,7 @@
 // The engine's frames over a network (network.hh): the network frame's steps
 // and the round's end that waits for the peers.
 #include <checksum_set.hh>
+#include <wire_ids.hh>
 
 #include <wh/match_engine/engine.hh>
 #include <wh/match_engine/recording.hh>
@@ -547,7 +548,7 @@ bool Engine::takes_peer_command(Session& session, const sim::Command& command) {
         if (sync_agrees(command)) {
             return true;
         }
-    } else if (in_play && sync_pending_ && !in_checksum_set(static_cast<protocol::commands::Id>(command.id))) {
+    } else if (in_play && sync_pending_ && !in_checksum_set(wire_id(command.id))) {
         sync_missing();
     } else {
         return true;

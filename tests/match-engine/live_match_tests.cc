@@ -8,6 +8,7 @@
 #include <wh/match_engine/recording.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/match_observer.hh>
+#include <wh/sim/messages/player_command.hh>
 #include <wh/sim/messages/sync_command.hh>
 #include <wh/sim/state/manager.hh>
 #include <wh/sim/state/worm.hh>
@@ -1061,6 +1062,74 @@ TEST_CASE("a recorded match's start carries the module report after command 9, f
     const std::int32_t local = live.match().settings.local_player;
     CHECK(recorded[1] ==
           sim::Command{.id = sim::MessageId::BLOB, .payload = {local, 6, 0x03020106, 0x0504}, .size = 14});
+}
+
+TEST_CASE("a player who is gone leaves the match and its recording at the same step", "[live]") {
+    constexpr std::int32_t GONE = 1;
+    const sim::Command left{
+        .id = sim::MessageId::PLAYER_LEFT, .payload = {GONE, std::to_underlying(sim::LeaveReason::LEFT)}, .size = 8};
+    const bool started = GENERATE(false, true);
+    CAPTURE(started);
+    Start start = two_teams();
+    Run run;
+    NoInput input;
+    EngineOptions options = run.options();
+    options.records = true;
+    options.module_report = {1, 2, 3, 4};
+    Engine live(std::move(start.state), start.checksum, std::move(options));
+    live.match().transient.presence.in_match.at(GONE) = 1;
+    if (started) {
+        live.frame(input);
+        static_cast<void>(live.take_recorded());
+    }
+
+    live.player_left(GONE, sim::LeaveReason::LEFT);
+    CHECK(live.match().transient.presence.in_match.at(GONE) == 0);
+    live.frame(input);
+    const std::vector<sim::Command> recorded = live.take_recorded();
+    if (started) {
+        CHECK(recorded == std::vector<sim::Command>{left, sim::Command{.id = sim::MessageId::FRAME}});
+    } else {
+        // The recording opens with the start's checksum all the same, once.
+        REQUIRE(recorded.size() == 4);
+        CHECK(recorded[0] == sim::Command{.id = sim::MessageId::START_CHECKSUM,
+                                          .payload = {static_cast<std::int32_t>(start.checksum)},
+                                          .size = 4});
+        CHECK(recorded[1].id == sim::MessageId::BLOB);
+        CHECK(recorded[2] == left);
+        CHECK(recorded[3] == sim::Command{.id = sim::MessageId::FRAME});
+    }
+
+    // An unrecorded match hears of it alone.
+    Start again = two_teams();
+    Run quiet;
+    Engine unrecorded(std::move(again.state), again.checksum, quiet.options());
+    unrecorded.match().transient.presence.in_match.at(GONE) = 1;
+    unrecorded.player_left(GONE, sim::LeaveReason::LEFT);
+    CHECK(unrecorded.match().transient.presence.in_match.at(GONE) == 0);
+    unrecorded.frame(input);
+    CHECK(unrecorded.take_recorded().empty());
+}
+
+TEST_CASE("a recording says whose match had another checksum, and the match plays on", "[live]") {
+    constexpr std::int32_t OTHER = 1;
+    constexpr std::uint32_t THEIRS = 0xFEDCBA98;
+    Start start = two_teams();
+    Run run;
+    NoInput input;
+    EngineOptions options = run.options();
+    options.records = true;
+    Engine live(std::move(start.state), start.checksum, std::move(options));
+    live.checksum_disagreed(OTHER, THEIRS);
+    CHECK(sim::match_checksum(live.match()) == start.checksum);
+    CHECK(live.frame(input) == 1);
+    const std::vector<sim::Command> recorded = live.take_recorded();
+    REQUIRE(recorded.size() == 3);
+    CHECK(recorded[0].id == sim::MessageId::START_CHECKSUM);
+    CHECK(recorded[1] == sim::Command{.id = sim::MessageId::CHECKSUM_DISAGREED,
+                                      .payload = {static_cast<std::int32_t>(THEIRS), OTHER},
+                                      .size = 8});
+    CHECK(recorded[2].id == sim::MessageId::FRAME);
 }
 
 TEST_CASE("a module report keeps the first 1024 bytes a blob carries", "[live]") {

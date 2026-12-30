@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -52,6 +53,44 @@ void put_u32(std::vector<std::uint8_t>& out, std::uint32_t value) {
 void put_block(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> block) {
     put_u32(out, static_cast<std::uint32_t>(block.size()));
     out.insert(out.end(), block.begin(), block.end());
+}
+
+// The fields of WORMHEAD's part before its rules: the logic version, the
+// network mark and the size of the rules.
+constexpr std::size_t WORMHEAD_FIELDS_SIZE = 9;
+
+std::optional<WormheadPart> read_wormhead_part(ByteReader& in) {
+    const auto block = sized_block(in);
+    if (!block) {
+        return std::nullopt;
+    }
+
+    ByteReader fields(*block);
+    if (!fields.has(WORMHEAD_FIELDS_SIZE)) {
+        return std::nullopt;
+    }
+
+    const auto logic_version = static_cast<std::int32_t>(fields.u32());
+    const std::uint8_t online = fields.u8();
+    const auto rules = sized_block(fields);
+    if (online > 1 || !rules) {
+        return std::nullopt;
+    }
+
+    const auto trailing = fields.rest();
+    return WormheadPart{.logic_version = logic_version,
+                        .online = online != 0,
+                        .rules = {rules->begin(), rules->end()},
+                        .trailing = {trailing.begin(), trailing.end()}};
+}
+
+void put_wormhead_part(std::vector<std::uint8_t>& out, const WormheadPart& part) {
+    std::vector<std::uint8_t> fields;
+    put_u32(fields, static_cast<std::uint32_t>(part.logic_version));
+    fields.push_back(part.online ? std::uint8_t{1} : std::uint8_t{0});
+    put_block(fields, part.rules);
+    fields.insert(fields.end(), part.trailing.begin(), part.trailing.end());
+    put_block(out, fields);
 }
 
 // The container formats whose header prefix has each field.
@@ -114,7 +153,7 @@ private:
     ByteReader in_;
 };
 
-// The peer byte of formats 12 to 20.
+// The peer byte of formats 12 and up.
 std::expected<void, HeaderError> read_peers(PrefixReader& in, std::uint16_t format, HeaderSummary& summary) {
     if (has_peer_count(format)) {
         const auto peers = in.s8_up_to(2, HeaderError::PEER_COUNT_OUT_OF_RANGE);
@@ -179,7 +218,7 @@ bool prefix_holds(const HeaderSummary& summary, std::uint16_t format) {
     return times_hold(summary.times, format);
 }
 
-// The time records of formats 10 to 20, up to and including the first
+// The time records of formats 10 and up, up to and including the first
 // CREATION; WA.exe keeps them in a deque, newest first.
 std::expected<void, HeaderError> read_times(PrefixReader& in, HeaderSummary& summary) {
     TimeRecord record;
@@ -205,19 +244,8 @@ std::expected<void, HeaderError> read_times(PrefixReader& in, HeaderSummary& sum
     return {};
 }
 
-}  // namespace
-
-std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
-    ByteReader in(bytes);
-    if (!in.has(4) || in.u16() != MAGIC) {
-        return std::unexpected(ParseError::BAD_MAGIC);
-    }
-
-    const std::uint16_t format = in.u16();
-    if (format < STRUCT_DUMP_FORMAT || format > NEWEST_FORMAT) {
-        return std::unexpected(ParseError::BAD_FORMAT);
-    }
-
+// What follows the container format in a file.
+std::expected<File, ParseError> read_blocks(ByteReader& in, std::uint16_t format) {
     const auto descriptor = sized_block(in);
     if (!descriptor) {
         return std::unexpected(descriptor.error() == BlockError::EMPTY ? ParseError::EMPTY_DESCRIPTOR
@@ -234,20 +262,68 @@ std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
                                                                    : ParseError::TRUNCATED_HEADER);
     }
 
+    std::optional<WormheadPart> wormhead;
+    if (format == WORMHEAD_FORMAT) {
+        wormhead = read_wormhead_part(in);
+        if (!wormhead) {
+            return std::unexpected(ParseError::DAMAGED_WORMHEAD_FILE);
+        }
+    }
+
     const auto body = in.rest();
-    return File{
-        format, {descriptor->begin(), descriptor->end()}, {header->begin(), header->end()}, {body.begin(), body.end()}};
+    return File{.container_format = format,
+                .map_descriptor = {descriptor->begin(), descriptor->end()},
+                .header = {header->begin(), header->end()},
+                .wormhead = std::move(wormhead),
+                .body = {body.begin(), body.end()}};
+}
+
+}  // namespace
+
+std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
+    ByteReader in(bytes);
+    if (!in.has(4) || in.u16() != MAGIC) {
+        return std::unexpected(ParseError::BAD_MAGIC);
+    }
+
+    const std::uint16_t format = in.u16();
+    if (format != WORMHEAD_FORMAT && (format < STRUCT_DUMP_FORMAT || format > NEWEST_FORMAT)) {
+        return std::unexpected(ParseError::BAD_FORMAT);
+    }
+
+    auto file = read_blocks(in, format);
+    if (!file && format == WORMHEAD_FORMAT) {
+        // The other errors have WA.exe's values, and WA.exe never reads this far
+        // in such a file.
+        return std::unexpected(ParseError::DAMAGED_WORMHEAD_FILE);
+    }
+
+    return file;
 }
 
 std::vector<std::uint8_t> write(const File& file) {
     std::vector<std::uint8_t> out;
-    out.reserve(12 + file.map_descriptor.size() + file.header.size() + file.body.size());
+    out.reserve(16 + file.map_descriptor.size() + file.header.size() + file.body.size());
     put_u16(out, MAGIC);
     put_u16(out, file.container_format);
     put_block(out, file.map_descriptor);
     put_block(out, file.header);
+
+    if (file.wormhead) {
+        put_wormhead_part(out, *file.wormhead);
+    }
+
     out.insert(out.end(), file.body.begin(), file.body.end());
     return out;
+}
+
+std::expected<HeaderSummary, HeaderError> summarize(const File& file) {
+    auto summary = summarize(file.header, chunk_format(file.container_format));
+    if (summary && file.wormhead && summary->recorded_online) {
+        return std::unexpected(HeaderError::PEER_COUNT_OUT_OF_RANGE);
+    }
+
+    return summary;
 }
 
 std::expected<HeaderSummary, HeaderError> summarize(std::span<const std::uint8_t> header,
@@ -376,7 +452,7 @@ bool engine_runs_frames(std::uint16_t container_format, const HeaderSummary& sum
     return summary.recorded_online && !(summary.peers != 0 && container_format >= 13);
 }
 
-commands::Stream replay_stream(std::uint16_t container_format, const HeaderSummary& summary) {
+commands::Stream replay_stream(const File& file, const HeaderSummary& summary) {
     std::int32_t mode = commands::REPLAY_FILE_MODE;
 
     if (summary.peers != 0) {
@@ -385,8 +461,10 @@ commands::Stream replay_stream(std::uint16_t container_format, const HeaderSumma
         mode = commands::ONLINE_REPLAY_MODE;
     }
 
-    return commands::Stream{
-        .mode = mode, .protocol_version = summary.logic_version, .format_version = container_format};
+    return commands::Stream{.mode = mode,
+                            .protocol_version = summary.logic_version,
+                            .format_version = chunk_format(file.container_format),
+                            .wormhead_commands = file.wormhead.has_value()};
 }
 
 std::expected<std::vector<RecordedCommand>, BodyError> decode_body(std::span<const std::uint8_t> body,
@@ -432,6 +510,7 @@ std::expected<std::vector<std::uint8_t>, BodyEncodeError> encode_body(std::span<
 std::int32_t original_result(ParseError error) {
     switch (error) {
     case ParseError::BAD_FORMAT:
+    case ParseError::DAMAGED_WORMHEAD_FILE:
         return -3;
     case ParseError::EMPTY_DESCRIPTOR:
     case ParseError::EMPTY_HEADER:

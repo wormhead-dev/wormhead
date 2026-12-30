@@ -114,8 +114,8 @@ struct Recorded {
                                                Edit edit) const {
         namespace wagame = wh::protocol::wagame;
         auto parsed = wagame::parse(wh::sim::testing::file_bytes(file)).value();
-        const auto summary = wagame::summarize(parsed.header, parsed.container_format).value();
-        const auto stream = wagame::replay_stream(parsed.container_format, summary);
+        const auto summary = wagame::summarize(parsed).value();
+        const auto stream = wagame::replay_stream(parsed, summary);
         auto body = wagame::decode_body(parsed.body, stream).value();
         edit(body);
         parsed.body = wagame::encode_body(body, stream).value();

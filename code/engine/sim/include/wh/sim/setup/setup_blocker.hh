@@ -19,6 +19,7 @@ enum class SetupBlocker : std::uint8_t {
     UNPORTED,                 // a branch not ported yet; the detail says which
     REFUSED_BY_WA,            // WA.exe's own setup refuses it too; the detail names where
     UNREADABLE_RULES,         // WORMHEAD rules bytes that do not read
+    NEWER_RULES,              // WORMHEAD rules of a later version of WORMHEAD
     UNPLAYABLE_RULES,         // WORMHEAD rules that cannot make a playable game or that this build does not play
 };
 

@@ -2,7 +2,6 @@
 #include <world_ops.hh>
 
 #include <wh/assets/game_files/team.hh>
-#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/controls/actions/action.hh>
@@ -1202,7 +1201,7 @@ TEST_CASE("a match played here is saved as WA saves its round's recording, which
     const auto bytes = game.folder().read(std::format("User\\Games\\{}", saved[0].file.filename().string()));
     REQUIRE(bytes.has_value());
     const auto file = wagame::parse(bytes.value()).value();
-    const auto header = wagame::parse_header(file.header, file.container_format).value();
+    const auto header = wagame::parse_header(file).value();
     REQUIRE(header.prefix.times.size() == 1);
     CHECK(header.prefix.times[0].time >= static_cast<std::uint32_t>(before));
     CHECK(header.prefix.times[0].time <= static_cast<std::uint32_t>(after));
@@ -1425,9 +1424,8 @@ TEST_CASE("the chat line sends what was typed in it with Return, and the round's
     const auto bytes = played.game.folder().read(std::format("User\\Games\\{}", saved[0].file.filename().string()));
     REQUIRE(bytes.has_value());
     const auto file = wagame::parse(bytes.value()).value();
-    const auto header = wagame::parse_header(file.header, file.container_format).value();
-    const auto commands =
-        wagame::decode_body(file.body, wagame::replay_stream(file.container_format, header.prefix)).value();
+    const auto header = wagame::parse_header(file).value();
+    const auto commands = wagame::decode_body(file.body, wagame::replay_stream(file, header.prefix)).value();
     // The line for everyone (target -1), its text after three words.
     constexpr std::int32_t HI = 0x6968;
     const auto line = std::ranges::find_if(commands, [](const wagame::RecordedCommand& recorded) {
@@ -1932,19 +1930,6 @@ TEST_CASE("a match whose WORMHEAD rules don't read or can't be played says which
     const auto unsupported = start(chosen);
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error() == "WORMHEAD doesn't play these rules yet");
-}
-
-TEST_CASE("an offline Immediate match does not write a WAgame recording", "[game]") {
-    SyntheticGame game;
-    wh::testing::install_match_files(game);
-    LocalChoices chosen = choices(2);
-    const auto encoded = wh::assets::write_wormhead_rules({.turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
-    REQUIRE(encoded.has_value());
-    chosen.wormhead_rules = *encoded;
-    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
-                              wh::controls::default_bindings());
-    REQUIRE(match.has_value());
-    CHECK(match->save_recording() == std::nullopt);
 }
 
 TEST_CASE("an offline next round inheriting unsupported WORMHEAD rules says so", "[game]") {
@@ -2804,8 +2789,8 @@ TEST_CASE("a recording cut short plays on after it, then ends", "[game]") {
 
     const TempFolder temp("wh-app-game-match");
     const auto cut = changed(temp, bytes.value(), [](wagame::File& file) {
-        const auto header = wagame::parse_header(file.header, file.container_format).value();
-        const auto stream = wagame::replay_stream(file.container_format, header.prefix);
+        const auto header = wagame::parse_header(file).value();
+        const auto stream = wagame::replay_stream(file, header.prefix);
         auto commands = wagame::decode_body(file.body, stream).value();
         commands.resize(CUT_COMMANDS);
         file.body = wagame::encode_body(commands, stream).value();
@@ -2855,7 +2840,7 @@ TEST_CASE("a recording older than logic version 33 is no match", "[game]") {
     const TempFolder temp("wh-app-game-match");
     auto file =
         wagame::parse(wh::sim::testing::file_bytes(WH_PROTOCOL_DATASET_DIR "/offline-500-short.WAgame")).value();
-    auto header = wagame::parse_header(file.header, file.container_format).value();
+    auto header = wagame::parse_header(file).value();
     header.prefix.logic_version = OLD_LOGIC;
     file.header = wagame::write_header(header).value();
     const auto old = write(temp, "old.WAgame", wagame::write(file));

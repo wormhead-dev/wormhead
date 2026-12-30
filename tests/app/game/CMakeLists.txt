@@ -43,7 +43,10 @@ add_executable(wh-app-game-tests
     rounds/round_events_tests.cc
     rounds/round_flow_tests.cc
     rounds/round_leavers_tests.cc
+    rounds/round_recordings_tests.cc
     rounds/round_utilities_tests.cc
+    rounds/match_trace.hh
+    rounds/restless_player.hh
     rounds/stage_rig.hh
     schemes/match_scheme_tests.cc
     schemes/user_schemes_tests.cc

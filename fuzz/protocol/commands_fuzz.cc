@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // libFuzzer target for wh::protocol::commands. The first three bytes pick the
-// protocol version, format version and stream mode; the rest decodes as a
+// protocol version, format version, whether WORMHEAD's own commands are in the
+// stream, and its mode; the rest decodes as a
 // command stream, and every command that decodes is encoded again and
 // decoded from its own encoding. Checks: no crash or sanitizer report,
 // results inside the input, and encode-decode stability in the current layout.
@@ -36,7 +37,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     static constexpr std::int32_t MODES[] = {-3, -2, -1, 0, 1, 5};
     const commands::Stream stream{.mode = MODES[data[2] % std::size(MODES)],
                                   .protocol_version = PROTOCOLS[data[0] % std::size(PROTOCOLS)],
-                                  .format_version = data[1] % 0x16};
+                                  .format_version = data[1] % 0x16,
+                                  .wormhead_commands = data[1] >= 0x80};
     std::span<const std::uint8_t> rest(data + 3, size - 3);
     std::array<std::uint8_t, 4096> encoded{};
     while (!rest.empty()) {

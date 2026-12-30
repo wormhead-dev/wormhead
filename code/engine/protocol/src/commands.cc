@@ -47,10 +47,18 @@ constexpr bool is_single_byte_command(std::uint8_t opcode) {
     }
 }
 
-// Which commands WA.exe writes to a stream.
+// WORMHEAD's own commands, which its own replay files carry alone.
+constexpr bool is_wormhead_command(std::uint8_t opcode) {
+    return opcode == opcode_of(Id::OPEN_ROUND) || opcode == opcode_of(Id::TURN_TIME_UP);
+}
+
+// Which commands WA.exe writes to a stream, and WORMHEAD to its own files.
 bool encoder_writes(std::uint8_t opcode, const Stream& stream) {
     if (is_single_byte_command(opcode)) {
         return true;
+    }
+    if (is_wormhead_command(opcode)) {
+        return stream.wormhead_commands;
     }
     switch (opcode) {
     case 2: case 6: case 8: case 9: case 12: case 13: case 15: case 17: case 18: case 19: case 23:
@@ -79,10 +87,13 @@ bool encoder_writes(std::uint8_t opcode, const Stream& stream) {
     }
 }
 
-// Which opcodes WA.exe accepts from a stream.
+// Which opcodes WA.exe accepts from a stream, and WORMHEAD from its own files.
 bool decoder_accepts(std::uint8_t opcode, const Stream& stream) {
     if (is_single_byte_command(opcode)) {
         return true;
+    }
+    if (is_wormhead_command(opcode)) {
+        return stream.wormhead_commands;
     }
     const std::int32_t format = stream.format_version;
     switch (opcode) {
@@ -269,7 +280,7 @@ std::expected<std::vector<std::uint8_t>, EncodeError> encode_body(std::uint8_t o
         byte(bytes[0]);
         copy(bytes.subspan(4, 3));
         break;
-    default:  // the single-byte commands
+    default:  // the single-byte commands, WORMHEAD's too
         byte(bytes[0]);
         break;
     }
@@ -504,7 +515,7 @@ std::optional<DecodeError> decode_body(std::uint8_t opcode, ByteReader& in, Payl
         out.word(0, in.u8());
         out.word(1, in.s24());
         return std::nullopt;
-    default:  // the single-byte commands
+    default:  // the single-byte commands, WORMHEAD's too
         if (!in.has(1)) {
             return NEED_MORE_BYTES;
         }

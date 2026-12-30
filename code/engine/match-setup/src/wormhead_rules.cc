@@ -7,6 +7,7 @@
 #include <wh/sim/state/simultaneous_turns.hh>
 
 #include <utility>
+#include <vector>
 
 namespace wh::match_setup {
 
@@ -41,8 +42,16 @@ static_assert(std::to_underlying(assets::WormheadAttackTargetRule::LEADER) ==
 static_assert(std::to_underlying(assets::WormheadAttackTargetRule::NOT_LAST) ==
               std::to_underlying(sim::WormheadAttackTargetRule::NOT_LAST));
 
-constexpr setup::SetupStop UNREADABLE{.blocker = setup::SetupBlocker::UNREADABLE_RULES,
-                                      .detail = "the WORMHEAD rules block doesn't read"};
+// Why a block doesn't read: a later version of WORMHEAD wrote it, or it is
+// damaged.
+setup::SetupStop unread(assets::RulesProblem problem) {
+    if (problem == assets::RulesProblem::OTHER_VERSION || problem == assets::RulesProblem::UNKNOWN_RULE) {
+        return {.blocker = setup::SetupBlocker::NEWER_RULES,
+                .detail = "the WORMHEAD rules block is of a version this build doesn't read"};
+    }
+
+    return {.blocker = setup::SetupBlocker::UNREADABLE_RULES, .detail = "the WORMHEAD rules block doesn't read"};
+}
 
 std::optional<sim::WormheadMapRegion> region_of(const std::optional<assets::WormheadMapRegion>& region) {
     if (!region) {
@@ -50,6 +59,15 @@ std::optional<sim::WormheadMapRegion> region_of(const std::optional<assets::Worm
     }
 
     return sim::WormheadMapRegion{
+        .left = region->left, .top = region->top, .right = region->right, .bottom = region->bottom};
+}
+
+std::optional<assets::WormheadMapRegion> block_region_of(const std::optional<sim::WormheadMapRegion>& region) {
+    if (!region) {
+        return std::nullopt;
+    }
+
+    return assets::WormheadMapRegion{
         .left = region->left, .top = region->top, .right = region->right, .bottom = region->bottom};
 }
 
@@ -95,6 +113,49 @@ sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules) {
     }
 
     return converted;
+}
+
+std::optional<std::vector<std::uint8_t>> wormhead_rules_block(const sim::WormheadRules& rules) {
+    assets::WormheadRules converted{
+        .game_mode = static_cast<assets::WormheadGameMode>(std::to_underlying(rules.game_mode)),
+        .turn_mode = static_cast<assets::WormheadTurnMode>(std::to_underlying(rules.turn_mode)),
+        .turn_end = static_cast<assets::WormheadTurnEndPolicy>(std::to_underlying(rules.turn_end)),
+        .ghost_worms = rules.ghost_worms,
+        .community =
+            {
+                .crate_before_attack = static_cast<assets::WormheadCrateBeforeAttack>(
+                    std::to_underlying(rules.community.crate_before_attack)),
+                .require_attack_from_rope = rules.community.require_attack_from_rope,
+                .attack_target =
+                    static_cast<assets::WormheadAttackTargetRule>(std::to_underlying(rules.community.attack_target)),
+            },
+        .map =
+            {
+                .spawn_zone = block_region_of(rules.map.spawn_zone),
+                .finish_zone = block_region_of(rules.map.finish_zone),
+            },
+        .fog_of_war = std::nullopt,
+        .rising_water = std::nullopt,
+    };
+
+    if (rules.fog_of_war) {
+        converted.fog_of_war = assets::WormheadFogOfWarRule{.radius = rules.fog_of_war->radius,
+                                                            .cell_size = rules.fog_of_war->cell_size,
+                                                            .line_of_sight = rules.fog_of_war->line_of_sight};
+    }
+
+    if (rules.rising_water) {
+        converted.rising_water = assets::WormheadRisingWaterRule{.first_turn = rules.rising_water->first_turn,
+                                                                 .interval = rules.rising_water->interval,
+                                                                 .rise_pixels = rules.rising_water->rise_pixels};
+    }
+
+    auto block = assets::write_wormhead_rules(converted);
+    if (!block) {
+        return std::nullopt;
+    }
+
+    return std::move(*block);
 }
 
 std::optional<setup::SetupStop> unplayable_wormhead_rules(const sim::WormheadRules& rules) {
@@ -187,7 +248,7 @@ std::expected<std::optional<sim::WormheadRules>, setup::SetupStop> parse_wormhea
 
     const auto read = assets::read_wormhead_rules(block);
     if (!read) {
-        return std::unexpected(UNREADABLE);
+        return std::unexpected(unread(read.error()));
     }
 
     const sim::WormheadRules rules = wormhead_rules_of(*read);

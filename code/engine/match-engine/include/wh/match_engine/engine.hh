@@ -61,6 +61,7 @@
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
+#include <wh/sim/messages/player_command.hh>
 #include <wh/sim/state/landscape.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
@@ -217,6 +218,16 @@ public:
     // wait for the next engine frame, which sends them.
     void chat(std::span<const sim::Command> lines);
 
+    // For a match whose machines agree on its rounds outside the engine
+    // (simultaneous turns): `player` is gone from the match. The match hears it
+    // before its next step, and the recording holds it there (command 109), so
+    // a playback takes the player out at the same step.
+    void player_left(std::int32_t player, sim::LeaveReason reason);
+
+    // For such a match too: `player`'s match has `checksum` where this one's is
+    // another. The match plays on, and the recording says so (command 107).
+    void checksum_disagreed(std::int32_t player, std::uint32_t checksum);
+
     // The lines dispatched since the last take, which the front end shows:
     // this machine's as the engine takes them, or over a network as it sends
     // them, and the peers'.
@@ -345,6 +356,7 @@ private:
     void after_sync_point();
     void timing_report(std::vector<sim::Command>& commands);
     void start_replay();
+    void record_start();
     void record_module_report();
     [[nodiscard]] protocol::session::Session* session() const;
     void note(std::string_view part);
@@ -390,6 +402,8 @@ private:
     EngineMenu menu_ = EngineMenu::CLOSED;
     bool sudden_death_due_ = false;
     std::vector<sim::Command> recorded_;
+    // The start's checksum is in the recording.
+    bool start_recorded_ = false;
     // The step's events the engine listens to.
     bool replay_requested_ = false;
     // Over a network: the waits, the step's queue, the reports that go out

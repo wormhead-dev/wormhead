@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The tests' way into a match in the app, for what the app itself doesn't
 // reach: the match's rounds of simultaneous turns, a frame without the rounds
-// driven around it, and the line of WORMHEAD's own that a match shows.
+// driven around it, the match's frame count, and the line of WORMHEAD's own that
+// a match shows.
 #pragma once
 
 #include <rounds/round_flow.hh>
@@ -22,6 +23,10 @@ struct wh::game::test::MatchAccess {
     // A displayed frame of a match whose rounds the test drives itself: it
     // starts, finishes and submits each recording by hand.
     static void advance_frame(Match& match, std::uint64_t now_ms, controls::Devices& devices);
+
+    // The match's own frame count, which an instant replay takes back to the
+    // turn's start.
+    [[nodiscard]] static std::uint32_t frame_number(const Match& match);
 
     // WORMHEAD's line as the match's frames show it.
     [[nodiscard]] static const std::string& wormhead_phase(const Match& match);

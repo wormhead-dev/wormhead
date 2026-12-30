@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 namespace wh::sim::setup {
 
@@ -25,6 +26,9 @@ struct HostSwitches {
     // The match runs over a network, which gives it an event sink. /play
     // never has one, so the recordings (.wasim) do not carry it.
     bool network = false;
+    // In playback, whether the recording says its match ran over a network.
+    // WORMHEAD's own say it, WA.exe's don't.
+    std::optional<bool> recorded_over_network{};
 
     friend bool operator==(const HostSwitches&, const HostSwitches&) = default;
 };

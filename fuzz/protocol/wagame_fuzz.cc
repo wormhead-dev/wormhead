@@ -3,8 +3,9 @@
 // Checks: no crash or sanitizer report; a file that parses writes back to the
 // same bytes; a header prefix that reads stays inside the header, ends with
 // its CREATION record (from container format 7) and gives a stream in the
-// mode its peers and online flag call for, at the container format; decoded
-// commands follow each other inside the body.
+// mode its peers and online flag call for, at the container format; a file of
+// WORMHEAD's own has its part, with rules, and is never an online recording of
+// the original game's; decoded commands follow each other inside the body.
 #include <wh/protocol/wagame.hh>
 
 #include <cstdint>
@@ -38,8 +39,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::vector<std::uint8_t> written = wagame::write(*file);
     require(std::vector<std::uint8_t>(input.begin(), input.end()) == written);
 
-    const std::uint16_t format = file->container_format;
-    const auto summary = wagame::summarize(file->header, format);
+    const bool own = file->container_format == wagame::WORMHEAD_FORMAT;
+    require(file->wormhead.has_value() == own && (!own || !file->wormhead->rules.empty()));
+    const std::uint16_t format = wagame::chunk_format(file->container_format);
+    const auto summary = wagame::summarize(*file);
     if (!summary) {
         return 0;
     }
@@ -51,8 +54,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(summary->times.empty() == (format < 7));
     require(summary->times.empty() || summary->times.back().kind == wagame::TimestampKind::CREATION);
 
-    const auto stream = wagame::replay_stream(format, *summary);
+    require(!own || (!summary->recorded_online && summary->peers == 0));
+    const auto stream = wagame::replay_stream(*file, *summary);
     require(stream.format_version == format);
+    require(stream.wormhead_commands == own);
     require(stream.mode == (summary->peers != 0 ? -2 : summary->recorded_online ? -3 : -1));
     const auto body = wagame::decode_body(file->body, stream);
     if (!body) {

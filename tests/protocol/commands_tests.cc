@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <random>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace commands = wh::protocol::commands;
@@ -248,6 +249,33 @@ TEST_CASE("quirks", "[commands]") {
     CHECK(commands::original_result(commands::decode(Bytes{2}, NETWORK)) == 1);
 }
 
+TEST_CASE("only WORMHEAD's own replay files carry the commands of its rounds", "[commands]") {
+    Stream own = REPLAY;
+    own.wormhead_commands = true;
+    for (const auto& [id, opcode] :
+         {std::pair{Id::OPEN_ROUND, std::uint8_t{240}}, std::pair{Id::TURN_TIME_UP, std::uint8_t{241}}}) {
+        CAPTURE(opcode);
+        Command command = make(id);
+        command.payload.set_word(0, 5);
+        CHECK(encoded(command, own) == Bytes{opcode, 5});
+        const auto decoded = commands::decode(Bytes{opcode, 5}, own);
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->size == 2);
+        CHECK(decoded->command.id == id);
+        CHECK(decoded->command.payload_size == 4);
+        CHECK(decoded->command.payload.word(0) == 5);
+        CHECK(commands::decode(Bytes{opcode}, own).error() == commands::DecodeError::NEED_MORE_BYTES);
+
+        // Not a file WA.exe writes, and no network stream.
+        for (const Stream& other : {REPLAY, NETWORK}) {
+            CAPTURE(other.mode);
+            Bytes out(8);
+            CHECK(commands::encode(command, other, out).error() == commands::EncodeError::NOT_CARRIED);
+            CHECK(commands::decode(Bytes{opcode, 5}, other).error() == commands::DecodeError::NOT_A_COMMAND);
+        }
+    }
+}
+
 TEST_CASE("encode, decode and encode again agree for every opcode, version and mode", "[commands]") {
     std::mt19937 rng(564);
     int round_trips = 0;
@@ -257,7 +285,7 @@ TEST_CASE("encode, decode and encode again agree for every opcode, version and m
             for (const std::int32_t mode : MODES) {
                 for (int sample = 0; sample < 3; ++sample) {
                     const Command command = random_command(rng, static_cast<std::uint8_t>(opcode));
-                    const Stream write{.mode = mode, .protocol_version = protocol};
+                    const Stream write{.mode = mode, .protocol_version = protocol, .wormhead_commands = mode < 0};
                     const Bytes first = encoded(command, write);
                     if (first.empty()) {
                         continue;
@@ -270,7 +298,8 @@ TEST_CASE("encode, decode and encode again agree for every opcode, version and m
                     }
 
                     for (const std::int32_t format : FORMATS) {
-                        const Stream read{.mode = mode, .protocol_version = protocol, .format_version = format};
+                        Stream read = write;
+                        read.format_version = format;
                         const auto decoded = commands::decode(first, read);
                         if (!decoded) {
                             continue;

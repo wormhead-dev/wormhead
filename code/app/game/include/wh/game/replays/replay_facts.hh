@@ -24,6 +24,8 @@ struct ReplayFacts {
     std::int32_t logic_version = 0;
     // Whether the game that recorded it is 3.8.1, as its build stamp says.
     bool made_by_3_8_1 = false;
+    // Whether its match has WORMHEAD rules: only WORMHEAD records and plays it.
+    bool wormhead = false;
     // In the order of their slots.
     std::vector<ReplayTeam> teams;
     // How long the recorded match runs, in milliseconds; none when WA runs

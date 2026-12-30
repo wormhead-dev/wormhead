@@ -17,7 +17,9 @@ namespace wh::sim {
 // WORMHEAD's own rules: a logic version past every one WA.exe knows, so no
 // WA match or recording has it. Only wormhead's own match setup sets it, once
 // WA's setup has run at a WA logic version. WA's rules play as at their
-// newest under it.
+// newest under it. A change to how a match by WORMHEAD's rules plays raises it:
+// a recording holds the one it was played at
+// (docs/formats/protocol/wormhead_replay.md).
 inline constexpr std::int32_t WORMHEAD_LOGIC_VERSION = 0x10000;
 
 // The oldest logic version whose stream layout wh-sim handles: from -1 the

@@ -46,6 +46,7 @@ std::expected<BuiltMatch, SetupStop> init_match_world(const SettingsBlock& launc
     MatchSetup& setup = state.setup;
     setup.has_display = host.has_display;
     setup.network = host.network;
+    setup.recorded_over_network = host.recorded_over_network;
     apply_version_compat_flags(built.settings, setup);
     state.landscape = landscape_from_land(land);
 

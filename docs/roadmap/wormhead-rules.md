@@ -68,11 +68,16 @@ This page is about those four, built once and shared.
 
 A recording of a match with WORMHEAD rules must carry them. A community rule
 ends a turn inside the simulation, so a recording without its rules would
-play back differently. The rules block goes into the recording where the
-original game will never read it. Opening such a recording sets the match
-up with those rules, at WORMHEAD's logic version when any of them changes
-how the match plays. A block that holds only fog of war, worked out in the
-view, leaves the match at the original's logic version.
+play back differently. Opening such a recording sets the match up with those
+rules, at WORMHEAD's logic version when any of them changes how the match
+plays. A block that holds only fog of war, worked out in the view, leaves the
+match at the original's logic version.
+
+Such a match is saved in a `.WAgame` file of WORMHEAD's own container format,
+which the original game refuses to open, so it never plays the match by the
+wrong rules. The match and its rules are in the one file
+([wormhead_replay.md](../formats/protocol/wormhead_replay.md)). Every match
+without WORMHEAD rules is still saved as the original game saves it.
 
 ### In the match's state
 
@@ -138,5 +143,3 @@ Estimate, with tests:
 - **WormNET.** Should a game with WORMHEAD rules be listed there at all?
   Players of the original game would see it and fail to join. It could be
   listed with a mark in its name, or listed only to WORMHEAD players.
-- **Recordings.** Where exactly does the rules block go: a block of the
-  recording the original game skips, or a file of its own beside it?

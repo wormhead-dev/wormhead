@@ -13,11 +13,16 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace wh::match_setup {
 
 // The simulation's copy of the rules a block gives.
 [[nodiscard]] sim::WormheadRules wormhead_rules_of(const assets::WormheadRules& rules);
+
+// The block those rules come from: wormhead_rules_of the other way. None for
+// rules no block can hold, which unplayable_wormhead_rules refuses too.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> wormhead_rules_block(const sim::WormheadRules& rules);
 
 // Why `rules` cannot make a playable game, or none: the schema's enum, map
 // zone, fog and water ranges, which wh-assets checks on bytes and this checks
@@ -26,8 +31,10 @@ namespace wh::match_setup {
 [[nodiscard]] std::optional<sim::setup::SetupStop> unplayable_wormhead_rules(const sim::WormheadRules& rules);
 
 // The rules a raw block gives: none for no block or a block with no active
-// rule (including the default version byte alone). An unreadable block stops as
-// UNREADABLE_RULES and an unplayable combination as UNPLAYABLE_RULES.
+// rule (including the default version byte alone). A block of a later version,
+// or with a rule this build doesn't know, stops as NEWER_RULES, any other that
+// doesn't read as UNREADABLE_RULES, and an unplayable combination as
+// UNPLAYABLE_RULES.
 [[nodiscard]] std::expected<std::optional<sim::WormheadRules>, sim::setup::SetupStop> parse_wormhead_rules(
     std::span<const std::uint8_t> block);
 

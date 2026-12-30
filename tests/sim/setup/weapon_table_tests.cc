@@ -555,6 +555,12 @@ TEST_CASE("the Donkey, the Invisibility and the Double Time have rules of their 
     CHECK(weapon_availability(*settings, *match, 66) == WeaponAvailability::WITHHELD);
     settings->participant_count = 2;
     CHECK(weapon_availability(*settings, *match, 66) == WeaponAvailability::AVAILABLE);
+    // Unless the recording says how its match was played.
+    match->setup.recorded_over_network = false;
+    CHECK(weapon_availability(*settings, *match, 66) == WeaponAvailability::WITHHELD);
+    settings->participant_count = 1;
+    match->setup.recorded_over_network = true;
+    CHECK(weapon_availability(*settings, *match, 66) == WeaponAvailability::AVAILABLE);
     settings->logic_version = 210;
     settings->turn_seconds = 0x8000;
     CHECK(weapon_availability(*settings, *match, 69) == WeaponAvailability::WITHHELD);

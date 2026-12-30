@@ -4,8 +4,8 @@
 // version 0 and a header-only one from 2017), each parsed, written back byte
 // for byte, decoded and encoded back to the same bytes; on nine replays of the
 // replay dataset (WH_REPLAYS_DIR), one of each container format, stream mode
-// and kind; and on hand-made files and header prefixes, the vectors read from
-// WA.exe.
+// and kind; on hand-made files and header prefixes, the vectors read from
+// WA.exe; and on files of WORMHEAD's own, whole and damaged.
 #include <wh/protocol/wagame.hh>
 
 #include <support/bytes_text.hh>
@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -85,7 +87,7 @@ void check_recording(const std::string& path, const Recording& recording) {
     REQUIRE(summary.value().times.size() == recording.times);
     CHECK(summary.value().times.back().kind == TimestampKind::CREATION);
 
-    const auto stream = wagame::replay_stream(file.value().container_format, summary.value());
+    const auto stream = wagame::replay_stream(file.value(), summary.value());
     CHECK(stream.mode == recording.mode);
     const auto body = wagame::decode_body(file.value().body, stream);
     REQUIRE(body.has_value());
@@ -107,6 +109,24 @@ Bytes file_with(std::uint16_t format, const Bytes& header) {
 }
 
 constexpr std::uint32_t RECORDED_AT = 0x5A47E224;  // 24 e2 47 5a
+
+// The stream of a file of WA.exe's `format`.
+commands::Stream stream_in(std::uint16_t format, const wagame::HeaderSummary& summary) {
+    wagame::File file;
+    file.container_format = format;
+    return wagame::replay_stream(file, summary);
+}
+
+// The prefix of an offline match's header.
+constexpr std::string_view OFFLINE_PREFIX = "00 00 00 14 00 24 e2 47 5a 00 f4 01 00 00 01";
+
+// A file of WORMHEAD's own: `tail` is what follows the header chunk.
+Bytes own_file(std::string_view prefix, std::string_view tail) {
+    Bytes bytes = file_with(wagame::WORMHEAD_FORMAT, hex(prefix));
+    const Bytes added = hex(tail);
+    bytes.insert(bytes.end(), added.begin(), added.end());
+    return bytes;
+}
 
 }  // namespace
 
@@ -142,7 +162,7 @@ TEST_CASE("header prefixes of every container format family", "[wagame]") {
         CHECK(summary.value().times.empty());
         CHECK(summary.value().logic_version == 500);
         CHECK(summary.value().size == 5);
-        CHECK(wagame::replay_stream(6, summary.value()).mode == commands::REPLAY_FILE_MODE);
+        CHECK(stream_in(6, summary.value()).mode == commands::REPLAY_FILE_MODE);
     }
 
     SECTION("formats 7 to 9: a time after the kind, online from 8") {
@@ -150,11 +170,11 @@ TEST_CASE("header prefixes of every container format family", "[wagame]") {
         REQUIRE(summary.has_value());
         CHECK(summary.value().times == std::vector<wagame::TimeRecord>{{RECORDED_AT, TimestampKind::CREATION}});
         CHECK(summary.value().size == 9);
-        CHECK(wagame::replay_stream(7, summary.value()).mode == commands::REPLAY_FILE_MODE);
+        CHECK(stream_in(7, summary.value()).mode == commands::REPLAY_FILE_MODE);
         summary = wagame::summarize(hex("f4 01 00 00 02 24 e2 47 5a"), 9);
         REQUIRE(summary.has_value());
         CHECK(summary.value().kind == BodyKind::MISSION);
-        CHECK(wagame::replay_stream(9, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
+        CHECK(stream_in(9, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
         CHECK(wagame::summarize(hex("f4 01 00 00 01"), 8).error() == HeaderError::TRUNCATED);
     }
 
@@ -164,7 +184,7 @@ TEST_CASE("header prefixes of every container format family", "[wagame]") {
         CHECK(summary.value().format_version == 10);
         CHECK(summary.value().recorded_online);
         CHECK(summary.value().size == 14);
-        CHECK(wagame::replay_stream(10, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
+        CHECK(stream_in(10, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
         summary = wagame::summarize(hex("00 00 03 00 24 e2 47 5a 00 f4 01 00 00 01"), 11);
         REQUIRE(summary.has_value());
         CHECK(summary.value().format_version == 3);  // below the container format is allowed
@@ -175,11 +195,11 @@ TEST_CASE("header prefixes of every container format family", "[wagame]") {
         REQUIRE(summary.has_value());
         CHECK(summary.value().peers == 0);
         CHECK(summary.value().size == 15);
-        CHECK(wagame::replay_stream(12, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
+        CHECK(stream_in(12, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
         summary = wagame::summarize(hex("00 00 02 11 00 24 e2 47 5a 00 f4 01 00 00 01"), 17);
         REQUIRE(summary.has_value());
         CHECK(summary.value().peers == 2);
-        CHECK(wagame::replay_stream(17, summary.value()).mode == commands::ROUTED_REPLAY_MODE);
+        CHECK(stream_in(17, summary.value()).mode == commands::ROUTED_REPLAY_MODE);
     }
 
     SECTION("formats 18 to 20: the online byte") {
@@ -192,17 +212,17 @@ TEST_CASE("header prefixes of every container format family", "[wagame]") {
         auto summary = prefix(0, 20);
         REQUIRE(summary.has_value());
         CHECK_FALSE(summary.value().recorded_online);
-        CHECK(wagame::replay_stream(20, summary.value()).mode == commands::REPLAY_FILE_MODE);
+        CHECK(stream_in(20, summary.value()).mode == commands::REPLAY_FILE_MODE);
         summary = prefix(1, 18);
         REQUIRE(summary.has_value());
         CHECK(summary.value().recorded_online);
         CHECK(summary.value().peers == 0);
-        CHECK(wagame::replay_stream(18, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
+        CHECK(stream_in(18, summary.value()).mode == commands::ONLINE_REPLAY_MODE);
         summary = prefix(2, 19);
         REQUIRE(summary.has_value());
         CHECK(summary.value().peers == 1);
         CHECK(summary.value().kind == BodyKind::MISSION_CONDITION_1_OR_3);
-        CHECK(wagame::replay_stream(19, summary.value()).mode == commands::ROUTED_REPLAY_MODE);
+        CHECK(stream_in(19, summary.value()).mode == commands::ROUTED_REPLAY_MODE);
         summary = prefix(3, 20);
         REQUIRE(summary.has_value());
         CHECK(summary.value().peers == 2);
@@ -340,6 +360,8 @@ TEST_CASE("container formats other than 2 to 20 have no prefix to read", "[wagam
     CHECK(wagame::summarize(header, 0).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::summarize(header, 1).error() == HeaderError::CONTAINER_FORMAT_UNSUPPORTED);
     CHECK(wagame::summarize(header, 21).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
+    // WORMHEAD's own chunk is half of what its match is: the file is read whole.
+    CHECK(wagame::summarize(header, wagame::WORMHEAD_FORMAT).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::summarize(hex("f4 01 00 00 01"), 2).has_value());
 }
 
@@ -347,7 +369,7 @@ TEST_CASE("the decoder gets the container format, not the header format", "[waga
     const auto summary = wagame::summarize(hex("00 00 00 0c 00 24 e2 47 5a 00 f4 01 00 00 01"), 20);
     REQUIRE(summary.has_value());
     CHECK(summary.value().format_version == 12);
-    const auto stream = wagame::replay_stream(20, summary.value());
+    const auto stream = stream_in(20, summary.value());
     CHECK(stream.format_version == 20);
     CHECK(stream.protocol_version == 500);
 }
@@ -400,6 +422,8 @@ TEST_CASE("broken containers", "[wagame]") {
     CHECK(with_magic("41 57 14 00").error() == ParseError::BAD_MAGIC);
     CHECK(with_magic("57 41 00 00").error() == ParseError::BAD_FORMAT);
     CHECK(with_magic("57 41 15 00").error() == ParseError::BAD_FORMAT);
+    CHECK(with_magic("57 41 56 48").error() == ParseError::BAD_FORMAT);  // beside WORMHEAD's own
+    CHECK(with_magic("57 41 58 48").error() == ParseError::BAD_FORMAT);
     CHECK(with_magic("57 41 14 01").error() == ParseError::BAD_FORMAT);  // the format is a u16
     CHECK(with_magic("57 41 ff ff").error() == ParseError::BAD_FORMAT);
     CHECK(with_magic("57 41 01 00").error() == ParseError::UNSUPPORTED_FORMAT);
@@ -444,6 +468,100 @@ TEST_CASE("a minimal file of each container format family writes back", "[wagame
     }
 }
 
+TEST_CASE("a file of WORMHEAD's own says what its match was played by", "[wagame]") {
+    const Bytes bytes =
+        own_file(OFFLINE_PREFIX, "12 00 00 00 02 00 01 00 01 03 00 00 00 0a 0b 0c ee ef 00 00 11 22 f0 03 02");
+    CHECK(bytes[0] == 'W');
+    CHECK(bytes[1] == 'A');
+    CHECK(bytes[2] == 'W');
+    CHECK(bytes[3] == 'H');
+    const auto file = wagame::parse(bytes);
+    REQUIRE(file.has_value());
+    CHECK(file.value().container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(file.value().header == hex(OFFLINE_PREFIX));
+    CHECK(file.value().wormhead == wagame::WormheadPart{.logic_version = 0x10002,
+                                                        .online = true,
+                                                        .rules = hex("0a 0b 0c"),
+                                                        .trailing = hex("ee ef 00 00 11 22")});
+    CHECK(file.value().body == hex("f0 03 02"));
+    CHECK(wagame::write(file.value()) == bytes);
+
+    // Its header is one of format 20, and its stream carries WORMHEAD's
+    // commands.
+    const auto summary = wagame::summarize(file.value());
+    REQUIRE(summary.has_value());
+    CHECK(summary == wagame::summarize(hex(OFFLINE_PREFIX), wagame::NEWEST_FORMAT));
+    const auto stream = wagame::replay_stream(file.value(), summary.value());
+    CHECK(stream.format_version == wagame::NEWEST_FORMAT);
+    CHECK(stream.wormhead_commands);
+    const auto body = wagame::decode_body(file.value().body, stream);
+    REQUIRE(body.has_value());
+    REQUIRE(body.value().size() == 2);
+    CHECK(body.value()[0].command.id == commands::Id::OPEN_ROUND);
+    CHECK(wagame::encode_body(body.value(), stream).value() == file.value().body);
+
+    // A match on one computer, by a version that adds nothing.
+    const Bytes offline = own_file(OFFLINE_PREFIX, "0a 00 00 00 00 00 01 00 00 01 00 00 00 0a 02");
+    const auto on_one_computer = wagame::parse(offline);
+    REQUIRE(on_one_computer.has_value());
+    CHECK(on_one_computer.value().wormhead ==
+          wagame::WormheadPart{.logic_version = 0x10000, .online = false, .rules = hex("0a")});
+    CHECK(wagame::write(on_one_computer.value()) == offline);
+
+    // A file of WA.exe's has no such part.
+    wagame::File original = file.value();
+    original.container_format = wagame::NEWEST_FORMAT;
+    original.wormhead.reset();
+    Bytes expected = file_with(wagame::NEWEST_FORMAT, hex(OFFLINE_PREFIX));
+    expected.insert(expected.end(), original.body.begin(), original.body.end());
+    CHECK(wagame::write(original) == expected);
+    CHECK_FALSE(wagame::replay_stream(original, summary.value()).wormhead_commands);
+}
+
+TEST_CASE("a damaged part of WORMHEAD's own is refused", "[wagame]") {
+    for (const std::string_view tail : {
+             "",                                              // the part is missing
+             "0a 00 00",                                      // its size is cut off
+             "0a 00 00 00 00 00 01 00 01 01 00 00 00",        // it runs past the file
+             "00 00 00 00 02",                                // it is empty
+             "08 00 00 00 00 00 01 00 01 01 00 00",           // it ends inside a field
+             "09 00 00 00 00 00 01 00 01 00 00 00 00",        // no rules
+             "0a 00 00 00 00 00 01 00 01 02 00 00 00 0a",     // the rules run past it
+             "0a 00 00 00 00 00 01 00 02 01 00 00 00 0a 02",  // neither online nor offline
+         }) {
+        CAPTURE(tail);
+        CHECK(wagame::parse(own_file(OFFLINE_PREFIX, tail)).error() == ParseError::DAMAGED_WORMHEAD_FILE);
+    }
+}
+
+TEST_CASE("a file of WORMHEAD's own that is cut off anywhere before its commands is damaged", "[wagame]") {
+    const Bytes whole = own_file(OFFLINE_PREFIX, "0a 00 00 00 00 00 01 00 01 01 00 00 00 0a");
+    REQUIRE(wagame::parse(whole).has_value());
+    constexpr std::size_t FORMAT_END = 4;
+    for (std::size_t size = FORMAT_END; size < whole.size(); ++size) {
+        CAPTURE(size);
+        CHECK(wagame::parse(std::span(whole).first(size)).error() == ParseError::DAMAGED_WORMHEAD_FILE);
+    }
+
+    CHECK(wagame::parse(std::span(whole).first(FORMAT_END - 1)).error() == ParseError::BAD_MAGIC);
+}
+
+TEST_CASE("a file of WORMHEAD's own is never one of the original game's online recordings", "[wagame]") {
+    constexpr std::string_view PART = "0a 00 00 00 00 00 01 00 01 01 00 00 00 0a";
+    for (const std::string_view prefix :
+         {"00 00 01 14 00 24 e2 47 5a 00 f4 01 00 00 01", "00 00 02 14 00 24 e2 47 5a 00 f4 01 00 00 01"}) {
+        CAPTURE(prefix);
+        CHECK(wagame::summarize(hex(prefix), wagame::NEWEST_FORMAT).has_value());
+        const auto file = wagame::parse(own_file(prefix, PART));
+        REQUIRE(file.has_value());
+        CHECK(wagame::summarize(file.value()).error() == HeaderError::PEER_COUNT_OUT_OF_RANGE);
+    }
+
+    const auto cut = wagame::parse(own_file("00 00 00", PART));
+    REQUIRE(cut.has_value());
+    CHECK(wagame::summarize(cut.value()).error() == HeaderError::TRUNCATED);
+}
+
 TEST_CASE("WA.exe's return values for each failure", "[wagame]") {
     CHECK(wagame::original_result(ParseError::BAD_MAGIC) == -2);
     CHECK(wagame::original_result(ParseError::BAD_FORMAT) == -3);
@@ -452,6 +570,7 @@ TEST_CASE("WA.exe's return values for each failure", "[wagame]") {
     CHECK(wagame::original_result(ParseError::UNSUPPORTED_FORMAT) == -9);
     CHECK(wagame::original_result(ParseError::TRUNCATED_HEADER) == -2);
     CHECK(wagame::original_result(ParseError::EMPTY_HEADER) == -1);
+    CHECK(wagame::original_result(ParseError::DAMAGED_WORMHEAD_FILE) == -3);
     CHECK(wagame::original_result(HeaderError::TRUNCATED) == -2);
     CHECK(wagame::original_result(HeaderError::FRAME_COUNTER_NOT_ZERO) == -3);
     CHECK(wagame::original_result(HeaderError::PEER_COUNT_OUT_OF_RANGE) == -2);
