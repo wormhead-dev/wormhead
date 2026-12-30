@@ -2267,6 +2267,11 @@ void RunningApp::handle_ui_requests() {
             continue;
         }
 
+        if (action == ADD_BOT_ACTION) {
+            host_game_.add_bot(sdl::random_bits(), ui_);
+            continue;
+        }
+
         if (action == START_ACTION) {
             host_game_.start(game_folder_, sdl::random_bits(), ui_);
             continue;

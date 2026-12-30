@@ -87,6 +87,9 @@ constexpr std::string_view TAKE_BACK_ACTION = "lobby:take-back:";
 // The ready switch under the players' list, where Down goes from its last
 // row, or between rounds the host's START.
 constexpr std::string_view READY_SWITCH = "#lobby-ready";
+// Add a bot, between the two.
+constexpr std::string_view ADD_BOT_ROW = "#lobby-add-bot";
+constexpr std::string_view BOT_SHOWS = "bot_shows";
 // What the footer tells about a team between rounds.
 constexpr std::string_view ROUND_TEAM_ABOUT = "round-team";
 
@@ -177,11 +180,40 @@ bool start_shows(const std::optional<LobbyRounds>& rounds) {
     return !rounds || rounds->match_over || rounds->next_round_shows;
 }
 
-// Down from a player row: from the last, the player's ready switch while it
-// shows, or between rounds the host's START, or with none Back to the lobby.
+// Whether Add a bot shows: in the host's lobby, never between rounds.
+bool bot_shows(const LobbyShown& shown) {
+    const LobbyHosting* hosting = host_side(shown);
+    return hosting != nullptr && hosting->bot_place != BotPlace::NONE && !shown.rounds;
+}
+
+// What the footer tells of Add a bot, or why it adds none.
+std::string_view bot_help(BotPlace place) {
+    switch (place) {
+    case BotPlace::NONE:
+        break;
+    case BotPlace::FREE:
+        return "A player the game plays itself, with a team of its own. It walks, picks weapons and fires at random.";
+    case BotPlace::TURNS:
+        return "Bots play simultaneous turns only: set Turn mode in All rules, on the WORMHEAD tab.";
+    case BotPlace::FULL:
+        return "The game has no place for one more team. Remove a player to make room.";
+    case BotPlace::CLOSED:
+        return "To let more players in, close the game and host it again.";
+    }
+
+    return {};
+}
+
+// Down from a player row: from the last, Add a bot or the player's ready
+// switch while they show, or between rounds the host's START, or with none
+// Back to the lobby.
 std::string player_down(const LobbyShown& shown, bool last) {
     if (!last) {
         return std::string(AUTO_NAVIGATION);
+    }
+
+    if (bot_shows(shown)) {
+        return std::string(ADD_BOT_ROW);
     }
 
     if (ready_shows(shown)) {
@@ -582,6 +614,11 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
         return several_teams_text(start.several_teams, players);
     }
 
+    // WORMHEAD's own too: a bot isn't ready then.
+    if (hosting.bots && hosting.bot_place == BotPlace::TURNS) {
+        return "Bots play simultaneous turns only";
+    }
+
     // WORMHEAD's own: such a player can't be ready, and "Waiting for" alone
     // would not say that the switch is not what holds the start.
     if (!start.rules_unanswered.empty()) {
@@ -606,8 +643,8 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
     return players.size() == 1 && !players.front().ready ? "You can start on your own" : "Everyone is ready";
 }
 
-// Up from the ready switch: the players' last row, none without one.
-std::string ready_up(std::size_t players) {
+// Up from what is under the players' list: its last row, none without one.
+std::string last_player(std::size_t players) {
     return players == 0 ? std::string(NO_NAVIGATION) : std::format("#{}{}", PLAYER_ID, players - 1);
 }
 
@@ -643,7 +680,7 @@ rmlui::PageValues start_values(const std::optional<LobbyRounds>& rounds,
     return {{"start_text", std::move(start.text)},
             {"start_hint", std::move(start.hint)},
             {"start_help", std::move(start.help)},
-            {"start_up", rounds->match_over ? ready_up(players.size()) : std::string(AUTO_NAVIGATION)},
+            {"start_up", rounds->match_over ? last_player(players.size()) : std::string(AUTO_NAVIGATION)},
             {"start_long", rounds->match_over},
             {"back_shows", !rounds->match_over},
             {"back_on", rounds->can_go_back},
@@ -676,6 +713,9 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyHosting& hosti
         {"listed_privately", listed_privately(hosting)},
         {"back_hint", std::string(failed(hosting) ? "Back to WormNET" : "Close the game")},
         {"hosting", true},
+        {std::string(BOT_SHOWS), bot_shows(shown)},
+        {"bot_on", hosting.bot_place == BotPlace::FREE},
+        {"bot_help", std::string(bot_help(hosting.bot_place))},
         {"scheme_changes", changes},
         {"map_action", std::string(changes ? MAP_WINDOW_ACTION : "")},
         {"start_shows", start_shows(shown.rounds)},
@@ -734,6 +774,9 @@ rmlui::PageValues side_values(const LobbyShown& shown, const LobbyJoin& join,
         {"listed_privately", false},
         {"back_hint", std::string(join_back_hint(join))},
         {"hosting", false},
+        {std::string(BOT_SHOWS), false},
+        {"bot_on", false},
+        {"bot_help", std::string()},
         {"scheme_changes", false},
         {"map_action", std::string()},
         {"start_shows", false},
@@ -809,7 +852,8 @@ rmlui::PageValues lobby_values(const LobbyShown& shown) {
         {"say_length", std::to_string(protocol::lobby::CHAT_BOX_LENGTH)},
         {"map_name", map_name(shown)},
         {"match_left", match_left(lobby_team_rows(shown), players.size())},
-        {"ready_up", ready_up(players.size())},
+        {"ready_up", bot_shows(shown) ? std::string(ADD_BOT_ROW) : last_player(players.size())},
+        {"bot_up", last_player(players.size())},
         {"ready_shows", ready_shows(shown)},
         {"say_shows", say_shows(shown)},
         {"status_shows", !shown.rounds},
@@ -864,6 +908,11 @@ void show_lobby(rmlui::UI& ui, const LobbyShown& shown, rmlui::PageValues& value
 
     ui.set_page_class(PLAYERS_CLASS, !std::get<rmlui::PageRows>(now.at("rows")).empty());
     values = std::move(now);
+}
+
+bool shows_add_bot(const rmlui::PageValues& values) {
+    const auto shows = values.find(BOT_SHOWS);
+    return shows != values.end() && std::get<bool>(shows->second);
 }
 
 void show_leave_question(rmlui::UI& ui, bool shown) {

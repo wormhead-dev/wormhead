@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <bots/bots.hh>
 #include <online/game_schemes.hh>
 #include <online/host_place.hh>
 #include <online/lobby_game.hh>
@@ -113,6 +114,10 @@ public:
     // The player `nick` sent away (wormnet::HostedLobby::kick). Nothing for
     // one the host may not send away now.
     void remove_player(std::string_view nick, rmlui::UI& ui);
+    // One more bot, a player the game plays itself (Bot), joins a lobby of
+    // WORMHEAD rules, playing by the machine's `random` bits. Nothing while
+    // the lobby has no place for one.
+    void add_bot(std::uint32_t random, rmlui::UI& ui);
     // The lobby's I am ready switch: the host's ready flag turns over, once a
     // team is in the game.
     void press_ready(rmlui::UI& ui) override;
@@ -230,6 +235,8 @@ private:
     // Where WormNET lists a game hosted directly: this machine's address
     // as WA.exe picks it, or empty for the one of its connection to WormNET.
     [[nodiscard]] std::string own_address() const;
+    // Whether Add a bot adds one now: only a lobby of WORMHEAD rules has it.
+    [[nodiscard]] BotPlace bot_place() const;
     // The game shown on the lobby page, and the values it shows.
     void show(rmlui::UI& ui);
 
@@ -269,6 +276,9 @@ private:
     std::unique_ptr<wormnet::HostedLobby> lobby_;
     bool lobby_wormhead_ = false;
     std::string name_;
+    // The bots in it, and the password it asks them for as it asks everyone.
+    Bots bots_;
+    std::optional<std::string> lobby_password_;
     // The lobby's scheme, kept here too so a user scheme file's name stays on
     // the host's screen and stepping through User\Schemes continues from it.
     game::MatchScheme scheme_;

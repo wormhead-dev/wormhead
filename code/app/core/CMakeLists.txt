@@ -10,6 +10,13 @@ add_library(wh-app-core STATIC
     src/app.cc
     src/app_sound.cc
     src/app_sound.hh
+    src/bots/bot.cc
+    src/bots/bot.hh
+    src/bots/bot_hands.cc
+    src/bots/bot_hands.hh
+    src/bots/bot_place.hh
+    src/bots/bots.cc
+    src/bots/bots.hh
     src/command_line.cc
     src/controls/control_asked.hh
     src/controls/control_question.cc
@@ -154,7 +161,7 @@ target_compile_features(wh-app-core PUBLIC cxx_std_23)
 target_link_libraries(wh-app-core
     PUBLIC wh-app-game wh-app-network wh-app-sdl wh-app-sound wh-app-wormnet wh-assets wh-controls wh-protocol
     PRIVATE wh-app-menu wh-app-gpu wh-app-rmlui wh-app-steam wh-app-ui wh-app-update wh-app-utils wh-audio
-            wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
+            wh-filesystem wh-match-setup wh-math wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
             tomlplusplus::tomlplusplus)
 wh_warnings(wh-app-core)
 wh_source_groups(wh-app-core)

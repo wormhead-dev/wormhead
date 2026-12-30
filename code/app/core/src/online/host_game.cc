@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <online/host_game.hh>
 
+#include <bots/bot_place.hh>
 #include <online/lobby_start.hh>
 #include <online/refusal_text.hh>
 #include <pages/host_game_page.hh>
@@ -246,6 +247,7 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
             wormnet::HostedLocally{.answer_at = hosting_.local_answer_at, .announce_at = hosting_.local_announce_at};
     }
     schemes_->use(builtins);
+    bots_.use(game_folder, builtins);
     options.lobby = lobby_start(*schemes_, sdl::random_bits());
     scheme_ = game::MatchScheme(options.lobby.scheme.builtin, options.lobby.scheme.modified, options.lobby.scheme.body);
     scheme_notice_.reset();
@@ -255,7 +257,8 @@ void HostGame::open(std::string_view player, const std::filesystem::path& game_f
     own_map_.reset();
     most_players_ = options.lobby.max_players;
     // An empty field asks no password.
-    options.lobby.password = password_.empty() ? std::nullopt : std::optional(password_);
+    lobby_password_ = password_.empty() ? std::nullopt : std::optional(password_);
+    options.lobby.password = lobby_password_;
     options.lobby.wormhead_rules = *rules;
     const std::string_view rules_note = wormhead_rules_ ? std::string_view(", WORMHEAD rules") : std::string_view{};
     spdlog::info("the game {} opens {}{}{}", name_, where(), place_.room && !wormnat2_ ? ", hosted directly" : "",
@@ -387,6 +390,16 @@ std::optional<HostGame::OpenTeam> HostGame::opened_team() const {
     }
 
     return OpenTeam{.name = open->name, .slot = open->slot, .place = static_cast<std::size_t>(open - teams.begin())};
+}
+
+void HostGame::add_bot(std::uint32_t random, rmlui::UI& ui) {
+    if (bot_place() != BotPlace::FREE) {
+        return;
+    }
+
+    const std::string nick = bots_.add(*lobby_, std::optional(lobby_password_), random, now_ms_);
+    spdlog::info("the bot {} joins the game {}", nick, name_);
+    show(ui);
 }
 
 void HostGame::press_ready(rmlui::UI& ui) {
@@ -659,6 +672,7 @@ std::optional<Toast::Words> HostGame::follow(rmlui::UI& ui, bool kept, std::uint
     }
 
     lobby_->update(now);
+    bots_.follow(*lobby_, now_ms);
     const wormnet::HostedGame& game = lobby_->game();
     if (game.status() == wormnet::HostedStatus::FAILED) {
         std::optional<Toast::Words> said = fail_toast();
@@ -837,9 +851,21 @@ void HostGame::show(rmlui::UI& ui) {
                                                 .typed = line_,
                                                 .start = lobby_->start_state(),
                                                 .stage = stage,
-                                                .scheme_name = scheme_name},
+                                                .scheme_name = scheme_name,
+                                                .bot_place = bot_place(),
+                                                .bots = bots_.any()},
                            .rounds = rounds};
+    const bool bot_row_showed = shows_add_bot(shown_);
     show_lobby(ui, shown, shown_);
+    // Add a bot goes as the lobby does, lit or not: the ready switch under it
+    // takes the focus.
+    if (bot_row_showed && !shows_add_bot(shown_) && MenuScreen::focused(ui) == ADD_BOT_ID) {
+        ui.refresh();
+        if (!MenuScreen::focus(ui, READY_ID)) {
+            spdlog::warn("the lobby's ready switch takes no focus");
+        }
+    }
+
     // On an end screen with too few sides left for the next round, the
     // host's ready switch and START go: Back to the lobby takes the focus.
     const std::string lit = MenuScreen::focused(ui);
@@ -859,6 +885,14 @@ void HostGame::show(rmlui::UI& ui) {
             spdlog::warn("the lobby's row of a team gone takes no focus");
         }
     }
+}
+
+BotPlace HostGame::bot_place() const {
+    if (!wormhead_lobby() || lobby_->stage() != protocol::lobby::HostStage::LOBBY) {
+        return BotPlace::NONE;
+    }
+
+    return bots_.place(*lobby_, most_players_);
 }
 
 void HostGame::show_choices(rmlui::UI& ui) {
@@ -892,6 +926,7 @@ void HostGame::close() {
     spdlog::info("the game {} closes", name_);
     scheme_notice_.reset();
     lobby_wormhead_ = false;
+    bots_.clear();
     lobby_->close();
     closing_.push_back(std::move(lobby_));
 }

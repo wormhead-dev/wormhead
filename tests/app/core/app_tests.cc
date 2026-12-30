@@ -9399,6 +9399,104 @@ TEST_CASE("a player back at a window minimised for too long is told that the tur
     CHECK(said.at(0).shown_ms + RoundOfThree::LOOK_EVERY_MS >= wh::app::Toast::SHOWN_MS);
 }
 
+TEST_CASE("the host alone plays simultaneous turns against the bots added in the lobby, all of them in step", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    // Scheme "Short": turns of three seconds, played at once, and one round.
+    constexpr std::uint8_t TURN_SECONDS = 3;
+    constexpr auto ROUND_SECONDS = static_cast<std::uint8_t>(-8);
+    const GameWithRecordings game;
+    // Worms whose sprites move, so one that is hit comes to rest again.
+    wh::testing::install_match_files(game.game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    save_teams(game, {"1-UP", "2-UP"});
+    install_image_landscapes(game);
+    lobby::SchemeBody body = short_round_scheme();
+    body.at(std::to_underlying(SchemeOption::TURN_TIME)) = TURN_SECONDS;
+    body.at(std::to_underlying(SchemeOption::ROUND_TIME)) = ROUND_SECONDS;
+    body.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = 1;
+    wh::game::MatchScheme scheme(-1, true, body);
+    scheme.set_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
+                               .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
+    REQUIRE(wh::game::save_user_scheme(game.game.folder().root(), "Short", scheme).has_value());
+
+    // Host a game on the local network, by WORMHEAD rules: from HOST GAME, Up
+    // to the rules, Right, and back down.
+    HostingApp hosting{std::nullopt, game.settings()};
+    const auto lit = [&] { return MenuScreen::focused(AppAccess::ui(hosting.app)); };
+    hosting.light_the_game();
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_DOWN, SDLK_DOWN}});
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.run([&] { return hosting.page() == MenuPage::LOBBY; }));
+
+    // The host's team: from the tab Down to the host's row, Right to Add your
+    // team, and Enter; Down to 2-UP, and Enter.
+    hosting.keys(
+        {{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RIGHT, SDLK_RIGHT}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::ADD_TEAM);
+    hosting.keys({{SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    REQUIRE(hosting.page() == MenuPage::LOBBY);
+    // Right to the scheme, and Left twice, past Beginner, to "Short".
+    hosting.keys({{SDL_SCANCODE_RIGHT, SDLK_RIGHT}});
+    REQUIRE(lit() == "match-scheme");
+    hosting.keys({{SDL_SCANCODE_LEFT, SDLK_LEFT}, {SDL_SCANCODE_LEFT, SDLK_LEFT}});
+    // Up to the tab, and Down past the host's row to Add a bot: two of them.
+    hosting.keys({{SDL_SCANCODE_UP, SDLK_UP}, {SDL_SCANCODE_DOWN, SDLK_DOWN}, {SDL_SCANCODE_DOWN, SDLK_DOWN}});
+    REQUIRE(lit() == "lobby-add-bot");
+    hosting.keys({{SDL_SCANCODE_RETURN, SDLK_RETURN}, {SDL_SCANCODE_RETURN, SDLK_RETURN}});
+    CHECK(logged(hosting.logs, "the bot Bot1 joins the game Ola's game") == 1);
+    CHECK(logged(hosting.logs, "the bot Bot2 joins the game Ola's game") == 1);
+    // Their teams are in once Add your team is the fourth place.
+    REQUIRE(hosting.run([&] { return AppAccess::ui(hosting.app).box("menu", "team-3").has_value(); }));
+    hosting.keys({{SDL_SCANCODE_F6, SDLK_F6}});
+
+    // START once everyone is ready. The bots' matches are set up in the
+    // machine's time, so the app's goes slowly until the first turns are in.
+    const auto playing = [&]() -> const wh::app::MatchScreen* {
+        return std::get_if<MatchScreen>(&AppAccess::screen(hosting.app));
+    };
+    REQUIRE(hosting.run([&] {
+        if (playing() == nullptr) {
+            hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
+        }
+
+        return playing() != nullptr;
+    }));
+    REQUIRE(wh::test::until([&] {
+        return hosting.play([] { return true; }) && MatchAccess::rounds(playing()->match()).round_number() > 0;
+    }));
+
+    // The host does nothing. No turn is lost on the way, nobody's match parts
+    // from the others', and the match over shows the menu again.
+    wh::test::FramePace pace;
+    std::uint32_t rounds = 0;
+    REQUIRE(hosting.play([&] {
+        pace.frame();
+        if (playing() == nullptr) {
+            return true;
+        }
+
+        const auto& flow = MatchAccess::rounds(playing()->match());
+        rounds = std::max(rounds, flow.round_number());
+        REQUIRE(flow.last_round_faults().empty());
+        REQUIRE(flow.parted_peers().empty());
+        return false;
+    }));
+    CHECK(rounds > 1);
+    CHECK(hosting.page() == MenuPage::LOBBY);
+    CHECK_FALSE(AppAccess::toast(hosting.app).shown());
+    CHECK(logged(hosting.logs, "a round of the game Ola's game is played") == 1);
+
+    // Everyone back, START goes back to the lobby, where the bots still are.
+    REQUIRE(hosting.run([&] {
+        hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
+        return logged(hosting.logs, "the game Ola's game goes back to the lobby") == 1;
+    }));
+}
+
 TEST_CASE("local Match setup launches Sequential Immediate and still refuses unimplemented WORMHEAD rules", "[app]") {
     if (!gpu_available()) {
         SKIP("no video driver or GPU device");

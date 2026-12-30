@@ -14,11 +14,14 @@ past the players' scrolling list and the free places (`right`, `left`,
 while it lists one).
 Players lists the players, the host's row first, each with a chip that
 says whether it is ready, the host's and the player's own marked (`role`),
-and how many are in of how many the lobby takes (`count_note`). Under them
-a line says how the game stands (`dot`, `status`): on its way to WormNET,
-open in its room or on the local network, or why it didn't open; in a game
-joined, how the join stands, or why it ended. While a password is on its
-way to the host (`password_sent`), that line is lobby-sending.
+and how many are in of how many the lobby takes (`count_note`). In a lobby
+of WORMHEAD rules the host has Add a bot under them (`bot_shows`), off while
+the lobby has no place for one (`bot_on`), and the footer says why
+(`bot_help`). Under that, a line says how the game stands (`dot`,
+`status`): on its way to WormNET, open in its room or on the local network,
+or why it didn't open; in a game joined, how the join stands, or why it
+ended. While a password is on its way to the host (`password_sent`), that
+line is lobby-sending.
 Under them, the player's ready switch, I am ready (`ready_on`; it takes a
 press only as it can turn over, `ready_takes`), a line on what START waits
 for (`start_line`), and START THE GAME, off until it can start
@@ -135,6 +138,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div data-attr-class="'ready-chip ' + row.chip">{{ row.state }}</div>
 </div>
 </div>
+<div id="lobby-add-bot" class="face bot-row" data-if="bot_shows" data-class-off="!bot_on" data-style-nav-up="bot_up" action="lobby:add-bot" data-attr-sound="bot_on ? 'click' : 'refused'" focus-shows="lobby.about=bot" blur-shows="lobby.about="><div class="add-mark">+</div><div>Add a bot</div></div>
 <div class="games-foot lobby-status" data-if="status_shows">
 <div data-attr-class="'status-dot ' + dot"/>
 <div class="games-status" data-attr-id="password_sent ? 'lobby-sending' : ''">{{ status }}</div>
@@ -366,6 +370,7 @@ a lock line under the map says when they open again (`lock_line`).
 <div id="lobby-guest-help" class="help" data-if="about == 'guest'">Who is in the game, and whether each is ready. A press asks whether to remove this player from the game.</div>
 <div id="lobby-keep-help" class="help" data-if="about == 'remove-keep'">The window closes, and the player stays in the game.</div>
 <div id="lobby-remove-help" class="help" data-if="about == 'remove-go'">Sends the player away from the game. The others see them leave.</div>
+<div id="lobby-bot-help" class="help" data-if="about == 'bot'">{{ bot_help }}</div>
 <div id="lobby-ready-help" class="help" data-if="hosting &amp;&amp; !between &amp;&amp; about == 'ready'">Tell the players you are happy with the teams and the match. Any change to them takes everyone's ready back.</div>
 <div id="lobby-joined-ready-help" class="help" data-if="!hosting &amp;&amp; !between &amp;&amp; about == 'ready'">Tell the host you are happy with the teams and the match. A change the host makes takes your ready back on its side, though it still shows here.</div>
 <div id="lobby-host-round-ready-help" class="help" data-if="hosting &amp;&amp; between &amp;&amp; about == 'ready'">Tell the players you are ready for the next round, which starts once everyone is. Ready takes a press once everyone is back from this one.</div>

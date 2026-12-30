@@ -227,8 +227,10 @@ and their messages into `wh-protocol`.
 
 ## Phase 4: later items
 
-- **Tuning and bots:** bots that play a hidden turn are a separate piece of
-  work, if solo play with bots is wanted.
+- **Bots that aim:** the bots of a hosted game play at random
+  ([recording-stage.md, section 6](../design/recording-stage.md#6-bots)).
+  Bots that try their shots on a private copy first, and levels of
+  difficulty, are a separate piece of work.
 - **More than 6 teams:** a match holds six teams; widening the team arrays,
   lobby, session and view is a large separate phase.
 - **Viewer data:** a director and a kill feed can be added in the match view

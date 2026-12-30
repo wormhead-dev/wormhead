@@ -421,7 +421,31 @@ placement has, whatever the scheme's turn time, and its recording ends once the
 worm is placed. A recording that ends without placing the worm leaves it to the
 time running out, which places it. The first combat turn has its whole time.
 
-## 6. Limits
+## 6. Bots
+
+The host of a lobby with WORMHEAD rules can add bots, players the game plays
+itself (`wh::app::Bot`). A bot is a player like any other to the host and to
+every machine in the match. It joins over a loopback connection, brings one
+team, and commits and reveals a recording of its own each round. No rule of
+the exchange, the stage or the play-out knows of bots, and a bot reads nothing
+of what the others record.
+
+Each bot has a match of its own, which nobody sees. `Match::play_unseen` takes
+the place of `Match::show`: the match has no view, no sound and no art, and its
+recording stage copies the match state alone (`RecordingStage::start_unseen`).
+One thing is still read from the game's files, the line height of the weapon
+panel's font. The panel's rows are laid out by it, so a click there picks the
+same weapon on every machine only if they all measure alike.
+
+`BotHands` presses the keys and moves the mouse of that match's own `Devices`,
+so its turns go through the controls as a person's do. What it does is drawn
+from a seed: a walk, a weapon, an aim, a shot, and a walk away.
+
+Bots play simultaneous turns only. In other turn modes a bot isn't ready, which
+holds START, and Add a bot is off. It is off too once the game has started,
+since the game takes no more connections then.
+
+## 7. Limits
 
 - A player has one team. START refuses a player with several while the lobby's
   rules give simultaneous turns ([hosting.md](lobby/hosting.md)). The
