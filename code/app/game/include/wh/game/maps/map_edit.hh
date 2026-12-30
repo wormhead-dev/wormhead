@@ -125,8 +125,10 @@ public:
     [[nodiscard]] std::optional<shopper_map_generator::ShopperMapRequest> making() const;
     // The land making() asked for (shopper_land), or none when its seed gave
     // none, which leaves the map as it was. The map becomes it, under the same
-    // theme and border. A generated map's own objects and bridges are back
-    // with the next one. Nothing when none is asked for.
+    // theme and border, and without water, which the land isn't made for: a
+    // file loaded before may have had some. A generated map's own objects,
+    // bridges and water are back with the next one. Nothing when none is asked
+    // for.
     void take_shopper_land(std::optional<std::vector<std::uint8_t>> land);
     // The next object seed, as Reseed steps it: the objects and bridges move,
     // the outline stays. A colour map steps its seed instead, which only the
@@ -154,8 +156,11 @@ private:
     // No longer a drawn map, nor to become one, under the same header: a
     // picture takes its place.
     void drop_land();
-    // The same, with the sliders back where the generated map before had them.
+    // The same, with the sliders and the water back where the generated map
+    // before had them.
     void leave_land();
+    // What leave_land() gives back, kept as the map becomes a drawn one.
+    void keep_generated();
     // source_ written again after a change to the map.
     void changed();
 
@@ -164,6 +169,13 @@ private:
         std::int32_t bridges_percent = 0;
 
         bool operator==(const Sliders&) const = default;
+    };
+
+    struct Generated {
+        Sliders sliders{};
+        std::int32_t water_percent = 0;
+
+        bool operator==(const Generated&) const = default;
     };
 
     // The Shopper map asked for, with what is stepped until its land is there.
@@ -182,8 +194,8 @@ private:
     // The style of the Shopper map it is, when it is one.
     std::optional<shopper_map_generator::ShopperStyle> shopper_;
     std::optional<Making> making_;
-    // While the map is a drawn one, the sliders of the generated map before.
-    std::optional<Sliders> generated_sliders_;
+    // While the map is a drawn one, what the generated map before had.
+    std::optional<Generated> generated_;
     std::optional<assets::MapPicture> picture_;
     // A colour map's PNG less its header, deflated once as it loads.
     std::optional<assets::MapPngImage> image_;

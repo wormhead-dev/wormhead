@@ -109,7 +109,7 @@ void MapEdit::load_drawn(const assets::MapHeader& header, std::vector<std::uint8
     leave_land();
     picture_.reset();
     image_.reset();
-    generated_sliders_ = Sliders{.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent};
+    keep_generated();
     map_ = header;
     land_ = std::move(land);
     changed();
@@ -148,16 +148,23 @@ void MapEdit::drop_land() {
     making_.reset();
     shopper_.reset();
     land_.clear();
-    generated_sliders_.reset();
+    generated_.reset();
 }
 
 void MapEdit::leave_land() {
-    if (generated_sliders_) {
-        map_.objects_percent = generated_sliders_->objects_percent;
-        map_.bridges_percent = generated_sliders_->bridges_percent;
+    if (generated_) {
+        map_.objects_percent = generated_->sliders.objects_percent;
+        map_.bridges_percent = generated_->sliders.bridges_percent;
+        map_.water_percent = generated_->water_percent;
     }
 
     drop_land();
+}
+
+void MapEdit::keep_generated() {
+    generated_ =
+        Generated{.sliders = {.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent},
+                  .water_percent = map_.water_percent};
 }
 
 void MapEdit::take_header_theme_zero(const assets::MapHeader& header) {
@@ -292,11 +299,12 @@ void MapEdit::take_shopper_land(std::optional<std::vector<std::uint8_t>> land) {
     }
 
     if (!drawn()) {
-        generated_sliders_ = Sliders{.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent};
+        keep_generated();
     }
 
     map_.objects_percent = made->sliders.objects_percent;
     map_.bridges_percent = made->sliders.bridges_percent;
+    map_.water_percent = 0;
     land_ = *std::move(land);
     shopper_ = made->style;
     map_.seed = made->seed;

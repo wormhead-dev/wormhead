@@ -696,6 +696,40 @@ TEST_CASE("a drawn map opens again as it was, a Shopper map in its style and ano
     CHECK(drawn.map().objects_percent == MapEdit(wh::game::seeded_map(0)).map().objects_percent);
 }
 
+TEST_CASE("a Shopper map has no water, which its land isn't made for, and a map loaded keeps its own", "[game]") {
+    wh::assets::MapHeader wet = header(30, 60);
+    wet.water_percent = 10;
+    MapEdit bit(header(30, 60));
+    bit.load_drawn(wet, drawn_land(300));
+    bit.step_theme(StepWay::UP);
+    bit.step_objects(StepWay::UP);
+    CHECK(used(bit).header.water_percent == 10);
+
+    for (const MapEdit& before : {MapEdit(wh::game::MatchMapSource(wet)), bit}) {
+        MapEdit none = before;
+        none.roll(shape_of(ShopperStyle::CITY), 7, 8);
+        none.take_shopper_land(std::nullopt);
+        CHECK(none == before);
+
+        MapEdit edit = before;
+        edit.roll(shape_of(ShopperStyle::CITY), 7, 8);
+        CHECK(edit.map().water_percent == 10);
+        edit.take_shopper_land(drawn_land(400));
+        CHECK(edit.map().water_percent == 0);
+        CHECK(used(edit).header.water_percent == 0);
+        CHECK(wh::assets::read_lev(edit.saved_bit().value()).value().water_percent == 0);
+    }
+
+    // An island has the water the generated map before had, as its sliders.
+    MapEdit island{wh::game::MatchMapSource(wet)};
+    island.roll(shape_of(ShopperStyle::CITY), 7, 8);
+    island.take_shopper_land(drawn_land(400));
+    island.roll(1, 9, 10);
+    CHECK(island.map().water_percent == 10);
+    bit.roll(1, 9, 10);
+    CHECK(bit.map().water_percent == 0);
+}
+
 TEST_CASE("a picture imported over a drawn map keeps the drawn map's header", "[game]") {
     MapEdit shopper(header(30, 60));
     shopper.roll(shape_of(ShopperStyle::CITY), 7, 8);
