@@ -35,10 +35,14 @@ namespace wh::test {
 // the test's time go by meanwhile, which a match takes for a lost player.
 class FramePace {
 public:
+    // A frame's least time: what a round is played at, or longer while others
+    // do what takes the machine's time, as setting a match up.
+    explicit FramePace(std::chrono::microseconds least_time = std::chrono::microseconds(200))
+        : least_time_(least_time) {}
+
     // Once a frame: returns when the frame has taken its least time.
     void frame() {
-        constexpr auto LEAST_TIME = std::chrono::microseconds(200);
-        while (std::chrono::steady_clock::now() - last_ < LEAST_TIME) {
+        while (std::chrono::steady_clock::now() - last_ < least_time_) {
             std::this_thread::yield();
         }
 
@@ -46,6 +50,7 @@ public:
     }
 
 private:
+    std::chrono::microseconds least_time_;
     std::chrono::steady_clock::time_point last_;
 };
 

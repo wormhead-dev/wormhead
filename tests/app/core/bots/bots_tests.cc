@@ -33,8 +33,10 @@
 #include <support/waiting.hh>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -170,10 +172,14 @@ struct Garden {
         };
         // The bots' matches are set up in the machine's time, not the test's,
         // which goes slowly until everybody has played a turn.
-        REQUIRE(wh::test::until([&] {
+        constexpr int MOST_FRAMES_TO_A_TURN = 5000;
+        wh::test::FramePace slow_pace(std::chrono::milliseconds(1));
+        for (int count = 0; count < MOST_FRAMES_TO_A_TURN && MatchAccess::rounds(*match).round_number() == 0; ++count) {
             play();
-            return MatchAccess::rounds(*match).round_number() > 0;
-        }));
+            slow_pace.frame();
+        }
+
+        REQUIRE(MatchAccess::rounds(*match).round_number() > 0);
         constexpr int MOST_FRAMES = 100'000;
         wh::test::FramePace pace;
         for (int count = 0; count < MOST_FRAMES && !match->end(); ++count) {
@@ -243,6 +249,31 @@ TEST_CASE("bots take the team places the players leave, and one sent away gives 
     REQUIRE(garden.run([&] { return garden.place() == BotPlace::FREE; }));
     CHECK(garden.add() == "Bot3");
     CHECK(garden.run([&] { return garden.ready(lobby::TEAM_SLOTS); }));
+}
+
+TEST_CASE("bots are ready for a map file too big for one message, picked before they join or after", "[app]") {
+    // The first goes in a few pieces, the second in enough that a bot has its
+    // team in before the last.
+    const std::size_t size = GENERATE(std::size_t{20'000}, std::size_t{150'000});
+    const bool before = GENERATE(true, false);
+    CAPTURE(size, before);
+    Garden garden;
+    const auto pick_a_picture = [&] {
+        garden.hosted->lobby()->set_map(
+            {.named = std::nullopt, .file = std::vector<std::uint8_t>(size), .oldest_version = 0, .fallback = {}});
+    };
+    if (before) {
+        pick_a_picture();
+    }
+
+    garden.add();
+    garden.add();
+    REQUIRE(garden.run([&] { return garden.ready(2); }));
+    if (!before) {
+        pick_a_picture();
+        REQUIRE_FALSE(garden.ready(2));
+        REQUIRE(garden.run([&] { return garden.ready(2); }));
+    }
 }
 
 TEST_CASE("a bot whose team the host takes out leaves the game", "[app]") {

@@ -9404,7 +9404,9 @@ TEST_CASE("the host alone plays simultaneous turns against the bots added in the
         SKIP("no video driver or GPU device");
     }
 
-    // Scheme "Short": turns of three seconds, played at once, and one round.
+    // Scheme "Short": turns of three seconds, played at once, and one round,
+    // which ends the match also when nobody is left to win it.
+    constexpr std::uint8_t NO_WINS_NEEDED = 0;
     constexpr std::uint8_t TURN_SECONDS = 3;
     constexpr auto ROUND_SECONDS = static_cast<std::uint8_t>(-8);
     const GameWithRecordings game;
@@ -9416,7 +9418,7 @@ TEST_CASE("the host alone plays simultaneous turns against the bots added in the
     lobby::SchemeBody body = short_round_scheme();
     body.at(std::to_underlying(SchemeOption::TURN_TIME)) = TURN_SECONDS;
     body.at(std::to_underlying(SchemeOption::ROUND_TIME)) = ROUND_SECONDS;
-    body.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = 1;
+    body.at(std::to_underlying(SchemeOption::NUMBER_OF_WINS)) = NO_WINS_NEEDED;
     wh::game::MatchScheme scheme(-1, true, body);
     scheme.set_wormhead_rules({.turn_mode = wh::assets::WormheadTurnMode::SIMULTANEOUS,
                                .turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
@@ -9453,21 +9455,30 @@ TEST_CASE("the host alone plays simultaneous turns against the bots added in the
     REQUIRE(hosting.run([&] { return AppAccess::ui(hosting.app).box("menu", "team-3").has_value(); }));
     hosting.keys({{SDL_SCANCODE_F6, SDLK_F6}});
 
-    // START once everyone is ready. The bots' matches are set up in the
-    // machine's time, so the app's goes slowly until the first turns are in.
+    // START once everyone is ready.
+    REQUIRE(hosting.run([&] {
+        hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
+        return logged(hosting.logs, "the game Ola's game starts") == 1;
+    }));
+
+    // The match loads for half a second of the app's time, so nothing is drawn
+    // meanwhile: a second's drawing or more on a slow machine. The bots'
+    // matches are set up in the machine's time, so the app's goes slowly until
+    // the first turns are in.
     const auto playing = [&]() -> const wh::app::MatchScreen* {
         return std::get_if<MatchScreen>(&AppAccess::screen(hosting.app));
     };
-    REQUIRE(hosting.run([&] {
-        if (playing() == nullptr) {
-            hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
-        }
-
-        return playing() != nullptr;
+    const auto turn_played = [&] {
+        return playing() != nullptr && MatchAccess::rounds(playing()->match()).round_number() > 0;
+    };
+    constexpr std::uint64_t MOST_MS_TO_A_TURN = 100'000;
+    const std::uint64_t late = hosting.now_ms + MOST_MS_TO_A_TURN;
+    wh::test::FramePace slow_pace(std::chrono::milliseconds(1));
+    REQUIRE(hosting.play([&] {
+        slow_pace.frame();
+        return turn_played() || hosting.now_ms > late;
     }));
-    REQUIRE(wh::test::until([&] {
-        return hosting.play([] { return true; }) && MatchAccess::rounds(playing()->match()).round_number() > 0;
-    }));
+    REQUIRE(turn_played());
 
     // The host does nothing. No turn is lost on the way, nobody's match parts
     // from the others', and the match over shows the menu again.
@@ -9491,8 +9502,10 @@ TEST_CASE("the host alone plays simultaneous turns against the bots added in the
     CHECK(logged(hosting.logs, "a round of the game Ola's game is played") == 1);
 
     // Everyone back, START goes back to the lobby, where the bots still are.
-    REQUIRE(hosting.run([&] {
-        hosting.keys({{SDL_SCANCODE_F7, SDLK_F7}});
+    // Their matches end up to some seconds after the host's, at the same pace.
+    REQUIRE(hosting.play([&] {
+        pace.frame();
+        press(SDL_SCANCODE_F7, SDLK_F7);
         return logged(hosting.logs, "the game Ola's game goes back to the lobby") == 1;
     }));
 }
