@@ -111,7 +111,7 @@ hyphens, and public headers are included as `<wh/<name>/x.hh>`.
 
 | Target | Folder | Namespace | What it is | Links |
 |---|---|---|---|---|
-| `wh-math` | `math` | `wh::math` | 16.16 fixed point, wrapping integer arithmetic, the game's random generators and trigonometry | nothing |
+| `wh-math` | `math` | `wh::math` | 16.16 fixed point, wrapping integer arithmetic, the game's random generators and trigonometry, and the random numbers of what WORMHEAD makes itself | nothing |
 | `wh-ids` | `ids` | `wh::ids` | The game's ids as enums (weapons, sounds, speech, sprites). Header-only | nothing |
 | `wh-filesystem` | `filesystem` | `wh::filesystem` | `GameFolder`: the game's folder, by the game's relative paths in any case | `wh-ids` |
 | `wh-sim` | `sim` | `wh::sim` | The deterministic simulation: a match's state, its step, its checksum | `wh-math`, `wh-ids` |
@@ -126,12 +126,13 @@ hyphens, and public headers are included as `<wh/<name>/x.hh>`.
 | `wh-controls` | `controls` | `wh::controls` | Device-neutral input events, actions, bindings and contexts, turned into commands | `wh-sim`, `wh-assets`, `wh-ids`, `wh-math` |
 | `wh-match-engine` | `match-engine` | `wh::match_engine` | The engine around the simulation's step: command sources, sync, network frame, instant replay, playback and a `.WAgame`'s commands cut into steps | `wh-sim`, `wh-protocol`, `wh-math` |
 | `wh-highlights` | `highlights` | `wh::highlights` | The moments of a played match worth watching again | `wh-match-engine`, `wh-sim`, `wh-protocol`, `wh-ids`, `wh-math` |
+| `wh-shopper-map-generator` | `shopper-map-generator` | `wh::shopper_map_generator` | WORMHEAD's own Shopper maps in four styles, drawn from a seed as land without colours. Every map's land, these included, is built by the land generator in `wh-assets` | `wh-math` |
 
 The layers, lowest first. A library links only libraries from layers below it:
 
 ```
 1  wh-math   wh-ids
-2  wh-filesystem   wh-sim   wh-assets   wh-protocol
+2  wh-filesystem   wh-sim   wh-assets   wh-protocol   wh-shopper-map-generator
 3  wh-renderer   wh-audio   wh-match-setup   wh-controls   wh-match-engine
 4  wh-renderer-cpu   wh-renderer-gpu   wh-renderer-match-view   wh-highlights
 ```
@@ -169,9 +170,9 @@ gate's `format` part checks it.
 | `wh-app-menu` | `wh::menu` | The menu's state in plain C++. Neither RmlUi nor SDL | nothing |
 | `wh-app-sound` | `wh::sound` | What the app plays, mixed by `wh-audio`. Neither SDL nor RmlUi | `wh-audio`, `wh-assets`, `wh-ids`, `wh-sim`, `wh-math` |
 | `wh-app-rmlui` | `wh::rmlui` | RmlUi: pages, layers, data models, drawn through SDL_GPU | `wh-app-sdl`, `wh-app-ui`, RmlUi with its SDL_GPU renderer, spdlog |
-| `wh-app-game` | `wh::game` | A match in the app: setting it up, stepping it, its input (`match/`), its rounds (`rounds/`), the world it draws (`world/`), its resources (`resources/`); the teams (`teams/`), maps (`maps/`), recordings (`replays/`), schemes (`schemes/`) and files (`files/`) in the game folder; the menu's scene (`menu/`) | `wh-app-sdl`, `wh-app-sound`, `wh-app-utils`, spdlog, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-ids`, `wh-match-engine`, `wh-match-setup`, `wh-math`, `wh-protocol`, `wh-renderer`, `wh-renderer-cpu`, `wh-renderer-match-view`, `wh-renderer-gpu`, `wh-sim` |
+| `wh-app-game` | `wh::game` | A match in the app: setting it up, stepping it, its input (`match/`), its rounds (`rounds/`), the world it draws (`world/`), its resources (`resources/`); the teams (`teams/`), maps (`maps/`), recordings (`replays/`), schemes (`schemes/`) and files (`files/`) in the game folder; the menu's scene (`menu/`) | `wh-app-sdl`, `wh-app-sound`, `wh-app-utils`, spdlog, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-ids`, `wh-match-engine`, `wh-match-setup`, `wh-math`, `wh-protocol`, `wh-renderer`, `wh-renderer-cpu`, `wh-renderer-match-view`, `wh-renderer-gpu`, `wh-shopper-map-generator`, `wh-sim` |
 | `wh-app-gpu` | `wh::gpu` | The match drawn by the GPU from `wh-renderer-gpu`'s ops and resolved with its effects (`colour/`) before it is shown, and a picture of the screen shown again through a lens (the modern ways into a match and out of it) | `wh-renderer`, `wh-renderer-gpu`, `wh-app-sdl`, `wh-assets` |
-| `wh-app-core` | `wh::app` | `App` and its loop, the screens and the ways into and out of a match (`screens/`), the pages' logic (`pages/`), the toast and the pages over the others (`overlays/`), the Controls page's questions (`controls/`), an offline match between its rounds (`match/`), the online flow of hosting and joining (`online/`), settings, the command line | `wh-app-game`, `wh-app-menu`, `wh-app-network`, `wh-app-gpu`, `wh-app-rmlui`, `wh-app-sdl`, `wh-app-sound`, `wh-app-steam`, `wh-app-ui`, `wh-app-update`, `wh-app-utils`, `wh-app-wormnet`, cxxopts, spdlog, toml++, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, `wh-renderer`, `wh-renderer-gpu`, `wh-sim` |
+| `wh-app-core` | `wh::app` | `App` and its loop, the screens and the ways into and out of a match (`screens/`), the pages' logic (`pages/`), the toast and the pages over the others (`overlays/`), the Controls page's questions (`controls/`), an offline match between its rounds (`match/`), the online flow of hosting and joining (`online/`), settings, the command line | `wh-app-game`, `wh-app-menu`, `wh-app-network`, `wh-app-gpu`, `wh-app-rmlui`, `wh-app-sdl`, `wh-app-sound`, `wh-app-steam`, `wh-app-ui`, `wh-app-update`, `wh-app-utils`, `wh-app-wormnet`, cxxopts, spdlog, toml++, and from `code/engine`: `wh-assets`, `wh-audio`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, `wh-renderer`, `wh-renderer-gpu`, `wh-shopper-map-generator`, `wh-sim` |
 | `wormhead` | | The executable: `main.cc` only | `wh-app-core`, `wh-app-game`, `wh-app-network`, `wh-app-sdl`, `wh-app-steam`, `wh-app-update`, `wh-app-utils`, `wh-app-wormnet`, `wh-controls`, `wh-filesystem`, `wh-match-setup`, `wh-protocol`, spdlog |
 
 What must stay true:

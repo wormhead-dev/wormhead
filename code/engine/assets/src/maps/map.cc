@@ -110,6 +110,15 @@ std::optional<ThmError> check_ltri_header(std::span<const std::uint8_t> file) {
     return std::nullopt;
 }
 
+// The type word and the header a map file without a PNG starts with.
+std::vector<std::uint8_t> thm_start(ThmType type, const MapHeader& header) {
+    std::vector<std::uint8_t> file(THM_TYPE_BYTES + MAP_HEADER_BYTES);
+    put_u32(file, 0, std::to_underlying(type));
+    const auto bytes = write_map_header(header);
+    std::ranges::copy(bytes, file.begin() + THM_TYPE_BYTES);
+    return file;
+}
+
 }  // namespace
 
 std::optional<std::string_view> terrain_name(std::uint32_t index) {
@@ -290,11 +299,11 @@ std::expected<ThmFile, ThmFailure> read_thm(std::span<const std::uint8_t> file) 
     return thm;
 }
 
-std::vector<std::uint8_t> write_generated_thm(const MapHeader& header) {
-    std::vector<std::uint8_t> file(THM_TYPE_BYTES + MAP_HEADER_BYTES);
-    put_u32(file, 0, std::to_underlying(ThmType::GENERATED));
-    const auto bytes = write_map_header(header);
-    std::ranges::copy(bytes, file.begin() + THM_TYPE_BYTES);
+std::vector<std::uint8_t> write_generated_thm(const MapHeader& header) { return thm_start(ThmType::GENERATED, header); }
+
+std::vector<std::uint8_t> write_drawn_thm(const MapHeader& header, std::span<const std::uint8_t> ltri_picture) {
+    std::vector<std::uint8_t> file = thm_start(ThmType::DRAWN, header);
+    file.insert(file.end(), ltri_picture.begin(), ltri_picture.end());
     return file;
 }
 

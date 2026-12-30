@@ -2,6 +2,7 @@
 // The player's saved maps in the game's User\SavedLevels: listed, loaded,
 // saved and deleted as WA's Map editor does, and the names typed for them.
 #include <wh/assets/maps/land.hh>
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/editor_picture.hh>
 #include <wh/assets/pictures/image.hh>
@@ -72,6 +73,13 @@ wh::assets::MapHeader island() {
                                  .spawn_quota = wh::assets::DEFAULT_SPAWN_QUOTA};
 }
 
+// Land of a drawn map's height, earth in its lower half.
+std::vector<std::uint8_t> drawn_land(std::uint32_t width) {
+    std::vector<std::uint8_t> pixels(std::size_t{width} * wh::assets::CLASSIC_MAP_HEIGHT, 0);
+    std::ranges::fill(std::span(pixels).subspan(pixels.size() / 2), std::uint8_t{1});
+    return wh::assets::ltri::encode(static_cast<std::uint16_t>(width), pixels);
+}
+
 SavedMapEntry folder_row(std::string name) { return {.kind = SavedMapKind::FOLDER, .name = std::move(name)}; }
 
 SavedMapEntry map_row(std::string name) { return {.kind = SavedMapKind::MAP, .name = std::move(name)}; }
@@ -107,8 +115,8 @@ TEST_CASE("the editor's list has the folders, Capture first at the top, then the
 
     CHECK(wh::game::saved_maps(game.folder.root(), {}) ==
           std::vector{folder_row("Capture"), folder_row("aardvark"), folder_row("Caves"), map_row("Alpha.lev"),
-                      map_row("custom.cus"), map_row("Drawn.PNG"), map_row("LAND2.DAT"), map_row("Old.img"),
-                      map_row("zeta.LEV")});
+                      map_row("custom.cus"), map_row("Drawn.PNG"), map_row("LAND2.DAT"), map_row("Mono.BIT"),
+                      map_row("Old.img"), map_row("zeta.LEV")});
 
     // Inside a folder, "<..>" leads, and Capture isn't pinned.
     const std::array<std::string, 1> caves{"Caves"};
@@ -187,6 +195,65 @@ TEST_CASE("an island map that is missing or cut short doesn't load, and says why
     const auto missing = load_header(game.folder.root(), {}, "Gone.LEV");
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error() == "User\\SavedLevels\\Gone.LEV can't be read");
+}
+
+TEST_CASE("a drawn map saves as its header and land in a .BIT, and loads again", "[app]") {
+    const LevelsFolder game;
+    const std::vector<std::uint8_t> land = drawn_land(wh::assets::CLASSIC_MAP_WIDTH);
+    MapEdit drawn = edit_of(island());
+    drawn.load_drawn(island(), land);
+    CHECK(wh::game::saved_map_file("Rope", drawn) == "Rope.BIT");
+    REQUIRE(wh::game::save_map(game.folder.root(), "Rope", drawn).has_value());
+    CHECK(wh::game::has_saved_map(game.folder.root(), "Rope", drawn));
+    CHECK_FALSE(wh::game::has_saved_map(game.folder.root(), "Rope", edit_of(island())));
+
+    const std::array<std::uint8_t, wh::assets::MAP_HEADER_BYTES> header = wh::assets::write_map_header(island());
+    std::vector<std::uint8_t> expected(header.begin(), header.end());
+    expected.insert(expected.end(), land.begin(), land.end());
+    CHECK(game.bytes_of("Rope.BIT") == expected);
+
+    const auto rows = wh::game::saved_maps(game.folder.root(), {});
+    CHECK(std::ranges::find(rows, map_row("Rope.BIT")) != rows.end());
+    const auto loaded = wh::game::load_saved_map(game.folder.root(), {}, "Rope.BIT", edit_of(island()));
+    REQUIRE(loaded.has_value());
+    CHECK(loaded.value().map.shapeless());
+    CHECK(loaded.value().map.source() == drawn.source());
+    CHECK(loaded.value().warnings.empty());
+}
+
+TEST_CASE("a .BIT loads without the bytes after its picture's end", "[app]") {
+    const LevelsFolder game;
+    const std::vector<std::uint8_t> land = drawn_land(wh::assets::CLASSIC_MAP_WIDTH);
+    MapEdit drawn = edit_of(island());
+    drawn.load_drawn(island(), land);
+    std::vector<std::uint8_t> padded = drawn.saved_bit().value();
+    padded.resize(padded.size() + 5000, 0xA5);
+    game.put("Padded.BIT", padded);
+    const auto loaded = wh::game::load_saved_map(game.folder.root(), {}, "Padded.BIT", edit_of(island()));
+    REQUIRE(loaded.has_value());
+    CHECK(loaded.value().map.map_file().thm == drawn.map_file().thm);
+    CHECK(loaded.value().map.saved_bit() == drawn.saved_bit());
+}
+
+TEST_CASE("a .BIT no match could play doesn't load, and says why", "[app]") {
+    const LevelsFolder game;
+    const auto error = [&game](std::string_view name, std::span<const std::uint8_t> land) {
+        const auto header = wh::assets::write_map_header(island());
+        std::vector<std::uint8_t> file(header.begin(), header.end());
+        file.insert(file.end(), land.begin(), land.end());
+        game.put(name, file);
+        const auto loaded = load_header(game.folder.root(), {}, name);
+        return loaded.has_value() ? std::string() : loaded.error();
+    };
+    CHECK(error("None.BIT", {}) == "User\\SavedLevels\\None.BIT can't be loaded: it isn't a drawn map");
+    CHECK(error("Small.BIT", drawn_land(640)) == "User\\SavedLevels\\Small.BIT can't be loaded: it isn't a drawn map");
+    const std::vector<std::uint8_t> land = drawn_land(wh::assets::CLASSIC_MAP_WIDTH);
+    CHECK(error("Cut.BIT", std::span(land).first(wh::assets::ltri::HEADER_SIZE)) ==
+          "User\\SavedLevels\\Cut.BIT can't be loaded: it isn't a drawn map");
+    const std::array<std::uint8_t, wh::assets::MAP_HEADER_BYTES - 1> short_file{};
+    game.put("Short.BIT", short_file);
+    CHECK(load_header(game.folder.root(), {}, "Short.BIT").error() ==
+          "User\\SavedLevels\\Short.BIT can't be read: it is cut short");
 }
 
 TEST_CASE("an old island map's terrain is dated by when its file was written", "[app]") {

@@ -17,6 +17,7 @@
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/wormhead_rules.hh>
 #include <wh/network/endpoint.hh>
+#include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/lobby/host.hh>
 #include <wh/protocol/lobby/messages.hh>
 #include <wh/protocol/lobby/round_over.hh>
@@ -530,18 +531,30 @@ void HostGame::choose_library_map(const game::LibraryMap& map, rmlui::UI& ui) {
     show(ui);
 }
 
-void HostGame::choose_own_map(const game::MapFile& map, std::optional<std::uint32_t> rolling_seed, rmlui::UI& ui) {
+std::optional<Toast::Words> HostGame::choose_own_map(const game::MapFile& map,
+                                                     std::optional<std::uint32_t> rolling_seed, rmlui::UI& ui) {
     protocol::lobby::Host* const host = teams_change(lobby_.get()) ? lobby_->lobby() : nullptr;
     if (host == nullptr) {
-        return;
+        return std::nullopt;
     }
+
+    const auto refused = [this](std::string reason) {
+        return Toast::Words{.heading = "The game keeps its map", .name = name_, .reason = std::move(reason)};
+    };
 
     // WA.exe's host reads the file back for the version. One that doesn't read,
     // as the game refuses its header, is not sent.
     const auto read = assets::read_thm(map.thm);
     if (!read) {
         spdlog::warn("the game {} keeps its map: the host's own doesn't read as a map file", name_);
-        return;
+        return refused("Your map can't be read.");
+    }
+
+    // WORMHEAD's own players keep no larger one, and couldn't start.
+    if (map.thm.size() > protocol::lobby::MAX_MAP_FILE) {
+        spdlog::warn("the game {} keeps its map: the host's own has {} bytes, and players take up to {}", name_,
+                     map.thm.size(), protocol::lobby::MAX_MAP_FILE);
+        return refused("Your map's file is too large to send to the players.");
     }
 
     const std::int32_t oldest = assets::oldest_map_version(*read);
@@ -560,6 +573,7 @@ void HostGame::choose_own_map(const game::MapFile& map, std::optional<std::uint3
 
     own_map_ = map;
     show(ui);
+    return std::nullopt;
 }
 
 std::string HostGame::map_name() const { return lobby_ ? lobby_->map_name() : std::string(); }

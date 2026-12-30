@@ -17,10 +17,12 @@ namespace wh::app {
 // The data model the Map editor (pages/map-editor.rml) reads.
 inline constexpr std::string_view MAP_EDITOR_MODEL = "mapedit";
 
-// What the page shows of `edit`: its `shape` ("Island 1" to "Cavern 4", or
-// "Picture" for a colour map), `theme` ("Forest"), `bridges` and `objects`
-// ("44 %") and `border` ("On" or "Off"); `colour`, whether it is a colour
-// map, whose shapes and sliders are off; `too_many_colours`, whether it has
+// What the page shows of `edit`: its `shape` ("Island 1" to "Cavern 4", then
+// "Shopper City" to "Shopper Fly"; "Drawn" for a drawn map none of them
+// makes, or "Picture" for a colour map), `theme` ("Forest"), `bridges` and
+// `objects` ("44 %") and `border` ("On" or "Off"); `colour`, whether it is a
+// colour map, whose shapes and sliders are off; `drawn`, whether its shape is
+// "Drawn", of which there is no new map; `too_many_colours`, whether it has
 // more than 113 colours, which using or saving it cuts; and
 // `unplayable_size`, whether it is of a size no match plays, which keeps it
 // from being used or saved.
@@ -63,8 +65,8 @@ struct MapStep {
 [[nodiscard]] std::optional<MapStep> map_step(std::string_view action);
 
 // Whether the step is refused: a colour map's shapes and sliders are off,
-// as WA.exe's colour mode disables them, and a colour map of a size no
-// match plays isn't used.
+// as WA.exe's colour mode disables them; a drawn map of no shape has no other
+// of its shape; and a colour map of a size no match plays isn't used.
 [[nodiscard]] bool refused_map_change(const game::MapEdit& edit, const MapStep& step);
 
 // The shape a SHAPE or ROLL step rolls a new map of, from the edit's.

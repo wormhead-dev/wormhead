@@ -3,6 +3,7 @@
 
 #include <files/write_failure.hh>
 
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/assets/pictures/editor_picture.hh>
@@ -31,13 +32,14 @@ namespace wh::game {
 
 namespace {
 
-// The extensions the editor's Save writes: an island map's and a colour
-// map's.
+// The extensions the editor's Save writes: an island map's, a drawn map's and
+// a colour map's.
 constexpr std::string_view ISLAND_EXTENSION = ".LEV";
+constexpr std::string_view DRAWN_EXTENSION = ".BIT";
 constexpr std::string_view COLOUR_EXTENSION = ".PNG";
 // The ones it lists and loads here; of .dat files, it lists only land*.dat,
 // but loads any.
-constexpr std::array<std::string_view, 4> LOADED_EXTENSIONS{".lev", ".png", ".cus", ".img"};
+constexpr std::array<std::string_view, 5> LOADED_EXTENSIONS{".lev", ".bit", ".png", ".cus", ".img"};
 constexpr std::string_view CUS_EXTENSION = ".cus";
 constexpr std::string_view IMG_EXTENSION = ".img";
 constexpr std::string_view DAT_EXTENSION = ".dat";
@@ -73,9 +75,11 @@ bool loaded_map(std::string_view name) {
            });
 }
 
-// A .lev's header, its terrain dated by the file's write time.
-std::expected<LoadedMap, std::string> island_map(const filesystem::GameFolder& files, const std::string& relative,
-                                                 std::span<const std::uint8_t> bytes) {
+// The header a .lev or a .bit starts with, its terrain dated by the file's
+// write time.
+std::expected<assets::MapHeader, std::string> level_header(const filesystem::GameFolder& files,
+                                                           const std::string& relative,
+                                                           std::span<const std::uint8_t> bytes) {
     auto header = assets::read_lev(bytes);
     if (!header) {
         return std::unexpected(std::format("{} can't be read: it is cut short", shown_path(relative)));
@@ -88,7 +92,37 @@ std::expected<LoadedMap, std::string> island_map(const filesystem::GameFolder& f
     header->terrain_word = assets::pack_terrain(assets::date_legacy_terrain(header->terrain_word, written));
     // The editor keeps no last word: its Save and its OK write 0 there.
     header->reserved = 0;
-    return LoadedMap{.map = MapEdit(MatchMapSource(*header)), .warnings = {}};
+    return *header;
+}
+
+std::expected<LoadedMap, std::string> island_map(const filesystem::GameFolder& files, const std::string& relative,
+                                                 std::span<const std::uint8_t> bytes) {
+    return level_header(files, relative, bytes).transform([](const assets::MapHeader& header) {
+        return LoadedMap{.map = MapEdit(MatchMapSource(header)), .warnings = {}};
+    });
+}
+
+std::expected<LoadedMap, std::string> drawn_map(const filesystem::GameFolder& files, const std::string& relative,
+                                                std::span<const std::uint8_t> bytes, const MapEdit& editing) {
+    const auto header = level_header(files, relative, bytes);
+    if (!header) {
+        return std::unexpected(header.error());
+    }
+
+    // As the match reads it.
+    auto thm = assets::read_thm(assets::write_drawn_thm(*header, bytes.subspan(assets::MAP_HEADER_BYTES)));
+    const auto land =
+        thm ? assets::ltri::decode(thm->ltri_picture) : std::unexpected(assets::ltri::DecodeFailure::SHORT_HEADER);
+    if (!thm || !land || land->width != assets::CLASSIC_MAP_WIDTH || land->height != assets::CLASSIC_MAP_HEIGHT) {
+        return std::unexpected(std::format("{} can't be loaded: it isn't a drawn map", shown_path(relative)));
+    }
+
+    // Bytes after the picture's end draw nothing, and could make the file too
+    // large for the players of a hosted game.
+    thm->ltri_picture.resize(assets::ltri::HEADER_SIZE + land->stream_size);
+    LoadedMap loaded{.map = editing, .warnings = {}};
+    loaded.map.load_drawn(*header, std::move(thm->ltri_picture));
+    return loaded;
 }
 
 std::expected<LoadedMap, std::string> png_map(const std::string& relative, std::span<const std::uint8_t> bytes,
@@ -177,6 +211,9 @@ std::expected<LoadedMap, std::string> load_saved_map(const std::filesystem::path
     if (ids::ends_with_ignoring_case(name, ISLAND_EXTENSION)) {
         return island_map(files, relative, *bytes);
     }
+    if (ids::ends_with_ignoring_case(name, DRAWN_EXTENSION)) {
+        return drawn_map(files, relative, *bytes, editing);
+    }
     if (ids::ends_with_ignoring_case(name, CUS_EXTENSION)) {
         return cus_map(relative, *bytes, editing);
     }
@@ -194,7 +231,11 @@ std::expected<std::string, FileNameError> saved_map_name(std::string_view typed)
 }
 
 std::string saved_map_file(std::string_view name, const MapEdit& map) {
-    return std::format("{}{}", name, map.colour() ? COLOUR_EXTENSION : ISLAND_EXTENSION);
+    if (map.colour()) {
+        return std::format("{}{}", name, COLOUR_EXTENSION);
+    }
+
+    return std::format("{}{}", name, map.drawn() ? DRAWN_EXTENSION : ISLAND_EXTENSION);
 }
 
 bool has_saved_map(const std::filesystem::path& game_folder, std::string_view name, const MapEdit& map) {
@@ -219,6 +260,8 @@ std::expected<void, std::string> save_map(const std::filesystem::path& game_fold
     }
     if (auto png = map.saved_png()) {
         bytes = std::move(*png);
+    } else if (auto bit = map.saved_bit()) {
+        bytes = std::move(*bit);
     } else {
         assets::MapHeader saved = map.map();
         saved.reserved = 0;

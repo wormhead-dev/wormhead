@@ -4,6 +4,7 @@
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/game/replays/replay_map.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,9 @@ struct LibraryMap {
 // sent.
 struct MapFile {
     std::vector<std::uint8_t> thm;
+    // The style of the Shopper map the Map editor made it as, which the file
+    // itself doesn't say; none for any other map.
+    std::optional<shopper_map_generator::ShopperStyle> shopper{};
 
     friend bool operator==(const MapFile&, const MapFile&) = default;
 };

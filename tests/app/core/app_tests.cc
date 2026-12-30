@@ -31,6 +31,7 @@
 #include <wh/controls/events/pointer_motion.hh>
 #include <wh/controls/profile/default_bindings.hh>
 #include <wh/filesystem/game_folder.hh>
+#include <wh/game/maps/map_edit.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/game/maps/saved_maps.hh>
 #include <wh/game/match/frame_clock.hh>
@@ -3405,10 +3406,15 @@ struct OnMapEditor {
         return shown_after_frames(app, logs, times, "the mapedit model shows the map");
     }
 
-    // The shape's step, which rolls a new map.
+    // The shape's step to another the game generates, which rolls a new map.
     void step_shape() {
         REQUIRE(app.draw().has_value());
-        press(SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+        if (menu().map_edit().value().shape() + 1 == wh::game::FIRST_SHOPPER_SHAPE) {
+            press(SDL_SCANCODE_LEFT, SDLK_LEFT);
+        } else {
+            press(SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+        }
+
         app.handle_events();
     }
 
@@ -3562,6 +3568,66 @@ TEST_CASE("the Map editor saves its map in SavedLevels, asks before saving over 
     CHECK_FALSE(editor.menu().map_files().kind().has_value());
     CHECK(editor.menu().page() == MenuPage::MAP_EDITOR);
     CHECK_FALSE(AppAccess::toast(app).shown());
+}
+
+TEST_CASE("the Map editor makes a Shopper map while the frames go on, saves it, loads it back and uses it", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    OnMapEditor editor;
+    App& app = editor.app;
+    const wh::testing::CapturedLogs& logs = editor.logs;
+    const auto go_to = [&app](SDL_Scancode scancode, SDL_Keycode keycode, std::string_view id) {
+        constexpr int MOST_ROWS = 10;
+        for (int row = 0; row < MOST_ROWS && MenuScreen::focused(AppAccess::ui(app)) != id; ++row) {
+            key_on(app, scancode, keycode);
+        }
+
+        REQUIRE(MenuScreen::focused(AppAccess::ui(app)) == id);
+    };
+    // Down from the shape the match's map has, past the islands, the last
+    // shape is Shopper's Fly.
+    while (editor.menu().map_edit().value().shape() != wh::game::MAP_SHAPES - 1) {
+        key_on(app, SDL_SCANCODE_LEFT, SDLK_LEFT);
+    }
+
+    CHECK(editor.menu().map_edit().value().making().has_value());
+    constexpr std::uint64_t MOST_FRAMES = 60'000;
+    for (std::uint64_t frame = 1; frame < MOST_FRAMES && !editor.menu().map_edit().value().drawn(); ++frame) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        app.advance(frame);
+    }
+
+    REQUIRE(editor.menu().map_edit().value().drawn());
+    CHECK_FALSE(editor.menu().map_edit().value().making().has_value());
+    const wh::game::MatchMapSource made = editor.menu().map_edit().value().source();
+
+    // Saved as WA.exe's editor saves a drawn map, and loaded over an island.
+    open_files_row(editor, FilesRow::SAVE);
+    push_text("Rope");
+    app.handle_events();
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(logged(logs, "saved the map Rope") == 1);
+    CHECK(saved_level(editor, "Rope.BIT") == editor.menu().map_edit().value().saved_bit());
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    go_to(SDL_SCANCODE_UP, SDLK_UP, "map-shape");
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    REQUIRE(editor.menu().map_edit().value().shape() == 0);
+    open_files_row(editor, FilesRow::LOAD);
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(logged(logs, "loaded the map Rope.BIT") == 1);
+    const auto& loaded = editor.menu().map_edit().value();
+    CHECK(loaded.shapeless());
+    CHECK(loaded.map_file().thm == std::get<wh::game::MapFile>(made).thm);
+
+    // USE THIS MAP, under New objects, makes it the match's.
+    key_on(app, SDL_SCANCODE_RIGHT, SDLK_RIGHT);
+    go_to(SDL_SCANCODE_DOWN, SDLK_DOWN, "use-map");
+    key_on(app, SDL_SCANCODE_RETURN, SDLK_RETURN);
+    CHECK(editor.menu().page() == MenuPage::MATCH_SETUP);
+    CHECK(editor.menu().choices().map == wh::game::MatchMapSource(wh::game::MapFile{
+                                             .thm = std::get<wh::game::MapFile>(made).thm, .shopper = std::nullopt}));
 }
 
 TEST_CASE("a saved map that can't be loaded keeps the list open, and a toast says why", "[app]") {

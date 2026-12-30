@@ -8,6 +8,7 @@
 #include <match/match_rounds.hh>
 #include <match/offline_match.hh>
 #include <match/replay_maps.hh>
+#include <match/shopper_maps.hh>
 #include <online/host_game.hh>
 #include <online/join_games.hh>
 #include <online/joined_game.hh>
@@ -199,6 +200,9 @@ private:
     // its own. Each map changed is built, and shown once it is: the picture
     // before it stays until then.
     void follow_map_pages();
+    // The Shopper map the Map editor waits for is made while the frames go
+    // on, and given to it once it is.
+    void follow_shopper_map();
     // The Replays page's card tells about the row the focus lit, and Match
     // setup shows the window of the control it lit, however it got there.
     void follow_lit_row();
@@ -552,6 +556,8 @@ private:
     std::optional<game::TeamStore> team_store_;
     // The match's map, built while the frames go on, or the Map editor's.
     MatchMaps match_maps_;
+    // The Map editor's Shopper maps, made the same way.
+    ShopperMaps shopper_maps_;
 
     // The page showing a map, by its model, the map it shows, and the map
     // kept built beside it.

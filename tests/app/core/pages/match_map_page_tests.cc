@@ -4,6 +4,7 @@
 #include <wh/assets/maps/map.hh>
 #include <wh/game/maps/match_map.hh>
 #include <wh/rmlui/page_values.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -54,5 +55,7 @@ TEST_CASE("the Map window says what kind of map the match has, and names a libra
     CHECK(kind(library) == "Library map");
     CHECK(name(library) == "Bridge");
     CHECK(kind(map_kind_values(wh::game::MapFile{})) == "Map file");
+    CHECK(kind(map_kind_values(wh::game::MapFile{
+              .thm = {}, .shopper = wh::shopper_map_generator::ShopperStyle::CITY})) == "Shopper map");
     CHECK(name(map_kind_values(wh::game::seeded_map(1))).empty());
 }

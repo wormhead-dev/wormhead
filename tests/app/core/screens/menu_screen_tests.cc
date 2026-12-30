@@ -27,6 +27,7 @@
 #include <wh/app/version.hh>
 #include <wh/assets/game_files/scheme.hh>
 #include <wh/assets/game_files/team.hh>
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/assets/pictures/rgb.hh>
@@ -65,6 +66,7 @@
 #include <wh/sdl/gpu/gpu.hh>
 #include <wh/sdl/window/video.hh>
 #include <wh/sdl/window/window.hh>
+#include <wh/shopper_map_generator/shopper_map.hh>
 #include <wh/ui/input.hh>
 #include <wh/ui/sound.hh>
 #include <wh/wormnet/hosted_game.hh>
@@ -3850,6 +3852,131 @@ TEST_CASE("Map editor opens on the match's map, whose steppers change it, and US
     }
 
     CHECK(logs.warnings().empty());
+}
+
+TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP and Save wait with them", "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    constexpr std::uint32_t SEED = 7;
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+    screen.new_map(SEED, ui);
+    const auto open_editor = [&] {
+        CHECK(screen.apply_action("match:map-editor", ui) == ScreenRequest::NONE);
+        ui.update({.width = WIDE, .height = TALL});
+        REQUIRE(screen.map_edit().has_value());
+    };
+    const std::vector<std::uint8_t> land = wh::assets::ltri::encode(
+        wh::assets::CLASSIC_MAP_WIDTH,
+        std::vector<std::uint8_t>(std::size_t{wh::assets::CLASSIC_MAP_WIDTH} * wh::assets::CLASSIC_MAP_HEIGHT, 1));
+    // From an island's first shape, a step down is the last Shopper shape.
+    std::uint32_t seed = 0;
+    open_editor();
+    while (screen.map_edit().value().shape() != wh::game::MAP_SHAPES - 1) {
+        CHECK(screen.apply_action("mapedit:shape:down", ui) == ScreenRequest::ROLL_MAP);
+        screen.roll_map(++seed, 2, ui);
+    }
+
+    REQUIRE(screen.map_edit().value().making().has_value());
+    const auto wanted = screen.map_edit().value().making().value();
+
+    // The land comes, and the map is the Shopper map with the objects stepped
+    // meanwhile, used by the press that waited for it.
+    CHECK(screen.apply_action("mapedit:objects:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.awaits_shopper_map(wanted));
+    CHECK(screen.apply_action("mapedit:use", ui) == ScreenRequest::NONE);
+    CHECK(screen.page() == MenuPage::MAP_EDITOR);
+    CHECK(screen.shopper_map_made(wanted, land, ui) == ScreenRequest::NONE);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.page() == MenuPage::MATCH_SETUP);
+    REQUIRE(screen.choices().map.has_value());
+    const auto* used = std::get_if<wh::game::MapFile>(&screen.choices().map.value());
+    REQUIRE(used != nullptr);
+    CHECK(used->shopper == wh::shopper_map_generator::ShopperStyle::FLY);
+    CHECK(wh::assets::read_thm(used->thm).value().header.objects_percent == 11);
+
+    // Opened again, it is still that Shopper map. New map makes another of
+    // its style, and one made for an earlier press isn't taken.
+    open_editor();
+    CHECK(screen.map_edit().value().shape() == wh::game::MAP_SHAPES - 1);
+    CHECK(screen.map_edit().value().source() == screen.choices().map);
+    CHECK(screen.apply_action("mapedit:roll", ui) == ScreenRequest::ROLL_MAP);
+    screen.roll_map(100, 2, ui);
+    const auto next = screen.map_edit().value().making();
+    REQUIRE(next.has_value());
+    CHECK_FALSE(screen.awaits_shopper_map(wanted));
+    CHECK(screen.shopper_map_made(wanted, land, ui) == ScreenRequest::NONE);
+    CHECK(screen.map_edit().value().making() == next);
+
+    // Save waits too, and opens its window with the land. A press after it
+    // takes its place.
+    CHECK(screen.apply_action("mapfiles:save-as", ui) == ScreenRequest::NONE);
+    CHECK_FALSE(screen.map_files().kind().has_value());
+    CHECK(screen.apply_action("mapedit:theme:up", ui) == ScreenRequest::NONE);
+    CHECK(screen.shopper_map_made(next.value(), land, ui) == ScreenRequest::NONE);
+    CHECK_FALSE(screen.map_files().kind().has_value());
+    CHECK(screen.apply_action("mapedit:roll", ui) == ScreenRequest::ROLL_MAP);
+    screen.roll_map(101, 2, ui);
+    CHECK(screen.apply_action("mapfiles:save-as", ui) == ScreenRequest::NONE);
+    CHECK(screen.shopper_map_made(screen.map_edit().value().making().value(), land, ui) == ScreenRequest::NONE);
+    CHECK(screen.map_files().kind() == wh::app::MapFilesWindow::Kind::SAVE);
+    CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
+
+    // With no land the map stays, and nothing that waited is done.
+    CHECK(screen.apply_action("mapedit:roll", ui) == ScreenRequest::ROLL_MAP);
+    const wh::game::MatchMapSource kept = screen.map_edit().value().source();
+    screen.roll_map(102, 2, ui);
+    CHECK(screen.apply_action("mapedit:use", ui) == ScreenRequest::NONE);
+    CHECK(screen.shopper_map_made(screen.map_edit().value().making().value(), std::nullopt, ui) == ScreenRequest::NONE);
+    CHECK(screen.page() == MenuPage::MAP_EDITOR);
+    CHECK(screen.map_edit().value().source() == kept);
+
+    // Made once the editor is left, it goes nowhere.
+    CHECK(screen.apply_action("mapedit:roll", ui) == ScreenRequest::ROLL_MAP);
+    screen.roll_map(103, 2, ui);
+    const auto late = screen.map_edit().value().making().value();
+    CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
+    CHECK(screen.page() == MenuPage::MATCH_SETUP);
+    CHECK_FALSE(screen.awaits_shopper_map(late));
+    CHECK(screen.shopper_map_made(late, land, ui) == ScreenRequest::NONE);
+    CHECK_FALSE(screen.map_edit().has_value());
+}
+
+TEST_CASE("the Map editor's longest shape keeps to one line, and USE THIS MAP to its window, in a small window",
+          "[app]") {
+    if (!gpu_available()) {
+        SKIP("no video driver or GPU device");
+    }
+
+    const HiddenWindow window = hidden_window();
+    UI ui = must(UI::create(window.device, window.swapchain));
+    load_fonts(ui);
+    MenuScreen screen = must(menu_screen(ui, must(base_folder())));
+    CHECK(screen.apply_action("game:play", ui) == ScreenRequest::NONE);
+    screen.new_map(7, ui);
+    CHECK(screen.apply_action("match:map-editor", ui) == ScreenRequest::NONE);
+    constexpr std::int32_t PLATFORMS =
+        wh::game::FIRST_SHOPPER_SHAPE + std::to_underlying(wh::shopper_map_generator::ShopperStyle::PLATFORMS);
+    while (screen.map_edit().value().shape() != PLATFORMS) {
+        CHECK(screen.apply_action("mapedit:shape:up", ui) == ScreenRequest::ROLL_MAP);
+        screen.roll_map(1, 2, ui);
+    }
+
+    // The windows end 64 above the page's foot.
+    constexpr int UNDER_WINDOWS = 64;
+    const auto [width, height] =
+        GENERATE(table<int, int>({{640, 480}, {800, 600}, {900, 500}, {901, 500}, {1024, 580}, {1280, 720}}));
+    CAPTURE(width, height);
+    ui.update({.width = width, .height = height});
+    ui.update({.width = width, .height = height});
+    CHECK(ui.box("menu", "map-shape").value().height == ui.box("menu", "map-theme").value().height);
+    const wh::rmlui::PageBox use = ui.box("menu", "use-map").value();
+    CHECK(use.top + use.height <= height - UNDER_WINDOWS);
 }
 
 TEST_CASE("Q and E go between Match setup's windows, which a narrow window shows one at a time", "[app]") {
@@ -8828,6 +8955,25 @@ TEST_CASE(
     CHECK(screen.used_map() == wh::game::MapFile{.thm = wh::assets::write_generated_thm(changed)});
     CHECK(screen.choices().map == match_map);
     CHECK(MenuScreen::focused(ui) == "match-map");
+
+    // A Shopper map USE THIS MAP waits for is asked of the app once it's made.
+    open_editor();
+    while (screen.map_edit().value().shape() < wh::game::FIRST_SHOPPER_SHAPE) {
+        CHECK(screen.apply_action("mapedit:shape:up", ui) == ScreenRequest::ROLL_MAP);
+        screen.roll_map(1, 2, ui);
+    }
+
+    CHECK(screen.apply_action("mapedit:use", ui) == ScreenRequest::NONE);
+    const std::vector<std::uint8_t> land = wh::assets::ltri::encode(
+        wh::assets::CLASSIC_MAP_WIDTH,
+        std::vector<std::uint8_t>(std::size_t{wh::assets::CLASSIC_MAP_WIDTH} * wh::assets::CLASSIC_MAP_HEIGHT, 1));
+    CHECK(screen.shopper_map_made(screen.map_edit().value().making().value(), land, ui) ==
+          ScreenRequest::USE_LOBBY_MAP);
+    ui.update({.width = WIDE, .height = TALL});
+    CHECK(screen.page() == MenuPage::LOBBY);
+    REQUIRE(screen.used_map().has_value());
+    CHECK(screen.used_map().value().shopper == wh::shopper_map_generator::ShopperStyle::CITY);
+    CHECK(screen.choices().map == match_map);
 
     // On the host's own picture map, it opens in colour mode, and USE THIS
     // MAP asks the app for the picture as it is. A picture's sliders aren't

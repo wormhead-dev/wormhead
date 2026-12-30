@@ -47,8 +47,8 @@ rmlui::PageValues map_kind_values(const game::MatchMapSource& map) {
     } else if (const auto* library = std::get_if<game::LibraryMap>(&map)) {
         kind = "Library map";
         name = library->name;
-    } else if (std::holds_alternative<game::MapFile>(map)) {
-        kind = "Map file";
+    } else if (const auto* file = std::get_if<game::MapFile>(&map)) {
+        kind = file->shopper ? "Shopper map" : "Map file";
     }
 
     return {{"map_kind", std::move(kind)}, {"map_name", std::move(name)}};

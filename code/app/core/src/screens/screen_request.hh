@@ -42,7 +42,8 @@ enum class ScreenRequest : std::uint8_t {
     // lobby for the game hosted (HostGame::choose_own_map).
     NEW_MAP,
     // A new map of the Map editor's shape, from new seeds
-    // (MenuScreen::roll_map).
+    // (MenuScreen::roll_map); a Shopper map is then made while the frames go
+    // on (MenuScreen::shopper_map_made).
     ROLL_MAP,
     // The seed of the map the Map library asked to choose
     // (MenuScreen::library_pick, then choose_library_map).

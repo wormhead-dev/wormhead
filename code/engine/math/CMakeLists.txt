@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # wh-math: the arithmetic every simulation module shares -- WA.exe's 16.16
 # fixed point, its random generators, sine, cosine, arctangent, the vector
-# length and the wind field's divisions and roundings. No dependency on
-# anything else in the project, no global state.
+# length and the wind field's divisions and roundings -- and the random
+# numbers of what WORMHEAD makes itself. No dependency on anything else in the
+# project, no global state.
 add_library(wh-math STATIC
     include/wh/math/angle.hh
     include/wh/math/game_sort.hh
@@ -10,6 +11,7 @@ add_library(wh-math STATIC
     include/wh/math/distance.hh
     include/wh/math/fixed.hh
     include/wh/math/random.hh
+    include/wh/math/random_source.hh
     include/wh/math/wind_division.hh
     include/wh/math/wrapping.hh
     include/wh/math/wide_float.hh

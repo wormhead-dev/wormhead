@@ -12,6 +12,7 @@ add_executable(wh-app-core-tests
     match/match_maps_tests.cc
     match/offline_match_tests.cc
     match/replay_maps_tests.cc
+    match/shopper_maps_tests.cc
     minimized_wake_tests.cc
     online/game_schemes_tests.cc
     online/host_game_tests.cc

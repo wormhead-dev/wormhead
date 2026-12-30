@@ -28,14 +28,15 @@
 //         type (1 a drawn map's 1-bit picture, 2 generated, 3 PNG), then the
 //         header (types 1 and 2) or the PNG (type 3).
 //   .lev  the editor's generated map: the header alone.
+//   .bit  the editor's drawn map: the header, then the picture, as in a .thm
+//         of type 1 after its type.
 //   .cus  the editor's colour map: the header, 64 colours as B, G, R, 0,
 //         then 1920 x 696 pixels.
 // Image landscapes (DATA\Image\<name>.img) are .img pictures, read with
 // read_image and PixelAlignment::NONE; DATA\ImgHoles\<name>.bin holds, for
 // each of 1840 generator draws, how many worm spawn points the image gets.
 //
-// The editor's own .img and .dat readers are in editor_picture.hh; its .BIT
-// reader is not here.
+// The editor's own .img and .dat readers are in editor_picture.hh.
 #pragma once
 
 #include <wh/assets/pictures/paletted_picture.hh>
@@ -294,6 +295,12 @@ struct ThmFile {
 // data\current.thm as WA.exe writes a generated map: its type as a
 // little-endian word, then the header, 44 bytes in all.
 [[nodiscard]] std::vector<std::uint8_t> write_generated_thm(const MapHeader& header);
+
+// data\current.thm as WA.exe writes a drawn map: its type as a little-endian
+// word, the header, then `ltri_picture`, the LTRI file of the classic map's
+// land (ltri::encode).
+[[nodiscard]] std::vector<std::uint8_t> write_drawn_thm(const MapHeader& header,
+                                                        std::span<const std::uint8_t> ltri_picture);
 
 // The type word a data\current.thm starts with.
 inline constexpr std::size_t THM_TYPE_BYTES = 4;
