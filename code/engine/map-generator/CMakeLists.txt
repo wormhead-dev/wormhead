@@ -34,8 +34,20 @@ add_library(wh-map-generator STATIC
     src/styles/fly_map.hh
     src/styles/fly_pillar.cc
     src/styles/fly_pillar.hh
+    src/styles/platforms_big_pieces.cc
+    src/styles/platforms_big_pieces.hh
+    src/styles/platforms_crook.cc
+    src/styles/platforms_crook.hh
+    src/styles/platforms_fittings.cc
+    src/styles/platforms_fittings.hh
+    src/styles/platforms_land.cc
+    src/styles/platforms_land.hh
     src/styles/platforms_map.cc
     src/styles/platforms_map.hh
+    src/styles/platforms_shelves.cc
+    src/styles/platforms_shelves.hh
+    src/styles/platforms_taste.cc
+    src/styles/platforms_taste.hh
     src/styles/rooms_map.cc
     src/styles/rooms_map.hh
 )
