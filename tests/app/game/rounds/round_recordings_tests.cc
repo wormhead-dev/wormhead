@@ -415,6 +415,12 @@ TEST_CASE("a recording of WORMHEAD's own that can't be played says why", "[game]
     bytes.resize(bytes.size() - saved.body.size() - 1);
     CHECK(refusal(bytes) == DAMAGED);
 
+    // Cut off inside the header chunk, and inside the map.
+    bytes.resize(saved.map_descriptor.size() + saved.header.size());
+    CHECK(refusal(bytes) == DAMAGED);
+    bytes.resize(saved.map_descriptor.size());
+    CHECK(refusal(bytes) == DAMAGED);
+
     // Marked as one of the original game's online recordings.
     constexpr std::size_t ONLINE_BYTE = 2;
     wagame::File online = saved;

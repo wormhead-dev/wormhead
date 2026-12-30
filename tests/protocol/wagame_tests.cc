@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -528,8 +530,20 @@ TEST_CASE("a damaged part of WORMHEAD's own is refused", "[wagame]") {
              "0a 00 00 00 00 00 01 00 02 01 00 00 00 0a 02",  // neither online nor offline
          }) {
         CAPTURE(tail);
-        CHECK(wagame::parse(own_file(OFFLINE_PREFIX, tail)).error() == ParseError::BAD_WORMHEAD_PART);
+        CHECK(wagame::parse(own_file(OFFLINE_PREFIX, tail)).error() == ParseError::DAMAGED_WORMHEAD_FILE);
     }
+}
+
+TEST_CASE("a file of WORMHEAD's own that is cut off anywhere before its commands is damaged", "[wagame]") {
+    const Bytes whole = own_file(OFFLINE_PREFIX, "0a 00 00 00 00 00 01 00 01 01 00 00 00 0a");
+    REQUIRE(wagame::parse(whole).has_value());
+    constexpr std::size_t FORMAT_END = 4;
+    for (std::size_t size = FORMAT_END; size < whole.size(); ++size) {
+        CAPTURE(size);
+        CHECK(wagame::parse(std::span(whole).first(size)).error() == ParseError::DAMAGED_WORMHEAD_FILE);
+    }
+
+    CHECK(wagame::parse(std::span(whole).first(FORMAT_END - 1)).error() == ParseError::BAD_MAGIC);
 }
 
 TEST_CASE("a file of WORMHEAD's own is never one of the original game's online recordings", "[wagame]") {
@@ -556,7 +570,7 @@ TEST_CASE("WA.exe's return values for each failure", "[wagame]") {
     CHECK(wagame::original_result(ParseError::UNSUPPORTED_FORMAT) == -9);
     CHECK(wagame::original_result(ParseError::TRUNCATED_HEADER) == -2);
     CHECK(wagame::original_result(ParseError::EMPTY_HEADER) == -1);
-    CHECK(wagame::original_result(ParseError::BAD_WORMHEAD_PART) == -3);
+    CHECK(wagame::original_result(ParseError::DAMAGED_WORMHEAD_FILE) == -3);
     CHECK(wagame::original_result(HeaderError::TRUNCATED) == -2);
     CHECK(wagame::original_result(HeaderError::FRAME_COUNTER_NOT_ZERO) == -3);
     CHECK(wagame::original_result(HeaderError::PEER_COUNT_OUT_OF_RANGE) == -2);

@@ -244,19 +244,8 @@ std::expected<void, HeaderError> read_times(PrefixReader& in, HeaderSummary& sum
     return {};
 }
 
-}  // namespace
-
-std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
-    ByteReader in(bytes);
-    if (!in.has(4) || in.u16() != MAGIC) {
-        return std::unexpected(ParseError::BAD_MAGIC);
-    }
-
-    const std::uint16_t format = in.u16();
-    if (format != WORMHEAD_FORMAT && (format < STRUCT_DUMP_FORMAT || format > NEWEST_FORMAT)) {
-        return std::unexpected(ParseError::BAD_FORMAT);
-    }
-
+// What follows the container format in a file.
+std::expected<File, ParseError> read_blocks(ByteReader& in, std::uint16_t format) {
     const auto descriptor = sized_block(in);
     if (!descriptor) {
         return std::unexpected(descriptor.error() == BlockError::EMPTY ? ParseError::EMPTY_DESCRIPTOR
@@ -277,7 +266,7 @@ std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
     if (format == WORMHEAD_FORMAT) {
         wormhead = read_wormhead_part(in);
         if (!wormhead) {
-            return std::unexpected(ParseError::BAD_WORMHEAD_PART);
+            return std::unexpected(ParseError::DAMAGED_WORMHEAD_FILE);
         }
     }
 
@@ -287,6 +276,29 @@ std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
                 .header = {header->begin(), header->end()},
                 .wormhead = std::move(wormhead),
                 .body = {body.begin(), body.end()}};
+}
+
+}  // namespace
+
+std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
+    ByteReader in(bytes);
+    if (!in.has(4) || in.u16() != MAGIC) {
+        return std::unexpected(ParseError::BAD_MAGIC);
+    }
+
+    const std::uint16_t format = in.u16();
+    if (format != WORMHEAD_FORMAT && (format < STRUCT_DUMP_FORMAT || format > NEWEST_FORMAT)) {
+        return std::unexpected(ParseError::BAD_FORMAT);
+    }
+
+    auto file = read_blocks(in, format);
+    if (!file && format == WORMHEAD_FORMAT) {
+        // The other errors have WA.exe's values, and WA.exe never reads this far
+        // in such a file.
+        return std::unexpected(ParseError::DAMAGED_WORMHEAD_FILE);
+    }
+
+    return file;
 }
 
 std::vector<std::uint8_t> write(const File& file) {
@@ -498,7 +510,7 @@ std::expected<std::vector<std::uint8_t>, BodyEncodeError> encode_body(std::span<
 std::int32_t original_result(ParseError error) {
     switch (error) {
     case ParseError::BAD_FORMAT:
-    case ParseError::BAD_WORMHEAD_PART:
+    case ParseError::DAMAGED_WORMHEAD_FILE:
         return -3;
     case ParseError::EMPTY_DESCRIPTOR:
     case ParseError::EMPTY_HEADER:

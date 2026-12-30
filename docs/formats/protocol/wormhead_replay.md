@@ -85,4 +85,4 @@ The player is told why a file isn't opened.
 | A later logic version of WORMHEAD's, a rules block of a later version, or a rule this version doesn't know | it needs a newer version of WORMHEAD |
 | Rules that are known, but that no match plays yet | WORMHEAD doesn't play these rules yet |
 | A rules block that doesn't read or that changes nothing, or a logic version of WORMHEAD's below the first | the rules don't read |
-| WORMHEAD's part is cut off, has no rules, or its online byte is neither 0 nor 1; or the header chunk doesn't read or has its online byte set | the file is cut off or damaged |
+| The file ends before its commands; or WORMHEAD's part ends inside a field, has no rules, or its online byte is neither 0 nor 1; or the header chunk doesn't read or has its online byte set | the file is cut off or damaged |

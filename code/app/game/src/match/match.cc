@@ -202,7 +202,7 @@ std::string parse_failure_text(wagame::ParseError error) {
     switch (error) {
     case wagame::ParseError::BAD_FORMAT:
         return "this version of WORMHEAD doesn't know its file format, a newer one may";
-    case wagame::ParseError::BAD_WORMHEAD_PART:
+    case wagame::ParseError::DAMAGED_WORMHEAD_FILE:
         return std::string(DAMAGED);
     default:
         return std::format("not a .WAgame file (WA's error {})", wagame::original_result(error));

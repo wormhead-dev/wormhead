@@ -75,9 +75,10 @@ enum class ParseError : std::uint8_t {
     UNSUPPORTED_FORMAT,    // format 1: an old build's own header layout; no known replay uses it
     TRUNCATED_HEADER,      // the header chunk runs past the file (-2)
     EMPTY_HEADER,          // a header chunk of size 0 (-1)
-    // WORMHEAD's part runs past the file or ends inside a field, has no rules,
-    // or its network mark is not 0 or 1 (-3, as for every file of its format).
-    BAD_WORMHEAD_PART,
+    // A file of WORMHEAD's own whose map descriptor or header chunk is cut off or
+    // empty, or whose part runs past the file, ends inside a field, has no rules
+    // or a network mark other than 0 and 1 (-3, as for every file of its format).
+    DAMAGED_WORMHEAD_FILE,
 };
 
 [[nodiscard]] std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes);
