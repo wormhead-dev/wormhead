@@ -157,6 +157,7 @@ highlights::Analysis replay_analysed(std::string_view name) {
         highlights::analyze(state.value(), *commands, match.start_checksum.value(), options);
     REQUIRE(analysis.playback.finished);
     REQUIRE_FALSE(analysis.playback.divergence.has_value());
+    REQUIRE(analysis.playback.missing_checks == 0);
     return analysis;
 }
 
@@ -177,6 +178,7 @@ TEST_CASE("a match the test records, played back, sees what stepping it sees", "
 
     CHECK(analysis.playback.finished);
     CHECK_FALSE(analysis.playback.divergence.has_value());
+    CHECK(analysis.playback.missing_checks == 0);
     CHECK(analysis.facts == highlights::testing::facts_of(match));
     CHECK(analysis.moments == highlights::find_moments(analysis.facts));
     CHECK(analysis.facts.steps == OWN_FRAMES);
@@ -209,6 +211,7 @@ TEST_CASE("a recorded match played back sees what stepping it sees", "[analyze]"
 
     CHECK(analysis.playback.finished);
     CHECK_FALSE(analysis.playback.divergence.has_value());
+    CHECK(analysis.playback.missing_checks == 0);
     CHECK(analysis.facts == highlights::testing::facts_of(match));
     CHECK(analysis.moments == highlights::find_moments(analysis.facts));
     CHECK(analysis.moments.shots.size() == 1);

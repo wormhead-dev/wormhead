@@ -95,16 +95,11 @@ std::string parting(const match_engine::Divergence& parted) {
         return std::format("it sets up with checksum {:08X}, the recording's is {:08X}", parted.ours, parted.recorded);
     case Kind::SYNC_CHECKSUM:
         return std::format("its checksum is {:08X}, the recording's is {:08X}", parted.ours, parted.recorded);
-    case Kind::START_MISSING:
-        return std::format("the recording plays command {} before its start is checked", parted.recorded);
-    case Kind::SYNC_MISSING:
-        return std::format("the match took a sync point the recording doesn't check (command {} came first)",
-                           parted.recorded);
     case Kind::NO_SYNC_POINT:
         break;
     }
 
-    return "the recording checks a point the match didn't reach";
+    return "the recording has a checksum for a frame that was no sync point in the match";
 }
 
 // The match's chat set-up for a screen `screen_height` rows tall: the

@@ -250,6 +250,7 @@ TEST_CASE("a recorded match's own checksums pass its playback; a changed one is 
         const auto body = body_of(match);
         const auto result = wh::match_engine::play_back(state.value(), body, start);
         CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 0);
         CHECK(result.start_checked);
         CHECK(result.sync_checks > 0);
         // The live machine's own command 8 follows the one written from its
@@ -291,6 +292,7 @@ TEST_CASE("a recorded match's own checksums pass its playback; a changed one is 
         CHECK(skipped.spurious_checks == result.spurious_checks);
         CHECK(result.other_frame_checks == 0);
         CHECK_FALSE(skipped.divergence.has_value());
+        CHECK(skipped.missing_checks == 0);
         CHECK(skipped.sync_checks + 1 == result.sync_checks);
 
         // A start checksum the recording machine did not share: a command
@@ -349,6 +351,7 @@ TEST_CASE("a match recorded without the frames between turns plays with the engi
         options.engine_frames = true;
         const auto result = wh::match_engine::play_back(again.value(), *paced, start, options);
         CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 0);
         CHECK(result.start_checked);
         CHECK(result.sync_checks == whole.sync_checks);
         // The frames after the last recorded one are the engine's own, up to
@@ -413,6 +416,7 @@ TEST_CASE("a command 107 when the start checksums agreed changes nothing", "[pla
     body.insert(body.begin() + 1, recorded(commands::Id::CHECKSUM_DISAGREED, {start, 0}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.start_checked);
     CHECK_FALSE(result.start_disputed);
     CHECK(result.finished);
@@ -428,6 +432,7 @@ TEST_CASE("playback stops at its step limit", "[playback]") {
     CHECK(result.steps == 3);
     CHECK_FALSE(result.finished);
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
 }
 
 TEST_CASE("wh-sim's note of unported work stops playback unless it is asked to go on", "[playback]") {
@@ -456,6 +461,7 @@ TEST_CASE("a stream that ends inside a step plays its last commands in a step of
     body.push_back(recorded(commands::Id{}, {}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.steps == match.steps.size() + 1);
     CHECK(result.finished);
 }
@@ -479,21 +485,83 @@ TEST_CASE("a played peer's report ends its step there, and the rest is handed ov
     body.insert(std::next(frame_end), report);
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.steps == match.steps.size() + 1);
     CHECK(result.finished);
 
     // In frame 0 the rest's step makes the start's check due again, and its
-    // frame command skips it ("Checksum Missing in Frame 0").
+    // frame command skips it. The start was checked, so it is not missing. The
+    // match plays on to its end.
     auto early = played_state(match);
     REQUIRE(early.has_value());
     early.value().settings.plays_recording = true;
     early.value().settings.participant_count = 1;
     auto early_body = body_of(match);
     early_body.insert(early_body.begin() + 1, report);
-    const auto parted = wh::match_engine::play_back(early.value(), early_body, match.start_checksum.value());
-    REQUIRE(parted.divergence.has_value());
-    CHECK(parted.divergence.value().kind == Divergence::Kind::START_MISSING);
-    CHECK(parted.divergence.value().step == 1);
+    const auto skipped = wh::match_engine::play_back(early.value(), early_body, match.start_checksum.value());
+    CHECK_FALSE(skipped.divergence.has_value());
+    CHECK(skipped.start_checked);
+    CHECK(skipped.missing_checks == 0);
+    CHECK(skipped.sync_checks == result.sync_checks);
+    CHECK(skipped.steps == match.steps.size() + 1);
+    CHECK(skipped.finished);
+}
+
+TEST_CASE("a sync point's checksum that comes a frame late is counted, and the match plays to its end", "[playback]") {
+    const recording::Recording match = a_playable_match();
+    const auto is_sync = [](const RecordedCommand& entry) { return entry.command.id == commands::Id::SYNC_CHECKSUM; };
+    const auto play = [&match](const std::vector<RecordedCommand>& body) {
+        auto state = played_state(match);
+        REQUIRE(state.has_value());
+        return wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
+    };
+
+    const auto on_time = body_of(match);
+    const auto whole = play(on_time);
+    REQUIRE(whole.sync_checks > 0);
+    CHECK(whole.missing_checks == 0);
+
+    // The first sync point's checksum, and the frame that ends without it.
+    auto body = on_time;
+    const auto first = std::ranges::find_if(body, is_sync);
+    REQUIRE(first != body.end());
+    const RecordedCommand checksum = *first;
+    const auto frame_end = std::find_if(
+        first, body.end(), [](const RecordedCommand& entry) { return entry.command.id == commands::Id::FRAME_END; });
+    REQUIRE(frame_end != body.end());
+    const auto kept = std::remove_if(first, frame_end, is_sync);
+    const auto after = std::next(body.erase(kept, frame_end));
+
+    SECTION("one that never comes") {
+        const auto result = play(body);
+        CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 1);
+        CHECK(result.late_checks == 0);
+        CHECK(result.sync_checks + 1 == whole.sync_checks);
+        CHECK(result.steps == whole.steps);
+        CHECK(result.finished);
+    }
+
+    SECTION("a late one that is equal") {
+        body.insert(after, checksum);
+        const auto result = play(body);
+        CHECK_FALSE(result.divergence.has_value());
+        CHECK(result.missing_checks == 1);
+        CHECK(result.late_checks == 1);
+        CHECK(result.sync_checks + 1 == whole.sync_checks);
+        CHECK(result.steps == whole.steps);
+        CHECK(result.finished);
+    }
+
+    SECTION("a late one that differs") {
+        RecordedCommand other = checksum;
+        other.command.payload.set_word(1, other.command.payload.word(1) ^ 1);
+        body.insert(after, other);
+        const auto result = play(body);
+        REQUIRE(result.divergence.has_value());
+        CHECK(result.divergence.value().kind == Divergence::Kind::SYNC_CHECKSUM);
+        CHECK(result.late_checks == 0);
+    }
 }
 
 TEST_CASE("a peer's end of the match stops the playback once the round's end fades, before the stream's end",
@@ -509,6 +577,7 @@ TEST_CASE("a peer's end of the match stops the playback once the round's end fad
     body.insert(std::next(frame_end), recorded(commands::Id{22}, {1, 0}));
     const auto result = wh::match_engine::play_back(state.value(), body, match.start_checksum.value());
     CHECK_FALSE(result.divergence.has_value());
+    CHECK(result.missing_checks == 0);
     CHECK(result.finished);
     CHECK(result.steps < match.steps.size());
 }

@@ -29,9 +29,11 @@ struct PlaybackResult {
     // The engine's steps playback looked at: the step a check failed in is
     // not among them (the engine plays it, and the observer hears it).
     std::size_t steps = 0;
-    std::size_t sync_checks = 0;         // command 8s that matched
+    std::size_t sync_checks = 0;         // command 8s that came when due and matched
     std::size_t other_frame_checks = 0;  // command 8s and 9s for another frame, compared with nothing
     std::size_t spurious_checks = 0;     // command 8s and 9s with no check due, compared with nothing
+    std::size_t missing_checks = 0;      // checks the recording skipped while they were due
+    std::size_t late_checks = 0;         // of those, the ones that came later and matched
     bool start_checked = false;          // a command 9 was taken and matched
     // A command 9 that differed, with a command 107 in its step carrying
     // wh-sim's start checksum: the recorded match's own machines disagreed.

@@ -73,6 +73,9 @@ constexpr std::size_t RECORDING_STEPS = 375;
 // A longer one, whose first command 8 is taken at step 63.
 constexpr const char* LONG_RECORDING = WH_PROTOCOL_DATASET_DIR "/offline-500-long.WAgame";
 constexpr std::size_t LONG_RECORDING_FIRST_SYNC = 63;
+// The frame of the first sync point a match set up from it takes on the tests'
+// game folder, where it plays another way than the recorded one.
+constexpr std::uint32_t LONG_RECORDING_OWN_SYNC = 1365;
 // Their command 9s' words: the start checksums WA set them up with.
 constexpr std::uint32_t RECORDING_START = 0x0B02E50F;
 constexpr std::uint32_t LONG_RECORDING_START = 0x7E66D5FB;
@@ -105,26 +108,63 @@ struct Recorded {
         return copy;
     }
 
-    // A copy of `file` whose first frame command comes before its command 9.
-    [[nodiscard]] std::filesystem::path frame_before_start(const std::filesystem::path& file) const {
+    // A copy of `file` whose commands `edit` changed.
+    template <class Edit>
+    [[nodiscard]] std::filesystem::path edited(const std::filesystem::path& file, std::string_view prefix,
+                                               Edit edit) const {
         namespace wagame = wh::protocol::wagame;
         auto parsed = wagame::parse(wh::sim::testing::file_bytes(file)).value();
         const auto summary = wagame::summarize(parsed.header, parsed.container_format).value();
         const auto stream = wagame::replay_stream(parsed.container_format, summary);
         auto body = wagame::decode_body(parsed.body, stream).value();
-        const auto frame = std::ranges::find_if(body, [](const wagame::RecordedCommand& recorded) {
-            return recorded.command.id == wh::protocol::commands::Id::FRAME_END;
-        });
-        REQUIRE(frame != body.end());
-        std::ranges::rotate(body.begin(), frame, std::next(frame));
+        edit(body);
         parsed.body = wagame::encode_body(body, stream).value();
 
         const auto bytes = wagame::write(parsed);
         std::string text(bytes.size(), '\0');
         std::ranges::transform(bytes, text.begin(), [](std::uint8_t byte) { return static_cast<char>(byte); });
-        const std::filesystem::path copy = game.folder().root() / ("early-" + file.filename().string());
+        const std::filesystem::path copy = game.folder().root() / (std::string(prefix) + file.filename().string());
         std::ofstream(copy, std::ios::binary) << text;
         return copy;
+    }
+
+    // A copy of `file` whose first frame command comes before its command 9.
+    [[nodiscard]] std::filesystem::path frame_before_start(const std::filesystem::path& file) const {
+        return edited(file, "early-", [](Body& body) {
+            const auto frame = std::ranges::find_if(body, ends_frame);
+            REQUIRE(frame != body.end());
+            std::ranges::rotate(body.begin(), frame, std::next(frame));
+        });
+    }
+
+    // A copy of `file` with one command 8 alone, `checksum` for the sync point
+    // of `frame`, which comes a frame late.
+    [[nodiscard]] std::filesystem::path late_sync(const std::filesystem::path& file, std::uint32_t frame,
+                                                  std::uint32_t checksum) const {
+        return edited(file, "late-", [frame, checksum](Body& body) {
+            std::erase_if(body, [](const wh::protocol::wagame::RecordedCommand& recorded) {
+                return recorded.command.id == wh::protocol::commands::Id::SYNC_CHECKSUM;
+            });
+            auto at = body.begin();
+            for (std::uint32_t passed = 0; passed <= frame; ++passed) {
+                at = std::find_if(at, body.end(), ends_frame);
+                REQUIRE(at != body.end());
+                ++at;
+            }
+
+            wh::protocol::wagame::RecordedCommand late{};
+            late.command.id = wh::protocol::commands::Id::SYNC_CHECKSUM;
+            late.command.payload.set_word(0, static_cast<std::int32_t>(frame));
+            late.command.payload.set_word(1, static_cast<std::int32_t>(checksum));
+            late.command.payload_size = 2 * sizeof(std::uint32_t);
+            body.insert(at, late);
+        });
+    }
+
+    using Body = std::vector<wh::protocol::wagame::RecordedCommand>;
+
+    static bool ends_frame(const wh::protocol::wagame::RecordedCommand& recorded) {
+        return recorded.command.id == wh::protocol::commands::Id::FRAME_END;
     }
 
     // The start checksum the written folder sets `file` up with, as the
@@ -464,7 +504,7 @@ TEST_CASE("a match that sets up as its recording did plays to its end with nothi
     CHECK(logs.warnings().empty());
 }
 
-TEST_CASE("a recording that checks a point the match didn't reach parts there, once", "[game]") {
+TEST_CASE("a recording with a checksum for a frame that was no sync point parts there, once", "[game]") {
     // Past the command 8.
     constexpr std::uint64_t PLAYED_MS = 100 * FrameClock::FRAME_MS;
 
@@ -480,26 +520,62 @@ TEST_CASE("a recording that checks a point the match didn't reach parts there, o
     CHECK(match.steps() > LONG_RECORDING_FIRST_SYNC);
     const auto warnings = logs.warnings();
     REQUIRE(warnings.size() == 1);
-    CHECK(warnings.front().text == std::format("the match parts from its recording at step {}: the recording checks a "
-                                               "point the match didn't reach{}",
+    CHECK(warnings.front().text == std::format("the match parts from its recording at step {}: the recording has a "
+                                               "checksum for a frame that was no sync point in the match{}",
                                                LONG_RECORDING_FIRST_SYNC, FROM_HERE_ON));
 }
 
-TEST_CASE("a recording that plays a command before its start is checked parts there, once", "[game]") {
+TEST_CASE("a recording whose start checksum comes a frame late plays to its end with nothing said", "[game]") {
+    constexpr std::uint64_t MOST_TIME_MS = 60ULL * 1000;
+
     const Recorded recorded;
     const std::filesystem::path file = recorded.frame_before_start(recorded.starting_here(RECORDING, RECORDING_START));
     const wh::testing::CapturedLogs logs;
     Match match = recorded.load(file);
     Devices devices;
-    match.advance(0, devices);
-    match.advance(FrameClock::FRAME_MS, devices);
+    for (std::uint64_t now = 0; now <= MOST_TIME_MS && !match.end(); now += FrameClock::FRAME_MS) {
+        match.advance(now, devices);
+    }
 
-    const auto warnings = logs.warnings();
+    CHECK(match.steps() == RECORDING_STEPS);
+    CHECK(logs.warnings().empty());
+}
+
+TEST_CASE("a recording whose sync checksum comes a frame late parts there once if it differs, and not if it's equal",
+          "[game]") {
+    constexpr std::uint32_t WRONG = 5;
+    constexpr std::string_view PARTS = ": its checksum is ";
+    // Past the late command 8.
+    constexpr std::uint64_t PLAYED_MS = (LONG_RECORDING_OWN_SYNC + 20) * FrameClock::FRAME_MS;
+
+    const Recorded recorded;
+    const std::filesystem::path file = recorded.starting_here(LONG_RECORDING, LONG_RECORDING_START);
+    const auto warnings_of = [&recorded, &file](std::uint32_t checksum) {
+        const wh::testing::CapturedLogs logs;
+        Match match = recorded.load(recorded.late_sync(file, LONG_RECORDING_OWN_SYNC, checksum));
+        Devices devices;
+        for (std::uint64_t now = 0; now <= PLAYED_MS && !match.end(); now += FrameClock::FRAME_MS) {
+            match.advance(now, devices);
+        }
+
+        // The late command 8 is in the step after the one that lacked it.
+        CHECK(match.steps() > LONG_RECORDING_OWN_SYNC + 2);
+        return logs.warnings();
+    };
+
+    const auto warnings = warnings_of(WRONG);
     REQUIRE(warnings.size() == 1);
-    CHECK(warnings.front().text ==
-          std::format("the match parts from its recording at step 1: the recording plays command {} before its start "
-                      "is checked{}",
-                      static_cast<int>(wh::protocol::commands::Id::FRAME_END), FROM_HERE_ON));
+    const std::string& text = warnings.front().text;
+    const auto at = text.find(PARTS);
+    REQUIRE(at != std::string::npos);
+    const auto ours = static_cast<std::uint32_t>(
+        std::stoul(text.substr(at + PARTS.size(), Recorded::HEX_DIGITS), nullptr, Recorded::HEX));
+    CHECK(text == std::format("the match parts from its recording at step {}: its checksum is {:08X}, the recording's "
+                              "is {:08X}{}",
+                              LONG_RECORDING_OWN_SYNC + 2, ours, WRONG, FROM_HERE_ON));
+
+    // The checksum the match had at that point.
+    CHECK(warnings_of(ours).empty());
 }
 
 TEST_CASE("a match the original game could play shows none of WORMHEAD's own text, on either backend", "[game]") {

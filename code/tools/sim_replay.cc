@@ -15,9 +15,12 @@
 // Each replay is set up from its header and map alone
 // (wh::match_setup::set_up_match), its start checksum checked against
 // command 9, then its commands played step by step with every command 8
-// checked against wh-sim's last sync point. One line per replay: where it
-// stopped and why. --list prints the commands of steps FROM to TO (from 0)
-// instead, one step a line.
+// checked against wh-sim's last sync point. A checksum missing when it is due
+// is counted, and the replay plays on, as in WA.exe; so is one that names
+// another frame, which is compared with nothing. One that never comes or names
+// another frame is no failure, but the replay's line and the tally say that not
+// every check was made. One line per replay: where it stopped and why. --list
+// prints the commands of steps FROM to TO (from 0) instead, one step a line.
 //
 // --entities prints every entity after the last step played (with
 // --max-steps, after step N), for finding what a step that differs touched.
@@ -114,11 +117,7 @@ std::string_view kind_name(wh::match_engine::Divergence::Kind kind) {
     case wh::match_engine::Divergence::Kind::SYNC_CHECKSUM:
         return "sync checksum";
     case wh::match_engine::Divergence::Kind::NO_SYNC_POINT:
-        return "sync before any sync point";
-    case wh::match_engine::Divergence::Kind::START_MISSING:
-        return "command before the start checksum";
-    case wh::match_engine::Divergence::Kind::SYNC_MISSING:
-        return "command before the sync checksum";
+        return "checksum for a frame that was no sync point";
     }
 
     return "check";
@@ -576,16 +575,37 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
         line += std::format(", {} with none due", result.spurious_checks);
     }
 
+    if (result.missing_checks != 0) {
+        line +=
+            std::format(", {} missing when due ({} came late and equal)", result.missing_checks, result.late_checks);
+    }
+
     if (result.divergence) {
         const auto& divergence = *result.divergence;
-        line += std::format("; {} differs in step {} (recorded {:#010x}, wh-sim {:#010x})", kind_name(divergence.kind),
-                            divergence.step, divergence.recorded, divergence.ours);
+        if (divergence.kind == wh::match_engine::Divergence::Kind::NO_SYNC_POINT) {
+            line += std::format("; {} in step {} (recorded {:#010x})", kind_name(divergence.kind), divergence.step,
+                                divergence.recorded);
+        } else {
+            line += std::format("; {} differs in step {} (recorded {:#010x}, wh-sim {:#010x})",
+                                kind_name(divergence.kind), divergence.step, divergence.recorded, divergence.ours);
+        }
+
         return {line, std::format("diverges: {}", kind_name(divergence.kind))};
     }
 
     if (!result.unported.empty()) {
         line += std::format("; unported in step {}: {}", result.unported_step.value_or(0), result.unported.front());
         return {line, std::format("unported: {}", result.unported.front())};
+    }
+
+    // Played to its end, but where a check was due its checksum never came, or
+    // the one that came named another frame and was compared with nothing: no
+    // failure, but not a plain finish either. The checks WA.exe lets go without
+    // a word (with peers and no team of theirs in play) aren't counted, so they
+    // don't show here.
+    const bool one_never_came = result.missing_checks != result.late_checks;
+    if (result.finished && (one_never_came || result.other_frame_checks != 0)) {
+        return {line + "; finished, but not every check was made", "finished, but not every check was made"};
     }
 
     if (result.finished) {

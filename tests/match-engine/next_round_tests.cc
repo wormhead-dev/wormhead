@@ -140,6 +140,7 @@ TEST_CASE("a played round's results give the next round's request WA.exe wrote",
             state, commands.value(), set_up->start_checksum,
             {.engine_frames = wagame::engine_runs_frames(played.file.container_format, played.header.prefix)});
         REQUIRE(result.finished);
+        REQUIRE(result.missing_checks == 0);
 
         const sim::RoundResults results = sim::round_results(state, end_state(state, commands.value()));
         const auto counted = sim::setup::count_round(played.request, *trace.launched, results);
