@@ -755,12 +755,18 @@ void RunningApp::follow_shopper_map() {
         return;
     }
 
-    if (!made->land) {
-        spdlog::warn("the Shopper map of seed {} isn't made: none drawn plays well", made->map.seed);
-        toast_.show(ui_, {.heading = "No new Shopper map", .name = {}, .reason = "Choose New map to try another."});
+    std::optional<std::vector<std::uint8_t>> land;
+    if (made->land) {
+        land = *std::move(made->land);
+    } else {
+        spdlog::warn("the Shopper map of seed {} isn't made: {}", made->map.seed, made->land.error());
+        // Not over another map, chosen meanwhile.
+        if (menu->awaits_shopper_map(made->map)) {
+            toast_.show(ui_, {.heading = "No new Shopper map", .name = {}, .reason = "Choose New map to try another."});
+        }
     }
 
-    carry_out(menu->shopper_map_made(made->map, std::move(made->land), ui_));
+    carry_out(menu->shopper_map_made(made->map, std::move(land), ui_));
     follow_map_pages();
 }
 

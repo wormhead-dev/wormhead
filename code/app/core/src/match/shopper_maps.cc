@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <match/shopper_maps.hh>
 
-#include <wh/game/maps/shopper_map.hh>
-
 #include <spdlog/spdlog.h>
 
+#include <exception>
+#include <expected>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -12,8 +13,19 @@ namespace wh::app {
 
 namespace {
 
-ShopperMaps::Made make(const map_generator::ShopperMapRequest& map) {
-    return {.map = map, .land = game::shopper_land(map)};
+// The map's land, or why not, whatever went wrong: drawing that throws gives
+// none.
+ShopperMaps::Made make(const ShopperMaps::Draw& draw, const map_generator::ShopperMapRequest& map) {
+    try {
+        auto land = draw(map);
+        if (!land) {
+            return {.map = map, .land = std::unexpected("none drawn plays well")};
+        }
+
+        return {.map = map, .land = *std::move(land)};
+    } catch (const std::exception& error) {
+        return {.map = map, .land = std::unexpected(error.what())};
+    }
 }
 
 }  // namespace
@@ -43,10 +55,10 @@ std::optional<ShopperMaps::Made> ShopperMaps::follow() {
 
 void ShopperMaps::start(const map_generator::ShopperMapRequest& map) {
     try {
-        making_.emplace([map] { return make(map); });
+        making_.emplace([draw = draw_, map] { return make(draw, map); });
     } catch (const std::system_error& error) {
         spdlog::warn("no thread to make the Shopper map on, so the frames wait for it: {}", error.what());
-        made_ = make(map);
+        made_ = make(draw_, map);
     }
 }
 

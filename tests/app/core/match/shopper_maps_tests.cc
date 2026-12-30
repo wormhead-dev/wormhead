@@ -9,8 +9,10 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -44,8 +46,29 @@ TEST_CASE("the Shopper map wanted is made while the frames go on, and given once
     maps.want(wanted);
     const ShopperMaps::Made made = made_by(maps);
     CHECK(made.map == wanted);
-    CHECK(made.land == wh::game::shopper_land(wanted));
+    CHECK(made.land.value() == wh::game::shopper_land(wanted));
     CHECK_FALSE(maps.follow());
+}
+
+TEST_CASE("a Shopper map no land comes from is given with the reason, and the next one is made", "[app]") {
+    const ShopperMapRequest none{.style = ShopperStyle::CITY, .seed = 1};
+    const ShopperMapRequest broken{.style = ShopperStyle::CITY, .seed = 2};
+    const std::vector<std::uint8_t> land{1, 2, 3};
+    ShopperMaps maps([&](const ShopperMapRequest& map) -> std::optional<std::vector<std::uint8_t>> {
+        if (map == broken) {
+            throw std::runtime_error("no memory left");
+        }
+
+        return map == none ? std::nullopt : std::optional(land);
+    });
+    maps.want(none);
+    CHECK(made_by(maps).land.error_or("a land") == "none drawn plays well");
+    maps.want(broken);
+    const ShopperMaps::Made made = made_by(maps);
+    CHECK(made.map == broken);
+    CHECK(made.land.error_or("a land") == "no memory left");
+    maps.want({.style = ShopperStyle::CITY, .seed = 3});
+    CHECK(made_by(maps).land.value() == land);
 }
 
 TEST_CASE("only the Shopper map wanted last is given", "[app]") {
@@ -56,6 +79,6 @@ TEST_CASE("only the Shopper map wanted last is given", "[app]") {
     maps.want(last);
     const ShopperMaps::Made made = made_by(maps);
     CHECK(made.map == last);
-    CHECK(made.land == wh::game::shopper_land(last));
+    CHECK(made.land.value() == wh::game::shopper_land(last));
     CHECK_FALSE(maps.follow());
 }

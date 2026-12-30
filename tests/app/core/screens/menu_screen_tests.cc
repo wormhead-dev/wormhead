@@ -3887,6 +3887,7 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
 
     // The land comes, and the map is the Shopper map, used by the press that
     // waited for it.
+    CHECK(screen.awaits_shopper_map(wanted));
     CHECK(screen.apply_action("mapedit:use", ui) == ScreenRequest::NONE);
     CHECK(screen.page() == MenuPage::MAP_EDITOR);
     CHECK(screen.shopper_map_made(wanted, land, ui) == ScreenRequest::NONE);
@@ -3906,6 +3907,7 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
     screen.roll_map(100, 2, ui);
     const auto next = screen.map_edit().value().making();
     REQUIRE(next.has_value());
+    CHECK_FALSE(screen.awaits_shopper_map(wanted));
     CHECK(screen.shopper_map_made(wanted, land, ui) == ScreenRequest::NONE);
     CHECK(screen.map_edit().value().making() == next);
 
@@ -3938,6 +3940,7 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
     const auto late = screen.map_edit().value().making().value();
     CHECK(screen.apply_input(KeyChanged{.key = Key::ESCAPE, .down = true}, ui));
     CHECK(screen.page() == MenuPage::MATCH_SETUP);
+    CHECK_FALSE(screen.awaits_shopper_map(late));
     CHECK(screen.shopper_map_made(late, land, ui) == ScreenRequest::NONE);
     CHECK_FALSE(screen.map_edit().has_value());
 }

@@ -389,8 +389,11 @@ public:
     // (ScreenRequest::ROLL_MAP), from `seed` and `object_seed`. A Shopper
     // map's land is then to be made (game::MapEdit::making).
     void roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::UI& ui);
+    // Whether the Map editor's map still waits for that Shopper map's land: not
+    // once the editor is left or another map chosen.
+    [[nodiscard]] bool awaits_shopper_map(const map_generator::ShopperMapRequest& map) const;
     // The Shopper map `map` was made: its land, or none. The Map editor's map
-    // becomes it, if it still waits for that one. What the app is to do then:
+    // becomes it, if it still awaits that one. What the app is to do then:
     // USE THIS MAP or Save this map, pressed while the land was being made,
     // waited for it.
     [[nodiscard]] ScreenRequest shopper_map_made(const map_generator::ShopperMapRequest& map,
