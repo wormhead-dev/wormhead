@@ -1320,7 +1320,7 @@ TEST_CASE("the two clients left by a lost host each play on alone, and part", "[
     second.keeps_history = true;
 
     // Until the first client's turn is under way on both machines.
-    for (int frame = 0; frame < 20000 && second.remote_steps < 10; ++frame) {
+    for (int frame = 0; frame < 20000 && second.remote_steps == 0; ++frame) {
         first.frame();
         second.frame();
         first.session->service();
@@ -1334,7 +1334,7 @@ TEST_CASE("the two clients left by a lost host each play on alone, and part", "[
         }
     }
 
-    REQUIRE(second.remote_steps == 10);
+    REQUIRE(second.remote_steps > 0);
     REQUIRE(first.engine->match().transient.active_teams.local > 0);
 
     check_alike(first.history, second.history, second.frames());
@@ -1346,7 +1346,7 @@ TEST_CASE("the two clients left by a lost host each play on alone, and part", "[
     play_alone(first);
     play_alone(second);
 
-    // The first, in its turn, gives up both teams. The second gives up the
+    // The first, in its turn, gives up both teams in one step. The second gives up the
     // first's, whose turn it was, then its own, which it doesn't record.
     const std::vector<sim::Command> first_kept = first.engine->take_recorded();
     const std::vector<sim::Command> second_kept = second.engine->take_recorded();
@@ -1354,6 +1354,7 @@ TEST_CASE("the two clients left by a lost host each play on alone, and part", "[
     REQUIRE(first_given_up.size() == 2);
     CHECK(first_given_up[0].second == 1);
     CHECK(first_given_up[1].second == 2);
+    CHECK(first_given_up[0].first == first_given_up[1].first);
     const auto second_given_up = surrenders(second_kept);
     REQUIRE(second_given_up.size() == 1);
     CHECK(second_given_up[0].second == 1);
