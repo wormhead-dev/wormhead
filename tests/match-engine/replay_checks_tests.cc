@@ -545,6 +545,34 @@ TEST_CASE("a sync point's checksum missing when it is due is counted, and the re
         }
     }
 
+    SECTION("one for a frame that was no sync point is a divergence while the point's is missing") {
+        match->transient.active_teams.with_player = 0;
+        CHECK_FALSE(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
+        CHECK(checks.divergence() == std::optional(Divergence{.kind = Divergence::Kind::NO_SYNC_POINT,
+                                                              .step = 2,
+                                                              .recorded = OTHER,
+                                                              .ours = 0,
+                                                              .command_offset = OFFSET}));
+    }
+
+    SECTION("one for a frame that was no sync point is only noted once the missing one came") {
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, sync}),
+                                              fed(commands::Id::SYNC_CHECKSUM, {6, OTHER})}));
+        CHECK(checks.late_checks() == 1);
+        CHECK(checks.spurious_checks() == 1);
+        CHECK_FALSE(checks.divergence());
+    }
+
+    SECTION("a second one for a point already checked is only noted while another's is missing") {
+        take_sync_point(*match, checks, 20);
+        const std::uint32_t next = wh::sim::match_checksum(*match);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {20, next}),
+                                              fed(commands::Id::SYNC_CHECKSUM, {20, OTHER})}));
+        CHECK(checks.sync_checks() == 1);
+        CHECK(checks.spurious_checks() == 1);
+        CHECK_FALSE(checks.divergence());
+    }
+
     SECTION("two missing in a row are each compared with their own") {
         take_sync_point(*match, checks, 20);
         const std::uint32_t next = wh::sim::match_checksum(*match);
@@ -554,6 +582,38 @@ TEST_CASE("a sync point's checksum missing when it is due is counted, and the re
                                               fed(commands::Id::SYNC_CHECKSUM, {7, sync})}));
         CHECK(checks.late_checks() == 2);
         CHECK_FALSE(checks.divergence());
+    }
+}
+
+TEST_CASE("a step that ends with no frame takes no sync point again", "[replay-checks]") {
+    const auto match = synced_match();
+    const std::uint32_t sync = wh::sim::match_checksum(*match);
+    ReplayChecks checks(START);
+    checks.stepped(*match, {});
+
+    SECTION("one that was missing is missing once, and its late checksum is still its own") {
+        // A key, then a report that ends the step.
+        CHECK(checks.heard(
+            *match, std::array{fed(static_cast<commands::Id>(38), {0}), fed(commands::Id::TEAM_STATUS, {0, 1})}));
+        ++match->data.random.match_random;
+        REQUIRE(wh::sim::match_checksum(*match) != sync);
+        checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+        CHECK(checks.missing_checks() == 1);
+
+        take_plain_step(*match, checks, 8);
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, sync})}));
+        CHECK(checks.late_checks() == 1);
+        CHECK_FALSE(checks.divergence());
+    }
+
+    SECTION("one that was checked is not due again") {
+        CHECK(checks.heard(
+            *match, std::array{fed(commands::Id::SYNC_CHECKSUM, {7, sync}), fed(commands::Id::TEAM_STATUS, {0, 1})}));
+        checks.stepped(*match, {});
+        CHECK(checks.heard(*match, std::array{fed(commands::Id::FRAME_END, {})}));
+        CHECK(checks.sync_checks() == 1);
+        CHECK(checks.missing_checks() == 0);
     }
 }
 

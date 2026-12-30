@@ -29,7 +29,7 @@ struct PlaybackResult {
     // The engine's steps playback looked at: the step a check failed in is
     // not among them (the engine plays it, and the observer hears it).
     std::size_t steps = 0;
-    std::size_t sync_checks = 0;         // command 8s that matched
+    std::size_t sync_checks = 0;         // command 8s that came when due and matched
     std::size_t other_frame_checks = 0;  // command 8s and 9s for another frame, compared with nothing
     std::size_t spurious_checks = 0;     // command 8s and 9s with no check due, compared with nothing
     std::size_t missing_checks = 0;      // checks the recording skipped while they were due

@@ -162,7 +162,7 @@ void ReplayChecks::before(const sim::MatchState& match, const commands::Command&
     ++missing_checks_;
     // With no sync point taken yet the check is still the start's.
     if (sync_frame_) {
-        missed_syncs_.insert_or_assign(*sync_frame_, last_sync_);
+        missed_syncs_.emplace(*sync_frame_, last_sync_);
     } else {
         start_missed_ = true;
     }
@@ -230,6 +230,19 @@ bool ReplayChecks::take_sync(const sim::MatchState& match, const FedCommand& fed
         return true;
     }
 
+    // While a sync point's checksum is missing, one for a frame that was no
+    // sync point here may be that one, from a machine whose match had gone
+    // another way. WA.exe only notes it, but the missing checksum is then not
+    // shown to be harmless. With none missing it is noted here too: recordings
+    // that are in sync hold such checksums, from a machine whose frame counter
+    // ran ahead.
+    if (!missed_syncs_.empty() && !sync_frames_.contains(word(command, 0))) {
+        fail(Divergence::Kind::NO_SYNC_POINT, fed.offset, word(command, 1), 0);
+        return false;
+    }
+
+    // Whatever it says, a checksum takes the check that is due, as in WA.exe:
+    // the second of two late ones for the same point uses up a later point's.
     const bool due = std::exchange(due_, false);
     // With peers and no team of theirs in play it is compared with nothing.
     if (match.settings.peers && match.transient.active_teams.with_player == 0) {
@@ -275,12 +288,12 @@ void ReplayChecks::fail(Divergence::Kind kind, std::size_t offset, std::uint32_t
 
 void ReplayChecks::stepped(const sim::MatchState& match, const TakenStep& taken) {
     ++steps_;
-    // The step's sync point makes its check due.
-    if (taken.taken == taken.commands.size() && sim::took_sync_point(match)) {
+    const std::uint32_t frame = match.data.frame.frame;
+    // The step's sync point makes its check due, once: a step that ends with
+    // no frame leaves the match in the frame of the point before it.
+    if (taken.taken == taken.commands.size() && sim::took_sync_point(match) && sync_frames_.insert(frame).second) {
         last_sync_ = sim::match_checksum(match) + art();
-        sync_frame_ = match.data.frame.frame;
-        // A frame's number names its last sync point.
-        missed_syncs_.erase(match.data.frame.frame);
+        sync_frame_ = frame;
         due_ = true;
     }
 }

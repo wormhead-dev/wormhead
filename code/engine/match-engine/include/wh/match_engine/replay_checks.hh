@@ -12,8 +12,10 @@
 // with no check due, is compared with nothing, as WA.exe only notes it; either
 // way the check is no longer due. The one exception is ours: the late checksum
 // of a check that was missing is compared with what wh-sim had at that check,
-// so a match that differs there is still caught. Which checks WA.exe makes
-// follows the recording's container format (the settings' container_format).
+// so a match that differs there is still caught. While one is missing, a
+// checksum for a frame that was no sync point fails too. Which checks WA.exe
+// makes follows the recording's container format (the settings'
+// container_format).
 #pragma once
 
 #include <wh/match_engine/engine_options.hh>
@@ -26,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 
 namespace wh::match_engine {
@@ -35,7 +38,8 @@ struct Divergence {
     enum class Kind : std::uint8_t {
         START_CHECKSUM,  // command 9's word 0
         SYNC_CHECKSUM,   // command 8's word 1 against its sync point's checksum
-        NO_SYNC_POINT,   // a command 8 of the match's frame with no sync point of wh-sim's to check
+        NO_SYNC_POINT,   // a command 8 for a frame with no sync point of wh-sim's to check: the match's
+                         // frame, or any while a sync point's checksum is missing
     };
     Kind kind = Kind::START_CHECKSUM;
     std::size_t step = 0;            // the step the command was taken in, from 0
@@ -70,7 +74,8 @@ public:
     // The steps taken so far.
     [[nodiscard]] std::size_t steps() const { return steps_; }
 
-    // Command 8s that matched.
+    // Command 8s that came when due and matched. Late ones are in
+    // late_checks().
     [[nodiscard]] std::size_t sync_checks() const { return sync_checks_; }
 
     // Command 8s and 9s for another frame while a check was due, which
@@ -125,6 +130,8 @@ private:
     std::optional<std::size_t> armed_step_;
     // The frame of wh-sim's last sync point.
     std::optional<std::uint32_t> sync_frame_;
+    // The frames of all its sync points.
+    std::set<std::uint32_t> sync_frames_;
     // The start's check was missing, and its command 9 has not come since.
     bool start_missed_ = false;
     // The sync points whose check was missing and has not come since: each
