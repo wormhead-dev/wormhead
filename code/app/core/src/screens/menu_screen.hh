@@ -25,6 +25,7 @@
 #include <wh/game/teams/team_slots.hh>
 #include <wh/game/teams/team_sounds.hh>
 #include <wh/game/world/draw_backend.hh>
+#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
 #include <wh/match_setup/scheme_rules.hh>
 #include <wh/match_setup/scheme_weapons.hh>
@@ -385,8 +386,15 @@ public:
     [[nodiscard]] const std::optional<game::MapEdit>& map_edit() const { return map_edit_; }
 
     // The Map editor's map is a new one of the shape asked for
-    // (ScreenRequest::ROLL_MAP), from `seed` and `object_seed`.
+    // (ScreenRequest::ROLL_MAP), from `seed` and `object_seed`. A Shopper
+    // map's land is then to be made (game::MapEdit::making).
     void roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::UI& ui);
+    // The Shopper map `map` was made: its land, or none. The Map editor's map
+    // becomes it, if it still waits for that one. What the app is to do then:
+    // USE THIS MAP or Save this map, pressed while the land was being made,
+    // waited for it.
+    [[nodiscard]] ScreenRequest shopper_map_made(const map_generator::ShopperMapRequest& map,
+                                                 std::optional<std::vector<std::uint8_t>> land, rmlui::UI& ui);
 
     // The team the Team editor shows, while it shows one.
     [[nodiscard]] const std::optional<game::TeamEdit>& team_edit() const { return edit_; }
@@ -689,6 +697,9 @@ private:
     std::optional<game::MapFile> used_map_;
     // The shape the Map editor's next map is rolled in.
     std::int32_t rolled_shape_ = 0;
+    // USE THIS MAP or Save this map, pressed while the Map editor's Shopper
+    // map is being made, which waits for it; empty when neither does.
+    std::string waiting_action_;
 };
 
 }  // namespace wh::app

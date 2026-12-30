@@ -47,8 +47,8 @@ struct SavedMapEntry {
 // for SavedLevels itself), as its scan and sort do: "<..>" first inside a
 // folder; then the folders, "Capture" first at the top; then the maps, each in
 // order ignoring case. Not a name with '<', '>' or '\', which WA leaves out. Of
-// the maps, the island maps (.lev) and the colour maps (.png, .cus, .img and
-// land*.dat) are listed: the kinds the editor here loads.
+// the maps, the island maps (.lev), the drawn maps (.bit) and the colour maps
+// (.png, .cus, .img and land*.dat) are listed.
 [[nodiscard]] std::vector<SavedMapEntry> saved_maps(const std::filesystem::path& game_folder,
                                                     std::span<const std::string> folder);
 
@@ -64,6 +64,9 @@ struct LoadedMap {
 // - a .lev: its header, quota 18, with an older file's terrain dated by
 //   when it was written and its last word 0,
 //   as the editor keeps none;
+// - a .bit: its header as a .lev's, and its land, as a drawn map
+//   (MapEdit::load_drawn). One no match could play, as its land isn't an LTRI
+//   picture of 1920 x 696, doesn't load;
 // - a .png: read_map_png's editor path, as a colour map (MapEdit::load_png),
 //   not taking black for transparent when the picture asks;
 // - a .cus: as a colour map (MapEdit::load_cus);
@@ -79,17 +82,18 @@ struct LoadedMap {
 // ".png", ".img" or ".cus" dropped.
 [[nodiscard]] std::expected<std::string, FileNameError> saved_map_name(std::string_view typed);
 // The file `map` saves as under `name` (saved_map_name's): "name.LEV" for a
-// generated map, "name.PNG" for a colour map, as the editor's Save picks the
-// extension by its mode.
+// generated map, "name.BIT" for a drawn map, "name.PNG" for a colour map, as
+// the editor's Save picks the extension by its mode.
 [[nodiscard]] std::string saved_map_file(std::string_view name, const MapEdit& map);
 // Whether that file is saved already, in any case: Save always saves at the
 // top of SavedLevels.
 [[nodiscard]] bool has_saved_map(const std::filesystem::path& game_folder, std::string_view name, const MapEdit& map);
 // `map` saved as `name` (saved_map_name's) at the top of SavedLevels, as the
 // editor's Save writes it: a .lev is the 40-byte header, its last word 0; a
-// .png is MapEdit::saved_png's. A file of that name is replaced whole, or left
-// as it was. A colour map of more than assets::MOST_MAP_COLOURS colours isn't
-// saved, as the editor cuts it first (MapEdit::cut_colours), nor one of a size
+// .bit is MapEdit::saved_bit's and a .png MapEdit::saved_png's. A file of that
+// name is replaced whole, or left as it was. A colour map of more than
+// assets::MOST_MAP_COLOURS colours isn't saved, as the editor cuts it first
+// (MapEdit::cut_colours), nor one of a size
 // no match plays. Why not, as the player can act on it.
 [[nodiscard]] std::expected<void, std::string> save_map(const std::filesystem::path& game_folder, std::string_view name,
                                                         const MapEdit& map);

@@ -30,6 +30,8 @@ add_library(wh-app-core STATIC
     src/match/replay_maps.hh
     src/match/rounds_played.cc
     src/match/rounds_played.hh
+    src/match/shopper_maps.cc
+    src/match/shopper_maps.hh
     src/minimized_wake.cc
     src/minimized_wake.hh
     src/online/game_schemes.cc
@@ -154,7 +156,7 @@ target_compile_features(wh-app-core PUBLIC cxx_std_23)
 target_link_libraries(wh-app-core
     PUBLIC wh-app-game wh-app-network wh-app-sdl wh-app-sound wh-app-wormnet wh-assets wh-controls wh-protocol
     PRIVATE wh-app-menu wh-app-gpu wh-app-rmlui wh-app-steam wh-app-ui wh-app-update wh-app-utils wh-audio
-            wh-filesystem wh-match-setup wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
+            wh-filesystem wh-map-generator wh-match-setup wh-renderer wh-renderer-gpu wh-sim cxxopts::cxxopts spdlog::spdlog
             tomlplusplus::tomlplusplus)
 wh_warnings(wh-app-core)
 wh_source_groups(wh-app-core)

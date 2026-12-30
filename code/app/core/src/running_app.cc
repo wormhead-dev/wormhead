@@ -747,6 +747,23 @@ void RunningApp::follow_map_pages() {
     map_shown_ = std::move(wanted);
 }
 
+void RunningApp::follow_shopper_map() {
+    // A match loading comes back to the menu it left.
+    auto* menu = std::get_if<MenuScreen>(&screen_);
+    auto made = menu != nullptr ? shopper_maps_.follow() : std::nullopt;
+    if (!made) {
+        return;
+    }
+
+    if (!made->land) {
+        spdlog::warn("the Shopper map of seed {} isn't made: none drawn plays well", made->map.seed);
+        toast_.show(ui_, {.heading = "No new Shopper map", .name = {}, .reason = "Choose New map to try another."});
+    }
+
+    carry_out(menu->shopper_map_made(made->map, std::move(made->land), ui_));
+    follow_map_pages();
+}
+
 // What the match's Escape menu asked: the window minimised, as its
 // SC_MINIMIZE does, and the game volume its slider set, kept as the
 // Settings page's is.
@@ -1587,6 +1604,7 @@ void RunningApp::advance(std::uint64_t now_ms) {
         settings_changed_ = true;
     }
 
+    follow_shopper_map();
     if (match_maps_.follow() && map_shown_) {
         show_match_map(ui_, map_shown_->model, match_maps_.built());
     }
@@ -2470,6 +2488,10 @@ void RunningApp::carry_out(ScreenRequest request) {
         if (auto* menu = std::get_if<MenuScreen>(&screen_)) {
             const std::uint32_t seed = sdl::random_bits();
             menu->roll_map(seed, sdl::random_bits(), ui_);
+            if (const auto shopper = menu->map_edit().and_then(&game::MapEdit::making)) {
+                shopper_maps_.want(*shopper);
+            }
+
             follow_map_pages();
         }
 

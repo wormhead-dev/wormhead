@@ -14,6 +14,7 @@
 #include <spdlog/spdlog.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -43,7 +44,23 @@ constexpr auto STEPPERS = std::to_array<StepperName>({
     {.change = MapChange::BORDER, .name = "border:"},
 });
 
-std::string shape_text(std::int32_t shape) {
+// The Shopper maps' styles, from game::FIRST_SHOPPER_SHAPE on.
+constexpr std::array<std::string_view, game::SHOPPER_SHAPES> SHOPPER_NAMES{"City", "Rooms", "Platforms", "Fly"};
+
+std::string shape_text(const game::MapEdit& edit) {
+    if (edit.colour()) {
+        return "Picture";
+    }
+
+    if (edit.shapeless()) {
+        return "Drawn";
+    }
+
+    const std::int32_t shape = edit.shape();
+    if (shape >= game::FIRST_SHOPPER_SHAPE) {
+        return std::format("Shopper {}", SHOPPER_NAMES.at(static_cast<std::size_t>(shape - game::FIRST_SHOPPER_SHAPE)));
+    }
+
     const bool cavern = shape >= game::MAP_OUTLINES;
     return std::format("{} {}", cavern ? "Cavern" : "Island", (shape % game::MAP_OUTLINES) + 1);
 }
@@ -67,8 +84,9 @@ std::optional<match_setup::StepWay> way_named(std::string_view name) {
 
 rmlui::PageValues map_editor_values(const game::MapEdit& edit) {
     return {
-        {"shape", edit.colour() ? std::string("Picture") : shape_text(edit.shape())},
+        {"shape", shape_text(edit)},
         {"colour", edit.colour()},
+        {"drawn", edit.shapeless()},
         {"too_many_colours", edit.too_many_colours()},
         {"unplayable_size", edit.unplayable_size()},
         {"theme", game::theme_name(edit.map().terrain().index)},
@@ -128,8 +146,9 @@ std::optional<MapStep> map_step(std::string_view action) {
 
 bool refused_map_change(const game::MapEdit& edit, const MapStep& step) {
     switch (step.change) {
-    case MapChange::SHAPE:
     case MapChange::ROLL:
+        return edit.colour() || edit.shapeless();
+    case MapChange::SHAPE:
     case MapChange::BRIDGES:
     case MapChange::OBJECTS:
         return edit.colour();
@@ -150,8 +169,12 @@ std::int32_t shape_rolled(const game::MapEdit& edit, const MapStep& step) {
         return shape;
     }
 
-    return step.way == match_setup::StepWay::UP ? (shape + 1) % game::MAP_SHAPES
-                                                : (shape + game::MAP_SHAPES - 1) % game::MAP_SHAPES;
+    const bool up = step.way == match_setup::StepWay::UP;
+    if (edit.shapeless()) {
+        return up ? 0 : game::MAP_SHAPES - 1;
+    }
+
+    return (shape + (up ? 1 : game::MAP_SHAPES - 1)) % game::MAP_SHAPES;
 }
 
 bool change_map(game::MapEdit& edit, const MapStep& step) {

@@ -5,6 +5,7 @@
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/assets/pictures/paletted_picture.hh>
 #include <wh/game/maps/match_map.hh>
+#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
 
 #include <algorithm>
@@ -27,6 +28,8 @@ constexpr std::uint32_t RESEED_INCREMENT = 1'013'904'223U;
 // A map without the indestructible border.
 constexpr std::int32_t NO_BORDER = 1;
 constexpr std::int32_t MOST_WATER_PERCENT = 100;
+// The outline of a map that isn't one of the generator's four.
+constexpr std::int32_t OWN_OUTLINE = -1;
 
 // The frame a percent loads as in the editor: (percent * 9 + 50) / 100.
 std::int32_t frame_of(std::int32_t percent) {
@@ -52,6 +55,17 @@ std::optional<assets::MapHeader> generated_header(const MatchMapSource& source) 
     return map_header(source);
 }
 
+// A drawn map's file, read.
+std::optional<assets::ThmFile> drawn_file(const MatchMapSource& source) {
+    const auto* file = std::get_if<MapFile>(&source);
+    if (file == nullptr) {
+        return std::nullopt;
+    }
+
+    auto thm = assets::read_thm(file->thm);
+    return thm && thm->type == assets::ThmType::DRAWN ? std::optional(*std::move(thm)) : std::nullopt;
+}
+
 // A map file of a picture as the editor reads it, its PNG after the type.
 std::optional<assets::MapPicture> file_picture(const MatchMapSource& source) {
     const auto* file = std::get_if<MapFile>(&source);
@@ -70,6 +84,10 @@ MapEdit::MapEdit(const MatchMapSource& source)
     , source_(map_) {
     if (auto picture = file_picture(source)) {
         load_png(std::move(*picture));
+    } else if (auto drawn = drawn_file(source)) {
+        load_drawn(drawn->header, std::move(drawn->ltri_picture));
+        shopper_ = std::get<MapFile>(source).shopper;
+        changed();
     }
 }
 
@@ -85,7 +103,18 @@ void MapEdit::take_header(const assets::MapHeader& header) {
     }
 }
 
+void MapEdit::load_drawn(const assets::MapHeader& header, std::vector<std::uint8_t> land) {
+    leave_land();
+    picture_.reset();
+    image_.reset();
+    generated_sliders_ = Sliders{.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent};
+    map_ = header;
+    land_ = std::move(land);
+    changed();
+}
+
 void MapEdit::load_png(assets::MapPicture picture) {
+    leave_land();
     take_header(picture.header);
     picture_ = std::move(picture);
     image_ = assets::write_map_png_image(*picture_).value();
@@ -93,6 +122,7 @@ void MapEdit::load_png(assets::MapPicture picture) {
 }
 
 void MapEdit::load_cus(assets::CusMap map) {
+    leave_land();
     take_header_theme_zero(map.header);
     take_picture(std::move(map.picture));
 }
@@ -100,13 +130,27 @@ void MapEdit::load_cus(assets::CusMap map) {
 // WA's map editor loads an .img or a land.dat with the header zero but for the
 // border box, which it checks.
 void MapEdit::load_picture(assets::PalettedPicture picture) {
+    leave_land();
     assets::MapHeader header;
     header.no_indestructible_border = 1;
     take_header_theme_zero(header);
     take_picture(std::move(picture));
 }
 
-void MapEdit::import_picture(assets::PalettedPicture picture) { take_picture(std::move(picture)); }
+void MapEdit::import_picture(assets::PalettedPicture picture) {
+    leave_land();
+    take_picture(std::move(picture));
+}
+
+void MapEdit::leave_land() {
+    making_.reset();
+    shopper_.reset();
+    land_.clear();
+    if (const auto sliders = std::exchange(generated_sliders_, std::nullopt)) {
+        map_.objects_percent = sliders->objects_percent;
+        map_.bridges_percent = sliders->bridges_percent;
+    }
+}
 
 void MapEdit::take_header_theme_zero(const assets::MapHeader& header) {
     const std::int32_t version = map_.terrain().version;
@@ -129,17 +173,19 @@ void MapEdit::take_picture(assets::PalettedPicture&& loaded) {
     changed();
 }
 
-// The map the match plays: the header, or the picture with the header as
-// the editor writes it, its last word 0. A colour map's rows stay deflated,
-// so only its header chunk is written again.
+// The map the match plays: the header, or the land or the picture with the
+// header as the editor writes it, its last word 0. A colour map's rows stay
+// deflated, so only its header chunk is written again.
 void MapEdit::changed() {
-    if (!image_) {
-        source_ = map_;
-        return;
-    }
     assets::MapHeader written = map_;
     written.reserved = 0;
-    source_ = MapFile{.thm = assets::write_png_thm(written, *image_)};
+    if (image_) {
+        source_ = MapFile{.thm = assets::write_png_thm(written, *image_)};
+    } else if (drawn()) {
+        source_ = MapFile{.thm = assets::write_drawn_thm(written, land_), .shopper = shopper_};
+    } else {
+        source_ = map_;
+    }
 }
 
 MapFile MapEdit::map_file() const {
@@ -156,6 +202,16 @@ std::optional<std::vector<std::uint8_t>> MapEdit::saved_png() const {
         return std::nullopt;
     }
     return std::vector<std::uint8_t>(png->begin(), png->end());
+}
+
+std::optional<std::vector<std::uint8_t>> MapEdit::saved_bit() const {
+    const auto* file = std::get_if<MapFile>(&source_);
+    if (!drawn() || file == nullptr) {
+        return std::nullopt;
+    }
+
+    const auto level = std::span(file->thm).subspan(assets::THM_TYPE_BYTES);
+    return std::vector<std::uint8_t>(level.begin(), level.end());
 }
 
 bool MapEdit::too_many_colours() const { return picture_ && picture_->palette_count > assets::MOST_MAP_COLOURS; }
@@ -179,6 +235,10 @@ bool MapEdit::unplayable_size() const {
 }
 
 std::int32_t MapEdit::shape() const {
+    if (const auto style = making_ ? std::optional(making_->style) : shopper_) {
+        return FIRST_SHOPPER_SHAPE + std::to_underlying(*style);
+    }
+
     return (map_.cavern != 0 ? MAP_OUTLINES : 0) + std::clamp(map_.variant, 0, MAP_OUTLINES - 1);
 }
 
@@ -187,10 +247,45 @@ void MapEdit::roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_
         return;
     }
     const std::int32_t held = std::clamp(shape, 0, MAP_SHAPES - 1);
+    if (held >= FIRST_SHOPPER_SHAPE) {
+        making_ = Making{.style = static_cast<map_generator::ShopperStyle>(held - FIRST_SHOPPER_SHAPE),
+                         .seed = seed,
+                         .object_seed = object_seed};
+        return;
+    }
+
+    leave_land();
     map_.seed = seed;
     map_.object_seed = object_seed;
     map_.cavern = held >= MAP_OUTLINES ? 1 : 0;
     map_.variant = held % MAP_OUTLINES;
+    map_.spawn_quota = assets::DEFAULT_SPAWN_QUOTA;
+    changed();
+}
+
+std::optional<map_generator::ShopperMapRequest> MapEdit::making() const {
+    return making_.transform(
+        [](const Making& map) { return map_generator::ShopperMapRequest{.style = map.style, .seed = map.seed}; });
+}
+
+void MapEdit::take_shopper_land(std::optional<std::vector<std::uint8_t>> land) {
+    const std::optional<Making> made = std::exchange(making_, std::nullopt);
+    if (!made || !land) {
+        return;
+    }
+
+    if (!drawn()) {
+        generated_sliders_ = Sliders{.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent};
+        map_.objects_percent = 0;
+        map_.bridges_percent = 0;
+    }
+
+    land_ = *std::move(land);
+    shopper_ = made->style;
+    map_.seed = made->seed;
+    map_.object_seed = made->object_seed;
+    map_.cavern = 0;
+    map_.variant = OWN_OUTLINE;
     map_.spawn_quota = assets::DEFAULT_SPAWN_QUOTA;
     changed();
 }

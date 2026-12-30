@@ -669,6 +669,8 @@ bool MenuScreen::apply_input(const ui::Event& event, rmlui::UI& ui) {
 }
 
 ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
+    // Whatever is pressed now takes the place of what waited.
+    waiting_action_.clear();
     // Between an offline match's rounds, nothing of the match changes.
     // The page offers none of it; its controls sound refused.
     if (rounds_ && menu_.page() == menu::MenuPage::MATCH_SETUP && changes_match(action)) {
@@ -698,6 +700,11 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
             }
 
             asked->row = *row;
+        }
+
+        if (asked->ask == MapFilesAsk::SAVE_AS && map_edit_ && map_edit_->making()) {
+            waiting_action_ = action;
+            return ScreenRequest::NONE;
         }
 
         return apply_map_files(*asked, ui);
@@ -871,6 +878,11 @@ ScreenRequest MenuScreen::apply_action(std::string_view action, rmlui::UI& ui) {
         }
 
         if (step->change == MapChange::USE) {
+            if (map_edit_->making()) {
+                waiting_action_ = action;
+                return ScreenRequest::NONE;
+            }
+
             // WA.exe's OK cuts a colour map of too many colours first.
             map_edit_->cut_colours();
             const bool over_lobby = menu_.holds_lobby();
@@ -1119,6 +1131,7 @@ menu::MenuRequest MenuScreen::apply(const menu::MenuAction& action, rmlui::UI& u
     if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::MAP_EDITOR) {
         map_edit_.reset();
         map_files_.reset();
+        waiting_action_.clear();
     }
 
     if (menu_.page_in(menu::MenuTab::GAME) != menu::MenuPage::HOST_GAME) {
@@ -2040,6 +2053,24 @@ void MenuScreen::roll_map(std::uint32_t seed, std::uint32_t object_seed, rmlui::
 
     map_edit_->roll(rolled_shape_, seed, object_seed);
     show_map_editor(ui, *map_edit_);
+}
+
+ScreenRequest MenuScreen::shopper_map_made(const map_generator::ShopperMapRequest& map,
+                                           std::optional<std::vector<std::uint8_t>> land, rmlui::UI& ui) {
+    if (!map_edit_ || map_edit_->making() != map) {
+        return ScreenRequest::NONE;
+    }
+
+    const bool made = land.has_value();
+    map_edit_->take_shopper_land(std::move(land));
+    show_map_editor(ui, *map_edit_);
+    const std::string action = std::exchange(waiting_action_, {});
+    // Another tab keeps the map, unused.
+    if (!made || action.empty() || menu_.page() != menu::MenuPage::MAP_EDITOR) {
+        return ScreenRequest::NONE;
+    }
+
+    return apply_action(action, ui);
 }
 
 void MenuScreen::show_rule_section(RulesSection section, rmlui::UI& ui) {

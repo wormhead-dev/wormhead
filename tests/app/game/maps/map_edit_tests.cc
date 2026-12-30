@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/landgen/random_terrain.hh>
+#include <wh/assets/maps/ltri_picture.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/assets/pictures/colour_cut.hh>
 #include <wh/game/maps/map_edit.hh>
 #include <wh/game/maps/match_map.hh>
+#include <wh/map_generator/shopper_map.hh>
 #include <wh/match_setup/quick_options.hh>
 
 #include <support/png_builder.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,6 +28,7 @@ namespace {
 using wh::assets::MapHeader;
 using wh::assets::MapPicture;
 using wh::game::MapEdit;
+using wh::map_generator::ShopperStyle;
 using wh::match_setup::StepWay;
 
 constexpr std::uint32_t SEED = 0x1234'5678;
@@ -467,4 +474,163 @@ TEST_CASE("a colour map of too many colours is cut to 113, its header and transp
     MapEdit generated(header(1, 2));
     generated.cut_colours();
     CHECK(generated == MapEdit(header(1, 2)));
+}
+
+namespace {
+
+// A drawn map's land: earth from `earth_from`'s row down.
+std::vector<std::uint8_t> drawn_land(std::size_t earth_from) {
+    std::vector<std::uint8_t> pixels(std::size_t{wh::assets::CLASSIC_MAP_WIDTH} * wh::assets::CLASSIC_MAP_HEIGHT, 0);
+    std::ranges::fill(std::span(pixels).subspan(earth_from * wh::assets::CLASSIC_MAP_WIDTH), std::uint8_t{1});
+    return wh::assets::ltri::encode(wh::assets::CLASSIC_MAP_WIDTH, pixels);
+}
+
+constexpr std::int32_t shape_of(ShopperStyle style) {
+    return wh::game::FIRST_SHOPPER_SHAPE + std::to_underlying(style);
+}
+
+// The editor's map as the match reads it.
+wh::assets::ThmFile used(const MapEdit& edit) {
+    auto thm = wh::assets::read_thm(edit.map_file().thm);
+    REQUIRE(thm.has_value());
+    return thm.value();
+}
+
+}  // namespace
+
+TEST_CASE("a Shopper shape asks for its land, and the map stays as it was until it is there", "[game]") {
+    MapEdit edit(header(30, 60));
+    const MapEdit before = edit;
+    CHECK_FALSE(edit.making().has_value());
+    edit.roll(shape_of(ShopperStyle::ROOMS), 7, 8);
+    CHECK(edit.making() == wh::map_generator::ShopperMapRequest{.style = ShopperStyle::ROOMS, .seed = 7});
+    CHECK(edit.shape() == shape_of(ShopperStyle::ROOMS));
+    CHECK(edit.source() == before.source());
+    CHECK_FALSE(edit.drawn());
+
+    // The theme stepped meanwhile is the new map's.
+    edit.step_theme(StepWay::UP);
+    const auto theme = edit.map().terrain();
+    const std::vector<std::uint8_t> land = drawn_land(400);
+    edit.take_shopper_land(land);
+    CHECK_FALSE(edit.making().has_value());
+    REQUIRE(edit.drawn());
+    CHECK_FALSE(edit.shapeless());
+    CHECK(edit.shape() == shape_of(ShopperStyle::ROOMS));
+    CHECK(edit.map().seed == 7);
+    CHECK(edit.map().object_seed == 8);
+    CHECK(edit.map().terrain() == theme);
+    CHECK(edit.map().objects_percent == 0);
+    CHECK(edit.map().bridges_percent == 0);
+    CHECK(edit.map().no_indestructible_border == before.map().no_indestructible_border);
+
+    const wh::assets::ThmFile file = used(edit);
+    CHECK(file.type == wh::assets::ThmType::DRAWN);
+    CHECK(file.header == edit.map());
+    CHECK(file.ltri_picture == land);
+    CHECK_FALSE(wh::assets::check_map_header(file.header).has_value());
+    CHECK(edit.source() == wh::game::MatchMapSource(edit.map_file()));
+}
+
+TEST_CASE("a Shopper map's theme, objects, bridges and border change on the same land", "[game]") {
+    MapEdit edit(header(30, 60));
+    const std::vector<std::uint8_t> land = drawn_land(400);
+    edit.roll(shape_of(ShopperStyle::CITY), 7, 8);
+    edit.take_shopper_land(land);
+    const wh::assets::MapHeader made = edit.map();
+    edit.step_theme(StepWay::UP);
+    edit.step_objects(StepWay::UP);
+    edit.step_bridges(StepWay::UP);
+    edit.step_border();
+    edit.reseed();
+    CHECK(edit.map().terrain() != made.terrain());
+    CHECK(edit.map().objects_percent > 0);
+    CHECK(edit.map().bridges_percent > 0);
+    CHECK(edit.indestructible_border());
+    CHECK(edit.map().object_seed != made.object_seed);
+    CHECK(used(edit).header == edit.map());
+    CHECK(used(edit).ltri_picture == land);
+
+    // Another Shopper map keeps the sliders as they are now.
+    const std::int32_t objects = edit.map().objects_percent;
+    edit.roll(shape_of(ShopperStyle::FLY), 9, 10);
+    edit.take_shopper_land(drawn_land(500));
+    CHECK(edit.map().objects_percent == objects);
+    CHECK(used(edit).ltri_picture == drawn_land(500));
+
+    // An island has the ones the generated map before had.
+    edit.roll(2, 11, 12);
+    CHECK_FALSE(edit.drawn());
+    CHECK(edit.shape() == 2);
+    CHECK(edit.map().objects_percent == 60);
+    CHECK(edit.map().bridges_percent == 30);
+    CHECK(edit.source() == wh::game::MatchMapSource(edit.map()));
+}
+
+TEST_CASE("a Shopper map that isn't made, or isn't waited for, leaves the map as it was", "[game]") {
+    const MapEdit before(header(30, 60));
+    MapEdit none = before;
+    none.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    none.take_shopper_land(std::nullopt);
+    CHECK(none == before);
+
+    MapEdit unasked = before;
+    unasked.take_shopper_land(drawn_land(400));
+    CHECK(unasked == before);
+
+    // Another shape rolled, or a picture loaded, takes its place.
+    MapEdit island = before;
+    island.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    island.roll(1, 9, 10);
+    CHECK_FALSE(island.making().has_value());
+    CHECK(island.shape() == 1);
+    MapEdit picture = before;
+    picture.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    picture.load_png(colour_picture(2));
+    CHECK_FALSE(picture.making().has_value());
+    // A picture's shapes are off.
+    picture.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    CHECK_FALSE(picture.making().has_value());
+}
+
+TEST_CASE("a drawn map opens again as it was, a Shopper map in its style and another with no shape", "[game]") {
+    MapEdit edit(header(30, 60));
+    edit.roll(shape_of(ShopperStyle::PLATFORMS), 7, 8);
+    edit.take_shopper_land(drawn_land(400));
+    const MapEdit again(edit.source());
+    CHECK(again.source() == edit.source());
+    CHECK(again.map() == edit.map());
+    CHECK(again.shape() == shape_of(ShopperStyle::PLATFORMS));
+
+    // The file alone doesn't say the style.
+    MapEdit drawn(wh::game::MapFile{.thm = edit.map_file().thm});
+    CHECK(drawn.drawn());
+    CHECK(drawn.shapeless());
+    CHECK(drawn.map() == edit.map());
+    CHECK(drawn.shape() == 0);
+    // A shape rolled leaves it.
+    drawn.roll(shape_of(ShopperStyle::CITY), 9, 10);
+    CHECK_FALSE(drawn.shapeless());
+    CHECK(drawn.shape() == shape_of(ShopperStyle::CITY));
+    drawn.roll(3, 9, 10);
+    CHECK_FALSE(drawn.drawn());
+    CHECK(drawn.map().objects_percent == MapEdit(wh::game::seeded_map(0)).map().objects_percent);
+}
+
+TEST_CASE("a drawn map saves as its file without the type, and any other map as no .BIT", "[game]") {
+    MapEdit edit(header(30, 60));
+    CHECK_FALSE(edit.saved_bit().has_value());
+    edit.roll(shape_of(ShopperStyle::CITY), 7, 8);
+    edit.take_shopper_land(drawn_land(400));
+    std::vector<std::uint8_t> expected = wh::assets::write_drawn_thm(edit.map(), drawn_land(400));
+    expected.erase(expected.begin(), expected.begin() + wh::assets::THM_TYPE_BYTES);
+    CHECK(edit.saved_bit() == expected);
+    CHECK_FALSE(edit.saved_png().has_value());
+
+    // A picture loaded over it takes the sliders of the map generated before.
+    edit.load_png(colour_picture(2));
+    CHECK_FALSE(edit.drawn());
+    CHECK_FALSE(edit.saved_bit().has_value());
+    CHECK(edit.map().objects_percent == 60);
+    CHECK(edit.map().bridges_percent == 30);
 }

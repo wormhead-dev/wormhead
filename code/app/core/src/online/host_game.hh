@@ -150,16 +150,17 @@ public:
     // is picked from its list, and START gives it the seed picked for it.
     // Nothing outside the lobby.
     void choose_library_map(const game::LibraryMap& map, rmlui::UI& ui);
-    // The host made a map of its own in the lobby: a new random map, or the Map
-    // editor's, with USE THIS MAP. Every player is sent `map`, data\current.thm
-    // as WA.exe's host writes it (a generated map's header, or a colour map's
-    // PNG; over 5120 bytes in pieces), and every ready flag clears, as WA.exe's
-    // host does as its preview makes a map or its Map editor ends with OK; the
-    // lobby keeps the oldest logic version that plays it. START gives it
-    // `rolling_seed`, which a new random map leaves. The Map editor's map has
-    // none, and the lobby keeps the seed it had, as WA.exe's editor leaves the
-    // rolling seed alone: START gives that one, or the random bits START is
-    // given when there is none. Nothing outside the lobby.
+    // The host made a map of its own in the lobby: a new random map, or the
+    // Map editor's, with USE THIS MAP. Every player is sent `map`,
+    // data\current.thm as WA.exe's host writes it (a generated map's header, a
+    // drawn map's with its land, or a colour map's PNG; over 5120 bytes in
+    // pieces), and every ready flag clears, as WA.exe's host does as its
+    // preview makes a map or its Map editor ends with OK; the lobby keeps the
+    // oldest logic version that plays it. START gives it `rolling_seed`, which
+    // a new random map leaves. The Map editor's map has none, and the lobby
+    // keeps the seed it had, as WA.exe's editor leaves the rolling seed alone:
+    // START gives that one, or the random bits START is given when there is
+    // none. Nothing outside the lobby.
     void choose_own_map(const game::MapFile& map, std::optional<std::uint32_t> rolling_seed, rmlui::UI& ui);
     // The lobby's map: its name in the map library, empty for a map file or
     // with no game, and the seed picked for it as it was set, until the game

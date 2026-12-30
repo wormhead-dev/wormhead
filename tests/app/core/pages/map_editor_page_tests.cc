@@ -11,11 +11,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using wh::app::change_map;
 using wh::app::map_editor_values;
@@ -72,6 +74,7 @@ TEST_CASE("the Map editor shows the map's shape, theme, bridges, objects and bor
                                                          {"objects", text("44 %")},
                                                          {"border", text("On")},
                                                          {"colour", PageValue{false}},
+                                                         {"drawn", PageValue{false}},
                                                          {"too_many_colours", PageValue{false}},
                                                          {"unplayable_size", PageValue{false}}});
 
@@ -100,18 +103,51 @@ TEST_CASE("the Map editor's actions name the change they ask for", "[app]") {
     CHECK(map_step(other) == std::nullopt);
 }
 
-TEST_CASE("the Map editor's shape steps go round its eight shapes; a new map keeps the shape", "[app]") {
+TEST_CASE("the Map editor names a Shopper map's style, and a drawn map of no shape Drawn", "[app]") {
+    MapEdit edit = cavern_edit();
+    const auto shape = [&edit] { return map_editor_values(edit).at("shape"); };
+    constexpr std::int32_t FIRST = wh::game::FIRST_SHOPPER_SHAPE;
+    // Already as its land is made.
+    for (const auto& [rolled, name] :
+         std::to_array<std::pair<std::int32_t, std::string_view>>({{FIRST, "Shopper City"},
+                                                                   {FIRST + 1, "Shopper Rooms"},
+                                                                   {FIRST + 2, "Shopper Platforms"},
+                                                                   {FIRST + 3, "Shopper Fly"}})) {
+        edit.roll(rolled, 1, 2);
+        CHECK(shape() == text(name));
+        CHECK(map_editor_values(edit).at("drawn") == PageValue{false});
+    }
+
+    edit.load_drawn(edit.map(), {1});
+    CHECK(shape() == text("Drawn"));
+    CHECK(map_editor_values(edit).at("drawn") == PageValue{true});
+    // It has no other map of its shape, and steps go in at either end.
+    const MapStep another{.change = MapChange::ROLL, .way = StepWay::UP};
+    const MapStep up{.change = MapChange::SHAPE, .way = StepWay::UP};
+    const MapStep down{.change = MapChange::SHAPE, .way = StepWay::DOWN};
+    CHECK(refused_map_change(edit, another));
+    CHECK_FALSE(refused_map_change(edit, up));
+    CHECK_FALSE(refused_map_change(edit, MapStep{.change = MapChange::OBJECTS, .way = StepWay::UP}));
+    CHECK(shape_rolled(edit, up) == 0);
+    CHECK(shape_rolled(edit, down) == wh::game::MAP_SHAPES - 1);
+}
+
+TEST_CASE("the Map editor's shape steps go round its twelve shapes; a new map keeps the shape", "[app]") {
     const MapEdit edit = cavern_edit();
     CHECK(shape_rolled(edit, MapStep{.change = MapChange::ROLL, .way = StepWay::UP}) == 6);
     CHECK(shape_rolled(edit, MapStep{.change = MapChange::SHAPE, .way = StepWay::UP}) == 7);
     CHECK(shape_rolled(edit, MapStep{.change = MapChange::SHAPE, .way = StepWay::DOWN}) == 5);
 
+    MapEdit cavern = edit;
+    cavern.roll(7, 1, 2);
+    CHECK(shape_rolled(cavern, MapStep{.change = MapChange::SHAPE, .way = StepWay::UP}) == 8);
     MapEdit last = edit;
-    last.roll(7, 1, 2);
+    last.roll(11, 1, 2);
+    CHECK(shape_rolled(last, MapStep{.change = MapChange::ROLL, .way = StepWay::UP}) == 11);
     CHECK(shape_rolled(last, MapStep{.change = MapChange::SHAPE, .way = StepWay::UP}) == 0);
     MapEdit first = edit;
     first.roll(0, 1, 2);
-    CHECK(shape_rolled(first, MapStep{.change = MapChange::SHAPE, .way = StepWay::DOWN}) == 7);
+    CHECK(shape_rolled(first, MapStep{.change = MapChange::SHAPE, .way = StepWay::DOWN}) == 11);
 }
 
 TEST_CASE("the Map editor's steppers change the map, but a new map waits for the app's seeds", "[app]") {

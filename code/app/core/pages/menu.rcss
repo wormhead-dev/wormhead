@@ -2986,7 +2986,8 @@ hint-glyph {
 }
 
 /* On a short window the rows close up and USE THIS MAP is smaller; on a
-   narrow one the steppers are too, so both windows fit side by side. */
+   narrow one the steppers are too, so both windows fit side by side, and
+   the shape's words, "Shopper Platforms" the longest, keep to one line. */
 @media (max-height: 640dp) {
     .map-editor .setting {
         padding: 2dp 10dp;
@@ -3028,7 +3029,16 @@ hint-glyph {
     }
 
     .map-editor .stepper {
-        width: 128dp;
+        width: 146dp;
+    }
+
+    .map-editor .step-arrow {
+        width: 17dp;
+    }
+
+    #map-shape .step-value {
+        font-size: 13dp;
+        white-space: nowrap;
     }
 }
 

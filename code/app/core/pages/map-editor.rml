@@ -10,8 +10,10 @@ the map, the picture "match-map", once the app has built it (`map_shown`),
 and how many places for worms it has; while a map changed is built the
 picture before it stays. The Generate window has steppers for its shape,
 whose steps roll a new map of the shape stepped to, as A rolls one of the
-same shape; its theme; how much of it is bridges and objects; and its
-indestructible border. Left and Right step them going round, as does a
+same shape: the game's islands and caverns, then WORMHEAD's own Shopper maps
+in four styles, which take a moment longer to draw; its theme; how much of it
+is bridges and objects; and its indestructible border. A map someone drew
+(`drawn`), loaded, has no shape for A to roll again. Left and Right step them going round, as does a
 press of either arrow. A colour map, a picture loaded (`colour`), has its
 shape, bridges and objects off. One of more than 113 colours
 (`too_many_colours`) says that USE THIS MAP and Save this map cut them to
@@ -42,7 +44,7 @@ opens with the focus on the shape.
 </div>
 <div class="window-drop preview-drop" data-model="mapedit">
 <div class="window-face">
-<div class="window-head"><div class="window-title">Map</div><div id="map-kind" class="note">{{ colour ? 'Picture' : 'Generated' }}</div></div>
+<div class="window-head"><div class="window-title">Map</div><div id="map-kind" class="note">{{ colour ? 'Picture' : (drawn ? 'Drawn' : 'Generated') }}</div></div>
 <div class="map-box" data-class-blank="!map_shown"><img src="picture:match-map" width="480" height="160"/></div>
 <div class="map-facts">
 <div class="map-fact" data-if="map_shown">{{ map_places }}</div>
@@ -63,7 +65,7 @@ opens with the focus on the shape.
 <div class="well">
 <div class="setting" focus-lights="" data-class-off="colour">
 <div class="setting-text">Shape</div>
-<div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action-hint="New map" data-attr-action="colour ? '' : 'mapedit:roll'" data-attr-sound="colour ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:shape:down'" data-attr-step-right="colour ? '' : 'mapedit:shape:up'">
+<div id="map-shape" class="face stepper" focus-shows="mapedit.about=shape" action-hint="New map" data-attr-action="colour || drawn ? '' : 'mapedit:roll'" data-attr-sound="colour || drawn ? 'refused' : 'click'" data-attr-step-left="colour ? '' : 'mapedit:shape:down'" data-attr-step-right="colour ? '' : 'mapedit:shape:up'">
 <div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:shape:down'" data-attr-sound="colour ? 'refused' : 'click'">‹</div>
 <div class="step-value">{{ shape }}</div>
 <div class="step-arrow" data-attr-action="colour ? '' : 'mapedit:shape:up'" data-attr-sound="colour ? 'refused' : 'click'">›</div>
@@ -153,7 +155,7 @@ opens with the focus on the shape.
 </div>
 </div>
 <div class="page-foot" data-model="mapedit">
-<div class="help" data-if="about == 'shape' &amp;&amp; !colour">The land's outline, as an island or under a cavern's roof.</div>
+<div class="help" data-if="about == 'shape' &amp;&amp; !colour">An island, a cavern, or a map made for Shopper.</div>
 <div class="help" data-if="(about == 'shape' || about == 'bridges' || about == 'objects') &amp;&amp; colour">A picture map has its own land: this is off.</div>
 <div class="help" data-if="about == 'theme'">The land's look: its soil, its sky and the objects on it.</div>
 <div class="help" data-if="about == 'bridges' &amp;&amp; !colour">How many bridges the map has between its islands.</div>
