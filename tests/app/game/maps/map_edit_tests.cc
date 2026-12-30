@@ -623,6 +623,28 @@ TEST_CASE("a drawn map opens again as it was, a Shopper map in its style and ano
     CHECK(drawn.map().objects_percent == MapEdit(wh::game::seeded_map(0)).map().objects_percent);
 }
 
+TEST_CASE("a picture imported over a drawn map keeps the drawn map's header", "[game]") {
+    MapEdit shopper(header(30, 60));
+    shopper.roll(shape_of(ShopperStyle::CITY), 7, 8);
+    shopper.take_shopper_land(drawn_land(400));
+    MapEdit loaded(header(30, 60));
+    loaded.load_drawn(header(44, 77), drawn_land(400));
+    for (const MapEdit& drawn : {shopper, loaded}) {
+        MapEdit edit = drawn;
+        wh::assets::PalettedPicture picture{
+            .width = 1920, .height = 696, .palette = {}, .palette_count = 2, .pixels = {}};
+        picture.pixels.assign(std::size_t{1920} * 696, 1);
+        edit.import_picture(picture);
+        REQUIRE(edit.colour());
+        CHECK_FALSE(edit.drawn());
+        CHECK(edit.map() == drawn.map());
+        const auto png = wh::assets::read_map_png(edit.saved_png().value());
+        REQUIRE(png.has_value());
+        CHECK(png.value().header.objects_percent == drawn.map().objects_percent);
+        CHECK(png.value().header.bridges_percent == drawn.map().bridges_percent);
+    }
+}
+
 TEST_CASE("a drawn map saves as its file without the type, and any other map as no .BIT", "[game]") {
     MapEdit edit(header(30, 60));
     CHECK_FALSE(edit.saved_bit().has_value());
@@ -633,10 +655,11 @@ TEST_CASE("a drawn map saves as its file without the type, and any other map as 
     CHECK(edit.saved_bit() == expected);
     CHECK_FALSE(edit.saved_png().has_value());
 
-    // A picture loaded over it takes the sliders of the map generated before.
+    // A picture loaded over it keeps its sliders.
+    edit.step_objects(StepWay::UP);
     edit.load_png(colour_picture(2));
     CHECK_FALSE(edit.drawn());
     CHECK_FALSE(edit.saved_bit().has_value());
-    CHECK(edit.map().objects_percent == 60);
-    CHECK(edit.map().bridges_percent == 30);
+    CHECK(edit.map().objects_percent == 11);
+    CHECK(edit.map().bridges_percent == 0);
 }

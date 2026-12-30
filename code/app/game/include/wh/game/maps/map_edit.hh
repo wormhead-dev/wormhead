@@ -74,7 +74,8 @@ public:
     // (assets::ThmFile::ltri_picture).
     void load_drawn(const assets::MapHeader& header, std::vector<std::uint8_t> land);
     // A picture Import made (assets::import_picture), as a colour map. The
-    // header stays as it was, as WA.exe's Import leaves it.
+    // header stays as it was, a drawn map's included, as WA.exe's Import
+    // leaves it.
     void import_picture(assets::PalettedPicture picture);
 
     // The map the match plays: a generated map's header, or a drawn map or a
@@ -142,8 +143,10 @@ private:
     // and the version 0, as the editor takes a .CUS, an .IMG or a .DAT.
     void take_header_theme_zero(const assets::MapHeader& header);
     void take_picture(assets::PalettedPicture&& loaded);
-    // No longer a drawn map, nor to become one: the sliders are back where a
-    // generated map had them.
+    // No longer a drawn map, nor to become one, under the same header: a
+    // picture takes its place.
+    void drop_land();
+    // The same, with the sliders back where the generated map before had them.
     void leave_land();
     // source_ written again after a change to the map.
     void changed();

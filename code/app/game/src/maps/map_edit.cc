@@ -114,7 +114,7 @@ void MapEdit::load_drawn(const assets::MapHeader& header, std::vector<std::uint8
 }
 
 void MapEdit::load_png(assets::MapPicture picture) {
-    leave_land();
+    drop_land();
     take_header(picture.header);
     picture_ = std::move(picture);
     image_ = assets::write_map_png_image(*picture_).value();
@@ -122,7 +122,7 @@ void MapEdit::load_png(assets::MapPicture picture) {
 }
 
 void MapEdit::load_cus(assets::CusMap map) {
-    leave_land();
+    drop_land();
     take_header_theme_zero(map.header);
     take_picture(std::move(map.picture));
 }
@@ -130,7 +130,7 @@ void MapEdit::load_cus(assets::CusMap map) {
 // WA's map editor loads an .img or a land.dat with the header zero but for the
 // border box, which it checks.
 void MapEdit::load_picture(assets::PalettedPicture picture) {
-    leave_land();
+    drop_land();
     assets::MapHeader header;
     header.no_indestructible_border = 1;
     take_header_theme_zero(header);
@@ -138,18 +138,24 @@ void MapEdit::load_picture(assets::PalettedPicture picture) {
 }
 
 void MapEdit::import_picture(assets::PalettedPicture picture) {
-    leave_land();
+    drop_land();
     take_picture(std::move(picture));
 }
 
-void MapEdit::leave_land() {
+void MapEdit::drop_land() {
     making_.reset();
     shopper_.reset();
     land_.clear();
-    if (const auto sliders = std::exchange(generated_sliders_, std::nullopt)) {
-        map_.objects_percent = sliders->objects_percent;
-        map_.bridges_percent = sliders->bridges_percent;
+    generated_sliders_.reset();
+}
+
+void MapEdit::leave_land() {
+    if (generated_sliders_) {
+        map_.objects_percent = generated_sliders_->objects_percent;
+        map_.bridges_percent = generated_sliders_->bridges_percent;
     }
+
+    drop_land();
 }
 
 void MapEdit::take_header_theme_zero(const assets::MapHeader& header) {
