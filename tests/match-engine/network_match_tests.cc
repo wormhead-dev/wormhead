@@ -410,12 +410,64 @@ sim::Command timing_report() { return {.id = sim::TimingReport::ID, .payload = {
 
 sim::Command surrender(std::int32_t team) { return {.id = sim::MessageId::SURRENDER, .payload = {team}, .size = 4}; }
 
-using Checksums = std::map<std::uint32_t, std::uint32_t>;
+// The match after one of its steps: its checksum, and which teams still stand.
+struct Seen {
+    std::uint32_t checksum = 0;
+    std::array<bool, 2> standing{};
+
+    friend bool operator==(const Seen&, const Seen&) = default;
+};
+
+constexpr std::array<bool, 2> NO_TEAM{};
+
+Seen seen(const sim::MatchState& match) {
+    const auto& teams = match.data.teams.teams;
+    return {.checksum = sim::match_checksum(match),
+            .standing = {teams.at(0).eliminated == 0, teams.at(1).eliminated == 0}};
+}
+
+// By the frame.
+using History = std::map<std::uint32_t, Seen>;
+
+// `machine`'s frames with no more word from any other, until its round is
+// over and its screen has faded.
+void play_alone(Machine& machine, History& live) {
+    constexpr int FRAMES_AT_MOST = 5000;
+
+    for (int frame = 0; frame < FRAMES_AT_MOST && machine.engine->phase() != EnginePhase::STOPPED; ++frame) {
+        machine.frame();
+        live[machine.frames()] = seen(machine.engine->match());
+        machine.session->service();
+    }
+
+    REQUIRE(machine.engine->phase() == EnginePhase::STOPPED);
+}
+
+// The surrenders in a recording, each with its step's place among the steps.
+std::vector<std::pair<std::ptrdiff_t, std::int32_t>> surrenders(std::span<const sim::Command> kept) {
+    std::vector<std::pair<std::ptrdiff_t, std::int32_t>> found;
+    std::ptrdiff_t step = 0;
+
+    for (const sim::Command& command : kept) {
+        if (command.id == sim::MessageId::FRAME) {
+            ++step;
+        } else if (command.id == sim::MessageId::SURRENDER) {
+            found.emplace_back(step, command.payload.at(0));
+        }
+    }
+
+    return found;
+}
 
 // `kept` played back as the recording `local`'s machine made of the match.
 struct Replayed {
-    Replayed(std::span<const sim::Command> kept, std::int8_t local) {
+    Replayed(std::span<const sim::Command> kept, std::int8_t local, const Adjust& adjust = {}) {
         sim::MatchState state = online_start(local);
+
+        if (adjust) {
+            adjust(state);
+        }
+
         state.setup.network = false;
         state.settings.plays_recording = true;
         state.settings.container_format = protocol::wagame::NEWEST_FORMAT;
@@ -426,13 +478,58 @@ struct Replayed {
         }
 
         result = play_back(state, body, start, {.after_step = [this](const sim::MatchState& match) {
-                               checksums[match.data.frame.frame] = sim::match_checksum(match);
+                               history[match.data.frame.frame] = seen(match);
                            }});
     }
 
     PlaybackResult result;
-    Checksums checksums;
+    History history;
 };
+
+// `live` and `replayed` are the same after every step. At a round's end the
+// match is over one step later: it waits a frame for its peers first.
+void check_same(const History& live, const Replayed& replayed) {
+    REQUIRE_FALSE(replayed.history.empty());
+    const std::uint32_t last = replayed.history.rbegin()->first;
+    CHECK(live.rbegin()->first <= last + 1);
+
+    for (const auto& [frame, state] : std::ranges::subrange(live.begin(), live.upper_bound(last))) {
+        CAPTURE(frame);
+        const auto other = replayed.history.find(frame);
+        REQUIRE(other != replayed.history.end());
+        CHECK(other->second == state);
+    }
+}
+
+// `live`, of a client that lost its host, and its playback are the same until
+// the round is over with only `team` standing. There the team surrenders, which
+// isn't recorded: the match goes on with no team, and the playback with this one.
+void check_parted(const History& live, const Replayed& replayed, std::size_t team) {
+    const auto parted = std::ranges::find(live, NO_TEAM, [](const auto& entry) { return entry.second.standing; });
+    REQUIRE(parted != live.end());
+    REQUIRE(parted != live.begin());
+    check_same(History(live.begin(), parted), replayed);
+
+    std::array<bool, 2> alone{};
+    alone.at(team) = true;
+    CHECK(std::prev(parted)->second.standing == alone);
+    std::size_t compared = 0;
+
+    for (const auto& [frame, state] : std::ranges::subrange(parted, live.end())) {
+        CAPTURE(frame);
+        CHECK(state.standing == NO_TEAM);
+
+        // The playback's round ends sooner, without the surrender.
+        if (const auto other = replayed.history.find(frame); other != replayed.history.end()) {
+            CHECK(other->second.standing == alone);
+            CHECK(other->second.checksum != state.checksum);
+            ++compared;
+        }
+    }
+
+    CHECK(compared > 0);
+    CHECK(replayed.history.rbegin()->second.standing == alone);
+}
 
 }  // namespace
 
@@ -1045,10 +1142,10 @@ TEST_CASE("a recording with a player's checksum missing, or their team's surrend
     const std::int8_t local = host_records ? 0 : 1;
     const std::int8_t player = host_records ? 1 : 0;
     const std::int32_t team = player + 1;
-    Checksums live;
+    History live;
     const auto record_frame = [&] {
         recorder.frame();
-        live[recorder.frames()] = sim::match_checksum(recorder.engine->match());
+        live[recorder.frames()] = seen(recorder.engine->match());
         recorder.session->service();
     };
     const auto send = [&](const std::vector<sim::Command>& commands) {
@@ -1094,11 +1191,12 @@ TEST_CASE("a recording with a player's checksum missing, or their team's surrend
     CHECK(recorder.session->playing(static_cast<std::size_t>(player)) != dropped);
     CHECK(recorder.frames() == (dropped ? at : at + 1));
 
-    // After the host is dropped, a client's match and its recording part when
-    // the next turn starts, with any reason for the drop: compared up to there.
-    const int frames_after = dropped && !host_records ? 150 : 300;
-    for (int frame = 0; frame < frames_after; ++frame) {
-        record_frame();
+    if (dropped) {
+        play_alone(recorder, live);
+    } else {
+        for (int frame = 0; frame < 300; ++frame) {
+            record_frame();
+        }
     }
 
     const Replayed replayed(recorder.engine->take_recorded(), local);
@@ -1107,11 +1205,131 @@ TEST_CASE("a recording with a player's checksum missing, or their team's surrend
     CHECK(replayed.result.missing_checks == 0);
 
     live.erase(0);  // the match as it was set up
-    for (const auto& [frame, checksum] : live) {
-        CAPTURE(frame);
-        const auto other = replayed.checksums.find(frame);
-        CHECK((other != replayed.checksums.end() && other->second == checksum));
+
+    // A client that drops the host loses its own team too, unless the step had
+    // already taken it.
+    if (dropped && !host_records && step.front() != surrender(local + 1)) {
+        check_parted(live, replayed, 1);
+    } else {
+        check_same(live, replayed);
     }
+}
+
+TEST_CASE("a client whose turn comes after its host is lost surrenders every team, and its recording holds it",
+          "[network]") {
+    Pair pair;
+    History live;
+
+    const auto& active = pair.client.engine->match().transient.active_teams;
+
+    // Until the host's turn is over, and the client's is next.
+    for (int frame = 0; frame < 20000 && (pair.client.remote_steps == 0 || active.remote > 0); ++frame) {
+        pair.frame();
+        live[pair.client.frames()] = seen(pair.client.engine->match());
+    }
+
+    REQUIRE(pair.client.remote_steps > 0);
+    REQUIRE(active.remote == 0);
+    REQUIRE(active.local == 0);
+    pair.wire.client_end.state = 0;
+    play_alone(pair.client, live);
+
+    const std::vector<sim::Command> kept = pair.client.engine->take_recorded();
+    const auto given_up = surrenders(kept);
+    REQUIRE(given_up.size() == 2);
+    CHECK(given_up[0].second == 1);
+    CHECK(given_up[1].second == 2);
+    CHECK(given_up[0].first == given_up[1].first);
+
+    const Replayed replayed(kept, 1);
+    CHECK_FALSE(replayed.result.divergence.has_value());
+    live.erase(0);  // the match as it was set up
+    CHECK(live.rbegin()->second.standing == NO_TEAM);
+    check_same(live, replayed);
+}
+
+TEST_CASE("the two clients left by a lost host each play on alone, and part", "[network]") {
+    // The host only watches: team 1 is the first client's player's, team 2 the
+    // second's.
+    const Adjust watched = [](sim::MatchState& state) {
+        state.settings.participant_count = 3;
+        state.transient.presence.in_match.at(2) = 1;
+        state.transient.presence.connected.at(2) = 1;
+
+        for (std::int8_t team = 0; team < 2; ++team) {
+            const auto player = static_cast<std::int8_t>(team + 1);
+            state.settings.roster.at(static_cast<std::size_t>(team)).player = player;
+            state.data.teams.teams.at(static_cast<std::size_t>(team)).player = player;
+        }
+    };
+    std::array<Wire, 2> wires;
+    Machine first(1, wires[0].client_end, watched, recorded_options(), 3);
+    Machine second(2, wires[1].client_end, watched, recorded_options(), 3);
+    const auto host =
+        session_on(0, {&wires[0].host_end, &wires[1].host_end}, first.engine->match().settings.logic_version, 3);
+    std::deque<protocol::commands::Command> start{
+        wire_command({.id = sim::MessageId::START_CHECKSUM,
+                      .payload = {static_cast<std::int32_t>(sim::match_checksum(first.engine->match()))},
+                      .size = 4})};
+    REQUIRE(host->flush(start));
+    host->drain_now();
+    History first_live;
+    History second_live;
+
+    // Until the first client's turn is under way on both machines.
+    for (int frame = 0; frame < 20000 && second.remote_steps < 10; ++frame) {
+        first.frame();
+        first_live[first.frames()] = seen(first.engine->match());
+        second.frame();
+        second_live[second.frames()] = seen(second.engine->match());
+        first.session->service();
+        second.session->service();
+        host->service();
+
+        for (std::size_t peer = 1; peer < 3; ++peer) {
+            while (!host->inbound(peer).empty()) {
+                host->pop_inbound(peer);
+            }
+        }
+    }
+
+    REQUIRE(second.remote_steps == 10);
+    REQUIRE(first.engine->match().transient.active_teams.local > 0);
+
+    for (const auto& [frame, state] : second_live) {
+        CAPTURE(frame);
+        CHECK(first_live.at(frame) == state);
+    }
+
+    for (Wire& wire : wires) {
+        wire.client_end.state = 0;
+    }
+
+    play_alone(first, first_live);
+    play_alone(second, second_live);
+
+    // The first, in its turn, gives up both teams. The second gives up the
+    // first's, whose turn it was, then its own, which it doesn't record.
+    const std::vector<sim::Command> first_kept = first.engine->take_recorded();
+    const std::vector<sim::Command> second_kept = second.engine->take_recorded();
+    const auto first_given_up = surrenders(first_kept);
+    REQUIRE(first_given_up.size() == 2);
+    CHECK(first_given_up[0].second == 1);
+    CHECK(first_given_up[1].second == 2);
+    const auto second_given_up = surrenders(second_kept);
+    REQUIRE(second_given_up.size() == 1);
+    CHECK(second_given_up[0].second == 1);
+
+    first_live.erase(0);  // the match as it was set up
+    second_live.erase(0);
+    check_same(first_live, Replayed(first_kept, 1, watched));
+    check_parted(second_live, Replayed(second_kept, 2, watched), 1);
+
+    const auto differs = std::ranges::find_if(second_live, [&](const auto& entry) {
+        const auto other = first_live.find(entry.first);
+        return other != first_live.end() && other->second != entry.second;
+    });
+    CHECK(differs != second_live.end());
 }
 
 TEST_CASE("at the round's end each machine waits for the others to reach theirs", "[network]") {
