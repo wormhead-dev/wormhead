@@ -567,6 +567,79 @@ TEST_CASE("a Shopper map's theme, objects, bridges and border change on the same
     CHECK(edit.source() == wh::game::MatchMapSource(edit.map()));
 }
 
+TEST_CASE("the objects, bridges and New objects changed while a Shopper map is made are that map's", "[game]") {
+    const MapEdit before(header(30, 60));
+    MapEdit edit = before;
+    edit.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    CHECK(edit.objects_percent() == 0);
+    CHECK(edit.bridges_percent() == 0);
+    edit.step_objects(StepWay::UP);
+    edit.step_bridges(StepWay::UP);
+    edit.step_bridges(StepWay::UP);
+    edit.reseed();
+    CHECK(edit.objects_percent() == 11);
+    CHECK(edit.bridges_percent() == 22);
+    // The map there is stays as it was.
+    CHECK(edit.map() == before.map());
+    CHECK(edit.source() == before.source());
+
+    // The seeds the same Shopper map has once Reseed is pressed on it.
+    MapEdit reseeded = before;
+    reseeded.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    reseeded.take_shopper_land(drawn_land(400));
+    reseeded.reseed();
+    edit.take_shopper_land(drawn_land(400));
+    CHECK(edit.map().objects_percent == 11);
+    CHECK(edit.map().bridges_percent == 22);
+    CHECK(edit.objects_percent() == 11);
+    CHECK(edit.bridges_percent() == 22);
+    CHECK(edit.map().object_seed == reseeded.map().object_seed);
+    CHECK(used(edit).header == edit.map());
+
+    // Another one asked for before the first is made goes on from the same
+    // sliders, with its own object seed.
+    edit.roll(shape_of(ShopperStyle::ROOMS), 9, 10);
+    edit.step_objects(StepWay::UP);
+    edit.reseed();
+    edit.roll(shape_of(ShopperStyle::CITY), 11, 12);
+    CHECK(edit.objects_percent() == 22);
+    edit.take_shopper_land(drawn_land(500));
+    CHECK(edit.map().objects_percent == 22);
+    CHECK(edit.map().bridges_percent == 22);
+    CHECK(edit.map().object_seed == 12);
+
+    // An island still has the ones the generated map before had, one shown
+    // before the land is there too.
+    MapEdit left = before;
+    left.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    left.step_objects(StepWay::UP);
+    left.roll(2, 11, 12);
+    edit.roll(2, 11, 12);
+    for (const MapEdit& island : {left, edit}) {
+        CHECK(island.map().objects_percent == 60);
+        CHECK(island.map().bridges_percent == 30);
+        CHECK(island.objects_percent() == 60);
+        CHECK(island.bridges_percent() == 30);
+        CHECK(island.map().object_seed == 12);
+    }
+}
+
+TEST_CASE("the changes to a Shopper map that isn't made go with it", "[game]") {
+    MapEdit drawn(header(30, 60));
+    drawn.roll(shape_of(ShopperStyle::FLY), 7, 8);
+    drawn.take_shopper_land(drawn_land(400));
+    drawn.step_objects(StepWay::UP);
+    for (const MapEdit& before : {MapEdit(header(30, 60)), drawn}) {
+        MapEdit edit = before;
+        edit.roll(shape_of(ShopperStyle::ROOMS), 9, 10);
+        edit.step_objects(StepWay::UP);
+        edit.step_bridges(StepWay::DOWN);
+        edit.reseed();
+        edit.take_shopper_land(std::nullopt);
+        CHECK(edit == before);
+    }
+}
+
 TEST_CASE("a Shopper map that isn't made, or isn't waited for, leaves the map as it was", "[game]") {
     const MapEdit before(header(30, 60));
     MapEdit none = before;

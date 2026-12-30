@@ -102,8 +102,8 @@ rmlui::PageValues map_editor_values(const game::MapEdit& edit) {
         {"too_many_colours", edit.too_many_colours()},
         {"unplayable_size", edit.unplayable_size()},
         {"theme", game::theme_name(edit.map().terrain().index)},
-        {"bridges", percent_text(edit.map().bridges_percent)},
-        {"objects", percent_text(edit.map().objects_percent)},
+        {"bridges", percent_text(edit.bridges_percent())},
+        {"objects", percent_text(edit.objects_percent())},
         {"border", std::string(edit.indestructible_border() ? "On" : "Off")},
     };
 }

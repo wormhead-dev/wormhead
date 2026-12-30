@@ -106,25 +106,33 @@ public:
     // already while the map is made. A shapeless() map has none: 0.
     [[nodiscard]] std::int32_t shape() const;
 
+    // The sliders as the editor shows them: the map's own, or those of the
+    // Shopper map being made.
+    [[nodiscard]] std::int32_t objects_percent() const;
+    [[nodiscard]] std::int32_t bridges_percent() const;
+
     [[nodiscard]] bool indestructible_border() const { return map_.no_indestructible_border == 0; }
 
     // A new map of `shape` from `seed` and `object_seed`, as a shape's picture
     // makes one, with places for 18 worms. A colour map disables the shapes.
     // A Shopper map's land takes frames to make: it is asked for (making()),
-    // and the map stays as it was until take_shopper_land().
+    // and the map stays as it was until take_shopper_land(). It keeps a drawn
+    // map's objects and bridges; after a generated map it starts without them,
+    // since they would stand in the ropes' way.
     void roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_seed);
     // The Shopper map whose land is being made, for the map to become; none
     // while none is.
     [[nodiscard]] std::optional<map_generator::ShopperMapRequest> making() const;
     // The land making() asked for (shopper_land), or none when its seed gave
     // none, which leaves the map as it was. The map becomes it, under the same
-    // theme and border. Coming from a generated map it starts without objects
-    // and bridges, which would stand in the ropes' way, and that map's own
-    // are back with the next one. Nothing when none is asked for.
+    // theme and border. A generated map's own objects and bridges are back
+    // with the next one. Nothing when none is asked for.
     void take_shopper_land(std::optional<std::vector<std::uint8_t>> land);
     // The next object seed, as Reseed steps it: the objects and bridges move,
     // the outline stays. A colour map steps its seed instead, which only the
-    // island under the picture comes from.
+    // island under the picture comes from. While a Shopper map is made, this
+    // and the bridges' and the objects' steps are for it, and the map there is
+    // stays as it was.
     void reseed();
     // The game's 29 themes, going round. A colour map keeps its theme's
     // version.
@@ -151,19 +159,21 @@ private:
     // source_ written again after a change to the map.
     void changed();
 
-    struct Making {
-        map_generator::ShopperStyle style = map_generator::ShopperStyle::CITY;
-        std::uint32_t seed = 0;
-        std::uint32_t object_seed = 0;
-
-        bool operator==(const Making&) const = default;
-    };
-
     struct Sliders {
         std::int32_t objects_percent = 0;
         std::int32_t bridges_percent = 0;
 
         bool operator==(const Sliders&) const = default;
+    };
+
+    // The Shopper map asked for, with what is stepped until its land is there.
+    struct Making {
+        map_generator::ShopperStyle style = map_generator::ShopperStyle::CITY;
+        std::uint32_t seed = 0;
+        std::uint32_t object_seed = 0;
+        Sliders sliders{};
+
+        bool operator==(const Making&) const = default;
     };
 
     assets::MapHeader map_;

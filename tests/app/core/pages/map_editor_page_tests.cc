@@ -116,8 +116,13 @@ TEST_CASE("the Map editor names a Shopper map's style, and a drawn map of no sha
         edit.roll(rolled, 1, 2);
         CHECK(shape() == text(name));
         CHECK(map_editor_values(edit).at("drawn") == PageValue{false});
+        // So do its sliders, not those of the map there still is.
+        CHECK(map_editor_values(edit).at("objects") == text("0 %"));
+        CHECK(map_editor_values(edit).at("bridges") == text("0 %"));
     }
 
+    CHECK(change_map(edit, MapStep{.change = MapChange::OBJECTS, .way = StepWay::UP}));
+    CHECK(map_editor_values(edit).at("objects") == text("11 %"));
     edit.load_drawn(edit.map(), {1});
     CHECK(shape() == text("Drawn"));
     CHECK(map_editor_values(edit).at("drawn") == PageValue{true});

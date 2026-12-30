@@ -3885,8 +3885,9 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
     REQUIRE(screen.map_edit().value().making().has_value());
     const auto wanted = screen.map_edit().value().making().value();
 
-    // The land comes, and the map is the Shopper map, used by the press that
-    // waited for it.
+    // The land comes, and the map is the Shopper map with the objects stepped
+    // meanwhile, used by the press that waited for it.
+    CHECK(screen.apply_action("mapedit:objects:up", ui) == ScreenRequest::NONE);
     CHECK(screen.awaits_shopper_map(wanted));
     CHECK(screen.apply_action("mapedit:use", ui) == ScreenRequest::NONE);
     CHECK(screen.page() == MenuPage::MAP_EDITOR);
@@ -3897,6 +3898,7 @@ TEST_CASE("the Map editor's Shopper shapes wait for their land, and USE THIS MAP
     const auto* used = std::get_if<wh::game::MapFile>(&screen.choices().map.value());
     REQUIRE(used != nullptr);
     CHECK(used->shopper == wh::map_generator::ShopperStyle::FLY);
+    CHECK(wh::assets::read_thm(used->thm).value().header.objects_percent == 11);
 
     // Opened again, it is still that Shopper map. New map makes another of
     // its style, and one made for an earlier press isn't taken.

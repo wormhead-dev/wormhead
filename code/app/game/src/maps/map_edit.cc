@@ -40,6 +40,8 @@ std::int32_t stepped(std::int32_t at, std::int32_t count, match_setup::StepWay w
     return way == match_setup::StepWay::UP ? (at + 1) % count : (at + count - 1) % count;
 }
 
+std::uint32_t reseeded(std::uint32_t seed) { return (seed * RESEED_MULTIPLIER) + RESEED_INCREMENT; }
+
 void step_percent(std::int32_t& percent, match_setup::StepWay way) {
     percent = FULL_PERCENT * stepped(frame_of(percent), PERCENT_FRAMES, way) / LAST_FRAME;
 }
@@ -258,9 +260,13 @@ void MapEdit::roll(std::int32_t shape, std::uint32_t seed, std::uint32_t object_
     }
     const std::int32_t held = std::clamp(shape, 0, MAP_SHAPES - 1);
     if (held >= FIRST_SHOPPER_SHAPE) {
+        const Sliders sliders =
+            making_ || drawn() ? Sliders{.objects_percent = objects_percent(), .bridges_percent = bridges_percent()}
+                               : Sliders{};
         making_ = Making{.style = static_cast<map_generator::ShopperStyle>(held - FIRST_SHOPPER_SHAPE),
                          .seed = seed,
-                         .object_seed = object_seed};
+                         .object_seed = object_seed,
+                         .sliders = sliders};
         return;
     }
 
@@ -286,10 +292,10 @@ void MapEdit::take_shopper_land(std::optional<std::vector<std::uint8_t>> land) {
 
     if (!drawn()) {
         generated_sliders_ = Sliders{.objects_percent = map_.objects_percent, .bridges_percent = map_.bridges_percent};
-        map_.objects_percent = 0;
-        map_.bridges_percent = 0;
     }
 
+    map_.objects_percent = made->sliders.objects_percent;
+    map_.bridges_percent = made->sliders.bridges_percent;
     land_ = *std::move(land);
     shopper_ = made->style;
     map_.seed = made->seed;
@@ -300,9 +306,22 @@ void MapEdit::take_shopper_land(std::optional<std::vector<std::uint8_t>> land) {
     changed();
 }
 
+std::int32_t MapEdit::objects_percent() const {
+    return making_ ? making_->sliders.objects_percent : map_.objects_percent;
+}
+
+std::int32_t MapEdit::bridges_percent() const {
+    return making_ ? making_->sliders.bridges_percent : map_.bridges_percent;
+}
+
 void MapEdit::reseed() {
+    if (making_) {
+        making_->object_seed = reseeded(making_->object_seed);
+        return;
+    }
+
     std::uint32_t& stepped_seed = colour() ? map_.seed : map_.object_seed;
-    stepped_seed = (stepped_seed * RESEED_MULTIPLIER) + RESEED_INCREMENT;
+    stepped_seed = reseeded(stepped_seed);
     changed();
 }
 
@@ -315,14 +334,18 @@ void MapEdit::step_theme(match_setup::StepWay way) {
 }
 
 void MapEdit::step_bridges(match_setup::StepWay way) {
-    if (!colour()) {
+    if (making_) {
+        step_percent(making_->sliders.bridges_percent, way);
+    } else if (!colour()) {
         step_percent(map_.bridges_percent, way);
         changed();
     }
 }
 
 void MapEdit::step_objects(match_setup::StepWay way) {
-    if (!colour()) {
+    if (making_) {
+        step_percent(making_->sliders.objects_percent, way);
+    } else if (!colour()) {
         step_percent(map_.objects_percent, way);
         changed();
     }
