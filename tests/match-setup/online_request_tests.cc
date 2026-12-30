@@ -169,6 +169,16 @@ OnlineChoices two_players() {
     return choices;
 }
 
+// The same lobby with nobody but its host.
+OnlineChoices host_alone() {
+    OnlineChoices choices = two_players();
+    choices.players[1] = {};
+    choices.teams[3] = {};
+    choices.local_slot = 0;
+    choices.local_name = "Host";
+    return choices;
+}
+
 }  // namespace
 
 TEST_CASE("an online round's request is the lobby's rows and selectors, unrecorded, with no peers",
@@ -411,6 +421,51 @@ TEST_CASE("an online round checks its WORMHEAD rules and a later round keeps the
     CHECK(default_inherited->live.request.logic_version == next_choices.logic_version);
 }
 
+TEST_CASE("a host who plays alone has no network by WA's rules, and has one by WORMHEAD rules", "[online request]") {
+    OnlineChoices choices = host_alone();
+    const auto network = [&choices] {
+        return wh::match_setup::online_request(choices, wh::assets::test::made_builtin_schemes())
+            .value()
+            .live.request.host.network;
+    };
+    CHECK_FALSE(network());
+
+    // The default block has no rule of WORMHEAD's.
+    choices.wormhead_rules = assets::write_wormhead_rules(assets::WormheadRules{}).value();
+    CHECK_FALSE(network());
+
+    choices.wormhead_rules = assets::write_wormhead_rules({.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+                                                           .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE})
+                                 .value();
+    CHECK(network());
+
+    // A player without a team is on the network all the same.
+    choices = two_players();
+    choices.teams[3] = {};
+    CHECK(network());
+}
+
+TEST_CASE("a later round has a network while anybody is left to play it with, and always by WORMHEAD rules",
+          "[online request]") {
+    wh::sim::setup::MatchRequest counted =
+        wh::match_setup::online_request(two_players(), wh::assets::test::made_builtin_schemes()).value().live.request;
+    REQUIRE(counted.host.network);
+    const auto network = [&counted](const OnlineChoices& choices) {
+        return wh::match_setup::next_online_request(choices, wh::assets::test::made_builtin_schemes(), counted,
+                                                    wh::sim::setup::PreMatch{}, wh::sim::RoundResults{})
+            .value()
+            .live.request.host.network;
+    };
+    CHECK(network(two_players()));
+    // The guest left after the round before.
+    CHECK_FALSE(network(host_alone()));
+
+    // The match keeps the rules it started with.
+    counted.wormhead_rules = wh::sim::WormheadRules{.turn_mode = wh::sim::WormheadTurnMode::SIMULTANEOUS,
+                                                    .turn_end = wh::sim::WormheadTurnEndPolicy::IMMEDIATE};
+    CHECK(network(host_alone()));
+}
+
 TEST_CASE("the dataset's online matches set up again from their lobby give their recorded start", "[online request]") {
     const wh::filesystem::GameFolder folder(WA_GAME_DIR);
     const bool installed = folder.read("DATA\\Gfx\\Gfx.dir").has_value();
@@ -518,8 +573,10 @@ TEST_CASE("the dataset's online matches set up again from their lobby give their
         recorded.map = request.map.descriptor_kind == wh::sim::MapKind::NAMED
                            ? map.value()
                            : wh::sim::setup::MatchRequest::MapRequest{};
-        // A live round runs over the network; /play never does.
-        recorded.host.network = true;
+        // A live round runs over the network when the host isn't alone in it;
+        // /play never does.
+        recorded.host.network =
+            std::ranges::count_if(match.players, [](const auto& slot) { return slot.has_value(); }) > 1;
         CHECK(request.players == recorded.players);
         CHECK(request.teams == recorded.teams);
         CHECK(request.scheme == recorded.scheme);

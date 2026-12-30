@@ -163,6 +163,7 @@ MatchPlay::MatchPlay(sim::MatchState&& state, const sim::SettingsBlock& set_up_w
     , keys(std::make_unique<LiveKeys>(bindings))
     , timing(state.frame_time_scale)
     , online(std::move(round))
+    , network(state.setup.network)
     , log(std::move(round_log))
     , heard(&keys->input)
     , engine(std::move(state), first_checksum, told(), live_source())
@@ -171,7 +172,7 @@ MatchPlay::MatchPlay(sim::MatchState&& state, const sim::SettingsBlock& set_up_w
 }
 
 match_engine::CommandSource MatchPlay::live_source() {
-    if (online && !online->simultaneous()) {
+    if (online && network && !online->simultaneous()) {
         return match_engine::NetworkSource{.session = &online->session(), .input = keys.get()};
     }
 
@@ -317,7 +318,7 @@ void MatchPlay::stop_sound() {
 void MatchPlay::follow_escape_menu(controls::Devices& devices) {
     const std::int32_t volume = sound ? renderer::match_view::menu_volume(sound->volume()) : math::Fixed::ONE_RAW;
     EscapeMenuAsks asks = escape_menu.frame(engine, keys->input, devices, resources.get(), settings,
-                                            {.online = online != nullptr, .volume = volume});
+                                            {.online = network, .volume = volume});
     minimise_asked = minimise_asked || asks.minimise;
     if (asks.volume) {
         // The slider's volume as the app's percentage, to the nearest.
@@ -343,7 +344,7 @@ void MatchPlay::read_keys(controls::Devices& devices) {
     input.frame(engine.match(), devices,
                 {.elapsed = timing.elapsed(clock.passed_ms()),
                  .records = engine.records(),
-                 .online = online != nullptr,
+                 .online = network,
                  .replay_again = engine.reload_due(),
                  .pan_threshold = pan_threshold(devices),
                  .camera_rest = world ? world->camera_rest() : 0,
@@ -553,7 +554,7 @@ void MatchPlay::show_world(std::int32_t width, std::int32_t height, const MatchL
     if (keys) {
         controls::MatchInput& input = keys->input;
         input.set_panel_line_height(resources->panel_line_height());
-        set_up_chat(input.chat(), settings, online != nullptr, height);
+        set_up_chat(input.chat(), settings, network, height);
         chat_host = std::make_unique<ScreenChatHost>(width, height, resources->fonts());
         input.set_chat_host(chat_host.get());
         world->show_chat(input.chat());

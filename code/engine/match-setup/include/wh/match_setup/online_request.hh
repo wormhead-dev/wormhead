@@ -5,14 +5,17 @@
 // the host's map, the match's start ("Online") over the lobby's player table
 // and team selectors as the host sent them, the active scheme, this machine's
 // row and name. The match then sets up as a replay of it would (set_up_match),
-// with the recording flag off and over the network (HostSwitches::network).
+// with the recording flag off and over the network (HostSwitches::network),
+// unless a host plays alone by the original game's rules: that round has no
+// network, as in the original game.
 //
 // WA.exe writes this request into the round's recording, so
 // request_from_header of that recording's header is this request but for what
 // only a played recording has (the flag, the formats, the build stamp and the
 // time records). The start clears the network peer count before the recording
 // is written, so the recording, like the request, has none. The request also
-// carries the network, which no recording does.
+// says whether the round has a network, which WA.exe's recordings leave to
+// their number of players (wh::sim::over_network).
 #pragma once
 
 #include <wh/assets/game_files/builtin_schemes.hh>

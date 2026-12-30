@@ -152,9 +152,11 @@ public:
     // `game_folder` and its built-in schemes, `builtins`, as WA's lobby
     // starts one (match_setup::online_request),
     // its commands this machine's keys and the peers' over a session on the
-    // round's links, which the session holds until finish_online(). The
-    // player plays with `bindings`. Its land is made, its sound not loaded:
-    // load_sound(), or show() loads it.
+    // round's links, which the session holds until finish_online(). A host
+    // who plays alone by WA's rules has no network, as in WA: the round plays
+    // as a match on this computer does, with its instant replays, and paused
+    // by the Escape menu. The player plays with `bindings`. Its land is made,
+    // its sound not loaded: load_sound(), or show() loads it.
     [[nodiscard]] static std::expected<Match, std::string> start_online(const OnlineRound& round,
                                                                         const std::filesystem::path& game_folder,
                                                                         const assets::BuiltinSchemes& builtins,

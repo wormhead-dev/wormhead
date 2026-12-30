@@ -48,8 +48,10 @@ has none of them.
   rules. The header chunk keeps the original's logic version, which decides
   how everything else in the match plays.
 - **Online** is in the file because the number of players doesn't tell. A
-  host who plays alone is in a network match with one player, whose rounds
-  wait at a gate (section 3) all the same.
+  host who plays alone by WORMHEAD rules is in a network match with one
+  player, whose rounds wait at a gate (section 3) all the same. By the
+  original game's rules that host has no network, and a file of format 20
+  with one player is played back without one.
 - **The size in front of the part** lets a later version add fields to its
   end. A reader leaves what it doesn't know alone. A field that changes how
   the match plays needs a new logic version as well, so that an older
