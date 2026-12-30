@@ -46,6 +46,12 @@ enum class Id : std::uint8_t {
     BAD_COMMANDS = 111,
     BLOB = 112,
     PACKETS_SKIPPED = 116,
+    // WORMHEAD's own, which only its own replay files carry (format 21) and no
+    // network stream does: a round of simultaneous turns opens {the teams that
+    // play it, team k as bit k - 1}, and a team's time in it is up {team}.
+    // Numbered from the byte's end, away from WA.exe's opcodes.
+    OPEN_ROUND = 240,
+    TURN_TIME_UP = 241,
 };
 
 class Payload {
@@ -80,7 +86,9 @@ inline constexpr std::int32_t ONLINE_REPLAY_MODE = -3;  // a replay file recorde
 struct Stream {
     std::int32_t mode = REPLAY_FILE_MODE;  // >= 0 network (the sender's slot), else one of the modes above
     std::int32_t protocol_version = 500;  // the logic version the stream is written at
-    std::int32_t format_version = 20;     // the replay file format (decoding only)
+    // The replay file format. Decoding goes by it; of what is written only
+    // WORMHEAD's own commands do.
+    std::int32_t format_version = 20;
 
     [[nodiscard]] constexpr bool network() const { return mode >= 0; }
 

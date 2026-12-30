@@ -2,7 +2,7 @@
 // libFuzzer target for wh::protocol::wagame's header reader and writer. Each
 // input is a container format (one byte), a change (one byte, see
 // tests/support/include/support/header_mutations.hh) and a header chunk. Checks: no crash or
-// sanitizer report; a container format other than 2 to 20 is refused with its
+// sanitizer report; a container format other than 2 to 21 is refused with its
 // own error; a chunk that reads writes back to the same bytes and reads again
 // to the same header, keeps every byte it did not read as trailing bytes, has
 // a team and the setup its body kind calls for; a chunk that fails gives one
@@ -48,7 +48,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::size_t change = input[1];
     const auto chunk = input.subspan(2);
     const auto header = wagame::parse_header(chunk, format);
-    if (format < FIRST_CHUNK_FORMAT || format > wagame::NEWEST_FORMAT) {
+    if (format < FIRST_CHUNK_FORMAT || format > wagame::WORMHEAD_FORMAT) {
         const auto refused = format == wagame::STRUCT_DUMP_FORMAT ? wagame::HeaderError::CONTAINER_FORMAT_UNSUPPORTED
                                                                   : wagame::HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE;
         require(!header && header.error() == refused);

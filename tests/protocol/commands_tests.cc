@@ -4,6 +4,7 @@
 // every truncation, and the documented quirks. Agreement with WA.exe itself
 // was checked inside WA.exe.
 #include <wh/protocol/commands.hh>
+#include <wh/protocol/wagame.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <random>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace commands = wh::protocol::commands;
@@ -24,7 +26,7 @@ namespace {
 
 constexpr auto PROTOCOLS = std::to_array<std::int32_t>({-7, -2, -1, 0, 2, 3, 0x10, 0x11, 0x1C, 0x1D, 0x78, 0x79, 500});
 constexpr auto FORMATS =
-    std::to_array<std::int32_t>({0, 4, 5, 6, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14});
+    std::to_array<std::int32_t>({0, 4, 5, 6, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15});
 constexpr auto MODES = std::to_array<std::int32_t>({-3, -2, -1, 0, 1, 5});
 
 constexpr Stream NETWORK{.mode = 0, .protocol_version = 500, .format_version = 20};
@@ -248,6 +250,34 @@ TEST_CASE("quirks", "[commands]") {
     CHECK(commands::original_result(commands::decode(Bytes{2}, NETWORK)) == 1);
 }
 
+TEST_CASE("only WORMHEAD's own replay files carry the commands of its rounds", "[commands]") {
+    Stream own = REPLAY;
+    own.format_version = wh::protocol::wagame::WORMHEAD_FORMAT;
+    for (const auto& [id, opcode] : {std::pair{Id::OPEN_ROUND, std::uint8_t{240}}, {Id::TURN_TIME_UP, 241}}) {
+        CAPTURE(opcode);
+        Command command = make(id);
+        command.payload.set_word(0, 5);
+        CHECK(encoded(command, own) == Bytes{opcode, 5});
+        const auto decoded = commands::decode(Bytes{opcode, 5}, own);
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->size == 2);
+        CHECK(decoded->command.id == id);
+        CHECK(decoded->command.payload_size == 4);
+        CHECK(decoded->command.payload.word(0) == 5);
+        CHECK(commands::decode(Bytes{opcode}, own).error() == commands::DecodeError::NEED_MORE_BYTES);
+
+        // Not a file WA.exe writes, and no network stream at any format.
+        Stream network = own;
+        network.mode = NETWORK.mode;
+        for (const Stream& other : {REPLAY, NETWORK, network}) {
+            CAPTURE(other.mode, other.format_version);
+            Bytes out(8);
+            CHECK(commands::encode(command, other, out).error() == commands::EncodeError::NOT_CARRIED);
+            CHECK(commands::decode(Bytes{opcode, 5}, other).error() == commands::DecodeError::NOT_A_COMMAND);
+        }
+    }
+}
+
 TEST_CASE("encode, decode and encode again agree for every opcode, version and mode", "[commands]") {
     std::mt19937 rng(564);
     int round_trips = 0;
@@ -257,7 +287,9 @@ TEST_CASE("encode, decode and encode again agree for every opcode, version and m
             for (const std::int32_t mode : MODES) {
                 for (int sample = 0; sample < 3; ++sample) {
                     const Command command = random_command(rng, static_cast<std::uint8_t>(opcode));
-                    const Stream write{.mode = mode, .protocol_version = protocol};
+                    const Stream write{.mode = mode,
+                                       .protocol_version = protocol,
+                                       .format_version = wh::protocol::wagame::WORMHEAD_FORMAT};
                     const Bytes first = encoded(command, write);
                     if (first.empty()) {
                         continue;

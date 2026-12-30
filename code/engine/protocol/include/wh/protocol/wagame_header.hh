@@ -426,9 +426,10 @@ struct Header {
 };
 
 // WA.exe's reading of a whole header chunk to play it, for container format 2
-// to 20: summarize's prefix, then everything after the body kind, with the
-// first failure WA.exe throws (original_result gives its value). The optional
-// fields hold a value exactly when WA.exe reads them. Other container formats
+// to 20, and WORMHEAD's own 21, whose chunk is one of format 20: summarize's
+// prefix, then everything after the body kind, with the first failure WA.exe
+// throws (original_result gives its value). The optional fields hold a value
+// exactly when WA.exe reads them. Other container formats
 // give CONTAINER_FORMAT_OUT_OF_RANGE or CONTAINER_FORMAT_UNSUPPORTED, as
 // summarize does.
 [[nodiscard]] std::expected<Header, HeaderError> parse_header(std::span<const std::uint8_t> header,

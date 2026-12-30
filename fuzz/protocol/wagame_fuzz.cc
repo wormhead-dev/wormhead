@@ -7,6 +7,7 @@
 // commands follow each other inside the body.
 #include <wh/protocol/wagame.hh>
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <span>
@@ -45,7 +46,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
 
     require(summary->size <= file->header.size());
-    require(summary->format_version >= 1 && summary->format_version <= format);
+    require(summary->format_version >= 1 && summary->format_version <= std::min(format, wagame::NEWEST_FORMAT));
     require(summary->logic_version >= -4 && summary->logic_version <= 500);
     require(summary->kind >= wagame::BodyKind::MATCH && summary->kind <= wagame::BodyKind::MISSION_CONDITION_1_OR_3);
     require(summary->times.empty() == (format < 7));

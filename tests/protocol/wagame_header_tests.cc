@@ -977,9 +977,21 @@ TEST_CASE("container formats this reader never sees are refused", "[wagame_heade
     const Bytes chunk = vectors().at(0).chunk;
     CHECK(wagame::parse_header(chunk, 0).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 1).error() == HeaderError::CONTAINER_FORMAT_UNSUPPORTED);
-    CHECK(wagame::parse_header(chunk, 21).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
+    CHECK(wagame::parse_header(chunk, 22).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 0xFFFF).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::parse_header(chunk, 20).has_value());
+}
+
+TEST_CASE("the header chunk of WORMHEAD's own format is one of format 20", "[wagame_header]") {
+    const Bytes chunk = vectors().at(0).chunk;
+    auto original = wagame::parse_header(chunk, wagame::NEWEST_FORMAT);
+    const auto own = wagame::parse_header(chunk, wagame::WORMHEAD_FORMAT);
+    REQUIRE(original.has_value());
+    REQUIRE(own.has_value());
+    CHECK(own.value().container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(wagame::write_header(own.value()).value() == chunk);
+    original.value().container_format = wagame::WORMHEAD_FORMAT;
+    CHECK(own.value() == original.value());
 }
 
 TEST_CASE("the extended options' ranges, one option at a time", "[wagame_header]") {

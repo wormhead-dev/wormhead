@@ -114,7 +114,7 @@ private:
     ByteReader in_;
 };
 
-// The peer byte of formats 12 to 20.
+// The peer byte of formats 12 and up.
 std::expected<void, HeaderError> read_peers(PrefixReader& in, std::uint16_t format, HeaderSummary& summary) {
     if (has_peer_count(format)) {
         const auto peers = in.s8_up_to(2, HeaderError::PEER_COUNT_OUT_OF_RANGE);
@@ -179,7 +179,7 @@ bool prefix_holds(const HeaderSummary& summary, std::uint16_t format) {
     return times_hold(summary.times, format);
 }
 
-// The time records of formats 10 to 20, up to and including the first
+// The time records of formats 10 and up, up to and including the first
 // CREATION; WA.exe keeps them in a deque, newest first.
 std::expected<void, HeaderError> read_times(PrefixReader& in, HeaderSummary& summary) {
     TimeRecord record;
@@ -214,7 +214,7 @@ std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
     }
 
     const std::uint16_t format = in.u16();
-    if (format < STRUCT_DUMP_FORMAT || format > NEWEST_FORMAT) {
+    if (format < STRUCT_DUMP_FORMAT || format > WORMHEAD_FORMAT) {
         return std::unexpected(ParseError::BAD_FORMAT);
     }
 
@@ -234,18 +234,37 @@ std::expected<File, ParseError> parse(std::span<const std::uint8_t> bytes) {
                                                                    : ParseError::TRUNCATED_HEADER);
     }
 
+    // An empty block is no rules, as everywhere.
+    std::span<const std::uint8_t> rules;
+    if (format == WORMHEAD_FORMAT) {
+        const auto block = sized_block(in);
+        if (!block && block.error() == BlockError::TRUNCATED) {
+            return std::unexpected(ParseError::TRUNCATED_RULES);
+        }
+
+        rules = block.value_or(rules);
+    }
+
     const auto body = in.rest();
-    return File{
-        format, {descriptor->begin(), descriptor->end()}, {header->begin(), header->end()}, {body.begin(), body.end()}};
+    return File{.container_format = format,
+                .map_descriptor = {descriptor->begin(), descriptor->end()},
+                .header = {header->begin(), header->end()},
+                .wormhead_rules = {rules.begin(), rules.end()},
+                .body = {body.begin(), body.end()}};
 }
 
 std::vector<std::uint8_t> write(const File& file) {
     std::vector<std::uint8_t> out;
-    out.reserve(12 + file.map_descriptor.size() + file.header.size() + file.body.size());
+    out.reserve(16 + file.map_descriptor.size() + file.header.size() + file.wormhead_rules.size() + file.body.size());
     put_u16(out, MAGIC);
     put_u16(out, file.container_format);
     put_block(out, file.map_descriptor);
     put_block(out, file.header);
+
+    if (file.container_format == WORMHEAD_FORMAT) {
+        put_block(out, file.wormhead_rules);
+    }
+
     out.insert(out.end(), file.body.begin(), file.body.end());
     return out;
 }
@@ -253,8 +272,8 @@ std::vector<std::uint8_t> write(const File& file) {
 std::expected<HeaderSummary, HeaderError> summarize(std::span<const std::uint8_t> header,
                                                     std::uint16_t container_format) {
     // WA.exe refuses formats outside 1..20 and reads format 1 without this
-    // code.
-    if (container_format < STRUCT_DUMP_FORMAT || container_format > NEWEST_FORMAT) {
+    // code. WORMHEAD's own has the prefix of format 20.
+    if (container_format < STRUCT_DUMP_FORMAT || container_format > WORMHEAD_FORMAT) {
         return std::unexpected(HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     }
 
@@ -287,7 +306,7 @@ std::expected<HeaderSummary, HeaderError> summarize(std::span<const std::uint8_t
             return std::unexpected(format.error());
         }
 
-        if (*format == 0 || *format > container_format) {
+        if (*format == 0 || *format > std::min(container_format, NEWEST_FORMAT)) {
             return std::unexpected(HeaderError::FORMAT_OUT_OF_RANGE);
         }
 
@@ -432,6 +451,7 @@ std::expected<std::vector<std::uint8_t>, BodyEncodeError> encode_body(std::span<
 std::int32_t original_result(ParseError error) {
     switch (error) {
     case ParseError::BAD_FORMAT:
+    case ParseError::TRUNCATED_RULES:
         return -3;
     case ParseError::EMPTY_DESCRIPTOR:
     case ParseError::EMPTY_HEADER:

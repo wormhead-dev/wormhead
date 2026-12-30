@@ -335,11 +335,11 @@ TEST_CASE("a prefix WA.exe refuses is written as it is", "[wagame]") {
     CHECK(rewritten_error(*summary, 20) == HeaderError::LOGIC_VERSION_OUT_OF_RANGE);
 }
 
-TEST_CASE("container formats other than 2 to 20 have no prefix to read", "[wagame]") {
+TEST_CASE("container formats other than 2 to 21 have no prefix to read", "[wagame]") {
     const Bytes header = hex("00 00 00 14 00 24 e2 47 5a 00 f4 01 00 00 01");
     CHECK(wagame::summarize(header, 0).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::summarize(header, 1).error() == HeaderError::CONTAINER_FORMAT_UNSUPPORTED);
-    CHECK(wagame::summarize(header, 21).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
+    CHECK(wagame::summarize(header, 22).error() == HeaderError::CONTAINER_FORMAT_OUT_OF_RANGE);
     CHECK(wagame::summarize(hex("f4 01 00 00 01"), 2).has_value());
 }
 
@@ -399,7 +399,7 @@ TEST_CASE("broken containers", "[wagame]") {
     CHECK(with_magic("77 61 14 00").error() == ParseError::BAD_MAGIC);
     CHECK(with_magic("41 57 14 00").error() == ParseError::BAD_MAGIC);
     CHECK(with_magic("57 41 00 00").error() == ParseError::BAD_FORMAT);
-    CHECK(with_magic("57 41 15 00").error() == ParseError::BAD_FORMAT);
+    CHECK(with_magic("57 41 16 00").error() == ParseError::BAD_FORMAT);
     CHECK(with_magic("57 41 14 01").error() == ParseError::BAD_FORMAT);  // the format is a u16
     CHECK(with_magic("57 41 ff ff").error() == ParseError::BAD_FORMAT);
     CHECK(with_magic("57 41 01 00").error() == ParseError::UNSUPPORTED_FORMAT);
@@ -444,6 +444,58 @@ TEST_CASE("a minimal file of each container format family writes back", "[wagame
     }
 }
 
+TEST_CASE("WORMHEAD's own format carries the match's rules before the commands", "[wagame]") {
+    const std::string_view prefix = "00 00 00 14 00 24 e2 47 5a 00 f4 01 00 00 01";
+    const Bytes head = file_with(wagame::WORMHEAD_FORMAT, hex(prefix));
+    const auto with_tail = [&](std::string_view tail) {
+        Bytes bytes = head;
+        const Bytes added = hex(tail);
+        bytes.insert(bytes.end(), added.begin(), added.end());
+        return bytes;
+    };
+
+    const Bytes bytes = with_tail("03 00 00 00 0a 0b 0c f0 03 02");
+    const auto file = wagame::parse(bytes);
+    REQUIRE(file.has_value());
+    CHECK(file.value().container_format == wagame::WORMHEAD_FORMAT);
+    CHECK(file.value().header == hex(prefix));
+    CHECK(file.value().wormhead_rules == hex("0a 0b 0c"));
+    CHECK(file.value().body == hex("f0 03 02"));
+    CHECK(wagame::write(file.value()) == bytes);
+
+    // Its header is one of format 20, and its commands are read as its own.
+    const auto summary = wagame::summarize(file.value().header, file.value().container_format);
+    REQUIRE(summary.has_value());
+    CHECK(summary.value().format_version == wagame::NEWEST_FORMAT);
+    CHECK(wagame::write_prefix(summary.value(), wagame::WORMHEAD_FORMAT).value() == hex(prefix));
+    CHECK(wagame::summarize(hex("00 00 00 15 00 24 e2 47 5a 00 f4 01 00 00 01"), wagame::WORMHEAD_FORMAT).error() ==
+          HeaderError::FORMAT_OUT_OF_RANGE);
+    const auto stream = wagame::replay_stream(wagame::WORMHEAD_FORMAT, summary.value());
+    const auto body = wagame::decode_body(file.value().body, stream);
+    REQUIRE(body.has_value());
+    REQUIRE(body.value().size() == 2);
+    CHECK(body.value()[0].command.id == commands::Id::OPEN_ROUND);
+    CHECK(wagame::encode_body(body.value(), stream).value() == file.value().body);
+
+    // An empty block is no rules; one that runs past the file is refused.
+    const Bytes without = with_tail("00 00 00 00 02");
+    const auto empty = wagame::parse(without);
+    REQUIRE(empty.has_value());
+    CHECK(empty.value().wormhead_rules.empty());
+    CHECK(empty.value().body == hex("02"));
+    CHECK(wagame::write(empty.value()) == without);
+    CHECK(wagame::parse(head).error() == ParseError::TRUNCATED_RULES);
+    CHECK(wagame::parse(with_tail("03 00 00")).error() == ParseError::TRUNCATED_RULES);
+    CHECK(wagame::parse(with_tail("03 00 00 00 0a 0b")).error() == ParseError::TRUNCATED_RULES);
+
+    // The formats WA.exe writes and reads have no such block.
+    wagame::File original = file.value();
+    original.container_format = wagame::NEWEST_FORMAT;
+    Bytes expected = file_with(wagame::NEWEST_FORMAT, hex(prefix));
+    expected.insert(expected.end(), original.body.begin(), original.body.end());
+    CHECK(wagame::write(original) == expected);
+}
+
 TEST_CASE("WA.exe's return values for each failure", "[wagame]") {
     CHECK(wagame::original_result(ParseError::BAD_MAGIC) == -2);
     CHECK(wagame::original_result(ParseError::BAD_FORMAT) == -3);
@@ -452,6 +504,7 @@ TEST_CASE("WA.exe's return values for each failure", "[wagame]") {
     CHECK(wagame::original_result(ParseError::UNSUPPORTED_FORMAT) == -9);
     CHECK(wagame::original_result(ParseError::TRUNCATED_HEADER) == -2);
     CHECK(wagame::original_result(ParseError::EMPTY_HEADER) == -1);
+    CHECK(wagame::original_result(ParseError::TRUNCATED_RULES) == -3);
     CHECK(wagame::original_result(HeaderError::TRUNCATED) == -2);
     CHECK(wagame::original_result(HeaderError::FRAME_COUNTER_NOT_ZERO) == -3);
     CHECK(wagame::original_result(HeaderError::PEER_COUNT_OUT_OF_RANGE) == -2);
