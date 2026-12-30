@@ -165,6 +165,26 @@ TEST_CASE("the step's cursor events reach their teams; message PRESENTATION turn
     CHECK(angle_drawn() > eased);
 }
 
+TEST_CASE("a reload takes a team's cursor down and its strip out of sight", "[match-view][teams]") {
+    Fixture fixture;
+    MatchView view = fixture.view();
+    view.on_event(sim::CursorTaken{.team = 1}, fixture.base.texts);
+    view.after_step(*fixture.base.match);
+    wh::renderer::match_view::FrameInput input = fakes::input();
+    input.cursor = {.x = Fixed::from_int(100), .y = Fixed::from_int(50), .faded = false};
+    Drawn before;
+    frame(before, view, fixture, input, icon_of(fixture));
+    REQUIRE(before.strip_shown());
+    REQUIRE(before.sprites(CURSOR_SPRITE) == 1);
+    view.reloaded();
+    // Drawn as it stands, before a frame's slide brings the strip in again.
+    Drawn after;
+    after.pictures.match.strip_icons.at(2) = icon_of(fixture);
+    after.refusals = view.frame(*fixture.base.match, input, after.pictures.match, after.list);
+    CHECK_FALSE(after.strip_shown());
+    CHECK(after.sprites(CURSOR_SPRITE) == 0);
+}
+
 TEST_CASE("the drain's camera is the frame's, shaken across", "[match-view]") {
     Fixture fixture;
     MatchView view = fixture.view();

@@ -231,6 +231,8 @@ void MatchView::reloaded() {
     chips_ = {};
     lights_.clear();
     particles_.clear();
+    team_looks_ = {};
+    renumbered();
 }
 
 void MatchView::set_effects(bool lighting, bool particles) {

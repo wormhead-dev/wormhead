@@ -78,8 +78,9 @@ struct EngineOptions {
     std::function<void(const sim::MatchState&, const TakenStep&)> after_step{};
     // Told after the instant replay's reload, before the replay's first
     // step: a front end puts back its landscape's art as it kept it at the
-    // last snapshot (TakenStep::snapshot), and its camera. A recorded match
-    // tells it after every state it takes over past its first step.
+    // last snapshot (TakenStep::snapshot), and its camera, and forgets what
+    // it kept by the objects' ids, which are new. A recorded match tells it
+    // after every state it takes over past its first step.
     std::function<void(const sim::MatchState&)> after_reload{};
     // A recorded match takes its state over from the recording (`before` is
     // the match until now, `after` the state it becomes): an instant

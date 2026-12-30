@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <rounds/restless_player.hh>
 #include <world_ops.hh>
 
 #include <wh/assets/game_files/team.hh>
@@ -57,6 +58,7 @@
 #include <support/dataset_files.hh>
 #include <support/installed_schemes.hh>
 #include <support/level_archive_builder.hh>
+#include <support/match_access.hh>
 #include <support/match_sound_files.hh>
 #include <support/synthetic_game.hh>
 #include <support/synthetic_match.hh>
@@ -96,6 +98,7 @@ using wh::game::FrameClock;
 using wh::game::LocalChoices;
 using wh::game::Match;
 using wh::game::MatchEnd;
+using wh::game::test::MatchAccess;
 using wh::ids::EffectSample;
 using wh::match_setup::QuickOption;
 using wh::match_setup::SchemeRule;
@@ -1172,6 +1175,46 @@ std::optional<std::size_t> played_back(const SyntheticGame& game, const wh::game
 }
 
 }  // namespace
+
+TEST_CASE("a match played here and shown goes through an instant replay and plays on", "[game]") {
+    constexpr std::int32_t WIDTH = 320;
+    constexpr std::int32_t HEIGHT = 240;
+    // A player whose keys soon hurt worms enough for an instant replay.
+    constexpr std::uint32_t PLAYER_SEED = 13;
+    constexpr std::uint64_t MOST_PLAYED_MS = 5ULL * 60 * 1000;
+    SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match =
+        Match::start(choices(2), game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                     wh::controls::default_bindings())
+            .value();
+    match.set_backend(wh::game::DrawBackend::CPU);
+    REQUIRE(match.show(WIDTH, HEIGHT, {}));
+    Devices devices;
+    wh::game::testing::RestlessPlayer player(PLAYER_SEED);
+    std::uint64_t now = 0;
+    const auto play_frame = [&] {
+        player.play(now, devices);
+        match.advance(now, devices);
+        static_cast<void>(match.frame());
+        now += FrameClock::FRAME_MS;
+    };
+    // The replay takes the match back to the turn's start.
+    std::uint32_t reached = 0;
+    while (MatchAccess::frame_number(match) >= reached && now < MOST_PLAYED_MS) {
+        reached = MatchAccess::frame_number(match);
+        play_frame();
+    }
+
+    REQUIRE(MatchAccess::frame_number(match) < reached);
+    // The turn is played again from there, and the match goes on after it.
+    while (MatchAccess::frame_number(match) <= reached && now < MOST_PLAYED_MS) {
+        play_frame();
+    }
+
+    CHECK(MatchAccess::frame_number(match) > reached);
+}
 
 TEST_CASE("a match played here is saved as WA saves its round's recording, which plays back as it was played",
           "[game]") {
