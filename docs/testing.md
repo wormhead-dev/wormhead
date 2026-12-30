@@ -169,7 +169,7 @@ file or talks on the network has to be shown to match the original game.
 
 - **Replays check the simulation.** A `.WAgame` recorded by the original game
   carries the game's own checksums. `wh-sim-replay` plays a replay through
-  `wh-sim` and checks every one of them:
+  `wh-sim` and checks them:
 
   ```
   wh-sim-replay --game-dir <game folder> <file.WAgame or folder>...
@@ -181,10 +181,13 @@ file or talks on the network has to be shown to match the original game.
   where one is due, when a player's connection dropped just then. The original
   game plays on, and so does the tool, which counts it as "missing when due".
   If the checksum comes late and is equal, the replay is a plain `finished`.
-  If it never comes, the line and the tally say `finished, but not every
-  checksum came`: that is no failure, but it is weaker evidence, because one
-  sync point was not checked. The game saves a replay of every match in its
-  `User\Games` folder, and the tool is built in `build/<preset>/code/tools/`
+  The checksum that comes where one is due can also name another frame. The
+  original game notes it without comparing it, and the tool counts it as "for
+  other frames". If a checksum never comes or names another frame, the line and
+  the tally say `finished, but not every check was made`. That is no failure,
+  but it is weaker evidence: it does not show that the match was right at those
+  points. The game saves a replay of every match in its `User\Games` folder,
+  and the tool is built in `build/<preset>/code/tools/`
   ([building.md](building.md), "Running the app").
 - **`wh-input-replay`** does the same for `wh-controls`: it checks that the
   keys which would make a replay's commands do make them.
