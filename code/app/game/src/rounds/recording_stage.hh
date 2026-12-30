@@ -44,6 +44,14 @@ public:
         const std::shared_ptr<sound::MatchSound>& sound, match_engine::Clock clock, std::int32_t width,
         std::int32_t height, sim::SessionPeers peers, const TeamControls* kept = nullptr);
 
+    // The same of a match nobody sees or hears (Match::play_unseen): a stage
+    // with no world and no sound. `panel_line_height` is the line height of the
+    // weapon panel's font, which a shown match has with its picture.
+    [[nodiscard]] static std::expected<std::unique_ptr<RecordingStage>, std::string> start_unseen(
+        const sim::MatchState& real_match, std::uint32_t start_checksum, const controls::MatchInput& live_input,
+        std::int32_t panel_line_height, match_engine::Clock clock, sim::SessionPeers peers,
+        const TeamControls* kept = nullptr);
+
     RecordingStage(const RecordingStage&) = delete;
     RecordingStage& operator=(const RecordingStage&) = delete;
     ~RecordingStage();
@@ -71,7 +79,8 @@ public:
 
     [[nodiscard]] match_engine::Engine& engine() { return *engine_; }
 
-    [[nodiscard]] MatchWorld& world() { return *world_; }
+    // None in a match nobody sees.
+    [[nodiscard]] MatchWorld* world() { return world_.get(); }
 
     [[nodiscard]] sound::MatchSound* sound() const { return sound_.get(); }
 
@@ -138,10 +147,19 @@ private:
         sim::MatchObserver* listener = nullptr;
     };
 
-    explicit RecordingStage(std::unique_ptr<MatchResources> resources, std::unique_ptr<MatchWorld> world,
-                            std::shared_ptr<sound::MatchSound> sound, std::unique_ptr<Input> input,
-                            std::unique_ptr<match_engine::Engine> engine, std::int32_t team,
-                            std::uint32_t start_checksum);
+    // What the copy is shown and heard with: all none in a match nobody sees.
+    struct Picture {
+        std::unique_ptr<MatchResources> resources;
+        std::unique_ptr<MatchWorld> world;
+        std::shared_ptr<sound::MatchSound> sound;
+    };
+
+    RecordingStage(Picture picture, std::unique_ptr<Input> input, std::int32_t team, std::uint32_t start_checksum);
+
+    // The stage that plays `copy`, the private copy of the match.
+    [[nodiscard]] static std::unique_ptr<RecordingStage> play(std::unique_ptr<sim::MatchState> copy, Picture picture,
+                                                              std::unique_ptr<Input> input, std::int32_t team,
+                                                              std::uint32_t start_checksum, match_engine::Clock clock);
 
     std::uint32_t start_checksum_ = 0;
     std::int32_t team_ = 0;

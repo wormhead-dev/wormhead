@@ -16,6 +16,7 @@
 #include <rounds/round_playback.hh>
 #include <world/match_world.hh>
 
+#include <wh/audio/director/listener.hh>
 #include <wh/controls/commands/match_input.hh>
 #include <wh/controls/commands/recorded_input.hh>
 #include <wh/controls/devices/devices.hh>
@@ -77,8 +78,8 @@ void RoundFlow::before_frame() {
     }
 
     // A match not shown yet has nobody at it, and its first round isn't open
-    // yet: nothing is committed until it is shown.
-    if (!play_.shown || playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
+    // yet: nothing is committed until it is shown, or played unseen.
+    if (!play_.attended() || playing_out() || online_round_phase() != RoundPhase::COMMITTING) {
         refresh_waiting();
         return;
     }
@@ -258,7 +259,7 @@ void RoundFlow::advance_waiting(std::uint64_t now_ms, controls::Devices& devices
 
     // A round closed before the match is shown waits for that: a match can't be
     // shown once it has played a step.
-    if (!play_.end && play_.shown) {
+    if (!play_.end && play_.attended()) {
         if (const auto completed = play_.online->take_completed_round()) {
             start_online_play_out(*completed);
             return;
@@ -296,13 +297,10 @@ std::expected<void, std::string> RoundFlow::start_recording_stage() {
         return std::unexpected("the online round is not accepting a new recording");
     }
 
-    if (play_.keys == nullptr || play_.world == nullptr || !play_.shown || play_.end) {
-        return std::unexpected("the match is not shown and playing");
+    if (play_.keys == nullptr || !play_.attended() || play_.end) {
+        return std::unexpected("nobody plays the match");
     }
 
-    const PictureSize stage_size = play_.sizes
-                                       ? play_.sizes->hud.value_or(play_.sizes->world)
-                                       : PictureSize{.width = play_.shown->width, .height = play_.shown->height};
     stage_clock_ = FrameClock{};
     stage_timing_ = EngineTiming(play_.engine.match().frame_time_scale);
     stage_now_ms_ = play_.now_ms;
@@ -311,16 +309,29 @@ std::expected<void, std::string> RoundFlow::start_recording_stage() {
     play_out_finished_ = false;
 
     play_.close_escape_menu();
-    auto stage = RecordingStage::start(
-        play_.engine.match(), play_.settings, sim::match_checksum(play_.engine.match()), play_.keys->input,
-        *play_.resources, *play_.world, play_.sound, [this] { return MatchPlay::clock_ticks(stage_now_ms_); },
-        stage_size.width, stage_size.height, play_.online_peers, &team_controls_);
+    auto stage = make_stage();
     if (!stage) {
         return std::unexpected(std::move(stage.error()));
     }
 
     stage_ = std::move(*stage);
     return {};
+}
+
+std::expected<std::unique_ptr<RecordingStage>, std::string> RoundFlow::make_stage() {
+    const sim::MatchState& match = play_.engine.match();
+    const std::uint32_t start_checksum = sim::match_checksum(match);
+    match_engine::Clock clock = [this] { return MatchPlay::clock_ticks(stage_now_ms_); };
+    if (!play_.shown) {
+        return RecordingStage::start_unseen(match, start_checksum, play_.keys->input, play_.panel_line_height,
+                                            std::move(clock), play_.online_peers, &team_controls_);
+    }
+
+    const PictureSize size = play_.sizes ? play_.sizes->hud.value_or(play_.sizes->world)
+                                         : PictureSize{.width = play_.shown->width, .height = play_.shown->height};
+    return RecordingStage::start(match, play_.settings, start_checksum, play_.keys->input, *play_.resources,
+                                 *play_.world, play_.sound, std::move(clock), size.width, size.height,
+                                 play_.online_peers, &team_controls_);
 }
 
 bool RoundFlow::recording_stage() const { return stage_ != nullptr; }
@@ -343,9 +354,9 @@ std::expected<RoundInput, std::string> RoundFlow::finish_recording_stage() {
     // retire the real world's ids and every id the stage still holds or queued,
     // advancing the real world's next id past them so the next upload never
     // collides with a retired id in the same frame.
-    if (play_.world) {
+    if (MatchWorld* const world = stage_->world(); world != nullptr && play_.world) {
         play_.world->forget();
-        play_.world->retire_from(stage_->world());
+        play_.world->retire_from(*world);
     }
 
     stage_.reset();
@@ -496,6 +507,8 @@ std::vector<std::uint8_t> RoundFlow::take_parted_peers() {
     return parted_peers();
 }
 
+MatchWorld* RoundFlow::stage_world() { return stage_ ? stage_->world() : nullptr; }
+
 FrameTimes RoundFlow::times() const {
     if (!stage_) {
         return play_.times();
@@ -517,28 +530,34 @@ void RoundFlow::stage_tick_display(std::size_t ticks) {
         stage_->engine().display_tick();
     }
 
+    MatchWorld* const world = stage_->world();
     if (stage_->sound() != nullptr) {
         stage_->sound()->set_fade(stage_->engine().round_end_fade());
         stage_->sound()->set_silence(play_.skipping, play_.mark);
-        stage_->sound()->frame(stage_->match(), stage_->world().listener(stage_->match()));
+        stage_->sound()->frame(stage_->match(),
+                               world != nullptr ? world->listener(stage_->match()) : audio::Listener{});
         for (std::size_t tick = 0; tick < ticks; ++tick) {
             stage_->sound()->presentation(stage_->match());
         }
     }
 
+    if (world == nullptr) {
+        return;
+    }
+
     for (std::size_t tick = 0; tick < ticks; ++tick) {
-        stage_->world().display_tick(stage_->match());
+        world->display_tick(stage_->match());
         ++stage_ticks_shown_;
     }
 
-    for (const sim::SoundQueued& queued : stage_->world().take_sounds()) {
+    for (const sim::SoundQueued& queued : world->take_sounds()) {
         stage_->hear_sound_queued(queued);
     }
 
     const FrameSlew slew = frame_slew(stage_clock_.passed_ms());
     stage_time_shown_ += static_cast<std::uint32_t>(slew.slew.slice);
-    stage_->world().chat_timing(stage_now_ms_, static_cast<std::int32_t>(ticks), slew);
-    stage_->world().ease(stage_->match(), slew);
+    world->chat_timing(stage_now_ms_, static_cast<std::int32_t>(ticks), slew);
+    world->ease(stage_->match(), slew);
 }
 
 void RoundFlow::advance_stage(std::uint64_t now, controls::Devices& devices) {
@@ -550,12 +569,13 @@ void RoundFlow::advance_stage(std::uint64_t now, controls::Devices& devices) {
     }
 
     controls::MatchInput& input = stage_->input();
+    MatchWorld* const world = stage_->world();
     stage_->begin_frame(devices, {.elapsed = stage_timing_.elapsed(stage_clock_.passed_ms()),
                                   .records = false,
                                   .online = false,
                                   .replay_again = stage_->engine().reload_due(),
                                   .pan_threshold = MatchPlay::pan_threshold(devices),
-                                  .camera_rest = stage_->world().camera_rest(),
+                                  .camera_rest = world != nullptr ? world->camera_rest() : 0,
                                   .phase = std::to_underlying(stage_->engine().phase())});
     stage_tick_display(frames);
     const std::size_t taken = run_stage_frames();
@@ -567,25 +587,29 @@ void RoundFlow::advance_stage(std::uint64_t now, controls::Devices& devices) {
     const std::vector<controls::LocalAction> actions = input.take_local_actions();
     hear_keys(actions, stage_->sound());
     hear_panel(input.take_cues(), stage_->sound());
+    stage_->engine().display_frame(static_cast<std::int32_t>(taken));
+    if (world == nullptr) {
+        return;
+    }
+
     for (const controls::LocalAction& action : actions) {
         if (const auto* pan = std::get_if<controls::CameraPan>(&action)) {
-            stage_->world().pan_camera(pan->dx, pan->dy);
+            world->pan_camera(pan->dx, pan->dy);
         } else if (const auto* faces = std::get_if<controls::CursorArrowFaces>(&action)) {
-            stage_->world().cursor_moved(stage_->match(), faces->team, faces->x);
+            world->cursor_moved(stage_->match(), faces->team, faces->x);
         } else if (const auto* cycled = std::get_if<controls::CycleScreenMode>(&action)) {
-            stage_->world().cycle_screen_mode(stage_->match(), cycled->mode);
+            world->cycle_screen_mode(stage_->match(), cycled->mode);
         } else if (std::holds_alternative<controls::ToggleEnergyBars>(action)) {
-            stage_->world().toggle_energy_bars();
+            world->toggle_energy_bars();
         } else if (std::holds_alternative<controls::CloseChat>(action) ||
                    std::holds_alternative<controls::CloseChatHistory>(action)) {
-            stage_->world().hush_phone();
+            world->hush_phone();
         }
     }
 
-    stage_->world().set_free_look(input.camera_tracking());
-    stage_->world().follow_chat(input.chat(), input.away());
-    stage_->engine().display_frame(static_cast<std::int32_t>(taken));
-    stage_->world().follow_panel(stage_->match(), input.panel(), input.focus().pointer);
+    world->set_free_look(input.camera_tracking());
+    world->follow_chat(input.chat(), input.away());
+    world->follow_panel(stage_->match(), input.panel(), input.focus().pointer);
 }
 
 void RoundFlow::advance_play_out(std::uint64_t now, controls::Devices& devices) {
@@ -702,12 +726,11 @@ void RoundFlow::start_online_play_out(const protocol::session::RoundResult& resu
 void RoundFlow::begin_play_out(const RoundInputs& inputs, std::size_t round) {
     const sim::MatchState& match = play_.engine.match();
     const auto local_team = static_cast<std::int32_t>(sim::round_team(match, match.settings.local_player));
-    const std::int32_t panel_line_height = play_.resources ? play_.resources->panel_line_height() : 0;
     play_.clock = FrameClock{};
     play_.timing.drop_left();
     play_out_finished_ = false;
     playback_ = std::make_unique<RoundPlayback>(
-        match, inputs, local_team, RoundPlaybackOptions{.round = round, .panel_line_height = panel_line_height},
+        match, inputs, local_team, RoundPlaybackOptions{.round = round, .panel_line_height = play_.panel_line_height},
         &team_controls_);
     play_.heard.extra = playback_.get();
 }

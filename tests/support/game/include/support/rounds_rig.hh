@@ -104,6 +104,9 @@ struct RoundsRules {
     std::int32_t height = HEIGHT;
     // The second team is the first one's ally.
     bool allies = false;
+    // The machines whose match nobody sees: a shown rig's other ones show
+    // theirs.
+    std::vector<std::size_t> unseen{};
 };
 
 inline void make_eventful(OnlineChoices& choices) {
@@ -260,7 +263,9 @@ struct RoundsRig {
                 game.folder().root(), builtins, bindings);
             REQUIRE(match.has_value());
             match->set_backend(wh::game::DrawBackend::CPU);
-            if (show) {
+            if (std::ranges::contains(rules.unseen, slot)) {
+                REQUIRE(match->play_unseen());
+            } else if (show) {
                 REQUIRE(match->show(rules.width, rules.height, {}));
             }
             matches.push_back(std::make_unique<Match>(std::move(*match)));

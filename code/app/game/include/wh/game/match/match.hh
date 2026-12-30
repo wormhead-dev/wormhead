@@ -194,6 +194,13 @@ public:
     // world hears every step.
     [[nodiscard]] std::expected<void, std::string> show(std::int32_t width, std::int32_t height, const MatchLook& look);
 
+    // From here on this machine's player plays the match with no picture and
+    // no sound of it, as a player who isn't a person does: instead of show(),
+    // once and before the match's first step. It needs no window, reads no
+    // art and is much lighter, and it plays the very match the others see.
+    // Only a match of simultaneous turns, whose rounds advance() drives.
+    [[nodiscard]] std::expected<void, std::string> play_unseen();
+
     // A shown match's pictures are of `sizes` from the next frame on, on
     // GPU targets resized in place, which keep the pictures they hold. WA's
     // HUD with a size is on a picture of its own, placed as on a screen of
@@ -237,8 +244,8 @@ public:
     // simultaneous online match drives its rounds around the frame: it starts
     // the recording stage as a round takes commits, submits the recording
     // once it is done, and plays the round out when its exchange has closed
-    // it. Until it is shown it records, commits and plays out nothing, while
-    // its session goes on.
+    // it. Until it is shown, or played unseen, it records, commits and plays
+    // out nothing, while its session goes on.
     void advance(std::uint64_t now_ms, controls::Devices& devices);
 
     // The window is minimized, or shown again. A match this machine plays

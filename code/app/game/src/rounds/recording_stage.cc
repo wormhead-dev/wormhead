@@ -86,17 +86,14 @@ void RecordingStage::Observer::on_event(const sim::MatchEvent& event) noexcept {
     }
 }
 
-RecordingStage::RecordingStage(std::unique_ptr<MatchResources> resources, std::unique_ptr<MatchWorld> world,
-                               std::shared_ptr<sound::MatchSound> sound, std::unique_ptr<Input> input,
-                               std::unique_ptr<match_engine::Engine> engine, std::int32_t team,
+RecordingStage::RecordingStage(Picture picture, std::unique_ptr<Input> input, std::int32_t team,
                                std::uint32_t start_checksum)
     : start_checksum_(start_checksum)
     , team_(team)
-    , resources_(std::move(resources))
-    , world_(std::move(world))
-    , sound_(std::move(sound))
-    , input_(std::move(input))
-    , engine_(std::move(engine)) {}
+    , resources_(std::move(picture.resources))
+    , world_(std::move(picture.world))
+    , sound_(std::move(picture.sound))
+    , input_(std::move(input)) {}
 
 RecordingStage::~RecordingStage() {
     if (sound_) {
@@ -131,29 +128,59 @@ std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::star
 
     auto input = std::make_unique<Input>(live_input, real_match, team, peers, (*resources_copy)->panel_line_height(),
                                          kept != nullptr ? kept->of(team) : nullptr);
-    auto stage = std::unique_ptr<RecordingStage>(new RecordingStage(std::move(*resources_copy), std::move(world_copy),
-                                                                    std::move(sound_copy), std::move(input), nullptr,
-                                                                    team, start_checksum));
+    return play(
+        std::move(copy),
+        {.resources = std::move(*resources_copy), .world = std::move(world_copy), .sound = std::move(sound_copy)},
+        std::move(input), team, start_checksum, std::move(clock));
+}
+
+std::expected<std::unique_ptr<RecordingStage>, std::string> RecordingStage::start_unseen(
+    const sim::MatchState& real_match, std::uint32_t start_checksum, const controls::MatchInput& live_input,
+    std::int32_t panel_line_height, match_engine::Clock clock, sim::SessionPeers peers, const TeamControls* kept) {
+    const auto team = static_cast<std::int32_t>(sim::round_team(real_match, real_match.settings.local_player));
+    if (team == 0) {
+        return std::unexpected("the recording stage has no local team");
+    }
+
+    auto input = std::make_unique<Input>(live_input, real_match, team, peers, panel_line_height,
+                                         kept != nullptr ? kept->of(team) : nullptr);
+    return play(std::make_unique<sim::MatchState>(real_match), {}, std::move(input), team, start_checksum,
+                std::move(clock));
+}
+
+std::unique_ptr<RecordingStage> RecordingStage::play(std::unique_ptr<sim::MatchState> copy, Picture picture,
+                                                     std::unique_ptr<Input> input, std::int32_t team,
+                                                     std::uint32_t start_checksum, match_engine::Clock clock) {
+    auto stage =
+        std::unique_ptr<RecordingStage>(new RecordingStage(std::move(picture), std::move(input), team, start_checksum));
 
     match_engine::EngineOptions options;
     options.clock = std::move(clock);
     options.observer = &stage->observer_;
     options.after_step = [owner = stage.get()](const sim::MatchState& state, const match_engine::TakenStep& /*step*/) {
-        owner->world_->after_step(state);
+        if (owner->world_) {
+            owner->world_->after_step(state);
+        }
+
         if (owner->sound_) {
             owner->sound_->end_step(state);
         }
     };
     options.after_reload = [owner = stage.get()](const sim::MatchState&) {
-        owner->world_->reloaded();
+        if (owner->world_) {
+            owner->world_->reloaded();
+        }
+
         if (owner->sound_) {
             owner->sound_->reload();
         }
     };
     options.display_tick = [owner = stage.get()](const sim::MatchState& state) {
-        owner->world_->display_tick(state);
-        for (const sim::SoundQueued& queued : owner->world_->take_sounds()) {
-            owner->hear_sound_queued(queued);
+        if (owner->world_) {
+            owner->world_->display_tick(state);
+            for (const sim::SoundQueued& queued : owner->world_->take_sounds()) {
+                owner->hear_sound_queued(queued);
+            }
         }
     };
 

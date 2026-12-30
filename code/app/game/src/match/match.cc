@@ -8,6 +8,7 @@
 #include <match/match_play.hh>
 #include <match/match_sound_load.hh>
 #include <resources/match_resources.hh>
+#include <resources/panel_font.hh>
 #include <rounds/online_play.hh>
 #include <rounds/recording_stage.hh>
 #include <rounds/round_log.hh>
@@ -232,25 +233,6 @@ std::string local_map_text(const MatchMapSource& map) {
 
     return std::format("the map seeded with {}", map_header(map).value().seed);
 }
-
-// The input of the steps nobody plays: who is there, and no commands.
-class NobodyPlays final : public match_engine::LiveInput {
-public:
-    explicit NobodyPlays(const sim::SessionPeers& peers) : peers_(peers) {}
-
-    std::vector<sim::Command> produce(const sim::MatchState& /*match*/) override { return {}; }
-
-    sim::LocalInput keys(const sim::MatchState& /*match*/) override {
-        sim::LocalInput input;
-        input.peers = peers_;
-        return input;
-    }
-
-    [[nodiscard]] sim::SessionPeers peers() const override { return peers_; }
-
-private:
-    sim::SessionPeers peers_;
-};
 
 }  // namespace
 
@@ -613,24 +595,32 @@ std::expected<void, std::string> Match::show(std::int32_t width, std::int32_t he
     }
 
     if (simultaneous() && playing.gated()) {
-        // The match goes on to its first round's gate before anybody records.
-        const sim::MatchState& state = playing.engine.match();
-        NobodyPlays nobody(playing.online_peers);
-        while (!sim::round_waiting(state)) {
-            const sim::RoundEndQuery round_end = sim::round_end_query(state);
-            if (round_end.decided || round_end.seen_over ||
-                playing.engine.phase() != match_engine::EnginePhase::PLAYING) {
-                break;
-            }
+        playing.reach_first_gate();
+    }
 
-            const std::size_t steps = playing.engine.frame(nobody);
-            playing.steps += steps;
-            if (playing.stops_unported() || steps == 0) {
-                break;
-            }
-        }
+    return {};
+}
 
-        playing.engine.set_live_input(playing.keys.get());
+std::expected<void, std::string> Match::play_unseen() {
+    MatchPlay& playing = *playing_;
+    if (!simultaneous()) {
+        return std::unexpected("only a match of simultaneous turns is played unseen");
+    }
+
+    if (playing.attended() || playing.steps != 0) {
+        return std::unexpected("a match is played unseen from its first step");
+    }
+
+    const auto line_height = panel_font_line_height(playing.folder);
+    if (!line_height) {
+        return std::unexpected(line_height.error());
+    }
+
+    playing.panel_line_height = *line_height;
+    playing.keys->input.set_panel_line_height(*line_height);
+    playing.unseen = true;
+    if (playing.gated()) {
+        playing.reach_first_gate();
     }
 
     return {};
@@ -642,8 +632,8 @@ void Match::resize(const PictureSizes& sizes) {
         playing_->sizes = sizes;
     }
 
-    if (RecordingStage* stage = playing_->rounds.stage()) {
-        stage->world().resize(sizes);
+    if (MatchWorld* const world = playing_->rounds.stage_world()) {
+        world->resize(sizes);
     }
 
     // The typed line follows the HUD's width.
@@ -658,22 +648,22 @@ void Match::forget() {
         playing_->world->forget();
     }
 
-    if (RecordingStage* stage = playing_->rounds.stage()) {
-        stage->world().forget();
+    if (MatchWorld* const world = playing_->rounds.stage_world()) {
+        world->forget();
     }
 }
 
 void Match::skip_fade_in() {
-    if (RecordingStage* stage = playing_->rounds.stage()) {
-        stage->world().skip_fade_in();
+    if (MatchWorld* const world = playing_->rounds.stage_world()) {
+        world->skip_fade_in();
     } else if (playing_->world) {
         playing_->world->skip_fade_in();
     }
 }
 
 void Match::pan_camera(std::int32_t dx, std::int32_t dy) {
-    if (RecordingStage* stage = playing_->rounds.stage()) {
-        stage->world().pan_camera(dx, dy);
+    if (MatchWorld* const world = playing_->rounds.stage_world()) {
+        world->pan_camera(dx, dy);
     } else if (playing_->world) {
         playing_->world->pan_camera(dx, dy);
     }
@@ -685,8 +675,8 @@ void Match::set_backend(DrawBackend backend) {
         playing_->world->set_backend(backend);
     }
 
-    if (RecordingStage* stage = playing_->rounds.stage()) {
-        stage->world().set_backend(backend);
+    if (MatchWorld* const world = playing_->rounds.stage_world()) {
+        world->set_backend(backend);
     }
 }
 
@@ -803,7 +793,8 @@ MatchFrame Match::frame() {
     }
 
     RecordingStage* stage = playing.rounds.stage();
-    MatchWorld& world = stage ? stage->world() : *playing.world;
+    MatchWorld* const staged = playing.rounds.stage_world();
+    MatchWorld& world = staged != nullptr ? *staged : *playing.world;
     const sim::MatchState& match = stage ? stage->match() : playing.engine.match();
     world.show_escape_menu(stage ? renderer::match_view::MenuOpen::NONE : EscapeMenu::open(playing.engine));
     world.show_wormhead_phase(playing.wormhead_phase);
