@@ -6,7 +6,11 @@
 #include <wh/assets/maps/ltri_picture.hh>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <span>
+#include <vector>
 
 namespace wh::assets::ltri {
 

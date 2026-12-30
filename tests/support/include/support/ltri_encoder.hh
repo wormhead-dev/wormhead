@@ -95,8 +95,9 @@ public:
         last_ = mode;
     }
 
-    // Mode 0: two runs, the first of `colour`.
-    void runs(std::uint32_t colour, std::int32_t first, std::int32_t second) {
+    // Mode 0: two runs, the first of `colour`. A run may be longer than any
+    // row, as a damaged file's can.
+    void runs(std::uint32_t colour, std::int64_t first, std::int64_t second) {
         mode(0);
         run(colour == 0 ? white_ : black_, first);
         run(colour == 0 ? black_ : white_, second);
@@ -131,9 +132,9 @@ public:
     }
 
 private:
-    void run(ltri_detail::Model& model, std::int32_t length) {
+    void run(ltri_detail::Model& model, std::int64_t length) {
         while (length > 63) {
-            const std::int32_t steps = std::min(length / 64, 40);
+            const std::int64_t steps = std::min(length / 64, std::int64_t{40});
             encode(model, std::size_t{63} + static_cast<std::size_t>(steps));
             length -= steps * 64;
         }

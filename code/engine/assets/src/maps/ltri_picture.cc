@@ -241,7 +241,9 @@ public:
     }
 
 private:
-    // A run: codes up to 63 end it; larger ones are steps of 64 pixels.
+    // A run: codes up to 63 end it; larger ones are steps of 64 pixels. No run
+    // passes the row's end, so the steps count no further: a few hundred bytes
+    // hold more of them than a number does.
     std::int32_t run(Model& model) {
         std::int32_t total = 0;
 
@@ -254,7 +256,9 @@ private:
                 return total + static_cast<std::int32_t>(code);
             }
 
-            total += (static_cast<std::int32_t>(code) - static_cast<std::int32_t>(LAST_TERMINATING_RUN)) * MAKEUP_STEP;
+            const std::int32_t steps =
+                static_cast<std::int32_t>(code) - static_cast<std::int32_t>(LAST_TERMINATING_RUN);
+            total = std::min(total + steps * MAKEUP_STEP, width_);
         }
     }
 

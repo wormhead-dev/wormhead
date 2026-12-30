@@ -17,9 +17,9 @@ namespace {
 // Where the header holds the width and, after it, the height.
 constexpr std::size_t WIDTH_OFFSET = 10;
 constexpr std::size_t HEIGHT_OFFSET = 12;
-// A few bytes of code can draw a picture of any size: those that take long
-// are left out.
-constexpr std::size_t MOST_PIXELS = std::size_t{1} << 18;
+// A few bytes of code can draw a picture of any size: those larger than a
+// drawn map's, 1920 x 696, take long and are left out.
+constexpr std::size_t MOST_PIXELS = std::size_t{1920} * 696;
 
 // A broken invariant ends the run; libFuzzer reports it as a crash.
 void require(bool condition) {
