@@ -313,6 +313,9 @@ private:
     std::size_t quit_absent_team();
     std::size_t step_from_queue(protocol::session::Session& session, LiveInput& input);
     void check_sync(protocol::session::Session& session, std::optional<std::size_t>& ends_after);
+    [[nodiscard]] bool sync_agrees(const sim::Command& command);
+    void record_sync();
+    void drop_for_sync(protocol::session::Session& session);
     void report(std::span<const std::uint8_t> bytes);
     void send_reports(protocol::session::Session& session);
     void begin_round_end_wait(protocol::session::Session& session);

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The engine's frames over a network (network.hh): the network frame's steps
 // and the round's end that waits for the peers.
+#include <checksum_set.hh>
+
 #include <wh/match_engine/engine.hh>
 #include <wh/match_engine/recording.hh>
+#include <wh/protocol/commands.hh>
 #include <wh/protocol/session/session.hh>
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/frame_rate.hh>
@@ -10,6 +13,7 @@
 #include <wh/sim/messages/payload.hh>
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/messages/sync_command.hh>
+#include <wh/sim/messages/team_message.hh>
 
 #include <algorithm>
 #include <array>
@@ -49,6 +53,7 @@ enum class ReportKind : std::uint8_t {
     SOCKET = 1,
     CHECKSUMS_DIFFER = 2,
     CHECKSUM_UNEXPECTED = 3,
+    CHECKSUM_MISSING = 4,
 };
 constexpr std::int32_t SOCKET_ERROR_BASE = 10000;
 // From logic version 121 the reports go out as command 112; below it a
@@ -497,7 +502,7 @@ std::size_t Engine::quit_absent_team() {
 }
 
 // The step's queue: what the step leaves waits for the next; a peer's sync
-// checksum that differs drops the rest.
+// checksum that differs or is missing drops the rest.
 std::size_t Engine::step_from_queue(Session& session, LiveInput& input) {
     sim::LocalInput keys = input.keys(match_);
     keys.peers = peers_of(session);
@@ -517,8 +522,10 @@ std::size_t Engine::step_from_queue(Session& session, LiveInput& input) {
 // Command 8 with a team of another machine's player in play, for the step's
 // commands up to its frame: this machine's pending checksum is recorded, and
 // the peer's must be it. One that differs, or that comes with none pending, is
-// reported, the player dropped, and the step ends at it. With none in play, a
-// step's own command 8 was recorded as it was put together.
+// reported, the player dropped, and the step ends at it. So it is when the
+// checksum is missing: a command outside the checksum set comes before it, the
+// frame itself at the latest. With none in play, a step's own command 8 was
+// recorded as it was put together.
 void Engine::check_sync(Session& session, std::optional<std::size_t>& ends_after) {
     const sim::ActiveTeams& active = match_.transient.active_teams;
     if (active.remote == 0) {
@@ -527,56 +534,91 @@ void Engine::check_sync(Session& session, std::optional<std::size_t>& ends_after
 
     for (std::size_t index = 0; index < step_queue_.size(); ++index) {
         const sim::Command& command = step_queue_[index];
-        if (command.id == sim::MessageId::FRAME) {
-            return;
-        }
+        if (command.id == sim::MessageId::SYNC_CHECKSUM) {
+            if (!sync_agrees(command)) {
+                drop_for_sync(session);
+                ends_after = index;
+                return;
+            }
 
-        if (command.id != sim::MessageId::SYNC_CHECKSUM) {
             continue;
         }
 
-        const auto [frame, checksum] = decode<sim::SyncChecksum>(command);
-
-        if (sync_pending_) {
-            record({.id = sim::MessageId::SYNC_CHECKSUM,
-                    .payload = {static_cast<std::int32_t>(sync_frame_), static_cast<std::int32_t>(sync_checksum_)},
-                    .size = 8});
-
-            if (frame == sync_frame_ && checksum == sync_checksum_) {
-                sync_pending_ = false;
-                continue;
-            }
-        }
-
-        // {subtype, the player, the peer's frame and checksum, then this
-        // machine's frame and checksum, or its frame counter}.
-        std::vector<std::uint8_t> bytes(sync_pending_ ? 18 : 14);
-        bytes[0] = std::to_underlying(sync_pending_ ? ReportKind::CHECKSUMS_DIFFER : ReportKind::CHECKSUM_UNEXPECTED);
-        bytes[1] = static_cast<std::uint8_t>(active.last_player);
-        put_word(bytes, 2, frame);
-        put_word(bytes, 6, checksum);
-
-        if (sync_pending_) {
-            put_word(bytes, 10, sync_frame_);
-            put_word(bytes, 14, sync_checksum_);
+        if (sync_pending_ && !in_checksum_set(static_cast<protocol::commands::Id>(command.id))) {
+            // {subtype, the player, this machine's frame and checksum}.
+            std::array<std::uint8_t, 10> bytes{};
+            bytes[0] = std::to_underlying(ReportKind::CHECKSUM_MISSING);
+            bytes[1] = static_cast<std::uint8_t>(active.last_player);
+            put_word(bytes, 2, sync_frame_);
+            put_word(bytes, 6, sync_checksum_);
+            record_sync();
             sync_pending_ = false;
-        } else {
-            put_word(bytes, 10, match_.data.frame.frame);
+            report(bytes);
+            drop_for_sync(session);
+            ends_after = index;
+            return;
         }
 
-        report(bytes);
-
-        if (match_.settings.logic_version < REPORTS_SENT_FROM) {
-            note("a sync report sent as a chat line, below logic version 121");
+        // The surrender of the team in play takes it out of play: what comes
+        // after it is no longer a peer's turn, and this machine's checksum
+        // goes out with its own next step.
+        if (command.id == sim::MessageId::FRAME ||
+            (command.id == sim::MessageId::SURRENDER && decode<sim::Surrender>(command).team == active.last_team)) {
+            return;
         }
-
-        // A player of the session's (team_turn_actions).
-        const auto player = static_cast<std::size_t>(active.last_player);
-        network_.peers.at(player).lagging = false;
-        static_cast<void>(session.set_peer_state(player, LeaveReason::LEFT));
-        ends_after = index;
-        return;
     }
+}
+
+// A peer's command 8 against this machine's pending checksum, which is
+// recorded; one that is not it is reported.
+bool Engine::sync_agrees(const sim::Command& command) {
+    const auto [frame, checksum] = decode<sim::SyncChecksum>(command);
+    const bool pending = std::exchange(sync_pending_, false);
+
+    if (pending) {
+        record_sync();
+
+        if (frame == sync_frame_ && checksum == sync_checksum_) {
+            return true;
+        }
+    }
+
+    // {subtype, the player, the peer's frame and checksum, then this
+    // machine's frame and checksum, or its frame counter}.
+    std::vector<std::uint8_t> bytes(pending ? 18 : 14);
+    bytes[0] = std::to_underlying(pending ? ReportKind::CHECKSUMS_DIFFER : ReportKind::CHECKSUM_UNEXPECTED);
+    bytes[1] = static_cast<std::uint8_t>(match_.transient.active_teams.last_player);
+    put_word(bytes, 2, frame);
+    put_word(bytes, 6, checksum);
+
+    if (pending) {
+        put_word(bytes, 10, sync_frame_);
+        put_word(bytes, 14, sync_checksum_);
+    } else {
+        put_word(bytes, 10, match_.data.frame.frame);
+    }
+
+    report(bytes);
+    return false;
+}
+
+// This machine's checksum of the last sync point joins the recording.
+void Engine::record_sync() {
+    record({.id = sim::MessageId::SYNC_CHECKSUM,
+            .payload = {static_cast<std::int32_t>(sync_frame_), static_cast<std::int32_t>(sync_checksum_)},
+            .size = 8});
+}
+
+// The player in play, its checksum reported, is dropped.
+void Engine::drop_for_sync(Session& session) {
+    if (match_.settings.logic_version < REPORTS_SENT_FROM) {
+        note("a sync report sent as a chat line, below logic version 121");
+    }
+
+    // A player of the session's (team_turn_actions).
+    const auto player = static_cast<std::size_t>(match_.transient.active_teams.last_player);
+    network_.peers.at(player).lagging = false;
+    static_cast<void>(session.set_peer_state(player, LeaveReason::LEFT));
 }
 
 // The reports since the last frame go out, and the session drains.

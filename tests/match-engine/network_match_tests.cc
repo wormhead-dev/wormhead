@@ -279,6 +279,18 @@ struct Scripted {
         client.session->service();
     }
 
+    // `commands` as one frame of another client's, relayed by the host.
+    void relay(std::uint8_t slot, const std::vector<sim::Command>& commands) {
+        std::deque<protocol::commands::Command> queue;
+
+        for (const sim::Command& command : commands) {
+            queue.push_back(wire_command(command));
+        }
+
+        inject(session::serialize_frame(queue, session::FRAME_CAPACITY, client.engine->match().settings.logic_version),
+               true, 0, slot);
+    }
+
     // What the session makes of the host's packets that are not commands:
     // an opcode the client does not take (111), a body that does not
     // decompress (110), and a packet past the one expected (116) whose
@@ -348,6 +360,33 @@ std::optional<sim::Command> recorded(std::span<const sim::Command> commands, sim
     }
 
     return *found;
+}
+
+// The engine's checksum of the last sync point as command 8.
+sim::Command sync_of(const Engine& engine) {
+    return {.id = sim::MessageId::SYNC_CHECKSUM,
+            .payload = {static_cast<std::int32_t>(engine.match().data.frame.frame),
+                        static_cast<std::int32_t>(engine.sync_checksum())},
+            .size = 8};
+}
+
+// The report of `player`'s missing checksum, as `local`'s machine makes it at
+// the sync point: {local, 10 bytes: 4, the player, the machine's own frame and
+// checksum}, filled up to whole words.
+sim::Command missing_report(const Engine& engine, std::int32_t local, std::uint32_t player) {
+    const std::uint32_t frame = engine.match().data.frame.frame;
+    const std::uint32_t checksum = engine.sync_checksum();
+    return {.id = sim::MessageId::BLOB,
+            .payload = {local, 10, static_cast<std::int32_t>(4U | (player << 8U) | (frame << 16U)),
+                        static_cast<std::int32_t>((frame >> 16U) | (checksum << 16U)),
+                        static_cast<std::int32_t>(checksum >> 16U)},
+            .size = 18};
+}
+
+std::vector<sim::MessageId> ids_of(std::span<const sim::Command> commands) {
+    std::vector<sim::MessageId> ids;
+    std::ranges::transform(commands, std::back_inserter(ids), &sim::Command::id);
+    return ids;
 }
 
 // A chat line as wh-controls sends it: the sender, its name's player, whom it is
@@ -761,6 +800,175 @@ TEST_CASE("the host's sync checksum must be the client's own", "[network]") {
     }
 }
 
+TEST_CASE("the host's step that lacks the sync checksum due is reported, and the host dropped", "[network]") {
+    Scripted scripted;
+    scripted.until_host_turn();
+    Engine& client = *scripted.client.engine;
+    client.match().transient.sync.ready = 1;
+    scripted.send({frame_end()});
+    scripted.client.frame();
+    REQUIRE(client.sync_pending());
+    static_cast<void>(client.take_recorded());
+    const std::uint32_t at = scripted.client.frames();
+    const sim::Command own = sync_of(client);
+    const sim::Command report = missing_report(client, 1, 0);
+    const sim::Command timing{.id = sim::TimingReport::ID, .payload = {0x02020202, 30}, .size = 8};
+    const sim::Command face_left{.id = sim::MessageId{31}, .payload = {1}, .size = 4};
+
+    SECTION("at the first command that may not come before it: the rest is dropped, a late checksum too") {
+        const std::vector<sim::Command> step = GENERATE_COPY(
+            std::vector{frame_end()}, std::vector{timing, frame_end()},
+            std::vector{timing, face_left, own, frame_end()},
+            // Another team's surrender leaves the host's in play.
+            std::vector{sim::Command{.id = sim::MessageId::SURRENDER, .payload = {2}, .size = 4}, frame_end()});
+        scripted.send(step);
+        scripted.client.frame();
+        CHECK(scripted.client.frames() == at);
+        CHECK_FALSE(client.sync_pending());
+        CHECK_FALSE(scripted.client.session->playing(0));
+        // This machine's own checksum is recorded, then the report.
+        CHECK(client.take_recorded().front() == own);
+        // The host's team quits next, as its leaving is recorded.
+        const std::size_t before = scripted.client.steps.size();
+        scripted.client.frame();
+        REQUIRE(scripted.client.steps.size() > before);
+        CHECK(scripted.client.steps[before].front().id == sim::MessageId::SURRENDER);
+        CHECK(client.match().data.teams.teams[0].active_worm == 0U);
+    }
+
+    SECTION("the recording, as the original game's") {
+        scripted.send({frame_end(), frame_end()});
+        scripted.client.frame();
+        scripted.client.frame();
+        const std::vector<sim::Command> kept = client.take_recorded();
+        REQUIRE(kept.size() >= 6);
+        CHECK(kept[0] == own);
+        CHECK(kept[1] == report);
+        CHECK(ids_of(std::span(kept).subspan(2, 4)) == std::vector{sim::MessageId::PLAYER_LEFT,
+                                                                   sim::MessageId::PLAYER_LEFT,
+                                                                   sim::MessageId::SURRENDER, sim::MessageId::FRAME});
+    }
+
+    SECTION("a host whose connection is lost, its last step still queued") {
+        scripted.send({frame_end()});
+        scripted.wire.client_end.state = 0;
+        scripted.client.session->service();
+        REQUIRE_FALSE(scripted.client.session->playing(0));
+        scripted.client.frame();
+        CHECK(scripted.client.frames() == at);
+        const std::vector<sim::Command> kept = client.take_recorded();
+        CHECK(recorded(kept, sim::MessageId::SYNC_CHECKSUM) == own);
+        CHECK(recorded(kept, sim::MessageId::BLOB) == report);
+    }
+
+    SECTION("not when the connection is lost before the host's next step: its team quits") {
+        scripted.wire.client_end.state = 0;
+        scripted.client.session->service();
+        scripted.client.frame();
+        CHECK(scripted.client.frames() > at);
+        // This machine's checksum goes with its own next step.
+        scripted.client.frame();
+        const std::vector<sim::Command> kept = client.take_recorded();
+        CHECK(recorded(kept, sim::MessageId::SYNC_CHECKSUM) == own);
+        CHECK_FALSE(recorded(kept, sim::MessageId::BLOB).has_value());
+    }
+
+    SECTION("not when the host's own team surrenders first: no turn of the host's is left") {
+        scripted.send({{.id = sim::MessageId::SURRENDER, .payload = {1}, .size = 4}, frame_end()});
+        scripted.client.frame();
+        CHECK(scripted.client.frames() == at + 1);
+        CHECK(client.match().transient.active_teams.remote == 0);
+        CHECK(scripted.client.session->playing(0));
+        CHECK_FALSE(recorded(client.take_recorded(), sim::MessageId::BLOB).has_value());
+    }
+
+    SECTION("not while the host's step has not come, however late its checksum is") {
+        for (int frame = 0; frame < 100; ++frame) {
+            CHECK(scripted.client.frame().outcome == FrameOutcome::HELD);
+        }
+
+        CHECK(client.sync_pending());
+        CHECK(scripted.client.session->playing(0));
+        scripted.send({own, frame_end()});
+        scripted.client.frame();
+        CHECK(scripted.client.frames() == at + 1);
+        CHECK_FALSE(client.sync_pending());
+        CHECK(scripted.client.session->playing(0));
+        CHECK_FALSE(recorded(client.take_recorded(), sim::MessageId::BLOB).has_value());
+    }
+
+    SECTION("below logic version 121 the original game sends a chat line") {
+        client.match().settings.logic_version = 120;
+        scripted.send({frame_end()});
+        scripted.client.frame();
+        CHECK_FALSE(scripted.client.session->playing(0));
+        CHECK(noted(client, "a sync report sent as a chat line, below logic version 121"));
+    }
+}
+
+TEST_CASE("two machines at a sync point: a client's late checksum is waited for, and one left out drops it",
+          "[network]") {
+    Pair pair;
+    const auto client_plays = [&pair] {
+        return pair.host.engine->match().transient.active_teams.remote > 0 &&
+               pair.client.engine->match().transient.active_teams.local > 0 &&
+               pair.host.frames() == pair.client.frames();
+    };
+
+    for (int frame = 0; frame < 20000 && !client_plays(); ++frame) {
+        pair.frame();
+    }
+
+    REQUIRE(client_plays());
+
+    // Both take a sync point as the client's next step ends.
+    for (Machine* machine : {&pair.host, &pair.client}) {
+        machine->engine->match().transient.sync.ready = 1;
+    }
+
+    pair.client.frame();
+    pair.client.session->drain_now();
+    pair.host.session->service();
+    pair.host.frame();
+    REQUIRE(pair.host.frames() == pair.client.frames());
+    REQUIRE(pair.host.engine->sync_pending());
+    REQUIRE(pair.client.engine->sync_pending());
+    REQUIRE(pair.host.engine->sync_checksum() == pair.client.engine->sync_checksum());
+    static_cast<void>(pair.host.engine->take_recorded());
+    const std::uint32_t at = pair.host.frames();
+
+    for (int frame = 0; frame < 50; ++frame) {
+        CHECK(pair.host.frame().outcome == FrameOutcome::HELD);
+        pair.host.session->service();
+    }
+
+    CHECK(pair.host.session->playing(1));
+
+    SECTION("late: the match goes on") {
+        pair.client.frame();
+        pair.client.session->drain_now();
+        pair.host.session->service();
+        pair.host.frame();
+        CHECK(pair.host.frames() == at + 1);
+        CHECK_FALSE(pair.host.engine->sync_pending());
+        CHECK(pair.host.session->playing(1));
+        CHECK(sim::match_checksum(pair.host.engine->match()) == sim::match_checksum(pair.client.engine->match()));
+    }
+
+    SECTION("left out: the host reports it and lets the client go") {
+        const sim::Command report = missing_report(*pair.host.engine, 0, 1);
+        std::deque<protocol::commands::Command> step{wire_command(frame_end())};
+        REQUIRE(pair.client.session->flush(step));
+        pair.client.session->drain_now();
+        pair.host.session->service();
+        pair.host.frame();
+        CHECK(pair.host.frames() == at);
+        CHECK_FALSE(pair.host.session->playing(1));
+        CHECK_FALSE(pair.wire.host_end.connected());
+        CHECK(recorded(pair.host.engine->take_recorded(), sim::MessageId::BLOB) == report);
+    }
+}
+
 TEST_CASE("at the round's end each machine waits for the others to reach theirs", "[network]") {
     Pair pair;
 
@@ -1089,11 +1297,7 @@ TEST_CASE("with three machines a client waits on the host alone", "[network]") {
     CHECK(scripted.client.session->playing(2));
     CHECK(scripted.client.waits().peers[2].start_countdown == 50);
     // Its checksum, relayed by the host.
-    std::deque<protocol::commands::Command> start{
-        wire_command({.id = sim::MessageId::START_CHECKSUM, .payload = {scripted.checksum()}, .size = 4})};
-    const std::vector<std::uint8_t> body = session::serialize_frame(
-        start, session::FRAME_CAPACITY, scripted.client.engine->match().settings.logic_version);
-    scripted.inject(body, true, 0, 2);
+    scripted.relay(2, {{.id = sim::MessageId::START_CHECKSUM, .payload = {scripted.checksum()}, .size = 4}});
 
     for (int frame = 0; frame < 5000 && scripted.client.engine->match().transient.active_teams.remote == 0; ++frame) {
         scripted.client.frame();
@@ -1108,6 +1312,38 @@ TEST_CASE("with three machines a client waits on the host alone", "[network]") {
 
     CHECK(scripted.client.session->playing(2));
     CHECK(scripted.client.waits().peers[2].lagging);
+
+    // Of two other machines, the one whose sync checksum is missing goes, and
+    // the host hears of it.
+    Engine& client = *scripted.client.engine;
+    client.match().transient.sync.ready = 1;
+    scripted.relay(2, {frame_end()});
+    scripted.client.frame();
+    REQUIRE(client.sync_pending());
+    const sim::Command report = missing_report(client, 1, 2);
+    scripted.relay(2, {frame_end()});
+    scripted.client.frame();
+    CHECK_FALSE(client.sync_pending());
+    CHECK_FALSE(scripted.client.session->playing(2));
+    CHECK(scripted.client.session->playing(0));
+
+    std::optional<protocol::commands::Command> heard;
+    for (int frame = 0; frame < 10 && !heard; ++frame) {
+        scripted.client.frame();
+        scripted.host->service();
+
+        while (!scripted.host->inbound(1).empty()) {
+            const session::InboundCommand command = session::inbound_command(scripted.host->inbound(1).front());
+            if (command.id == std::to_underlying(protocol::commands::Id::BLOB)) {
+                heard = wire_command(report);
+                CHECK(std::ranges::equal(command.payload.first(18), heard->payload.bytes().first(18)));
+            }
+
+            scripted.host->pop_inbound(1);
+        }
+    }
+
+    CHECK(heard.has_value());
 }
 
 TEST_CASE("a network engine's frame takes the keys it is given, or none", "[network]") {
