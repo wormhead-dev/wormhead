@@ -103,8 +103,13 @@ constexpr Bound FLY_BOUNDS[] = {
     {Measure::BESIDE, 1391, NO_MOST},
 };
 
-// One crate in a hundred may land where a worm cannot get to it.
-constexpr Bound SHUT_IN_BOUND{Measure::SHUT_IN, NO_LEAST, 100};
+// One crate in a hundred may land where a worm cannot get to it, whether or
+// not the match has the indestructible border: it is chosen apart from the
+// land, and can change after it.
+constexpr Bound SHUT_IN_BOUNDS[] = {
+    {Measure::SHUT_IN, NO_LEAST, 100},
+    {Measure::SHUT_IN_BORDER, NO_LEAST, 100},
+};
 
 std::span<const Bound> bounds_of(ShopperStyle style) {
     switch (style) {
@@ -128,8 +133,8 @@ bool keeps(const LandMeasures& measures, const Bound& bound) {
 }  // namespace
 
 bool keeps_style_bounds(const LandMeasures& measures, ShopperStyle style) {
-    return keeps(measures, SHUT_IN_BOUND) &&
-           std::ranges::all_of(bounds_of(style), [&](const Bound& bound) { return keeps(measures, bound); });
+    const auto kept = [&](const Bound& bound) { return keeps(measures, bound); };
+    return std::ranges::all_of(SHUT_IN_BOUNDS, kept) && std::ranges::all_of(bounds_of(style), kept);
 }
 
 }  // namespace wh::shopper_map_generator

@@ -65,6 +65,9 @@ constexpr std::int32_t NOOK_CELL = 8;  // hiding places in touching cells are on
 
 // Rows of sky above the map, over which players pass to the other side.
 constexpr std::int32_t SKY_ROWS = 40;
+// The indestructible border: it makes this many pixels on every side solid,
+// and nobody passes over the map.
+constexpr std::int32_t BORDER = 8;
 
 // The thing in the middle: where to look for it, and how far it may reach.
 constexpr std::int32_t MIDDLE_LEFT = 806;
@@ -257,19 +260,30 @@ std::int64_t count_nooks(const Mask& land) {
     return nooks;
 }
 
-// The crates that land where a worm from the main open space cannot get.
-std::int64_t shut_in_crates(const Mask& land, const CrateLandings& landings) {
-    Mask with_sky(land.width(), land.height() + SKY_ROWS);
+Mask with_border(Mask land) {
+    for (std::int32_t y = 0; y < land.height(); ++y) {
+        const bool end = y < BORDER || y >= land.height() - BORDER;
+        std::ranges::fill(land.span(y, 0, end ? land.width() : BORDER), std::uint8_t{1});
+        std::ranges::fill(land.span(y, land.width() - BORDER, land.width()), std::uint8_t{1});
+    }
+
+    return land;
+}
+
+// The crates that land where a worm from the main open space cannot get, with
+// `sky` rows to pass through above the map.
+std::int64_t shut_in_crates(const Mask& land, const CrateLandings& landings, std::int32_t sky) {
+    Mask with_sky(land.width(), land.height() + sky);
 
     for (std::int32_t y = 0; y < land.height(); ++y) {
-        std::ranges::copy(land.span(y, 0, land.width()), with_sky.span(y + SKY_ROWS, 0, land.width()).begin());
+        std::ranges::copy(land.span(y, 0, land.width()), with_sky.span(y + sky, 0, land.width()).begin());
     }
 
     const Mask places = places_for(with_sky, WORM_BOX);
     const Regions regions(places, Neighbours::SIDES);
     std::vector<std::int64_t> sizes(std::size_t{regions.count()} + 1);
 
-    for (std::int32_t y = SKY_ROWS; y < places.height(); ++y) {
+    for (std::int32_t y = sky; y < places.height(); ++y) {
         for (std::int32_t x = 0; x < places.width(); ++x) {
             ++sizes[regions.at(x, y)];
         }
@@ -280,7 +294,7 @@ std::int64_t shut_in_crates(const Mask& land, const CrateLandings& landings) {
     std::int64_t shut_in = 0;
 
     for (const CrateLanding& spot : landings.spots) {
-        const std::uint32_t region = regions.at(spot.x - WORM_BOX.width / 2, spot.y - WORM_BOX.height + SKY_ROWS);
+        const std::uint32_t region = regions.at(spot.x - WORM_BOX.width / 2, spot.y - WORM_BOX.height + sky);
         shut_in += region != main_region ? spot.crates : 0;
     }
 
@@ -384,7 +398,11 @@ void LandMeasures::measure_crates(const Mask& land) {
     set(Measure::UPPER_THIRD, thirds.front(), crates);
     set(Measure::LOWER_THIRD, thirds.back(), crates);
     set(Measure::OVER_WATER, landings.over_water, std::max<std::int64_t>(landings.crates + landings.over_water, 1));
-    set(Measure::SHUT_IN, shut_in_crates(land, landings), crates);
+    set(Measure::SHUT_IN, shut_in_crates(land, landings, SKY_ROWS), crates);
+
+    const Mask bordered = close_narrow_gaps(with_border(land));
+    const CrateLandings within = find_crate_landings(bordered);
+    set(Measure::SHUT_IN_BORDER, shut_in_crates(bordered, within, 0), std::max<std::int64_t>(within.crates, 1));
 }
 
 void LandMeasures::measure_middle(const Mask& land) {

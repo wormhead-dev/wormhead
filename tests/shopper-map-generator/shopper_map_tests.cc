@@ -49,8 +49,8 @@ TEST_CASE("a seed always gives the same map", "[shopper_map]") {
         {ShopperStyle::PLATFORMS, 3, 0x37EADFF5}, {ShopperStyle::PLATFORMS, 4, 0xBC9D9356},
         {ShopperStyle::PLATFORMS, 5, 0x055E7786}, {ShopperStyle::PLATFORMS, 6, 0xA6742C1D},
         {ShopperStyle::FLY, 1, 0x91E2714F},       {ShopperStyle::FLY, 2, 0xBDC9FBB2},
-        {ShopperStyle::FLY, 3, 0x3D5C8C5D},       {ShopperStyle::FLY, 4, 0xA900ECB0},
-        {ShopperStyle::FLY, 5, 0x16B00692},       {ShopperStyle::FLY, 6, 0xEC76D96B},
+        {ShopperStyle::FLY, 3, 0x3D5C8C5D},       {ShopperStyle::FLY, 4, 0x6A09D9C2},
+        {ShopperStyle::FLY, 5, 0x73BE2473},       {ShopperStyle::FLY, 6, 0xEC76D96B},
     }));
     CAPTURE(static_cast<int>(known.style), known.seed);
     const LandPicture map = generate_shopper_map({.style = known.style, .seed = known.seed}).value();

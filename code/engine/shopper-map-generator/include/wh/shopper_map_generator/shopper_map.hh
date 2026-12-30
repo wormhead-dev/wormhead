@@ -25,7 +25,7 @@ inline constexpr std::int32_t SHOPPER_STYLE_COUNT = std::to_underlying(ShopperSt
 struct ShopperMapRequest {
     ShopperStyle style = ShopperStyle::CITY;
     std::uint64_t seed = 0;
-    // Most seeds need one or two; none of the thousands tried needed ten.
+    // Most seeds need one or two; none of 1,600 tried needed more than eight.
     std::uint32_t attempts = 24;
 
     bool operator==(const ShopperMapRequest&) const = default;

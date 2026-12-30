@@ -134,6 +134,22 @@ TEST_CASE("crates in a sealed room are shut in", "[land_measures]") {
     CHECK(LandMeasures(canvas.land()).of(Measure::SHUT_IN).part == 0);
 }
 
+TEST_CASE("a wall that leaves a worm no way under the border shuts half the map in", "[land_measures]") {
+    // The border takes the top 8 rows, and a worm is 16 high.
+    const auto walled = [](std::int32_t top) {
+        Canvas canvas = framed();
+        canvas.rect(0, 0, MAP_WIDTH, 100, Paint::AIR);
+        canvas.rect(950, top, 970, MAP_HEIGHT);
+        return LandMeasures(canvas.land());
+    };
+    CHECK(walled(0).of(Measure::SHUT_IN).part == 0);
+    CHECK(walled(23).of(Measure::SHUT_IN).part == 0);
+    CHECK(walled(24).of(Measure::SHUT_IN_BORDER).part == 0);
+    const LandMeasures closed = walled(23);
+    CHECK(thousandths(closed, Measure::SHUT_IN_BORDER) > 450);
+    CHECK(thousandths(closed, Measure::SHUT_IN_BORDER) <= 500);
+}
+
 TEST_CASE("the fifth of the map with the fewest crates is found", "[land_measures]") {
     Canvas canvas = framed();
     CHECK(thousandths(LandMeasures(canvas.land()), Measure::EMPTIEST_FIFTH) > 180);

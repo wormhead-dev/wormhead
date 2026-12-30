@@ -8,7 +8,8 @@
 
 namespace wh::shopper_map_generator {
 
-// Also no when more than a few crates would land in shut-in places.
+// Also no when more than a few crates would land in shut-in places, with the
+// indestructible border or without it.
 [[nodiscard]] bool keeps_style_bounds(const LandMeasures& measures, ShopperStyle style);
 
 }  // namespace wh::shopper_map_generator

@@ -42,3 +42,12 @@ TEST_CASE("a map keeps its own style's bounds until part of it is closed off", "
     CHECK(100 * shut_in.part > shut_in.whole);
     CHECK_FALSE(keeps_style_bounds(measures, ShopperStyle::CITY));
 }
+
+TEST_CASE("a map the border cuts in two isn't kept, though players pass over it without one", "[style_bounds]") {
+    // The second map tried for seed 32: its pillar goes up into the border.
+    const LandMeasures measures(draw_shopper_map(ShopperStyle::FLY, RandomSource::derive(32, 4, 1)));
+    CHECK(measures.of(Measure::SHUT_IN).part == 0);
+    const Share cut_off = measures.of(Measure::SHUT_IN_BORDER);
+    CHECK(10 * cut_off.part > 4 * cut_off.whole);
+    CHECK_FALSE(keeps_style_bounds(measures, ShopperStyle::FLY));
+}

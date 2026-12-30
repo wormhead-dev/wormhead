@@ -28,13 +28,14 @@ enum class Measure : std::uint8_t {
     OVER_WATER,       // the share of the free places that are above open water
     ROPE,             // the open air's share with land in the rope's reach
     SHUT_IN,          // the crates' share a worm in the open cannot get to
+    SHUT_IN_BORDER,   // the same in a match with the indestructible border
     MIDDLE_TOP,       // how high the thing in the middle reaches, as a share
     MIDDLE,           // the share of the height it takes
     SKY,              // the open width beside its top, on the narrower side
     BESIDE,           // the open width beside it further down
 };
 
-inline constexpr std::size_t MEASURE_COUNT = 20;
+inline constexpr std::size_t MEASURE_COUNT = 21;
 
 // A measure as a fraction: a length or a count has a whole of 1.
 struct Share {
