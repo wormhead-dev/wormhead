@@ -168,10 +168,11 @@ largest single change on the roadmap.
   so a play-out shows each player what they already saw while recording.
   A round's end also cuts a rope swing in the middle. Is a race played in
   rounds, or as one run each, shown together at the end?
-- **How the field closes in.** The rules carry an optional rising water
-  schedule (first turn, interval and pixels per rise) on top of the
-  original's rising water. A shrinking zone is not part of this redesign and
-  could be added later, if wanted.
+- **How the field closes in.** The scheme's rising water raises the water on
+  a schedule (first turn, interval and pixels per rise), on top of the
+  original's rises ([sim.md](../design/sim.md), section 11). Which schedule the
+  preset uses is open. A shrinking zone is not part of this redesign and could
+  be added later, if wanted.
 - **How many teams.** The mode works with the original's 6 teams from the
   first step. More needs the match's team tables widened under the
   WORMHEAD logic version, which is its own large piece (see below). The

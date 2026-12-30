@@ -45,8 +45,11 @@ has none of them.
   was played. A change to how a match with WORMHEAD rules plays raises
   `sim::WORMHEAD_LOGIC_VERSION`, as the original game raises its own logic
   version, so that a file from before the change isn't played by the new
-  rules. The header chunk keeps the original's logic version, which decides
-  how everything else in the match plays.
+  rules. A rule that no match played before, such as the rising water, doesn't
+  raise it when matches start to play it: no file from before has the rule, and
+  a WORMHEAD that doesn't play it refuses the file (section 4). The header
+  chunk keeps the original's logic version, which decides how everything else
+  in the match plays.
 - **Online** is in the file because the number of players doesn't tell. A
   host who plays alone is in a network match with one player, whose rounds
   wait at a gate (section 3) all the same.

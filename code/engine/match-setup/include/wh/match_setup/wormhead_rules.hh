@@ -40,10 +40,10 @@ namespace wh::match_setup {
 
 // Whether this build plays every rule `rules` asks for. Supported now is a
 // game with no active rule (WA's own path) and WORMHEAD's STANDARD game mode
-// with SEQUENTIAL or SIMULTANEOUS turns and the SETTLE or IMMEDIATE turn-end
-// policy, and no ghost worms, community rules, map zones, fog of war or rising
-// water. Anything else active is refused rather than silently played as WA's
-// or with rules this build lacks.
+// with SEQUENTIAL or SIMULTANEOUS turns, the SETTLE or IMMEDIATE turn-end
+// policy and rising water, and no ghost worms, community rules, map zones or
+// fog of war. Anything else active is refused rather than silently played as
+// WA's or with rules this build lacks.
 [[nodiscard]] bool supported_wormhead_rules(const sim::WormheadRules& rules);
 
 // Why `rules` cannot enter playable setup in this build, or none:

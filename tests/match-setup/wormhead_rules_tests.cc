@@ -420,11 +420,22 @@ TEST_CASE("an inherited request with valid but unsupported WORMHEAD rules stops 
     CHECK(set_up.error().detail == "WORMHEAD rules this version doesn't play yet");
 }
 
-TEST_CASE("standard sequential and simultaneous turns with settle or immediate are playable here", "[wormhead rules]") {
+TEST_CASE("standard turns in either mode and with either end are playable here, with rising water or without",
+          "[wormhead rules]") {
     const std::vector<assets::WormheadRules> supported_cases{
         {.turn_mode = assets::WormheadTurnMode::SEQUENTIAL, .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE},
         {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = assets::WormheadTurnEndPolicy::SETTLE},
         {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS, .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE},
+        {.rising_water = ASSETS_WATER},
+        {.turn_mode = assets::WormheadTurnMode::SEQUENTIAL,
+         .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE,
+         .rising_water = ASSETS_WATER},
+        {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+         .turn_end = assets::WormheadTurnEndPolicy::SETTLE,
+         .rising_water = ASSETS_WATER},
+        {.turn_mode = assets::WormheadTurnMode::SIMULTANEOUS,
+         .turn_end = assets::WormheadTurnEndPolicy::IMMEDIATE,
+         .rising_water = ASSETS_WATER},
     };
     for (const assets::WormheadRules& asset_rules : supported_cases) {
         const sim::WormheadRules expected = wormhead_rules_of(asset_rules);
@@ -449,8 +460,7 @@ TEST_CASE("standard sequential and simultaneous turns with settle or immediate a
         {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS, .map = {.finish_zone = FINISH}},
         {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
          .fog_of_war = sim::WormheadFogOfWarRule{.radius = 960, .cell_size = 8, .line_of_sight = true}},
-        {.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
-         .rising_water = sim::WormheadRisingWaterRule{.first_turn = 16, .interval = 1, .rise_pixels = 20}},
+        {.fog_of_war = sim::WormheadFogOfWarRule{}, .rising_water = sim::WormheadRisingWaterRule{}},
         {.game_mode = sim::WormheadGameMode::RACE, .map = {.finish_zone = FINISH}},
         {.turn_mode = sim::WormheadTurnMode::SEQUENTIAL, .ghost_worms = true},
     };
@@ -480,7 +490,8 @@ TEST_CASE("supported WORMHEAD matches set up at the WORMHEAD logic version", "[w
                                             sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
                                                                .turn_end = sim::WormheadTurnEndPolicy::SETTLE},
                                             sim::WormheadRules{.turn_mode = sim::WormheadTurnMode::SIMULTANEOUS,
-                                                               .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE}}) {
+                                                               .turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE},
+                                            sim::WormheadRules{.rising_water = sim::WormheadRisingWaterRule{}}}) {
         wh::match_setup::LiveRequest live = wh::testing::offline_request();
         live.request.wormhead_rules = rules;
         const auto set_up =

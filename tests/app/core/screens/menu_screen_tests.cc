@@ -5178,8 +5178,8 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(screen.take_sounds() == std::vector(7, wh::ui::Sound::CLICK));
 
     // The tab has the rules a match plays and no other: Turn mode, its first
-    // row, and Turn end under it. Stepping Turn mode updates Match setup's
-    // scheme and marks it user-defined.
+    // row, and Turn end and Rising water under it. Stepping Turn mode updates
+    // Match setup's scheme and marks it user-defined.
     group_key(Key::Q);
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     CHECK(key(Key::UP).empty());
@@ -5189,13 +5189,34 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK(key(Key::DOWN).empty());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-end");
     CHECK(key(Key::DOWN).empty());
-    CHECK(MenuScreen::focused(ui) == "wormhead-turn-end");
+    CHECK(MenuScreen::focused(ui) == "wormhead-rising-water");
+    CHECK(key(Key::DOWN).empty());
+    CHECK(MenuScreen::focused(ui) == "wormhead-rising-water");
     for (const std::string_view hidden :
          {"wormhead-game-mode", "wormhead-ghost-worms", "wormhead-crate-before-attack", "wormhead-attack-from-rope",
-          "wormhead-attack-target", "wormhead-fog-of-war", "wormhead-rising-water"}) {
+          "wormhead-attack-target", "wormhead-fog-of-war", "wormhead-water-first-turn"}) {
         CAPTURE(hidden);
         CHECK_FALSE(ui.box("menu", hidden).has_value());
     }
+
+    // Rising water's settings come with its switch, and go with it.
+    CHECK(key(Key::RIGHT) == std::vector<std::string>{"wormhead:rising-water:up"});
+    CHECK(screen.choices().scheme.wormhead_rules().rising_water == wh::assets::WormheadRisingWaterRule{});
+    CHECK(MenuScreen::focused(ui) == "wormhead-rising-water");
+    for (const std::string_view setting :
+         {"wormhead-water-first-turn", "wormhead-water-interval", "wormhead-water-rise"}) {
+        CHECK(key(Key::DOWN).empty());
+        CHECK(MenuScreen::focused(ui) == setting);
+    }
+    CHECK(key(Key::RIGHT) == std::vector<std::string>{"wormhead:water-rise:up"});
+    CHECK(screen.choices().scheme.wormhead_rules().rising_water ==
+          wh::assets::WormheadRisingWaterRule{.first_turn = 16, .interval = 1, .rise_pixels = 30});
+    CHECK(MenuScreen::focus(ui, "wormhead-rising-water"));
+    CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:rising-water:down"});
+    CHECK(MenuScreen::focused(ui) == "wormhead-rising-water");
+    CHECK_FALSE(screen.choices().scheme.has_wormhead_rules());
+    CHECK_FALSE(ui.box("menu", "wormhead-water-rise").has_value());
+    CHECK(key(Key::UP).empty());
     CHECK(key(Key::UP).empty());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
     const std::string turn_mode_before = shown_words(ui, "menu", "wormhead-turn-mode").value_or("");
@@ -5261,13 +5282,13 @@ TEST_CASE("the scheme's rules' tabs Q and E go through their groups and the weap
     CHECK_FALSE(screen.choices().scheme.wormhead_rules().ghost_worms);
     CHECK_FALSE(ui.box("menu", "wormhead-ghost-worms").has_value());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
-    CHECK(MenuScreen::focus(ui, "wormhead-rising-water"));
+    CHECK(MenuScreen::focus(ui, "wormhead-fog-of-war"));
     ui.update({.width = 640, .height = 480});
-    CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:rising-water:down"});
-    CHECK_FALSE(ui.box("menu", "wormhead-rising-water").has_value());
-    CHECK_FALSE(ui.box("menu", "wormhead-water-rise").has_value());
+    CHECK(key(Key::LEFT) == std::vector<std::string>{"wormhead:fog-of-war:down"});
+    CHECK_FALSE(ui.box("menu", "wormhead-fog-of-war").has_value());
+    CHECK_FALSE(ui.box("menu", "wormhead-fog-radius").has_value());
     CHECK(MenuScreen::focused(ui) == "wormhead-turn-mode");
-    CHECK(ui.box("menu", "wormhead-fog-radius").has_value());
+    CHECK(ui.box("menu", "wormhead-water-rise").has_value());
 
     // Across 640x480, 800x600, 1024x768, and 1280x720 the section tray with
     // all eight tabs stays single-line, inside the window margin, and strictly

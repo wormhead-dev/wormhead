@@ -304,8 +304,9 @@ TEST_CASE("the WORMHEAD tab has a row for a rule a match plays, and for one the 
         }
     }
 
-    // What this build plays: turns at once, and a turn that ends at once.
-    CHECK(shown == std::vector{WormheadRule::TURN_MODE, WormheadRule::TURN_END});
+    // What this build plays: turns at once, a turn that ends at once, and
+    // rising water.
+    CHECK(shown == std::vector{WormheadRule::TURN_MODE, WormheadRule::TURN_END, WormheadRule::RISING_WATER});
 
     WormheadRules with_switches;
     with_switches.fog_of_war = wh::assets::WormheadFogOfWarRule{};
@@ -354,11 +355,12 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
     CHECK(shown.at("wormhead_water_rise_shown") == PageValue{false});
 
     // With no WORMHEAD rule in the scheme, only the rules a match plays have
-    // a row and a card: Turn mode and Turn end.
-    constexpr std::array<std::string_view, 2> PLAYED{"wormhead_turn_mode", "wormhead_turn_end"};
-    constexpr std::array<std::string_view, 7> NOT_PLAYED{
-        "wormhead_game_mode",     "wormhead_ghost_worms", "wormhead_crate_before_attack", "wormhead_attack_from_rope",
-        "wormhead_attack_target", "wormhead_fog_of_war",  "wormhead_rising_water",
+    // a row and a card: Turn mode, Turn end and Rising water.
+    constexpr std::array<std::string_view, 3> PLAYED{"wormhead_turn_mode", "wormhead_turn_end",
+                                                     "wormhead_rising_water"};
+    constexpr std::array<std::string_view, 6> NOT_PLAYED{
+        "wormhead_game_mode",        "wormhead_ghost_worms",   "wormhead_crate_before_attack",
+        "wormhead_attack_from_rope", "wormhead_attack_target", "wormhead_fog_of_war",
     };
     for (const std::string_view name : PLAYED) {
         CHECK(shown.at(std::format("{}_shown", name)) == PageValue{true});
@@ -373,9 +375,12 @@ TEST_CASE("the WORMHEAD tab exposes all scheme-level rules when enabled and stay
         CHECK(field_text(cards.at(first_card).at("key")) == "wormhead-turn-mode");
         CHECK(field_text(cards.at(first_card).at("help")).find("online WORMHEAD lobbies") != std::string::npos);
         CHECK(field_text(cards.at(first_card + 1).at("key")) == "wormhead-turn-end");
-        CHECK(field_text(cards.at(first_card + 1).at("help")).find("not playable yet") == std::string::npos);
         CHECK(field_text(cards.at(first_card + 1).at("help")).find("Settle:") != std::string::npos);
         CHECK(field_text(cards.at(first_card + 1).at("help")).find("Immediate:") != std::string::npos);
+        CHECK(field_text(cards.at(first_card + 2).at("key")) == "wormhead-rising-water");
+        for (std::size_t played = 0; played < PLAYED.size(); ++played) {
+            CHECK(field_text(cards.at(first_card + played).at("help")).find("not playable yet") == std::string::npos);
+        }
     }
 
     const auto tabs = scheme_tab_sections(WORMHEAD_TAB, true);
