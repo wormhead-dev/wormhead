@@ -177,10 +177,15 @@ file or talks on the network has to be shown to match the original game.
 
   A replay that used your feature and still plays to the end with every
   checksum matching is strong evidence. A replay that stops early tells you
-  the step where the simulation first differs. The game saves a replay of
-  every match in its `User\Games` folder, and the tool is built in
-  `build/<preset>/code/tools/` ([building.md](building.md), "Running the
-  app").
+  the step where the simulation first differs. A replay can lack a checksum
+  where one is due, when a player's connection dropped just then. The original
+  game plays on, and so does the tool, which counts it as "missing when due".
+  If the checksum comes late and is equal, the replay is a plain `finished`.
+  If it never comes, the line and the tally say `finished, but not every
+  checksum came`: that is no failure, but it is weaker evidence, because one
+  sync point was not checked. The game saves a replay of every match in its
+  `User\Games` folder, and the tool is built in `build/<preset>/code/tools/`
+  ([building.md](building.md), "Running the app").
 - **`wh-input-replay`** does the same for `wh-controls`: it checks that the
   keys which would make a replay's commands do make them.
 - **Files**: read the game's own files with your loader (`wh-assets-dataset`

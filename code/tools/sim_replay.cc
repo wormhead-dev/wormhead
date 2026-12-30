@@ -16,9 +16,10 @@
 // (wh::match_setup::set_up_match), its start checksum checked against
 // command 9, then its commands played step by step with every command 8
 // checked against wh-sim's last sync point. A checksum missing when it is due
-// is counted, and the replay plays on, as in WA.exe. One line per replay: where
-// it stopped and why. --list prints the commands of steps FROM to TO (from 0)
-// instead, one step a line.
+// is counted, and the replay plays on, as in WA.exe; one that never comes is
+// no failure, but the replay's line and the tally say so. One line per replay:
+// where it stopped and why. --list prints the commands of steps FROM to TO
+// (from 0) instead, one step a line.
 //
 // --entities prints every entity after the last step played (with
 // --max-steps, after step N), for finding what a step that differs touched.
@@ -588,6 +589,12 @@ std::pair<std::string, std::string> play(const fs::path& path, const wh::filesys
     if (!result.unported.empty()) {
         line += std::format("; unported in step {}: {}", result.unported_step.value_or(0), result.unported.front());
         return {line, std::format("unported: {}", result.unported.front())};
+    }
+
+    // Played to its end, but a checksum it should hold never came: no
+    // failure, and not the plain finish of a replay checked throughout.
+    if (result.finished && result.missing_checks != result.late_checks) {
+        return {line + "; finished, but not every checksum came", "finished, but not every checksum came"};
     }
 
     if (result.finished) {
