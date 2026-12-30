@@ -239,8 +239,8 @@ struct MatchPlay {
     // it until the round is finished.
     std::unique_ptr<OnlinePlay> online;
     // Whether the match runs over a network (HostSwitches::network): an online
-    // round, but for one that a host plays alone by the original game's rules,
-    // which plays as a match on this computer does.
+    // round does, but for one that a host plays alone by the original game's
+    // rules.
     bool network = false;
     // The round's recording, until it is saved.
     std::optional<RoundLog> log;

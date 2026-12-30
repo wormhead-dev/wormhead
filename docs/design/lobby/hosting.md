@@ -360,14 +360,16 @@ shown every worm. The host then waits while any connection still holds bytes (at
 most 600 times 100 ms) and plays the round on the lobby's connections.
 
 A host who starts with nobody else in the lobby has no connection, and the
-round then has no network: it plays as a match on one computer does. The
-Invisibility is withheld, a turn can end with its instant replay, and the
-match waits while the Escape menu or the chat line is open. Its recording is
-an "Online" one all the same, with one player in it, and a match of one player
-is played back without a network. A later round is played so too once every
-other player has left. A round with WORMHEAD rules has a network however many
-play it ([wormhead_replay.md](../../formats/protocol/wormhead_replay.md),
-section 2). `wh::match_setup::online_request` says which of the two a round is.
+round then has no network. What goes by the network is then as in a match on
+one computer: the Invisibility is withheld, a turn can end with its instant
+replay, and the match waits while the Escape menu or the chat line is open. The
+menu still has an online round's lines: the lobby's start takes "Force Sudden
+Death" and "Draw This Round" out of it however many play. The recording is an
+"Online" one all the same, with one player in it, and a match of one player is
+played back without a network. A later round is played so too once every other
+player has left. A round with WORMHEAD rules has a network however many play it
+([wormhead_replay.md](../../formats/protocol/wormhead_replay.md), section 2).
+`wh::match_setup::online_request` says which of the two a round is.
 
 The seed is the one the game picks for the map, when the map is set and when the
 game comes back to its lobby (`wh::match_setup::named_map_seed`). Every machine
