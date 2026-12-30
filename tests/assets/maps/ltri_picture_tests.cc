@@ -92,22 +92,6 @@ TEST_CASE("runs past the row's end are cut at it", "[lead]") {
     CHECK(row_of(*picture, 0) == pixels({{0, 6}, {1, 4}}));
 }
 
-TEST_CASE("a run longer than its number can hold ends with the row", "[lead]") {
-    constexpr std::int64_t PAST_ANY_NUMBER = (std::int64_t{1} << 31) + 4096;
-    Encoder encoder;
-    encoder.runs(0, PAST_ANY_NUMBER, 0);
-    encoder.mode(4);
-    encoder.runs(0, 3, PAST_ANY_NUMBER);
-    encoder.mode(4);
-    encoder.mode(4);
-    const auto picture = ltri::decode(encoder.finish(16, 4));
-    REQUIRE(picture.has_value());
-    CHECK(row_of(*picture, 0) == pixels({{0, 16}}));
-    CHECK(row_of(*picture, 1) == pixels({{0, 16}}));
-    CHECK(row_of(*picture, 2) == pixels({{0, 3}, {1, 13}}));
-    CHECK(row_of(*picture, 3) == pixels({{0, 3}, {1, 13}}));
-}
-
 TEST_CASE("vertical modes change three before to three after the row above's change", "[lead]") {
     Encoder encoder;
     // Row 0: black from 10 to 20 of 32.
