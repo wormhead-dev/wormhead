@@ -672,6 +672,14 @@ TEST_CASE("START says what it waits for: a team, the players not ready, or the p
 
     hosting(lobby).start.teams = true;
     CHECK(line() == "Waiting for you, Zo\u00eb and Kuba");
+    // More than three are counted.
+    std::vector<LobbyPlayer> full = three;
+    full.push_back({.nick = "Iga", .host = false, .ready = false});
+    lobby.players = full;
+    CHECK(line() == "Waiting for you and 3 others");
+    full.push_back({.nick = "Jan", .host = false, .ready = false});
+    lobby.players = std::span(full).subspan(1);
+    CHECK(line() == "Waiting for 4 players");
     lobby.players = std::span(three).subspan(1, 2);
     CHECK(line() == "Waiting for Zo\u00eb");
     CHECK_FALSE(on());

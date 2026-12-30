@@ -494,6 +494,11 @@ TEST_CASE(
     players[1].back = false;
     shown.players = players;
     CHECK(text(lobby_values(shown), "start_line") == "Waiting for Ewa and Zoe to come back");
+    // More than three are counted.
+    players.push_back({.nick = "Kuba", .host = false, .ready = false, .back = false});
+    players.push_back({.nick = "Iga", .host = false, .ready = false, .back = false});
+    shown.players = players;
+    CHECK(text(lobby_values(shown), "start_line") == "Waiting for 4 players to come back");
 }
 
 TEST_CASE(

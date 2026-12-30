@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace wh::app {
 
@@ -55,6 +56,11 @@ struct PlayerChip {
 
 // Whether every player is back from the round.
 [[nodiscard]] bool everyone_back(std::span<const wormnet::LobbyPlayer> players);
+
+// Whom a line waits for, `you` among them or not: up to three by name, "you,
+// Ewa and Zoe", and more by how many they are, "you and 4 others" or "5
+// players", so the line leaves the list its room in the narrowest window.
+[[nodiscard]] std::string waited_for(std::vector<std::string> nicks, bool you = false);
 
 // The line under the players between rounds, which names whom it waits for,
 // and on the host's end screen also whose game is too old to go back to the

@@ -8,6 +8,7 @@
 #include <wh/rmlui/page_values.hh>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <iterator>
@@ -205,9 +206,23 @@ PlayerChip player_chip(const LobbyPlayer& player, const LobbyShown& shown, bool 
 
 bool everyone_back(std::span<const LobbyPlayer> players) { return std::ranges::all_of(players, &LobbyPlayer::back); }
 
+std::string waited_for(std::vector<std::string> nicks, bool you) {
+    constexpr std::size_t MOST_NAMED = 3;
+    const std::size_t others = nicks.size();
+    if (others + (you ? 1 : 0) > MOST_NAMED) {
+        return you ? std::format("you and {} others", others) : std::format("{} players", others);
+    }
+
+    if (you) {
+        nicks.insert(nicks.begin(), "you");
+    }
+
+    return joined(nicks, " and ");
+}
+
 std::string host_rounds_line(const LobbyRounds& rounds, std::span<const LobbyPlayer> players) {
-    if (const std::vector<std::string> names = coming_back(players); !names.empty()) {
-        return std::format("Waiting for {} to come back", joined(names, " and "));
+    if (std::vector<std::string> names = coming_back(players); !names.empty()) {
+        return std::format("Waiting for {} to come back", waited_for(std::move(names)));
     }
 
     if (rounds.match_over) {
@@ -229,8 +244,8 @@ std::string host_rounds_line(const LobbyRounds& rounds, std::span<const LobbyPla
 
 std::string joined_rounds_line(const LobbyShown& shown, const LobbyRounds& rounds, const LobbyJoin& join,
                                std::span<const LobbyPlayer> players) {
-    if (const std::vector<std::string> names = coming_back(players); !names.empty()) {
-        return std::format("Waiting for {} to come back", joined(names, " and "));
+    if (std::vector<std::string> names = coming_back(players); !names.empty()) {
+        return std::format("Waiting for {} to come back", waited_for(std::move(names)));
     }
 
     if (rounds.match_over) {

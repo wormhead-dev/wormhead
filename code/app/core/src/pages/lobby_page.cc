@@ -549,15 +549,22 @@ rmlui::PageValues open_team_values(const LobbyShown& shown) {
 }
 
 // The players not ready, the host's row as "you".
-std::vector<std::string> not_ready(std::span<const wormnet::LobbyPlayer> players) {
-    std::vector<std::string> names;
+std::string not_ready(std::span<const wormnet::LobbyPlayer> players) {
+    std::vector<std::string> nicks;
+    bool you = false;
     for (const wormnet::LobbyPlayer& player : players) {
-        if (!player.ready) {
-            names.push_back(player.host ? std::string("you") : player.nick);
+        if (player.ready) {
+            continue;
+        }
+
+        if (player.host) {
+            you = true;
+        } else {
+            nicks.push_back(player.nick);
         }
     }
 
-    return names;
+    return waited_for(std::move(nicks), you);
 }
 
 // What the line says of the players with several teams: their nicks, and
@@ -626,7 +633,7 @@ std::string start_line(const LobbyShown& shown, const LobbyHosting& hosting,
     }
 
     if (!start.ready) {
-        return std::format("Waiting for {}", joined(not_ready(players), " and "));
+        return std::format("Waiting for {}", not_ready(players));
     }
 
     if (!start.unplayable.empty()) {
