@@ -34,7 +34,6 @@
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/frame_rate.hh>
-#include <wh/sim/match.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/state/local_input.hh>
@@ -685,7 +684,7 @@ void RoundFlow::start_online_play_out(const protocol::session::RoundResult& resu
             play_.online_peers.playing.at(fault.peer) = false;
         }
 
-        sim::peer_left(play_.engine.match(), static_cast<std::int32_t>(fault.peer), sim::LeaveReason::LEFT);
+        play_.engine.player_left(static_cast<std::int32_t>(fault.peer), sim::LeaveReason::LEFT);
         for (std::size_t team = 0; team < team_count; ++team) {
             if (match_settings.roster.at(team).player == static_cast<std::int8_t>(fault.peer) &&
                 play_.engine.match().data.teams.teams.at(team).eliminated == 0) {
@@ -718,6 +717,7 @@ void RoundFlow::check_peers_match(const protocol::session::RoundResult& result) 
     for (const protocol::session::CloseEntry& entry : result.accepted) {
         if (entry.start_checksum != own) {
             parted_peers_.push_back(entry.peer);
+            play_.engine.checksum_disagreed(static_cast<std::int32_t>(entry.peer), entry.start_checksum);
             spdlog::error("round {}: the match of player {} parted from this machine's ({:08X} against {:08X})",
                           result.round, entry.peer, entry.start_checksum, own);
         }

@@ -71,7 +71,7 @@ std::expected<SavedRecording, std::string> RoundLog::save(const filesystem::Game
                                                           std::span<const sim::Command> recorded) const {
     // The header carries the time the recording started, as time() counts it.
     const auto header = match_setup::header_from_request(round_.request, static_cast<std::uint32_t>(round_.started));
-    const auto bytes = match_engine::write_recording(header, round_.map_block, recorded);
+    const auto bytes = match_engine::write_recording(header, round_.map_block, recorded, round_.wormhead_rules);
     if (!bytes) {
         return std::unexpected("the round's commands don't make a recording");
     }

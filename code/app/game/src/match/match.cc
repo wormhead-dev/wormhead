@@ -280,9 +280,10 @@ std::expected<Match, std::string> Match::load(const std::filesystem::path& file,
                                            header->prefix.logic_version));
     }
 
-    auto request = match_setup::request_from_header(*header, {}, builtins);
+    auto request = match_setup::request_from_header(*header, {}, builtins, parsed->wormhead_rules);
     if (!request) {
-        return std::unexpected(std::format("its match can't be played: {}", request.error().detail));
+        return std::unexpected(
+            setup_failure_text(request.error(), std::format("its match can't be played: {}", request.error().detail)));
     }
 
     const auto map = match_setup::map_request(parsed->map_descriptor);
@@ -386,16 +387,12 @@ std::expected<Match, std::string> Match::start_local(const LocalChoices& choices
                  choices.teams.teams().size(), local_map_text(choices.map), choices.scheme.name());
     auto heard_with =
         sound_loaded(request->request, set_up->built->settings, filesystem::GameFolder(game_folder), steps);
-    // WAgame headers cannot store the Immediate turn-end rule.
-    std::optional<RoundLog> log;
-    if (!sim::immediate_turn_end(set_up->built->state)) {
-        log.emplace(RoundLog::Round{.request = request->request,
-                                    .map_block = map_block(request->request.map, std::move(live.map_thm)),
-                                    .started = sdl::utc_seconds().value_or(0),
-                                    .kind = RecordingKind::OFFLINE,
-                                    .before = rounds_before});
-    }
-
+    RoundLog log(RoundLog::Round{.request = request->request,
+                                 .map_block = map_block(request->request.map, std::move(live.map_thm)),
+                                 .wormhead_rules = choices.wormhead_rules,
+                                 .started = sdl::utc_seconds().value_or(0),
+                                 .kind = RecordingKind::OFFLINE,
+                                 .before = rounds_before});
     auto playing = std::make_unique<MatchPlay>(std::move(set_up->built->state), set_up->built->settings,
                                                set_up->start_checksum, game_folder, std::move(set_up->land_dat),
                                                std::move(heard_with), bindings, std::move(log));
@@ -448,16 +445,12 @@ std::expected<Match, std::string> Match::start_online(const OnlineRound& round,
     spdlog::info("{} of an online match starts, for player {} of {}",
                  round.before ? "a later round" : "the first round", round.choices.local_slot,
                  set_up->built->state.settings.participant_count);
-    // WAgame headers cannot store Simultaneous turns or the Immediate turn-end rule.
-    std::optional<RoundLog> log;
-    if (!play->simultaneous() && !sim::immediate_turn_end(set_up->built->state)) {
-        log.emplace(
-            RoundLog::Round{.request = launch->live.request,
-                            .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
-                            .started = sdl::utc_seconds().value_or(0),
-                            .kind = RecordingKind::ONLINE,
-                            .before = round.rounds_before});
-    }
+    RoundLog log(RoundLog::Round{.request = launch->live.request,
+                                 .map_block = map_block(launch->live.request.map, std::vector(round.choices.map_thm)),
+                                 .wormhead_rules = round.choices.wormhead_rules,
+                                 .started = sdl::utc_seconds().value_or(0),
+                                 .kind = RecordingKind::ONLINE,
+                                 .before = round.rounds_before});
     auto playing = std::make_unique<MatchPlay>(std::move(set_up->built->state), set_up->built->settings,
                                                set_up->start_checksum, game_folder, std::move(set_up->land_dat),
                                                nullptr, bindings, std::move(log), std::move(play));

@@ -155,7 +155,7 @@ MatchPlay::MatchPlay(std::vector<protocol::wagame::RecordedCommand>&& recorded, 
 MatchPlay::MatchPlay(sim::MatchState&& state, const sim::SettingsBlock& set_up_with, std::uint32_t first_checksum,
                      const std::filesystem::path& game_folder, std::vector<std::uint8_t>&& land,
                      std::shared_ptr<sound::MatchSound>&& heard_with, const controls::BindingSet& bindings,
-                     std::optional<RoundLog>&& round_log, std::unique_ptr<OnlinePlay> round)
+                     RoundLog&& round_log, std::unique_ptr<OnlinePlay> round)
     : settings(set_up_with)
     , folder(game_folder)
     , land_dat(std::move(land))

@@ -83,6 +83,16 @@ std::string length_text(std::uint64_t length_ms) {
     return std::format("{}:{:02}", minutes, seconds);
 }
 
+// The game that recorded it. WORMHEAD gives a recording of the original
+// game's rules 3.8.1's stamp, since 3.8.1 plays it too.
+std::string made_with(const game::ReplayFacts& facts) {
+    if (facts.wormhead) {
+        return "WORMHEAD";
+    }
+
+    return facts.made_by_3_8_1 ? "3.8.1" : "Another version";
+}
+
 }  // namespace
 
 rmlui::PageValues replays_values(const ReplaysShown& shown) {
@@ -154,7 +164,7 @@ std::optional<rmlui::PageValues> replay_card_values(std::span<const game::Replay
         {"card_facts", facts.has_value()},
         {"card_teams", facts ? team_rows(facts->teams) : rmlui::PageRows{}},
         {"card_length", facts && facts->length_ms ? length_text(*facts->length_ms) : std::string()},
-        {"card_made", facts ? std::string(facts->made_by_3_8_1 ? "3.8.1" : "Another version") : std::string()},
+        {"card_made", facts ? made_with(*facts) : std::string()},
         {"card_map_box", true},
         {"card_map", false},
     };

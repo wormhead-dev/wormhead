@@ -2,7 +2,6 @@
 #include <world_ops.hh>
 
 #include <wh/assets/game_files/team.hh>
-#include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/assets/landgen/land_builder.hh>
 #include <wh/assets/maps/map.hh>
 #include <wh/controls/actions/action.hh>
@@ -1932,19 +1931,6 @@ TEST_CASE("a match whose WORMHEAD rules don't read or can't be played says which
     const auto unsupported = start(chosen);
     REQUIRE_FALSE(unsupported.has_value());
     CHECK(unsupported.error() == "WORMHEAD doesn't play these rules yet");
-}
-
-TEST_CASE("an offline Immediate match does not write a WAgame recording", "[game]") {
-    SyntheticGame game;
-    wh::testing::install_match_files(game);
-    LocalChoices chosen = choices(2);
-    const auto encoded = wh::assets::write_wormhead_rules({.turn_end = wh::assets::WormheadTurnEndPolicy::IMMEDIATE});
-    REQUIRE(encoded.has_value());
-    chosen.wormhead_rules = *encoded;
-    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
-                              wh::controls::default_bindings());
-    REQUIRE(match.has_value());
-    CHECK(match->save_recording() == std::nullopt);
 }
 
 TEST_CASE("an offline next round inheriting unsupported WORMHEAD rules says so", "[game]") {

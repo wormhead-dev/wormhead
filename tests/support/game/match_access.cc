@@ -20,6 +20,8 @@ void MatchAccess::advance_frame(Match& match, std::uint64_t now_ms, controls::De
     match.advance_frame(now_ms, devices);
 }
 
+std::uint32_t MatchAccess::frame_number(const Match& match) { return match.playing_->engine.match().data.frame.frame; }
+
 const std::string& MatchAccess::wormhead_phase(const Match& match) { return match.wormhead_phase(); }
 
 }  // namespace wh::game::test

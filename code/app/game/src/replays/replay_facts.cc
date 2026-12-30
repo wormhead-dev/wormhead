@@ -137,6 +137,7 @@ std::optional<ReplayFacts> read_replay_facts(const std::filesystem::path& file) 
     return ReplayFacts{
         .logic_version = header->prefix.logic_version,
         .made_by_3_8_1 = header->build_stamp && header->build_stamp->build() == match_setup::BUILD_STAMP_3_8_1.build(),
+        .wormhead = parsed->container_format == wagame::WORMHEAD_FORMAT,
         .teams = teams_of(*header),
         .length_ms = length_ms_of(*parsed, header->prefix),
     };

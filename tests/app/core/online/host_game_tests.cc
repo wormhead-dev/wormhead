@@ -39,6 +39,7 @@
 #include <wh/protocol/lan/discovery.hh>
 #include <wh/protocol/lobby/client.hh>
 #include <wh/protocol/lobby/messages.hh>
+#include <wh/protocol/wagame.hh>
 #include <wh/rmlui/page_box.hh>
 #include <wh/rmlui/page_values.hh>
 #include <wh/rmlui/ui.hh>
@@ -2887,8 +2888,18 @@ TEST_CASE("WORMHEAD lobby accepts Turn end Immediate for Sequential and Simultan
             const bool expected_simultaneous = mode == WormheadTurnMode::SIMULTANEOUS;
             CHECK(host_match.value().simultaneous() == expected_simultaneous);
             CHECK(client_match.value().simultaneous() == expected_simultaneous);
-            CHECK(host_match->save_recording() == std::nullopt);
-            CHECK(client_match->save_recording() == std::nullopt);
+            // Each machine's recording has the lobby's rules in it.
+            for (wh::game::Match* const match : {&*host_match, &*client_match}) {
+                const auto saved = match->save_recording();
+                REQUIRE(saved.has_value());
+                REQUIRE(saved->has_value());
+                const auto bytes = match_game.folder().read(std::format("User\\Games\\{}", saved->value().name));
+                REQUIRE(bytes.has_value());
+                const auto file = wh::protocol::wagame::parse(bytes.value());
+                REQUIRE(file.has_value());
+                CHECK(file->container_format == wh::protocol::wagame::WORMHEAD_FORMAT);
+                CHECK(file->wormhead_rules == *encoded);
+            }
         }
 
         std::ignore = game.round_played({}, hosting.ui);

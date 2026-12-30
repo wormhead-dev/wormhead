@@ -25,6 +25,9 @@ public:
     struct Round {
         sim::setup::MatchRequest request;
         std::vector<std::uint8_t> map_block;
+        // The match's WORMHEAD rules block, as it was set up with it; the
+        // recording holds it when the request has rules from it.
+        std::vector<std::uint8_t> wormhead_rules;
         // In seconds since 1970 in UTC.
         std::int64_t started = 0;
         RecordingKind kind = RecordingKind::OFFLINE;
