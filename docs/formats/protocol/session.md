@@ -214,9 +214,9 @@ clean leave; reason 4 comes from the engine's turn time-out.
 
 **Dropping** a peer pushes command 109 {peer, 1} into its queue and sets its
 status to -2. On the host its connection (slot - 1) closes with the reason;
-on a client dropping the host, every other peer's status becomes -2 too and
-connection 0 closes. A close that returns an error is reported (section 9)
-with kind 0xFF.
+on a client dropping the host, every other status becomes -2 too, the client's
+own included, and connection 0 closes. A close that returns an error is
+reported (section 9) with kind 0xFF.
 
 The engine can also ask whether a peer is playing (status above 0), whether
 it is in the match (status 0 or above) and, for any peer but the local one,

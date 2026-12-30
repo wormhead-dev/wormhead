@@ -57,6 +57,7 @@
 #include <wh/match_engine/replay_steps.hh>
 #include <wh/match_engine/round_end.hh>
 #include <wh/sim/command.hh>
+#include <wh/sim/match.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
