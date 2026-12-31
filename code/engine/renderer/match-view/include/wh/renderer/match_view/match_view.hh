@@ -261,7 +261,7 @@ public:
     // The effects' generator is the match's and stays. The other objects are
     // built again too, with none of what they kept for their drawing: the
     // teams' cursors are down and their strips out of sight, and the worms,
-    // crates, shots and fires, whose numbers are new, start their looks again
+    // crates, shots and fires, whose numbers may be new, start their looks again
     // (renumbered).
     void reloaded();
     // The match's objects were numbered anew (by a reload, or as a frontend

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The instant replay's reload on the match: the stream's state put back,
 // the rest of the match kept, the teams with a worm in play counted again
-// and the camera's level 14.
+// and the camera's level 14. Then its rewind, for a match by WORMHEAD's own
+// rules: all of the match put back, but the replay's own state.
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/reload.hh>
 #include <wh/sim/state/projectile.hh>
 #include <wh/sim/state/rules.hh>
+#include <wh/sim/state/simultaneous_turns.hh>
 #include <wh/sim/state/state_stream.hh>
 
 #include <support/test_match.hh>
@@ -14,6 +16,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <memory>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -266,4 +270,72 @@ TEST_CASE("a reload uncounts the old worms' drowning and counts the new ones'", 
     match.worm(2, 1).block.drowning_counted = 0;
     REQUIRE_FALSE(reload(match.state, none).has_value());
     CHECK(match.state.transient.drowning_worms == 2);
+}
+
+TEST_CASE("a rewind puts back what the stream leaves out too", "[reload]") {
+    TestMatch match({2, 1});
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    match.state.wormhead_rules =
+        WormheadRules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    enable_simultaneous_turns(match.state);
+    MatchTransient& transient = match.state.transient;
+    transient.lose_control_timer = 7;
+    transient.weapon_load = 14;
+    transient.standings.alliances.swap_index = 0;
+    transient.standings.alliances.swap_progress = 0x8000;
+    transient.lines.head = 3;
+    transient.mines = {match.worm_id(1, 1)};
+    match.worm(1, 1).shown.aim_fade.value = 0x4000;
+    match.state.landscape.clip_right = 77;
+    match.state.terrain_undo = {.armed = true};
+    match.state.scheduled_rises = 2;
+    const auto snapshot = std::make_unique<const MatchState>(match.state);
+
+    transient.lose_control_timer = 12;
+    transient.weapon_load = 0;
+    transient.standings = {};
+    transient.lines.head = 5;
+    transient.mines.clear();
+    match.worm(1, 1).shown = {};
+    match.state.data.frame.frame += 100;
+    match.state.landscape.clip_right = 90;
+    match.state.terrain_undo = {.used = 40, .armed = true};
+    match.state.scheduled_rises = 3;
+    match.state.objects.remove(match.worm_id(1, 2));
+    match.state.objects.sweep();
+    REQUIRE_FALSE(write_state(match.state) == write_state(*snapshot));
+
+    rewind(match.state, *snapshot);
+    CHECK(write_state(match.state) == write_state(*snapshot));
+    CHECK(match_checksum(match.state) == match_checksum(*snapshot));
+    CHECK(transient.lose_control_timer == 7);
+    CHECK(transient.weapon_load == 14);
+    CHECK(transient.standings == snapshot->transient.standings);
+    CHECK(transient.lines == snapshot->transient.lines);
+    CHECK(match.state.landscape.clip_right == 77);
+    CHECK(match.state.terrain_undo == TerrainUndo{.armed = true});
+    CHECK(match.state.scheduled_rises == 2);
+    // The objects have the numbers they had.
+    CHECK(transient.mines == std::vector{match.worm_id(1, 1)});
+    CHECK(match.worm(1, 1).shown.aim_fade.value == 0x4000);
+    CHECK(match.state.objects.find(match.worm_id(1, 2)) != nullptr);
+}
+
+TEST_CASE("a rewind keeps the replay's own state and what was noted of the match", "[reload]") {
+    TestMatch match({1, 1});
+    const auto snapshot = std::make_unique<const MatchState>(match.state);
+
+    match.state.transient.sync.replaying = 1;
+    match.state.transient.sync.replay_slowdown_over = 1;
+    match.state.transient.replay_log.entries = {{.offset = 0, .command = Command{.id = MessageId::FRAME}}};
+    match.state.transient.camera_focus.level = 3;
+    match.state.unported.note("a part");
+    match.state.deviations.note(Deviation::STRIKE_NEVER_FALLS);
+
+    rewind(match.state, *snapshot);
+    CHECK(match.state.transient.sync == TurnSync{.replaying = 1, .replay_slowdown_over = 1});
+    CHECK(match.state.transient.replay_log.entries.size() == 1);
+    CHECK(match.state.transient.camera_focus.level == 14);
+    CHECK(match.state.unported.parts == std::vector<std::string_view>{"a part"});
+    CHECK(match.state.deviations.taken == std::vector{Deviation::STRIKE_NEVER_FALLS});
 }

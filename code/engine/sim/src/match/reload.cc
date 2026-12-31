@@ -116,6 +116,19 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     return std::nullopt;
 }
 
+void rewind(MatchState& match, const MatchState& snapshot) {
+    const TurnSync sync = match.transient.sync;
+    ReplayLog log = std::move(match.transient.replay_log);
+    Unported unported = std::move(match.unported);
+    Deviations deviations = std::move(match.deviations);
+    match = snapshot;
+    match.transient.sync = sync;
+    match.transient.replay_log = std::move(log);
+    match.unported = std::move(unported);
+    match.deviations = std::move(deviations);
+    match.transient.camera_focus.level = ALL_FOCUS_REASONS;
+}
+
 void restart_reloaded_sounds(MatchState& match, MatchObserver* observer) {
     const ObjectId root = match.objects.root();
     if (root == NO_OBJECT) {

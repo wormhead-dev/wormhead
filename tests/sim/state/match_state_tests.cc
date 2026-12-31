@@ -87,6 +87,19 @@ TEST_CASE("the WORMHEAD rules survive a copy and stay out of the stream", "[matc
     CHECK(read->settings.rules().wormhead());
 }
 
+TEST_CASE("a match plays by WORMHEAD's rules with one of them, under WORMHEAD's logic version", "[match state]") {
+    TestMatch match({1, 1});
+    CHECK_FALSE(plays_wormhead_rules(match.state));
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION;
+    CHECK_FALSE(plays_wormhead_rules(match.state));
+    match.state.wormhead_rules = WormheadRules{};
+    CHECK_FALSE(plays_wormhead_rules(match.state));
+    match.state.wormhead_rules = WormheadRules{.turn_end = WormheadTurnEndPolicy::IMMEDIATE};
+    CHECK(plays_wormhead_rules(match.state));
+    match.state.settings.logic_version = WORMHEAD_LOGIC_VERSION - 1;
+    CHECK_FALSE(plays_wormhead_rules(match.state));
+}
+
 TEST_CASE("the placement generator stays out of the stream", "[match state]") {
     TestMatch match({1, 1});
     const StateImage without = write_state(match.state);

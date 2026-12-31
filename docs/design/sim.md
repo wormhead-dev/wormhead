@@ -153,7 +153,15 @@ landscape. Playing the turn again from there must give the same turn. So that is
 the whole state of the simulation, and wh-sim's match holds exactly it: the
 stream's two records, the block, the landscape and the settings.
 
-It also gives the two strongest tests. WA.exe's own serializer writes a real
+That holds where a turn starts at rest, as every turn of the original game does.
+What the stream leaves out (`MatchTransient`, and what the objects keep for
+their drawing) then has nothing left to do, and the rewind (`wh::sim::reload`)
+leaves it as it is. By WORMHEAD's own rules a turn can start while the standings
+still move, or while other teams' worms wait with their turns. A match by those
+rules therefore goes back whole, to a copy of it (`wh::sim::rewind`), and goes on
+after the instant replay as its recording plays it.
+
+The state also gives the two strongest tests. WA.exe's own serializer writes a real
 match's state, and wh-sim must read it and write the same bytes back. And on
 every frame of a real match, wh-sim steps WA.exe's state with the frame's
 commands and must arrive at WA.exe's next state

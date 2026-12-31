@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <utility>
 #include <variant>
 
@@ -524,15 +525,11 @@ void Engine::after_sync_point() {
     }
 
     if (sim::took_sync_point(match_)) {
-        snapshot_ = sim::write_state(match_);
+        take_snapshot();
         snapshot_taken_ = true;
         sync_frame_ = match_.data.frame.frame;
         sync_checksum_ = sim::match_checksum(match_);
         sync_pending_ = true;
-        // The landscape's undo copy, and the board kept with it.
-        snapshot_landscape_ = match_.landscape;
-        match_.terrain_undo = {.armed = true};
-        snapshot_lines_ = match_.transient.lines;
     }
 
     // A full undo cannot put the landscape back, so no replay is played.
@@ -540,6 +537,45 @@ void Engine::after_sync_point() {
         replay_fade_.hold = ReplayHold::TO_BLACK;
         reload_due_ = true;
     }
+}
+
+void Engine::take_snapshot() {
+    match_.terrain_undo = {.armed = true};
+
+    if (sim::plays_wormhead_rules(match_)) {
+        whole_snapshot_ = std::make_unique<const sim::MatchState>(match_);
+        return;
+    }
+
+    snapshot_ = sim::write_state(match_);
+    // The landscape's undo copy, and the board kept with it.
+    snapshot_landscape_ = match_.landscape;
+    snapshot_lines_ = match_.transient.lines;
+}
+
+bool Engine::put_back_snapshot() {
+    if (whole_snapshot_) {
+        sim::rewind(match_, *whole_snapshot_);
+        return true;
+    }
+
+    // The landscape's undo puts back what it saved. Every edit since the
+    // snapshot saved its rectangle, so what it saved is the snapshot's
+    // landscape there; with no undo since Space gave it up, it holds nothing.
+    // Then the undo is armed again.
+    if (match_.terrain_undo.armed) {
+        match_.landscape = snapshot_landscape_;
+    }
+
+    snapshot_landscape_ = match_.landscape;
+    match_.terrain_undo = {.armed = true};
+
+    if (sim::reload(match_, snapshot_.value())) {
+        return false;
+    }
+
+    match_.transient.lines = snapshot_lines_;
+    return true;
 }
 
 void Engine::timing_report(std::vector<sim::Command>& commands) {
@@ -583,25 +619,16 @@ void Engine::timing_report(std::vector<sim::Command>& commands) {
 }
 
 void Engine::start_replay() {
-    if (!snapshot_) {
+    if (!snapshot_ && !whole_snapshot_) {
         note("an instant replay with no snapshot");
         return;
     }
 
-    // The landscape's undo puts back what it saved, and a full undo plays no
-    // replay. Every edit since the snapshot saved its rectangle, so what it
-    // saved is the snapshot's landscape there; with no undo since Space gave
-    // it up, it holds nothing. Then the undo is armed again.
+    // A full undo plays no replay.
     if (match_.terrain_undo.full) {
         return;
     }
 
-    if (match_.terrain_undo.armed) {
-        match_.landscape = snapshot_landscape_;
-    }
-
-    snapshot_landscape_ = match_.landscape;
-    match_.terrain_undo = {.armed = true};
     // The queue's head is saved at the first rewind and put back at the next;
     // its write is not.
     const bool again = match_.transient.sync.replaying != 0;
@@ -615,12 +642,10 @@ void Engine::start_replay() {
         replay_saved_read_ = match_.transient.replay_log.read;
     }
 
-    if (const auto error = sim::reload(match_, *snapshot_)) {
+    if (!put_back_snapshot()) {
         note("a snapshot that does not read back");
         return;
     }
-
-    match_.transient.lines = snapshot_lines_;
 
     if (!again) {
         replay_fade_ = {.amount = WHOLE_FADE, .hold = ReplayHold::FROM_BLACK};

@@ -2,7 +2,7 @@
 // The instant replay's start on the match: the reload
 // puts the match back to the snapshot the turn took at a sync point. A live
 // engine calls it for the replay, with the landscape put back first and its
-// own fields after.
+// own fields after. In a match by WORMHEAD's own rules it calls the rewind.
 #pragma once
 
 #include <wh/sim/match_observer.hh>
@@ -22,6 +22,19 @@ namespace wh::sim {
 // collision cache and the registries of mines and fires by object start over. On an
 // image that does not read, `match` is left as it was and the error comes back.
 std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapshot);
+
+// Goes back to `snapshot`, a copy of the match as the sync point left it, for the
+// instant replay of a match by WORMHEAD's own rules (plays_wormhead_rules). The
+// reload above leaves the state outside the stream as it is. That is right where a
+// turn starts at rest, as every turn of the original game does. But with the
+// Immediate turn end the standings can still move then, and with simultaneous turns
+// the other worms wait with their turns: the turn would not play again as it did,
+// and the match would go on as another one than its recording plays. So all of the
+// match goes back here, the objects with their old ids. Only the replay's own state
+// stays, the hand-shake with the engine and the log of the turn's commands, and what
+// was noted of the match (unported, deviations). The camera's focus level is 14, as
+// after the reload.
+void rewind(MatchState& match, const MatchState& snapshot);
 
 // What the reloaded objects start as WA.exe builds them from the stream, told
 // to `observer`: each projectile whose shot has a loop in flight starts it
