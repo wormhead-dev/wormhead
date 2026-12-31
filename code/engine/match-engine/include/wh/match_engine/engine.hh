@@ -57,23 +57,20 @@
 #include <wh/match_engine/recorded_steps.hh>
 #include <wh/match_engine/replay_steps.hh>
 #include <wh/match_engine/round_end.hh>
+#include <wh/match_engine/turn_snapshot.hh>
 #include <wh/sim/command.hh>
 #include <wh/sim/match.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/messages/player_command.hh>
-#include <wh/sim/state/landscape.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
-#include <wh/sim/state/state_stream.hh>
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <memory>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -356,9 +353,6 @@ private:
     std::size_t take_step(std::span<const sim::Command> commands, sim::LocalInput input, bool replay,
                           const sim::TakesCommand& takes = {});
     void after_sync_point();
-    void take_snapshot();
-    // False when the snapshot does not read.
-    [[nodiscard]] bool put_back_snapshot();
     void timing_report(std::vector<sim::Command>& commands);
     void start_replay();
     void record_start();
@@ -375,13 +369,7 @@ private:
     std::uint32_t sync_frame_ = 0;
     std::uint32_t sync_checksum_ = 0;
     bool sync_pending_ = false;
-    // The turn's snapshot, the landscape and message board kept with it.
-    std::optional<sim::StateImage> snapshot_;
-    sim::Landscape snapshot_landscape_;
-    sim::LineQueue snapshot_lines_;
-    // The snapshot in a match by WORMHEAD's own rules instead: all of the match
-    // (wh::sim::rewind).
-    std::unique_ptr<const sim::MatchState> whole_snapshot_;
+    TurnSnapshot snapshot_;
     // The timing report's clock.
     std::uint64_t timing_base_ = 0;
     std::int32_t timing_started_ = 0;

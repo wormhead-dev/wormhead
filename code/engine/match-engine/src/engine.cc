@@ -20,7 +20,6 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
-#include <memory>
 #include <utility>
 #include <variant>
 
@@ -525,7 +524,7 @@ void Engine::after_sync_point() {
     }
 
     if (sim::took_sync_point(match_)) {
-        take_snapshot();
+        snapshot_.take(match_);
         snapshot_taken_ = true;
         sync_frame_ = match_.data.frame.frame;
         sync_checksum_ = sim::match_checksum(match_);
@@ -537,45 +536,6 @@ void Engine::after_sync_point() {
         replay_fade_.hold = ReplayHold::TO_BLACK;
         reload_due_ = true;
     }
-}
-
-void Engine::take_snapshot() {
-    match_.terrain_undo = {.armed = true};
-
-    if (sim::plays_wormhead_rules(match_)) {
-        whole_snapshot_ = std::make_unique<const sim::MatchState>(match_);
-        return;
-    }
-
-    snapshot_ = sim::write_state(match_);
-    // The landscape's undo copy, and the board kept with it.
-    snapshot_landscape_ = match_.landscape;
-    snapshot_lines_ = match_.transient.lines;
-}
-
-bool Engine::put_back_snapshot() {
-    if (whole_snapshot_) {
-        sim::rewind(match_, *whole_snapshot_);
-        return true;
-    }
-
-    // The landscape's undo puts back what it saved. Every edit since the
-    // snapshot saved its rectangle, so what it saved is the snapshot's
-    // landscape there; with no undo since Space gave it up, it holds nothing.
-    // Then the undo is armed again.
-    if (match_.terrain_undo.armed) {
-        match_.landscape = snapshot_landscape_;
-    }
-
-    snapshot_landscape_ = match_.landscape;
-    match_.terrain_undo = {.armed = true};
-
-    if (sim::reload(match_, snapshot_.value())) {
-        return false;
-    }
-
-    match_.transient.lines = snapshot_lines_;
-    return true;
 }
 
 void Engine::timing_report(std::vector<sim::Command>& commands) {
@@ -619,7 +579,7 @@ void Engine::timing_report(std::vector<sim::Command>& commands) {
 }
 
 void Engine::start_replay() {
-    if (!snapshot_ && !whole_snapshot_) {
+    if (!snapshot_.taken()) {
         note("an instant replay with no snapshot");
         return;
     }
@@ -642,7 +602,7 @@ void Engine::start_replay() {
         replay_saved_read_ = match_.transient.replay_log.read;
     }
 
-    if (!put_back_snapshot()) {
+    if (!snapshot_.put_back(match_)) {
         note("a snapshot that does not read back");
         return;
     }
