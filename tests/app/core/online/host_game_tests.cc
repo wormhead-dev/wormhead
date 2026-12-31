@@ -2339,7 +2339,8 @@ TEST_CASE(
     };
 
     const MatchScheme base(folder_builtins);
-    const WormheadRules sim_rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS};
+    const WormheadRules sim_rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS,
+                                  .rising_water = wh::assets::WormheadRisingWaterRule{}};
     const WormheadRules fog_rules{.game_mode = WormheadGameMode::RACE,
                                   .fog_of_war = wh::assets::WormheadFogOfWarRule{}};
     const std::vector<UserScheme> files{
@@ -2456,6 +2457,11 @@ TEST_CASE(
         const auto* const joined_round = joined.round();
         REQUIRE(host_round != nullptr);
         REQUIRE(joined_round != nullptr);
+        // Both have the rules of the scheme picked, whole.
+        const auto rules = wh::assets::write_wormhead_rules(pick_sim ? sim_rules : WormheadRules{});
+        REQUIRE(rules.has_value());
+        CHECK(host_round->choices.wormhead_rules == rules.value());
+        CHECK(joined_round->choices.wormhead_rules == rules.value());
         {
             const auto host_match = wh::game::Match::start_online({.choices = host_round->choices,
                                                                    .links = host_round->links,

@@ -233,5 +233,31 @@ match every object draws from random numbers of its own
 (`src/teams/team_effects.cc`), and a round has a longest time. Why, and who
 opens the round, is in [recording-stage.md](recording-stage.md), section 3.
 
+## 11. Rising water
+
+A scheme's WORMHEAD rules may give the water a schedule: after how many turns
+it first rises, every how many turns it rises again, and by how many pixels
+(`WormheadRisingWaterRule`). `src/manager/rising_water.cc` plays it in both
+turn modes and with both turn ends.
+
+- **When.** Between two turns the manager asks whether a rise is due, just
+  before it raises sudden death's water. The turns are the manager's own
+  count: a round of simultaneous turns is one turn, and a turn that places a
+  worm is none. The water rises once between two turns at most.
+  `MatchState::scheduled_rises` counts the rises so far. It is rule state beside
+  WA's stream: the reload puts it back, and it is in the checksum of a match
+  with this rule and of no other.
+- **How.** A rise is the message `WATER_RISE`, as sudden death's is, and takes
+  a second. With Settle the next turn waits for it. With Immediate the next
+  turn starts while the water rises. A match that waits at its gate stands
+  still, so there the water rises as the round opens: in every player's
+  recording, and again in the play-out.
+- **Beside the original's rises.** The schedule comes on top of sudden death's
+  rise and the Nuclear Test's. When a rise starts while another still goes on,
+  the original game drops what is left of the first. With this rule the two
+  go on as one, because an Immediate turn doesn't wait for the water to stop:
+  in the longer of the times they have left, in whole seconds. The water
+  stops at the map's top.
+
 How a match is set up is in [setup.md](setup.md), and its sound in
 [audio.md](audio.md).

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // libFuzzer target for wh::match_setup's WORMHEAD rules parsing and
-// conversion: a block reads and converts the same twice, an unreadable or
-// unplayable block is refused with its own blocker, active rules are played as
-// they were read or refused when this version doesn't support them, and whether
-// a game's rules can be played agrees with the match request parser.
+// conversion: a block reads and converts the same twice, a block of a later
+// version, an unreadable one and an unplayable one are each refused with a
+// blocker of its own, active rules are played as they were read or refused when
+// this version doesn't support them, and whether a game's rules can be played
+// agrees with the match request parser.
 #include <wh/assets/game_files/wormhead_rules.hh>
 #include <wh/match_setup/wormhead_rules.hh>
 #include <wh/sim/state/wormhead_rules.hh>
@@ -101,9 +102,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 require(!for_match.value().has_value());
             }
         } else {
+            const bool later_version = read.error() == assets::RulesProblem::OTHER_VERSION ||
+                                       read.error() == assets::RulesProblem::UNKNOWN_RULE;
             require(!parsed.has_value());
             if (!parsed) {
-                require(parsed.error().blocker == setup::SetupBlocker::UNREADABLE_RULES);
+                require(parsed.error().blocker ==
+                        (later_version ? setup::SetupBlocker::NEWER_RULES : setup::SetupBlocker::UNREADABLE_RULES));
                 require(!for_match.has_value());
                 if (!for_match) {
                     require(for_match.error() == parsed.error());

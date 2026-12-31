@@ -104,7 +104,13 @@ struct RoundsRules {
     std::int32_t height = HEIGHT;
     // The second team is the first one's ally.
     bool allies = false;
+    std::optional<wh::assets::WormheadRisingWaterRule> rising_water{};
 };
+
+// The scheme's WORMHEAD rules for `rules`.
+inline wh::assets::WormheadRules wormhead_rules_of(const RoundsRules& rules) {
+    return {.turn_mode = rules.turn_mode, .turn_end = rules.turn_end, .rising_water = rules.rising_water};
+}
 
 inline void make_eventful(OnlineChoices& choices) {
     constexpr std::size_t WEAPON_BYTES = 4;
@@ -177,8 +183,7 @@ inline OnlineChoices simultaneous_choices(std::size_t peer_count, std::uint8_t l
     choices.from_wormnet = true;
     choices.local_slot = local_slot;
     choices.local_name = std::format("Player{}", local_slot);
-    choices.wormhead_rules =
-        wh::assets::write_wormhead_rules({.turn_mode = rules.turn_mode, .turn_end = rules.turn_end}).value();
+    choices.wormhead_rules = wh::assets::write_wormhead_rules(wormhead_rules_of(rules)).value();
     return choices;
 }
 

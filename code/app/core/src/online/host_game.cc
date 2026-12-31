@@ -139,7 +139,7 @@ bool same_hosted_scheme(const protocol::lobby::HostedScheme& left, const protoco
 Toast::Words unplayable_rules_notice(std::string_view scheme_name) {
     return Toast::Words{.heading = "WORMHEAD rules aren't playable yet",
                         .name = std::string(scheme_name),
-                        .reason = "Only Standard mode with Sequential or Simultaneous turns can be played online yet."};
+                        .reason = "Only Turn mode, Turn end and Rising water can be played online yet."};
 }
 
 // Encodes `rules` for a WORMHEAD lobby when this build can play them; nullopt

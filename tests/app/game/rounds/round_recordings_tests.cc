@@ -41,6 +41,7 @@ namespace {
 
 namespace wagame = wh::protocol::wagame;
 
+using wh::assets::WormheadRisingWaterRule;
 using wh::assets::WormheadTurnEndPolicy;
 using wh::assets::WormheadTurnMode;
 using wh::controls::Devices;
@@ -58,6 +59,7 @@ using wh::protocol::commands::Id;
 
 constexpr std::uint8_t TURN_SECONDS = 6;
 constexpr std::uint8_t ROUND_SECONDS = 25;
+constexpr WormheadRisingWaterRule RISES_BEFORE_EVERY_TURN{.first_turn = 0, .interval = 1, .rise_pixels = 10};
 
 RoundsRules busy_rules(WormheadTurnMode turn_mode, WormheadTurnEndPolicy turn_end) {
     return {.turn_end = turn_end,
@@ -122,6 +124,10 @@ public:
 };
 
 constexpr std::uint64_t LONGEST_MS = std::uint64_t{15} * 60 * 1000;
+
+// The most frames a match with turns in sequence waits for its peers at its
+// end, which a playback has none of.
+constexpr std::uint32_t LONGEST_END = 200;
 
 std::vector<wagame::RecordedCommand> commands_of(const wagame::File& file) {
     const auto summary = wagame::summarize(file);
@@ -265,9 +271,41 @@ TEST_CASE("a recording of an online match whose turns end at once plays the same
         const auto file = saved_recording(rig.game, match);
         CHECK(recording_file(rig.game, file).wormhead ==
               part_of({.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}, true));
-        // The match's end waits for the peers, which a playback has none of.
-        constexpr std::uint32_t LONGEST_END = 200;
         CHECK(check_plays_back(rig.game, file, played.traces[slot]) + LONGEST_END > played.traces[slot].last_frame());
+    }
+}
+
+TEST_CASE("the water rises on every machine of a match alike, and in the match's recordings", "[game][online]") {
+    const auto turn_mode = GENERATE(WormheadTurnMode::SEQUENTIAL, WormheadTurnMode::SIMULTANEOUS);
+    const auto turn_end = GENERATE(WormheadTurnEndPolicy::SETTLE, WormheadTurnEndPolicy::IMMEDIATE);
+    CAPTURE(turn_mode, turn_end);
+    constexpr std::size_t PEERS = 2;
+    constexpr std::uint8_t NUCLEAR_TEST = 1;
+    RoundsRules rules = busy_rules(turn_mode, turn_end);
+    rules.sudden_death = NUCLEAR_TEST;
+    rules.rising_water = RISES_BEFORE_EVERY_TURN;
+    PlayedMatch played(PEERS, rules);
+    RoundsRig& rig = played.rig;
+    const std::int32_t start_level = MatchAccess::water_level(*rig.matches[0]);
+    while (played.now_ms < LONGEST_MS && (!rig.matches[0]->end() || !rig.matches[1]->end())) {
+        played.frame();
+    }
+
+    CHECK(start_level - MatchAccess::water_level(*rig.matches[0]) >= 2 * RISES_BEFORE_EVERY_TURN.rise_pixels);
+    for (std::size_t slot = 0; slot < PEERS; ++slot) {
+        CAPTURE(slot);
+        Match& match = *rig.matches[slot];
+        REQUIRE(match.end() == MatchEnd::ROUND_ENDED);
+        CHECK(MatchAccess::water_level(match) == MatchAccess::water_level(*rig.matches[0]));
+        const auto file = saved_recording(rig.game, match);
+        CHECK(recording_file(rig.game, file).wormhead == part_of(wh::game::test::wormhead_rules_of(rules), true));
+        const std::uint32_t played_to = check_plays_back(rig.game, file, played.traces[slot]);
+        const std::uint32_t last_frame = played.traces[slot].last_frame();
+        if (turn_mode == WormheadTurnMode::SIMULTANEOUS) {
+            CHECK(played_to == last_frame);
+        } else {
+            CHECK(played_to + LONGEST_END > last_frame);
+        }
     }
 }
 
@@ -276,8 +314,9 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
     const auto rules =
         GENERATE(Rules{.turn_mode = WormheadTurnMode::SEQUENTIAL, .turn_end = WormheadTurnEndPolicy::IMMEDIATE},
                  Rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::SETTLE},
-                 Rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE});
-    CAPTURE(rules.turn_mode, rules.turn_end);
+                 Rules{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE},
+                 Rules{.rising_water = RISES_BEFORE_EVERY_TURN});
+    CAPTURE(rules.turn_mode, rules.turn_end, rules.rising_water.has_value());
     wh::match_setup::test::SyntheticGame game;
     wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
                                      wh::testing::animated_worm_sprites());

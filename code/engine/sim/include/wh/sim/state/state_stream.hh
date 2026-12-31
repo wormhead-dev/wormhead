@@ -30,6 +30,7 @@ struct StateImage {
     std::optional<SimultaneousTurnState> simultaneous_turns;
     ImmediateShots immediate_shots{};
     RoundGate round_gate{};
+    std::uint32_t scheduled_rises = 0;
     // Each object's own random numbers, in the order the records hold the
     // objects; none for a match that doesn't wait between its rounds.
     std::vector<std::optional<std::uint32_t>> object_random{};

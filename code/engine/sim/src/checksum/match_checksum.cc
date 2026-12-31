@@ -67,6 +67,10 @@ std::uint32_t wormhead_rules_checksum(const MatchState& state) {
     put_word(bytes, static_cast<std::uint32_t>(water.first_turn));
     put_word(bytes, static_cast<std::uint32_t>(water.interval));
     put_word(bytes, static_cast<std::uint32_t>(water.rise_pixels));
+    if (rules.rising_water) {
+        put_word(bytes, state.scheduled_rises);
+    }
+
     return hash_bytes(bytes);
 }
 

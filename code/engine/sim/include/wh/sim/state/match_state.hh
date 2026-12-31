@@ -92,6 +92,10 @@ struct MatchState {
     // The gate between an online Immediate match's turns (round_gate.hh): outside
     // the stream, kept by the reload, and in that match's checksum.
     RoundGate round_gate;
+    // How many rises of the scheme's rising water (WormheadRisingWaterRule)
+    // the match has had: outside the stream, kept by the reload, and in the
+    // checksum of a match with that rule.
+    std::uint32_t scheduled_rises = 0;
     // Set only while delivering a launch or an attack.
     std::uint32_t immediate_shot_in_scope = 0;
     // Set only while an object of a match that waits between its rounds is

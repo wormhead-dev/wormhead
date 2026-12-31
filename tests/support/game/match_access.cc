@@ -22,6 +22,10 @@ void MatchAccess::advance_frame(Match& match, std::uint64_t now_ms, controls::De
 
 std::uint32_t MatchAccess::frame_number(const Match& match) { return match.playing_->engine.match().data.frame.frame; }
 
+std::int32_t MatchAccess::water_level(const Match& match) {
+    return match.playing_->engine.match().data.frame.water_level;
+}
+
 const std::string& MatchAccess::wormhead_phase(const Match& match) { return match.wormhead_phase(); }
 
 }  // namespace wh::game::test

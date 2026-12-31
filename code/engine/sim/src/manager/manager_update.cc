@@ -7,6 +7,7 @@
 #include <manager/crate_drop.hh>
 #include <manager/lines.hh>
 #include <manager/manager_sound.hh>
+#include <manager/rising_water.hh>
 #include <manager/standings.hh>
 #include <manager/turn.hh>
 #include <match/camera.hh>
@@ -394,6 +395,8 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
         }
     }
 
+    // The scheme's rise and sudden death's are one when both are due.
+    const bool scheduled_rise = raise_scheduled_water(manager, delivery);
     if (turn.water_rise_pending != 0 &&
         (!settings.rules().water_rise_needs_amount() || settings.water_rise_per_turn != 0)) {
         send_registered(delivery, 0, RegistryKind::MANAGER,
@@ -406,6 +409,10 @@ bool before_next_turn(Manager& manager, MatchDelivery& delivery) {
             match.data.teams.teams[0].previous_alliance_group = 0;
         }
 
+        return true;
+    }
+
+    if (scheduled_rise) {
         return true;
     }
 
