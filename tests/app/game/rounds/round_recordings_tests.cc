@@ -194,16 +194,28 @@ wh::game::LocalChoices offline_choices(const wh::assets::WormheadRules& rules, s
     return chosen;
 }
 
-// Plays `match` to its end with the player who never rests of `seed`, and tells
-// how many instant replays it came to.
-std::size_t play_out(Match& match, std::uint32_t seed, MatchTrace& trace) {
+// How a match on one computer is played.
+struct Pace {
+    std::uint64_t frame_ms = wh::game::test::FRAME_MS;
+    // The player thinks for a while after every few moves, else never rests.
+    bool thinks = false;
+};
+
+// Plays `match` to its end with the player of `seed`, and tells how many instant
+// replays it came to.
+std::size_t play_out(Match& match, std::uint32_t seed, MatchTrace& trace, const Pace& pace = {}) {
+    constexpr std::uint64_t MOVES_MS = 4'000;
+    constexpr std::uint64_t MOVES_AND_THINKS_MS = 16'000;
     trace.see(match);
     Devices devices;
     RestlessPlayer player(seed);
     std::size_t instant_replays = 0;
     std::uint32_t frame = 0;
-    for (std::uint64_t now_ms = 0; now_ms < LONGEST_MS && !match.end(); now_ms += wh::game::test::FRAME_MS) {
-        player.play(now_ms, devices);
+    for (std::uint64_t now_ms = 0; now_ms < LONGEST_MS && !match.end(); now_ms += pace.frame_ms) {
+        if (!pace.thinks || now_ms % MOVES_AND_THINKS_MS < MOVES_MS) {
+            player.play(now_ms, devices);
+        }
+
         match.advance(now_ms, devices);
         trace.see(match);
         // The match goes back to the turn's start for one.
@@ -449,6 +461,31 @@ TEST_CASE("a match by the original's rules goes on after an instant replay as it
     const auto file = saved_recording(game, *match);
     CHECK_FALSE(recording_file(game, file).wormhead.has_value());
     CHECK(check_plays_back(game, file, trace) == trace.last_frame());
+}
+
+TEST_CASE("a match with WORMHEAD rules plays as its recording does at 30 frames a second", "[game]") {
+    // A worm left alone for ten seconds calls out, and the match counts them by the
+    // display's ticks, of which a slow display has two before some of the steps.
+    struct Played {
+        wh::assets::WormheadRules rules;
+        std::uint32_t player = 0;
+    };
+
+    const auto played =
+        GENERATE(Played{{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}, 1},
+                 Played{{.rising_water = RISES_BEFORE_EVERY_TURN}, 2});
+    CAPTURE(played.rules.turn_mode, played.player);
+    constexpr Pace THIRTY_A_SECOND{.frame_ms = 33, .thinks = true};
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match =
+        Match::start(offline_choices(played.rules), game.folder().root(),
+                     wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    MatchTrace trace;
+    play_out(*match, played.player, trace, THIRTY_A_SECOND);
+    CHECK(check_plays_back(game, saved_recording(game, *match), trace) == trace.last_frame());
 }
 
 TEST_CASE("a machine that loses its host saves the match up to there", "[game][online][simultaneous]") {

@@ -106,8 +106,8 @@ struct EngineOptions {
     // what the ticks did between the steps instead.
     bool tick_messages = true;
     // When set, every step receives this exact display tick count instead of
-    // consuming wall-clock ticks (keeps simultaneous online play-out checksums
-    // independent of display cadence).
+    // consuming wall-clock ticks (keeps the checksums of a match by WORMHEAD's
+    // own rules independent of display cadence).
     std::optional<std::int32_t> fixed_display_ticks{};
 };
 

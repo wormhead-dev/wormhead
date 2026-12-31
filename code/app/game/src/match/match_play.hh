@@ -242,6 +242,9 @@ struct MatchPlay {
     // round does, but for one that a host plays alone by the original game's
     // rules.
     bool network = false;
+    // Whether this machine plays the match by WORMHEAD's own rules, where every
+    // step hears one tick of the display.
+    bool wormhead_rules = false;
     // The round's recording, until it is saved.
     std::optional<RoundLog> log;
 
