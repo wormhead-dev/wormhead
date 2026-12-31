@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -191,6 +192,40 @@ TEST_CASE("objects numbered anew lose their looks and start them again at the ne
     view.after_step(*fixture.base.match);
     view.presentation(*fixture.base.match);
     CHECK(frame(view, fixture).pictures.store.worm_texts.texts.empty());
+}
+
+TEST_CASE("after a reload each object's look starts again, whatever kind had its number before",
+          "[match-view][worms]") {
+    Fixture fixture;
+    sim::MatchState& match = *fixture.base.match;
+    const sim::ObjectId crate = match.objects.add(match.objects.root(), sim::Crate{});
+    MatchView view = fixture.view();
+    view.after_step(match);
+    // An instant replay builds the match's objects again and numbers them
+    // anew: the worm has the crate's old number, and the crate the worm's.
+    std::swap(match.objects.at(fixture.worm_id).kind, match.objects.at(crate).kind);
+    view.reloaded();
+    view.presentation(match);
+    view.after_step(match);
+    view.presentation(match);
+    const Drawn drawn = frame(view, fixture);
+    CHECK_FALSE(drawn.refusals.worms.has_value());
+    CHECK(drawn.texts_have("Bob"));
+}
+
+TEST_CASE("a reload puts away the weapon's icon a worm showed", "[match-view][worms]") {
+    Fixture fixture;
+    MatchView view = fixture.view();
+    fixture.worm().shown.icon_weapon = wh::ids::Weapon::BAZOOKA;
+    sim::write_target(fixture.worm().shown, sim::ShownValue::ICON_POP, fixture.worm().shown.icon_pop, Fixed::ONE_RAW);
+    fixture.worm().block.active = 1;
+    view.after_step(*fixture.base.match);
+    view.presentation(*fixture.base.match);
+    REQUIRE(shows_box(frame(view, fixture, fixture.icons).list));
+    // The worm built again shows no icon yet.
+    fixture.worm().shown = {};
+    view.reloaded();
+    CHECK_FALSE(shows_box(frame(view, fixture, fixture.icons).list));
 }
 
 TEST_CASE("a worm on a rope draws the rope from its anchor", "[match-view][worms]") {

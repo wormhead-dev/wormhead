@@ -258,12 +258,17 @@ public:
     // from the snapshot: the landscape entity starts over at the next step (the
     // debris spread evenly, the waves from phase 0), and the manager's children
     // outside the stream (the effects, the sprite pool, the chips) are gone.
-    // The effects' generator is the match's and stays.
+    // The effects' generator is the match's and stays. The other objects are
+    // built again too, with none of what they kept for their drawing: the
+    // teams' cursors are down and their strips out of sight, and the worms,
+    // crates, shots and fires, whose numbers are new, start their looks again
+    // (renumbered).
     void reloaded();
-    // The match's objects were numbered anew (a frontend that takes another
-    // program's match over): the looks kept by object are forgotten, and
-    // each object starts its look again at the next step. wh-sim never reuses
-    // a number, so a match that only steps never needs this.
+    // The match's objects were numbered anew (by a reload, or as a frontend
+    // takes another program's match over): the looks kept by object are
+    // forgotten, and each object starts its look again at the next step.
+    // wh-sim never reuses a number between reloads, so a match that only steps
+    // never needs this.
     void renumbered();
     // Forgets caches of surfaces kept outside the view (for a clone drawn into
     // fresh MatchTextPictures), so the next frame redraws them.

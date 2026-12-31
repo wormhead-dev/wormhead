@@ -25,9 +25,10 @@ namespace {
 namespace sim = wh::sim;
 namespace fakes = wh::renderer::match_view::testing;
 
-constexpr std::uint32_t PARACHUTE_SPRITE = 99;  // wcrate2.spr
-constexpr std::uint32_t FALLING_SPRITE = 96;    // wcrate1.spr
-constexpr std::uint32_t MARKER_SPRITE = 44;     // cmarker.spr
+constexpr std::uint32_t PARACHUTE_SPRITE = 99;     // wcrate2.spr
+constexpr std::uint32_t FALLING_SPRITE = 96;       // wcrate1.spr
+constexpr std::uint32_t MARKER_SPRITE = 44;        // cmarker.spr
+constexpr std::uint32_t FLYING_FIRE_SPRITE = 123;  // petrol-4.spr
 constexpr std::int32_t PARACHUTE = 101;
 constexpr std::int32_t FALLING = 104;
 constexpr std::array<std::string_view, 2> WEAPON_NAMES{"", "Bazooka"};
@@ -134,7 +135,8 @@ TEST_CASE("a crate's contents show while the Crate Spy shows them", "[match-view
     CHECK(std::ranges::contains(hidden.store.object_texts.texts, std::string("???")));
 }
 
-TEST_CASE("a crate sways at each display tick and starts again in a new state", "[match-view][crates]") {
+TEST_CASE("a crate sways at each display tick and starts again after a reload and in a new state",
+          "[match-view][crates]") {
     Fixture fixture;
     MatchView view = fixture.view();
     view.after_step(*fixture.base.match);
@@ -149,6 +151,12 @@ TEST_CASE("a crate sways at each display tick and starts again in a new state", 
     view.presentation(*fixture.base.match);
     view.presentation(*fixture.base.match);
     CHECK(phase(PARACHUTE_SPRITE) == 2 * 0x51E);
+    // Built again by a reload, it hangs straight.
+    view.reloaded();
+    CHECK(phase(PARACHUTE_SPRITE) == 0);
+    view.after_step(*fixture.base.match);
+    view.presentation(*fixture.base.match);
+    CHECK(phase(PARACHUTE_SPRITE) == 0x51E);
     // Falling, it starts again and sways faster; a donor card slower.
     fixture.crate().entity.block.state = FALLING;
     view.after_step(*fixture.base.match);
@@ -216,4 +224,28 @@ TEST_CASE("a fire draws by its key; a walking shot in flight is advanced flying"
     match.objects.sweep();
     wh::renderer::DrawList again;
     CHECK_FALSE(view.frame(match, input, pictures.match, again).objects.has_value());
+}
+
+TEST_CASE("a blown fire that stops keeps the way it flew, until a reload", "[match-view][crates]") {
+    fakes::MatchFixture fixture;
+    sim::MatchState& match = *fixture.match;
+    sim::Fire fire{};
+    fire.block.blown = 1;
+    fire.block.speed_x = Fixed::from_int(1);
+    const sim::ObjectId fire_id = match.objects.add(match.objects.root(), fire);
+    MatchView view({.settings = *fixture.settings, .panel_wanted = true});
+    const auto way = [&] {
+        fakes::Pictures pictures;
+        wh::renderer::DrawList list;
+        static_cast<void>(view.frame(match, fakes::input(), pictures.match, list));
+        const auto drawn = sprites_of(list, FLYING_FIRE_SPRITE);
+        REQUIRE(drawn.size() == 1);
+        return drawn.front().phase;
+    };
+    const std::int32_t flown = way();
+    REQUIRE(flown != 0);
+    match.objects.get<sim::Fire>(fire_id).block.speed_x = Fixed{};
+    CHECK(way() == flown);
+    view.reloaded();
+    CHECK(way() == 0);
 }

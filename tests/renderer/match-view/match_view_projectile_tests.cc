@@ -157,4 +157,7 @@ TEST_CASE("a shot's sprite turns after the step as the match told, and rolls wit
     objects.remove(removed);
     view.presentation(*fixture.match);
     CHECK(phases() == std::vector{first + 0x100, (first_rolled + (0x20000 / 100) + 0xCCC) & 0xFFFF});
+    // Built again by a reload, each starts as it was launched.
+    view.reloaded();
+    CHECK(phases() == std::vector{first, first_rolled});
 }
