@@ -299,7 +299,13 @@ TEST_CASE("the water rises on every machine of a match alike, and in the match's
         CHECK(MatchAccess::water_level(match) == MatchAccess::water_level(*rig.matches[0]));
         const auto file = saved_recording(rig.game, match);
         CHECK(recording_file(rig.game, file).wormhead == part_of(wh::game::test::wormhead_rules_of(rules), true));
-        CHECK(check_plays_back(rig.game, file, played.traces[slot]) + LONGEST_END > played.traces[slot].last_frame());
+        const std::uint32_t played_to = check_plays_back(rig.game, file, played.traces[slot]);
+        const std::uint32_t last_frame = played.traces[slot].last_frame();
+        if (turn_mode == WormheadTurnMode::SIMULTANEOUS) {
+            CHECK(played_to == last_frame);
+        } else {
+            CHECK(played_to + LONGEST_END > last_frame);
+        }
     }
 }
 
