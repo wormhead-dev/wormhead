@@ -256,6 +256,37 @@ TEST_CASE("a recording of a host who played alone plays the same match", "[game]
     CHECK(check_plays_back(played.rig.game, file, played.traces[0]) == played.traces[0].last_frame());
 }
 
+TEST_CASE("a recording of an online match by WA's rules plays the same match, a host's alone too", "[game][online]") {
+    const auto peers = GENERATE(std::size_t{1}, std::size_t{2});
+    CAPTURE(peers);
+    PlayedMatch played(peers, busy_rules(WormheadTurnMode::SEQUENTIAL, WormheadTurnEndPolicy::SETTLE));
+    RoundsRig& rig = played.rig;
+    const auto plays = [](const auto& match) { return !match->end(); };
+    std::uint32_t frame = 0;
+    bool replayed = false;
+    while (played.now_ms < LONGEST_MS && std::ranges::any_of(rig.matches, plays)) {
+        played.frame();
+        const std::uint32_t before = std::exchange(frame, MatchAccess::frame_number(*rig.matches[0]));
+        replayed = replayed || frame < before;
+    }
+
+    // An instant replay takes the match back to its turn's start. Over a
+    // network there is none; a host alone has no network.
+    CHECK(replayed == (peers == 1));
+    for (std::size_t slot = 0; slot < peers; ++slot) {
+        CAPTURE(slot);
+        Match& match = *rig.matches[slot];
+        REQUIRE(match.end() == MatchEnd::ROUND_ENDED);
+        const auto file = saved_recording(rig.game, match);
+        const wagame::File recorded = recording_file(rig.game, file);
+        CHECK(recorded.container_format == wagame::NEWEST_FORMAT);
+        CHECK_FALSE(recorded.wormhead.has_value());
+        // The match's end waits for the peers, which a playback has none of.
+        const std::uint32_t longest_wait = peers == 1 ? 0 : 200;
+        CHECK(check_plays_back(rig.game, file, played.traces[slot]) + longest_wait >= played.traces[slot].last_frame());
+    }
+}
+
 TEST_CASE("a recording of an online match whose turns end at once plays the same match", "[game][online]") {
     constexpr std::size_t PEERS = 2;
     PlayedMatch played(PEERS, busy_rules(WormheadTurnMode::SEQUENTIAL, WormheadTurnEndPolicy::IMMEDIATE));

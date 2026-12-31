@@ -238,6 +238,10 @@ struct MatchPlay {
     // An online round's session, which outlives the engine that plays over
     // it until the round is finished.
     std::unique_ptr<OnlinePlay> online;
+    // Whether the match runs over a network (HostSwitches::network): an online
+    // round does, but for one that a host plays alone by the original game's
+    // rules.
+    bool network = false;
     // The round's recording, until it is saved.
     std::optional<RoundLog> log;
 

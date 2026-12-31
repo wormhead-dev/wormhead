@@ -48,8 +48,9 @@ namespace wh::game {
 [[nodiscard]] std::expected<std::unique_ptr<protocol::session::Session>, std::string> round_session(
     const sim::Settings& settings, std::vector<protocol::session::Link*> links);
 
-// An online round as the match plays it: the session its commands go
-// through, and what its end is counted from.
+// An online round as the match plays it: the session its commands go through
+// when it has a network (MatchPlay::network), and what its end is counted
+// from.
 class OnlinePlay {
 public:
     // `request` as the round set up from it, `launched` its pre-match as the

@@ -3,10 +3,14 @@
 The session carries a networked match's commands between the machines.
 `wh::protocol::session` follows it (section 10, "What the library does").
 
-The session exists only in an online match. It owns no socket: it talks to
-up to 12 framed TCP connections (whose framing is `wh::protocol::framing`)
-through their receive, send and close, and it reads three things of each:
-whether it is connected, its send backlog and its channel.
+By the original game's rules, the session exists only in an online match that
+more than one player plays: a host who plays alone has none
+([hosting.md](../../design/lobby/hosting.md), section 12). A match with
+WORMHEAD rules has one however many play it. The session owns no socket: it
+talks to up to 12 framed TCP connections (whose framing is
+`wh::protocol::framing`) through their receive, send and close, and it reads
+three things of each: whether it is connected, its send backlog and its
+channel.
 
 ## 1. What the session holds
 

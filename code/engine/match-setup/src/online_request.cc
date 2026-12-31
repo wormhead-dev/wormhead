@@ -161,6 +161,17 @@ setup::TeamChoice team_choice(const OnlineTeam& selector, std::int32_t logic_ver
     return choice;
 }
 
+// Whether the round runs over a network. The original game's network is the
+// host's connections to the other players who take part, so a host who plays
+// alone has none and plays the round as one on this computer: without the
+// Invisibility, with the turn's instant replay, and paused by the Escape menu.
+// Its recording lists one player, and plays back the same way. A round with
+// WORMHEAD rules has the network however many play, and its recording says so.
+bool runs_over_network(const setup::MatchRequest& request) {
+    const auto takes_part = [](const std::optional<setup::PlayerChoice>& player) { return player.has_value(); };
+    return request.wormhead_rules.has_value() || std::ranges::count_if(request.players, takes_part) > 1;
+}
+
 }  // namespace
 
 std::expected<OnlineRequest, setup::SetupStop> online_request(const OnlineChoices& choices,
@@ -260,8 +271,7 @@ std::expected<OnlineRequest, setup::SetupStop> online_request(const OnlineChoice
     request.rolling_seed = rolling_seed;
     request.host = choices.host;
     request.host.from_wormnet = choices.from_wormnet;
-    // The round gets the session's event sink.
-    request.host.network = true;
+    request.host.network = runs_over_network(request);
     return OnlineRequest{.live = {.request = std::move(request), .land = std::move(*land)}, .menu = {}};
 }
 
@@ -279,6 +289,8 @@ std::expected<OnlineRequest, setup::SetupStop> next_online_request(const OnlineC
     next.map = fresh->live.request.map;
     next.rolling_seed = fresh->live.request.rolling_seed;
     next.logic_version = choices.logic_version;
+    // The others may all have left since the round before.
+    next.host.network = runs_over_network(next);
     // next_round_request kept the counted round's WORMHEAD rules; the
     // effective round still has to pass this build's gate.
     if (next.wormhead_rules) {

@@ -54,6 +54,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -184,6 +185,13 @@ OnlineChoices on_library_map(OnlineChoices choices) {
     choices.map_thm.clear();
     choices.map_name = LIBRARY_MAP;
     choices.map_flag = wh::assets::named_map_cavern(LIBRARY_MAP);
+    return choices;
+}
+
+// The same after the guest left: the host alone, with its team.
+OnlineChoices host_alone(OnlineChoices choices) {
+    choices.players.at(GUEST_ROW) = {};
+    choices.teams[1] = {};
     return choices;
 }
 
@@ -332,6 +340,64 @@ BothEnds play_round(Machines& machines, std::uint32_t seed = SEED,
     CHECK(guest.end() == MatchEnd::ROUND_ENDED);
     return {.hosted = host.finish_online(RANDOM).value(), .joined = guest.finish_online(RANDOM).value()};
 }
+
+// A machine's player at the Escape menu of its shown match, `frame` a frame of
+// the app's time with the player's `keys`.
+struct MenuPlayer {
+    Match& match;
+    Devices& keys;
+    std::function<void()> frame;
+    // What Minimise did, pressed on the way down: whether the app was asked to
+    // minimise, and whether the menu closed.
+    bool minimised = false;
+    bool minimise_closes = false;
+
+    void press(wh::controls::Key key) {
+        keys.apply(wh::controls::KeyEvent{.key = key, .down = true});
+        frame();
+        keys.apply(wh::controls::KeyEvent{.key = key, .down = false});
+    }
+
+    // The pointer moved by `dy`, and its button pressed for a frame.
+    void click(std::int32_t dy) {
+        keys.apply(wh::controls::PointerMotion{.dx = 0, .dy = dy});
+        keys.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
+        frame();
+        keys.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
+        frame();
+    }
+
+    // Escape opens the menu; the pointer goes up past its lines and comes down
+    // a step a frame, pressing, until a press asks to confirm: Quit, the one
+    // choice to confirm in an online round. A menu that Minimise closed is
+    // opened again, where it was.
+    void ask_to_quit() {
+        constexpr std::int32_t PAST_THE_TOP = -1000;
+        constexpr std::int32_t STEP = 2;
+        press(wh::controls::Key::ESCAPE);
+        REQUIRE(match.escape_menu() == EscapeMenuShown::MENU);
+        keys.apply(wh::controls::PointerMotion{.dx = 0, .dy = PAST_THE_TOP});
+        frame();
+        for (std::int32_t moved = 0; moved < wh::renderer::match_view::PAUSE_MENU_HEIGHT &&
+                                     match.escape_menu() != EscapeMenuShown::CONFIRMATION;
+             moved += STEP) {
+            click(STEP);
+            minimised = match.take_minimise() || minimised;
+            if (match.escape_menu() == EscapeMenuShown::NONE) {
+                minimise_closes = true;
+                press(wh::controls::Key::ESCAPE);
+            }
+        }
+
+        REQUIRE(match.escape_menu() == EscapeMenuShown::CONFIRMATION);
+    }
+
+    // The confirmation opens pointing at "Yes".
+    void confirm() {
+        click(0);
+        CHECK(match.escape_menu() == EscapeMenuShown::NONE);
+    }
+};
 
 // What both machines' results have alike: not the match's time, which counts
 // how long each waited for the other at the round's end.
@@ -534,10 +600,8 @@ TEST_CASE("an online match's next round after a player left is the players and t
 
     // The guest left with its team: the host's lobby has its own row and
     // team, with the win its tables counted.
-    OnlineChoices next =
-        counted_by_lobby(on_library_map(round_choices(HOST_ROW, first.hosted.rolling_seed)), first.hosted.over);
-    next.players.at(GUEST_ROW) = {};
-    next.teams[1] = {};
+    const OnlineChoices next = host_alone(
+        counted_by_lobby(on_library_map(round_choices(HOST_ROW, first.hosted.rolling_seed)), first.hosted.over));
     const OnlineRound round{.choices = next, .links = {}, .before = first.hosted.played};
     const auto launch = wh::game::online_launch(round, wh::assets::test::made_builtin_schemes());
     REQUIRE(launch);
@@ -547,7 +611,8 @@ TEST_CASE("an online match's next round after a player left is the players and t
     CHECK(request.teams.at(0).value().wins == 1);
     CHECK_FALSE(request.teams.at(1).has_value());
 
-    // The host plays the round alone, its session on no connection.
+    // The host plays the round alone, and so without a network.
+    CHECK_FALSE(request.host.network);
     auto host = Match::start_online(round, machines.game.folder().root(),
                                     wh::testing::folder_builtin_schemes(machines.game.folder().root()),
                                     wh::controls::default_bindings());
@@ -663,43 +728,12 @@ TEST_CASE("Quit in an online round's Escape menu ends the round here uncounted, 
         both();
     }
 
-    // Escape opens the menu; the pointer goes up past its lines and comes
-    // down a step a frame, pressing, until a press asks to confirm. Online,
-    // Minimise closes the menu, and Escape opens it again where it was.
-    const auto escape = [&] {
-        guest_keys.apply(wh::controls::KeyEvent{.key = wh::controls::Key::ESCAPE, .down = true});
-        both();
-        guest_keys.apply(wh::controls::KeyEvent{.key = wh::controls::Key::ESCAPE, .down = false});
-    };
-    const auto click = [&](std::int32_t dy) {
-        guest_keys.apply(wh::controls::PointerMotion{.dx = 0, .dy = dy});
-        guest_keys.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = true});
-        both();
-        guest_keys.apply(wh::controls::PointerButtonEvent{.button = wh::controls::MouseButton::LEFT, .down = false});
-        both();
-    };
-    constexpr std::int32_t PAST_THE_TOP = -1000;
-    constexpr std::int32_t STEP = 2;
-    escape();
-    REQUIRE(guest.escape_menu() == EscapeMenuShown::MENU);
-    guest_keys.apply(wh::controls::PointerMotion{.dx = 0, .dy = PAST_THE_TOP});
-    both();
-    bool minimised = false;
-    for (std::int32_t moved = 0;
-         moved < wh::renderer::match_view::PAUSE_MENU_HEIGHT && guest.escape_menu() != EscapeMenuShown::CONFIRMATION;
-         moved += STEP) {
-        click(STEP);
-        if (guest.escape_menu() == EscapeMenuShown::NONE) {
-            minimised = guest.take_minimise();
-            escape();
-        }
-    }
-
-    CHECK(minimised);
-    REQUIRE(guest.escape_menu() == EscapeMenuShown::CONFIRMATION);
-    // The confirmation opens pointing at "Yes".
-    click(0);
-    CHECK(guest.escape_menu() == EscapeMenuShown::NONE);
+    // Over a network Minimise closes the menu, and the match plays on.
+    MenuPlayer player{.match = guest, .keys = guest_keys, .frame = both};
+    player.ask_to_quit();
+    CHECK(player.minimised);
+    CHECK(player.minimise_closes);
+    player.confirm();
     while (now <= MOST_TIME_MS && !(host.end() && guest.end())) {
         both();
     }
@@ -713,6 +747,78 @@ TEST_CASE("Quit in an online round's Escape menu ends the round here uncounted, 
     const OnlineRoundEnd hosted = host.finish_online(RANDOM).value();
     CHECK(hosted.over ==
           lobby::RoundOver{.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = HOST_COLOUR, .counted = true});
+}
+
+TEST_CASE("an online round of a host who plays alone waits for its player as an offline one does, and counts",
+          "[game][online]") {
+    Machines machines;
+    machines.install_library_map();
+    auto started = Match::start_online(
+        OnlineRound{.choices = host_alone(on_library_map(round_choices(HOST_ROW))), .links = {}, .before = {}},
+        machines.game.folder().root(), wh::testing::folder_builtin_schemes(machines.game.folder().root()),
+        wh::controls::default_bindings());
+    REQUIRE(started);
+    Match host = std::move(started).value();
+    CHECK(host.online());
+    CHECK(host.online_host());
+    constexpr std::int32_t WIDTH = 640;
+    constexpr std::int32_t HEIGHT = 480;
+    REQUIRE(host.show(WIDTH, HEIGHT, {}));
+    Devices keys;
+    std::uint64_t now = 0;
+    const auto frame = [&] {
+        host.advance(now, keys);
+        now += FrameClock::FRAME_MS;
+    };
+    constexpr std::uint64_t A_WHILE_MS = 1000;
+    while (now < A_WHILE_MS) {
+        frame();
+    }
+
+    // Nobody else plays on: the match waits while a line is typed, and while
+    // the Escape menu is open, which Minimise leaves open.
+    MenuPlayer player{.match = host, .keys = keys, .frame = frame};
+    player.press(wh::controls::Key::PAGE_DOWN);
+    REQUIRE(host.typing());
+    std::size_t steps = host.steps();
+    for (const std::uint64_t until = now + A_WHILE_MS; now < until;) {
+        frame();
+    }
+
+    CHECK(host.steps() == steps);
+    player.press(wh::controls::Key::PAGE_UP);
+    REQUIRE_FALSE(host.typing());
+    steps = host.steps();
+    player.ask_to_quit();
+    CHECK(player.minimised);
+    CHECK_FALSE(player.minimise_closes);
+    CHECK(host.steps() == steps);
+
+    const auto play_to_end = [&] {
+        while (now <= MOST_TIME_MS && !host.end()) {
+            frame();
+        }
+    };
+    lobby::RoundOver over;
+    SECTION("played to its end") {
+        // Back to the menu, and to the match.
+        player.press(wh::controls::Key::ESCAPE);
+        player.press(wh::controls::Key::ESCAPE);
+        REQUIRE(host.escape_menu() == EscapeMenuShown::NONE);
+        play_to_end();
+        CHECK(host.steps() > steps);
+        over = {.end = lobby::RoundEnd::NEXT_ROUND, .winner_alliance = HOST_COLOUR, .counted = true};
+    }
+
+    SECTION("left with Quit") {
+        player.confirm();
+        play_to_end();
+    }
+
+    REQUIRE(host.end() == MatchEnd::ROUND_ENDED);
+    const OnlineRoundEnd ended = host.finish_online(RANDOM).value();
+    CHECK(ended.over == over);
+    CHECK(ended.played.has_value() == over.counted);
 }
 
 TEST_CASE("a match that isn't online has no online round to finish", "[game][online]") {
