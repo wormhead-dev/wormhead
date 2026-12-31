@@ -19,7 +19,8 @@
 // When the turn asks for its instant replay (wh::sim::ReplayRequested), and
 // the landscape's undo is not full (wh::sim::TerrainUndo), the screen fades to
 // black over the display's ticks; the next engine frame reloads the snapshot
-// (wh::sim::reload, with the landscape and board put back) and the steps play
+// (wh::sim::reload, with the landscape and board put back; a match by
+// WORMHEAD's own rules goes back whole, wh::sim::rewind) and the steps play
 // the replay's log instead (the fast steps), without message PRODUCE_INPUT; Space then
 // plays up to 51 a frame. A step's sync point ends the replay once its log is
 // played.
@@ -56,22 +57,20 @@
 #include <wh/match_engine/recorded_steps.hh>
 #include <wh/match_engine/replay_steps.hh>
 #include <wh/match_engine/round_end.hh>
+#include <wh/match_engine/turn_snapshot.hh>
 #include <wh/sim/command.hh>
 #include <wh/sim/match.hh>
 #include <wh/sim/match/placement.hh>
 #include <wh/sim/match/round_results.hh>
 #include <wh/sim/match_observer.hh>
 #include <wh/sim/messages/player_command.hh>
-#include <wh/sim/state/landscape.hh>
 #include <wh/sim/state/local_input.hh>
 #include <wh/sim/state/match_state.hh>
-#include <wh/sim/state/state_stream.hh>
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -370,10 +369,7 @@ private:
     std::uint32_t sync_frame_ = 0;
     std::uint32_t sync_checksum_ = 0;
     bool sync_pending_ = false;
-    // The turn's snapshot, the landscape and message board kept with it.
-    std::optional<sim::StateImage> snapshot_;
-    sim::Landscape snapshot_landscape_;
-    sim::LineQueue snapshot_lines_;
+    TurnSnapshot snapshot_;
     // The timing report's clock.
     std::uint64_t timing_base_ = 0;
     std::int32_t timing_started_ = 0;

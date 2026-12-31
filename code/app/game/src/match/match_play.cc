@@ -164,6 +164,7 @@ MatchPlay::MatchPlay(sim::MatchState&& state, const sim::SettingsBlock& set_up_w
     , timing(state.frame_time_scale)
     , online(std::move(round))
     , network(state.setup.network)
+    , wormhead_rules(sim::plays_wormhead_rules(state))
     , log(std::move(round_log))
     , heard(&keys->input)
     , engine(std::move(state), first_checksum, told(), live_source())
@@ -216,9 +217,10 @@ match_engine::EngineOptions MatchPlay::told() {
 
     // A round saved once over records its commands as it plays.
     options.records = log.has_value();
-    // Simultaneous online play-out feeds one presentation tick per
-    // simulation step so checksums never depend on display cadence.
-    if (online && online->simultaneous()) {
+    // By WORMHEAD's own rules every step hears one tick of the display, as a
+    // playback's do, so the checksums never depend on the display's pace. In
+    // the original game's matches they do, as in the game.
+    if (wormhead_rules) {
         options.fixed_display_ticks = 1;
     }
     tell_sound(options, heard.sound);

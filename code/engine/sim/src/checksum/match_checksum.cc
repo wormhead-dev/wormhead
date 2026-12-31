@@ -42,11 +42,11 @@ void put_zone(std::vector<std::uint8_t>& bytes, const std::optional<WormheadMapR
 // WORMHEAD logic version and only when the match has rules. A WA match keeps
 // the checksum it always had.
 std::uint32_t wormhead_rules_checksum(const MatchState& state) {
-    if (!state.settings.rules().wormhead() || !state.wormhead_rules || !any_rule(*state.wormhead_rules)) {
+    if (!plays_wormhead_rules(state)) {
         return 0;
     }
 
-    const WormheadRules& rules = *state.wormhead_rules;
+    const WormheadRules& rules = state.wormhead_rules.value();
     std::vector<std::uint8_t> bytes;
     bytes.push_back(static_cast<std::uint8_t>(rules.game_mode));
     bytes.push_back(static_cast<std::uint8_t>(rules.turn_mode));

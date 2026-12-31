@@ -19,6 +19,7 @@ add_library(wh-match-engine STATIC
     include/wh/match_engine/round_end.hh
     include/wh/match_engine/step_feed.hh
     include/wh/match_engine/tell_loading.hh
+    include/wh/match_engine/turn_snapshot.hh
     src/checksum_set.cc
     src/checksum_set.hh
     src/engine.cc
@@ -33,6 +34,7 @@ add_library(wh-match-engine STATIC
     src/round_end.cc
     src/step_feed.cc
     src/tell_loading.cc
+    src/turn_snapshot.cc
     src/wire_ids.cc
     src/wire_ids.hh
 )

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The recordings of matches with WORMHEAD rules: what every machine saves of
-// one, and that it plays the match again, step by step, whatever became of it.
+// The recordings of matches, most of them with WORMHEAD rules: what every
+// machine saves of one, and that it plays the match again, step by step, whatever
+// became of it.
 #include <rounds/match_trace.hh>
 #include <rounds/restless_player.hh>
 
@@ -162,8 +163,8 @@ wagame::WormheadPart part_of(const wh::assets::WormheadRules& rules, bool online
             .rules = wh::assets::write_wormhead_rules(rules).value()};
 }
 
-// An offline match of two teams by `rules`, over soon.
-wh::game::LocalChoices offline_choices(const wh::assets::WormheadRules& rules) {
+// An offline match of `teams` teams by `rules`, over soon.
+wh::game::LocalChoices offline_choices(const wh::assets::WormheadRules& rules, std::int8_t teams = 2) {
     constexpr std::uint32_t MAP_SEED = 1234;
     constexpr std::uint32_t ROLLING_SEED = 0xDEAD'BEEF;
     constexpr int NO_ROUND_TIME = 3;
@@ -176,7 +177,7 @@ wh::game::LocalChoices offline_choices(const wh::assets::WormheadRules& rules) {
                                   .map = wh::game::seeded_map(MAP_SEED),
                                   .rolling_seed = ROLLING_SEED,
                                   .wormhead_rules = wh::assets::write_wormhead_rules(rules).value()};
-    for (std::int8_t team = 0; team < 2; ++team) {
+    for (std::int8_t team = 0; team < teams; ++team) {
         wh::assets::Team saved;
         saved.name = wh::assets::make_team_name(std::format("Team {}", team));
         REQUIRE(chosen.teams.add(saved, team));
@@ -191,6 +192,39 @@ wh::game::LocalChoices offline_choices(const wh::assets::WormheadRules& rules) {
     }
 
     return chosen;
+}
+
+// How a match on one computer is played.
+struct Pace {
+    std::uint64_t frame_ms = wh::game::test::FRAME_MS;
+    // The player thinks for a while after every few moves, else never rests.
+    bool thinks = false;
+};
+
+// Plays `match` to its end with the player of `seed`, and tells how many instant
+// replays it came to.
+std::size_t play_out(Match& match, std::uint32_t seed, MatchTrace& trace, const Pace& pace = {}) {
+    constexpr std::uint64_t MOVES_MS = 4'000;
+    constexpr std::uint64_t MOVES_AND_THINKS_MS = 16'000;
+    trace.see(match);
+    Devices devices;
+    RestlessPlayer player(seed);
+    std::size_t instant_replays = 0;
+    std::uint32_t frame = 0;
+    for (std::uint64_t now_ms = 0; now_ms < LONGEST_MS && !match.end(); now_ms += pace.frame_ms) {
+        if (!pace.thinks || now_ms % MOVES_AND_THINKS_MS < MOVES_MS) {
+            player.play(now_ms, devices);
+        }
+
+        match.advance(now_ms, devices);
+        trace.see(match);
+        // The match goes back to the turn's start for one.
+        const std::uint32_t before = std::exchange(frame, MatchAccess::frame_number(match));
+        instant_replays += frame < before ? 1U : 0U;
+    }
+
+    REQUIRE(match.end() == MatchEnd::ROUND_ENDED);
+    return instant_replays;
 }
 
 }  // namespace
@@ -356,16 +390,7 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
                      wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
     REQUIRE(match.has_value());
     MatchTrace trace;
-    trace.see(*match);
-    Devices devices;
-    RestlessPlayer player(7);
-    for (std::uint64_t now_ms = 0; now_ms < LONGEST_MS && !match->end(); now_ms += wh::game::test::FRAME_MS) {
-        player.play(now_ms, devices);
-        match->advance(now_ms, devices);
-        trace.see(*match);
-    }
-
-    REQUIRE(match->end() == MatchEnd::ROUND_ENDED);
+    play_out(*match, 7, trace);
     const auto file = saved_recording(game, *match);
     CHECK(recording_file(game, file).wormhead == part_of(rules, false));
     CHECK(check_plays_back(game, file, trace) == trace.last_frame());
@@ -380,6 +405,87 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
     CHECK(
         wh::game::read_replay_map(file, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()))
             .has_value());
+}
+
+TEST_CASE("a match goes on after an instant replay as its recording plays it", "[game]") {
+    // The players of matches that come to an instant replay of a turn whose
+    // snapshot was taken while the standings still moved, or other worms waited
+    // with their turns.
+    struct Played {
+        WormheadTurnMode turn_mode = WormheadTurnMode::SEQUENTIAL;
+        std::uint32_t player = 0;
+    };
+
+    const auto played = GENERATE(Played{WormheadTurnMode::SEQUENTIAL, 410}, Played{WormheadTurnMode::SIMULTANEOUS, 23});
+    CAPTURE(played.turn_mode, played.player);
+    constexpr std::int8_t TEAMS = 4;
+    const wh::assets::WormheadRules rules{.turn_mode = played.turn_mode,
+                                          .turn_end = WormheadTurnEndPolicy::IMMEDIATE,
+                                          .rising_water = RISES_BEFORE_EVERY_TURN};
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match =
+        Match::start(offline_choices(rules, TEAMS), game.folder().root(),
+                     wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    MatchTrace trace;
+    CHECK(play_out(*match, played.player, trace) > 0);
+    CHECK(check_plays_back(game, saved_recording(game, *match), trace) == trace.last_frame());
+}
+
+TEST_CASE("a match by the original's rules goes on after an instant replay as its recording plays it", "[game]") {
+    // A match whose players collect crates in turns that are played again. A crate
+    // falls before every turn, as long as the map has room for one.
+    constexpr std::uint32_t PLAYER = 2'000;
+    constexpr std::int8_t TEAMS = 4;
+    constexpr int PERCENT = 100;
+    using wh::match_setup::SchemeRule;
+    using wh::match_setup::StepEnds;
+    using wh::match_setup::StepWay;
+    wh::game::LocalChoices chosen = offline_choices({}, TEAMS);
+    chosen.wormhead_rules.clear();
+    chosen.scheme.step_rule(SchemeRule::SET_NO_CRATE_CHANCE, StepWay::UP, StepEnds::STOP);
+    for (int step = 0; step < PERCENT; ++step) {
+        chosen.scheme.step_rule(SchemeRule::NO_CRATE_CHANCE, StepWay::DOWN, StepEnds::STOP);
+    }
+
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    MatchTrace trace;
+    CHECK(play_out(*match, PLAYER, trace) > 0);
+    const auto file = saved_recording(game, *match);
+    CHECK_FALSE(recording_file(game, file).wormhead.has_value());
+    CHECK(check_plays_back(game, file, trace) == trace.last_frame());
+}
+
+TEST_CASE("a match with WORMHEAD rules plays as its recording does at 30 frames a second", "[game]") {
+    // A worm left alone for ten seconds calls out, and the match counts them by the
+    // display's ticks, of which a slow display has two before some of the steps.
+    struct Played {
+        wh::assets::WormheadRules rules;
+        std::uint32_t player = 0;
+    };
+
+    const auto played =
+        GENERATE(Played{{.turn_mode = WormheadTurnMode::SIMULTANEOUS, .turn_end = WormheadTurnEndPolicy::IMMEDIATE}, 1},
+                 Played{{.rising_water = RISES_BEFORE_EVERY_TURN}, 2});
+    CAPTURE(played.rules.turn_mode, played.player);
+    constexpr Pace THIRTY_A_SECOND{.frame_ms = 33, .thinks = true};
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match =
+        Match::start(offline_choices(played.rules), game.folder().root(),
+                     wh::testing::folder_builtin_schemes(game.folder().root()), wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    MatchTrace trace;
+    play_out(*match, played.player, trace, THIRTY_A_SECOND);
+    CHECK(check_plays_back(game, saved_recording(game, *match), trace) == trace.last_frame());
 }
 
 TEST_CASE("a machine that loses its host saves the match up to there", "[game][online][simultaneous]") {

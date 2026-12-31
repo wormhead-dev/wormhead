@@ -29,10 +29,6 @@ namespace {
 
 std::uint8_t team_bit(std::uint32_t team) { return static_cast<std::uint8_t>(1U << (team - 1U)); }
 
-bool active_rules(const MatchState& match) {
-    return match.settings.rules().wormhead() && match.wormhead_rules && any_rule(match.wormhead_rules.value());
-}
-
 void put_word(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
     for (std::size_t at = 0; at < 4; ++at) {
         bytes.push_back(static_cast<std::uint8_t>(value >> (8 * at)));
@@ -151,11 +147,11 @@ void set_source_to_shot(MatchState& match, std::uint32_t team, std::uint32_t sho
 void enable_simultaneous_turns(MatchState& match) { match.simultaneous_turns.emplace(); }
 
 bool immediate_turn_end(const MatchState& match) {
-    return active_rules(match) && match.wormhead_rules.value().turn_end == WormheadTurnEndPolicy::IMMEDIATE;
+    return plays_wormhead_rules(match) && match.wormhead_rules.value().turn_end == WormheadTurnEndPolicy::IMMEDIATE;
 }
 
 bool simultaneous_active(const MatchState& match) {
-    return active_rules(match) && match.wormhead_rules.value().turn_mode == WormheadTurnMode::SIMULTANEOUS;
+    return plays_wormhead_rules(match) && match.wormhead_rules.value().turn_mode == WormheadTurnMode::SIMULTANEOUS;
 }
 
 bool simultaneous_turn(const MatchState& match) {
@@ -388,7 +384,7 @@ void end_simultaneous_turns(Manager& manager, MatchDelivery& delivery) {
 }
 
 std::uint32_t simultaneous_checksum(const MatchState& match) {
-    if (!active_rules(match) || !match.simultaneous_turns.has_value()) {
+    if (!plays_wormhead_rules(match) || !match.simultaneous_turns.has_value()) {
         return 0;
     }
 

@@ -20,6 +20,7 @@ add_executable(wh-match-engine-tests
     round_end_tests.cc
     step_feed_tests.cc
     tell_loading_tests.cc
+    turn_snapshot_tests.cc
 )
 target_link_libraries(wh-match-engine-tests PRIVATE wh-match-engine wh-controls wh-match-setup wh-test-support)
 target_compile_definitions(wh-match-engine-tests PRIVATE WH_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/support/fixtures")

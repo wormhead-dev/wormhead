@@ -107,4 +107,10 @@ struct MatchState {
     return over_network(match.setup, match.settings.plays_recording, match.settings.participant_count);
 }
 
+// Whether `match` plays by any rule of WORMHEAD's own, so that the original
+// game can't play it.
+[[nodiscard]] constexpr bool plays_wormhead_rules(const MatchState& match) {
+    return match.settings.rules().wormhead() && match.wormhead_rules && any_rule(match.wormhead_rules.value());
+}
+
 }  // namespace wh::sim

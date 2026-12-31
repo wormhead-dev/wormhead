@@ -2,8 +2,8 @@
 // The live engine's own work around the steps, on the start of a match the
 // test sets up from a game folder it writes (two local teams of two worms):
 // the timing report's arithmetic, the start's checksum and a sync point's
-// going out as command 8, the replay's fade over the display's ticks, the
-// round's end and the engine's menu.
+// going out as command 8, the replay's fade over the display's ticks, what a
+// replay puts back, the round's end and the engine's menu.
 #include <wh/match_engine/engine.hh>
 #include <wh/match_engine/recording.hh>
 #include <wh/sim/checksum/match_checksum.hh>
@@ -11,7 +11,9 @@
 #include <wh/sim/messages/player_command.hh>
 #include <wh/sim/messages/sync_command.hh>
 #include <wh/sim/state/manager.hh>
+#include <wh/sim/state/rules.hh>
 #include <wh/sim/state/worm.hh>
+#include <wh/sim/state/wormhead_rules.hh>
 
 #include <support/synthetic_match.hh>
 
@@ -320,6 +322,10 @@ struct ReplayingOptions {
     // The engine tells of its display ticks.
     bool told_of_ticks = false;
     bool records = false;
+    // The match is one by WORMHEAD's own rules: a turn ends at once.
+    bool turns_end_at_once = false;
+    // The standings are at a swap as the snapshot is taken.
+    bool standings_move = false;
 };
 
 // A match whose turn has kept its snapshot and played `steps` more steps,
@@ -332,12 +338,25 @@ struct Replaying {
     std::size_t ticks_told = 0;
     std::uint32_t snapshot_frame = 0;
     sim::Landscape snapshot_landscape;
+    // The standings as the snapshot was taken, as the replay was asked for, and
+    // as it starts.
+    sim::Standings snapshot_standings;
+    sim::Standings last_standings;
+    sim::Standings replay_standings;
     std::unique_ptr<Engine> live;
 
     explicit Replaying(int steps, const ReplayingOptions& set_up = {}) {
         Start start = two_teams();
+        if (set_up.turns_end_at_once) {
+            start.state.settings.logic_version = sim::WORMHEAD_LOGIC_VERSION;
+            start.state.wormhead_rules = sim::WormheadRules{.turn_end = sim::WormheadTurnEndPolicy::IMMEDIATE};
+        }
+
         EngineOptions options = run.options();
-        options.after_reload = [this](const sim::MatchState& /*state*/) { ++reloads; };
+        options.after_reload = [this](const sim::MatchState& state) {
+            ++reloads;
+            replay_standings = state.transient.standings;
+        };
         options.records = set_up.records;
         if (set_up.told_of_ticks) {
             options.display_tick = [this](const sim::MatchState& /*state*/) { ++ticks_told; };
@@ -345,9 +364,14 @@ struct Replaying {
 
         live = std::make_unique<Engine>(std::move(start.state), start.checksum, options);
         until_turn(*live, input);
+        if (set_up.standings_move) {
+            live->match().transient.standings.alliances.swap_index = 0;
+        }
+
         take_sync_point(*live, input);
         snapshot_frame = live->match().data.frame.frame;
         snapshot_landscape = live->match().landscape;
+        snapshot_standings = live->match().transient.standings;
 
         for (int frame = 0; frame < steps; ++frame) {
             live->frame(input);
@@ -364,6 +388,7 @@ struct Replaying {
         live->match().transient.sync.snapshot_taken = 0;
         live->match().transient.sync.replay_requested = 1;
         live->frame(input);
+        last_standings = live->match().transient.standings;
 
         for (int tick = 0; live->frame(input) == 0 && tick < 100; ++tick) {
             live->display_tick();
@@ -461,6 +486,33 @@ TEST_CASE("an undo given up puts nothing back, and is armed with the landscape a
     CHECK(live.frame(replay.input) == 1);
     CHECK(replay.reloads == 2);
     CHECK(live.match().landscape == changed);
+    CHECK(live.match().terrain_undo.armed);
+}
+
+TEST_CASE("a replay leaves the standings as they are, but goes back to them where turns end at once", "[live]") {
+    constexpr int SWAPPED = 20;
+    const bool turns_end_at_once = GENERATE(false, true);
+    CAPTURE(turns_end_at_once);
+    const Replaying replay(SWAPPED, {.turns_end_at_once = turns_end_at_once, .standings_move = true});
+    REQUIRE(replay.reloads == 1);
+    REQUIRE(replay.snapshot_standings.alliances.swap_index == 0);
+    REQUIRE_FALSE(replay.last_standings == replay.snapshot_standings);
+    CHECK(replay.replay_standings == (turns_end_at_once ? replay.snapshot_standings : replay.last_standings));
+    CHECK(replay.live->unported().empty());
+}
+
+TEST_CASE("where turns end at once R puts the landscape back though the undo was given up", "[live]") {
+    Replaying replay(10, {.edit = Edit::LANDSCAPE, .turns_end_at_once = true});
+    Engine& live = *replay.live;
+    CHECK(live.match().landscape == replay.snapshot_landscape);
+    CHECK(live.match().terrain_undo.armed);
+    live.match().terrain_undo = {};
+    ++live.match().landscape.clip_right;
+    live.replay_again();
+    CHECK(live.frame(replay.input) == 1);
+    CHECK(replay.reloads == 2);
+    CHECK(live.match().data.frame.frame == replay.snapshot_frame + 1);
+    CHECK(live.match().landscape == replay.snapshot_landscape);
     CHECK(live.match().terrain_undo.armed);
 }
 

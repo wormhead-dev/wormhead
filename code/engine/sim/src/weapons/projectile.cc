@@ -69,9 +69,6 @@ constexpr std::int32_t SHEEP_LAUNCHER_SPRITE = std::to_underlying(ids::Sprite::S
 // shots.
 constexpr std::array FUSE_LINES{ids::SpeechCategory::RUN_AWAY, ids::SpeechCategory::TAKE_COVER,
                                 ids::SpeechCategory::WHAT_THE, ids::SpeechCategory::GRENADE};
-// What a projectile weighs in the match's weapon load, and the most the
-// load may reach.
-constexpr std::int32_t PROJECTILE_WEIGHT = 7;
 // A burrowing shot cuts landscape cut 1 where it starts and takes shape 4;
 // one of a second cycle jumps 2 pixels a frame its way and 8 up, from 8 higher.
 constexpr std::size_t BURROW_CUT = 1;

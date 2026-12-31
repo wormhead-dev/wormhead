@@ -11,6 +11,9 @@
 namespace wh::sim {
 
 inline constexpr std::int32_t HEAVIEST_WEAPON_LOAD = 700;
+// What a projectile and an arrow in the match weigh.
+inline constexpr std::int32_t PROJECTILE_WEIGHT = 7;
+inline constexpr std::int32_t ARROW_WEIGHT = 2;
 
 // Whether a shot that weighs `weight` would take the load past its limit.
 [[nodiscard]] inline bool overloads(const MatchState& match, std::int32_t weight) {
