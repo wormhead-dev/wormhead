@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The recordings of matches with WORMHEAD rules: what every machine saves of
-// one, and that it plays the match again, step by step, whatever became of it.
+// The recordings of matches, most of them with WORMHEAD rules: what every
+// machine saves of one, and that it plays the match again, step by step, whatever
+// became of it.
 #include <rounds/match_trace.hh>
 #include <rounds/restless_player.hh>
 
@@ -395,9 +396,9 @@ TEST_CASE("a recording of an offline match with WORMHEAD rules plays the same ma
 }
 
 TEST_CASE("a match goes on after an instant replay as its recording plays it", "[game]") {
-    // The players of matches that come to an instant replay of a turn which began
-    // while the match was not at rest: the standings still moved, or other worms
-    // waited with their turns.
+    // The players of matches that come to an instant replay of a turn whose
+    // snapshot was taken while the standings still moved, or other worms waited
+    // with their turns.
     struct Played {
         WormheadTurnMode turn_mode = WormheadTurnMode::SEQUENTIAL;
         std::uint32_t player = 0;
@@ -419,6 +420,35 @@ TEST_CASE("a match goes on after an instant replay as its recording plays it", "
     MatchTrace trace;
     CHECK(play_out(*match, played.player, trace) > 0);
     CHECK(check_plays_back(game, saved_recording(game, *match), trace) == trace.last_frame());
+}
+
+TEST_CASE("a match by the original's rules goes on after an instant replay as its recording plays it", "[game]") {
+    // A match whose players collect crates in turns that are played again. A crate
+    // falls before every turn, as long as the map has room for one.
+    constexpr std::uint32_t PLAYER = 2'000;
+    constexpr std::int8_t TEAMS = 4;
+    constexpr int PERCENT = 100;
+    using wh::match_setup::SchemeRule;
+    using wh::match_setup::StepEnds;
+    using wh::match_setup::StepWay;
+    wh::game::LocalChoices chosen = offline_choices({}, TEAMS);
+    chosen.wormhead_rules.clear();
+    chosen.scheme.step_rule(SchemeRule::SET_NO_CRATE_CHANCE, StepWay::UP, StepEnds::STOP);
+    for (int step = 0; step < PERCENT; ++step) {
+        chosen.scheme.step_rule(SchemeRule::NO_CRATE_CHANCE, StepWay::DOWN, StepEnds::STOP);
+    }
+
+    wh::match_setup::test::SyntheticGame game;
+    wh::testing::install_match_files(game, wh::testing::Sky::PAINTED, wh::testing::WindArrows::DRAWN,
+                                     wh::testing::animated_worm_sprites());
+    auto match = Match::start(chosen, game.folder().root(), wh::testing::folder_builtin_schemes(game.folder().root()),
+                              wh::controls::default_bindings());
+    REQUIRE(match.has_value());
+    MatchTrace trace;
+    CHECK(play_out(*match, PLAYER, trace) > 0);
+    const auto file = saved_recording(game, *match);
+    CHECK_FALSE(recording_file(game, file).wormhead.has_value());
+    CHECK(check_plays_back(game, file, trace) == trace.last_frame());
 }
 
 TEST_CASE("a machine that loses its host saves the match up to there", "[game][online][simultaneous]") {

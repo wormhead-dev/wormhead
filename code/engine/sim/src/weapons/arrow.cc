@@ -41,8 +41,6 @@ using math::Fixed;
 using math::wrapping_add;
 using math::wrapping_sub;
 
-// What an arrow adds to the weapons flying.
-constexpr std::int32_t ARROW_WEIGHT = 2;
 // Its collision shapes: its own while it flies (an object's construction's
 // subtype 6, then 7), and one a 32nd of a turn from shape 10 that it tests
 // where it points.

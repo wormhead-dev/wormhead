@@ -5,7 +5,11 @@
 #include <match/handlers.hh>
 #include <teams/team_records.hh>
 #include <weapons/projectile_sound.hh>
+#include <weapons/weapon_load.hh>
 
+#include <wh/sim/state/arrow.hh>
+#include <wh/sim/state/crate.hh>
+#include <wh/sim/state/projectile.hh>
 #include <wh/sim/state/worm.hh>
 
 #include <cstdint>
@@ -51,21 +55,33 @@ void count_active_teams(MatchState& match) {
     }
 }
 
-// The worms whose drowning is counted: the worm's removal uncounts each of the
-// old tree's, and the new tree's are counted as they are built. Between
-// the steps no object is removed and still in the tree (finish_step sweeps
-// them).
-std::int32_t counted_drowning(const MatchState& match) {
-    std::int32_t count = 0;
+// What the match counts of its objects outside the stream: the worms whose
+// drowning is counted, the crates on the map and the weight of the shots in
+// flight. The removal of each of the old tree's objects takes it out of its
+// count, and the new tree's are counted as they are built. Between the steps no
+// object is removed and still in the tree (finish_step sweeps them).
+struct ObjectCounts {
+    std::int32_t drowning_worms = 0;
+    std::int32_t crates = 0;
+    std::int32_t weapon_load = 0;
+};
+
+ObjectCounts count_objects(const MatchState& match) {
+    ObjectCounts counts;
 
     for (const auto& node : match.objects) {
-        const auto* const worm = std::get_if<Worm>(&node.kind);
-        if (worm != nullptr && worm->block.drowning_counted != 0) {
-            ++count;
+        if (const auto* const worm = std::get_if<Worm>(&node.kind)) {
+            counts.drowning_worms += worm->block.drowning_counted != 0 ? 1 : 0;
+        } else if (std::holds_alternative<Crate>(node.kind)) {
+            ++counts.crates;
+        } else if (std::holds_alternative<Projectile>(node.kind)) {
+            counts.weapon_load += PROJECTILE_WEIGHT;
+        } else if (std::holds_alternative<Arrow>(node.kind)) {
+            counts.weapon_load += ARROW_WEIGHT;
         }
     }
 
-    return count;
+    return counts;
 }
 
 // An object's children built first, then the object (it through each
@@ -95,7 +111,8 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     }
 
     MatchState& reloaded = *read;
-    const std::int32_t drowning = counted_drowning(reloaded) - counted_drowning(match);
+    const ObjectCounts gone = count_objects(match);
+    const ObjectCounts built = count_objects(reloaded);
     reloaded.setup = std::move(match.setup);
     reloaded.landscape = std::move(match.landscape);
     reloaded.terrain_undo = match.terrain_undo;
@@ -109,7 +126,9 @@ std::optional<StateLoadError> reload(MatchState& match, const StateImage& snapsh
     reloaded.transient.collision_cache = {};
     reloaded.transient.mines.clear();
     reloaded.transient.fires.clear();
-    reloaded.transient.drowning_worms += drowning;
+    reloaded.transient.drowning_worms += built.drowning_worms - gone.drowning_worms;
+    reloaded.transient.crate_count += built.crates - gone.crates;
+    reloaded.transient.weapon_load += built.weapon_load - gone.weapon_load;
     match = std::move(reloaded);
     count_active_teams(match);
     match.transient.camera_focus.level = ALL_FOCUS_REASONS;

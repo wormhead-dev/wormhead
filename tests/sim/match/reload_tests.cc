@@ -6,6 +6,8 @@
 #include <wh/sim/checksum/match_checksum.hh>
 #include <wh/sim/events/sound.hh>
 #include <wh/sim/reload.hh>
+#include <wh/sim/state/arrow.hh>
+#include <wh/sim/state/crate.hh>
 #include <wh/sim/state/projectile.hh>
 #include <wh/sim/state/rules.hh>
 #include <wh/sim/state/simultaneous_turns.hh>
@@ -270,6 +272,45 @@ TEST_CASE("a reload uncounts the old worms' drowning and counts the new ones'", 
     match.worm(2, 1).block.drowning_counted = 0;
     REQUIRE_FALSE(reload(match.state, none).has_value());
     CHECK(match.state.transient.drowning_worms == 2);
+}
+
+TEST_CASE("a reload counts the crates on the map and the shots in flight again", "[reload]") {
+    // What the match counts for its objects: a projectile weighs 7, an arrow 2.
+    const auto counts_are = [](const MatchState& state, std::int32_t crates, std::int32_t weapon_load) {
+        CHECK(state.transient.crate_count == crates);
+        CHECK(state.transient.weapon_load == weapon_load);
+    };
+    TestMatch match({1});
+    MatchTransient& transient = match.state.transient;
+    const ObjectId collected = match.state.objects.add(match.root, Crate{});
+    match.state.objects.add(match.root, Crate{});
+    const ObjectId landed = match.state.objects.add(match.root, Projectile{});
+    transient.crate_count = 2;
+    transient.weapon_load = 7;
+    const StateImage snapshot = write_state(match.state);
+
+    // The turn goes on: a crate is collected, the shot explodes, and two arrows
+    // and another shot fly.
+    match.state.objects.remove(collected);
+    match.state.objects.remove(landed);
+    match.state.objects.sweep();
+    match.state.objects.add(match.root, Arrow{});
+    match.state.objects.add(match.root, Arrow{});
+    match.state.objects.add(match.root, Projectile{});
+    transient.crate_count = 1;
+    transient.weapon_load = 11;
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    counts_are(match.state, 2, 7);
+
+    // A snapshot with arrows in the air and another crate counts those.
+    match.state.objects.add(match.root, Arrow{});
+    match.state.objects.add(match.root, Crate{});
+    const StateImage later = write_state(match.state);
+    REQUIRE_FALSE(reload(match.state, snapshot).has_value());
+    transient.crate_count = 2;
+    transient.weapon_load = 7;
+    REQUIRE_FALSE(reload(match.state, later).has_value());
+    counts_are(match.state, 3, 9);
 }
 
 TEST_CASE("a rewind puts back what the stream leaves out too", "[reload]") {
