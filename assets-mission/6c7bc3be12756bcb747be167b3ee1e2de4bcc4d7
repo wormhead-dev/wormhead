@@ -1,0 +1,6 @@
+[Mission]
+MissionNumber=1on=equals [Teams]
+TeamsInMission=3-1
+[Enviroment]
+LandFi.dat
+Wind='Fi

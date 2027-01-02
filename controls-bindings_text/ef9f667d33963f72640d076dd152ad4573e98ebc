@@ -1,0 +1,12 @@
+[menu]
+minimize=e
+pause_menu = Escape
+[cursor]
+direction_left= L
+shape_next=R
+cursoR_fast = Left
+[match]
+jump= G
+fire =Left
+walk_left=Left
+7

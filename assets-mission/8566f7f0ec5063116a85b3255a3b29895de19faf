@@ -1,0 +1,11 @@
+[Mission]#Û
+MissionNumber=uuuÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ[O
+[Teams]
+TeamsInMission=2
+mo_Armageddn=1
+[Enviroment]
+LandFile=data\leaositi
+[Event0002]
+TypeOfEvent=2
+Retries=26
+TypeOfEvent

@@ -1,0 +1,2 @@
+[match]
+fire=NoCtrl+Insert,NoShift+NoCtrl+Insert, NoCtrl+Insert,NoShift+NoCtrl+Insert

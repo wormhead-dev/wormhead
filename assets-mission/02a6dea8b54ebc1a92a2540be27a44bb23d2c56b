@@ -1,0 +1,7 @@
+[MissiOn]
+MissionNumber=1
+WinningCondition=3ge=dndo
+1
+[Enviroment]
+Sound=3||ile=data
+Wind=-0|||

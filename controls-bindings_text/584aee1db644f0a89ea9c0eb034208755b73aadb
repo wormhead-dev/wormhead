@@ -1,0 +1,3 @@
+#Ýe
+[match]
+jump = t, G,NoAlt+I, Ctrl+NoAlt+Insert, Ctrl+NoAlt+Insert,G,NoAlt+t,Ctrl+NoAlt+Insert, NoShift+Ctrl+Insert,Shift+Ctrl+NoAlt+t, Ctrl+NoAlt+Insert, NoShift+Ctrl+Alt+t,NoShift+Ctrl+NoAlt+I
